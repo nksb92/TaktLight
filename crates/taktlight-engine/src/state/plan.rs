@@ -2,6 +2,7 @@ use std::net::Ipv4Addr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::fx::automation::CompiledClipPhaseLut;
 use crate::mixer::color::{CompiledColorPalette, CompiledDimmerPalette};
 use crate::mixer::traits::SmartControlLayer;
 use crate::ofl::expander::{ChannelRole, ChannelTarget};
@@ -170,6 +171,8 @@ pub struct RenderPlan {
     pub fx_blocks: Vec<FxBlockDef>,
     pub scenes: Vec<SceneDef>,
     pub timelines: Vec<TimelineDef>,
+    /// Precomputed cumulative phase LUTs indexed by `[timeline_idx][track_idx][clip_idx]`.
+    pub clip_phase_luts: Vec<Vec<Vec<Option<CompiledClipPhaseLut>>>>,
 }
 
 impl Default for RenderPlan {
@@ -215,6 +218,7 @@ impl RenderPlan {
             fx_blocks: Vec::new(),
             scenes: Vec::new(),
             timelines: Vec::new(),
+            clip_phase_luts: Vec::new(),
         }
     }
 }

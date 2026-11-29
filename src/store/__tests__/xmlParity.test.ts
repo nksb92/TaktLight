@@ -100,4 +100,79 @@ describe("JS ↔ Rust .takt.xml Parity & Validation", () => {
       useTaktStore.getState().importShowXml("<OtherRoot />"),
     ).rejects.toThrow(/Missing <TaktLightShow>/i);
   });
+
+  it("round-trips v1.1 clip automation curves, loop regions, and section markers", async () => {
+    await useTaktStore.getState().loadFixtures();
+    await useTaktStore.getState().importShowXml(CANONICAL_RUST_XML);
+
+    const tl = useTaktStore.getState().showState.timelines[0];
+    await useTaktStore.getState().upsertTimeline({
+      ...tl,
+      loop_region_enabled: true,
+      loop_in_sec: 2.0,
+      loop_out_sec: 8.0,
+      markers: [
+        { id: "m1", time_sec: 0, label: "Intro", color: "#38bdf8" },
+        { id: "m2", time_sec: 4, label: "Drop", color: "#ef4444" },
+      ],
+      tracks: tl.tracks.map((tr, idx) =>
+        idx !== 0
+          ? tr
+          : {
+              ...tr,
+              clips: tr.clips.map((c, cIdx) =>
+                cIdx !== 0
+                  ? c
+                  : {
+                      ...c,
+                      automation_curves: [
+                        {
+                          target: "speed",
+                          keyframes: [
+                            {
+                              time_sec: 0,
+                              value: 1.0,
+                              interpolation: "bezier",
+                              out_handle: [0.4, 0.0],
+                            },
+                            {
+                              time_sec: 4,
+                              value: 3.5,
+                              interpolation: "linear",
+                              in_handle: [0.6, 1.0],
+                            },
+                          ],
+                        },
+                        {
+                          target: "dimmer",
+                          keyframes: [
+                            { time_sec: 0, value: 0.25, interpolation: "ease_in_out" },
+                            { time_sec: 4, value: 1.0, interpolation: "linear" },
+                          ],
+                        },
+                      ],
+                    },
+              ),
+            },
+      ),
+    });
+
+    const xml = await useTaktStore.getState().exportShowXml();
+    expect(xml).toContain('version="1.1"');
+    expect(xml).toContain('loop_region_enabled="true"');
+    expect(xml).toContain("<Markers>");
+    expect(xml).toContain('<AutomationCurve target="speed">');
+
+    await useTaktStore.getState().importShowXml(xml);
+    const parsedTl = useTaktStore.getState().showState.timelines[0];
+    expect(parsedTl.loop_region_enabled).toBe(true);
+    expect(parsedTl.loop_in_sec).toBe(2);
+    expect(parsedTl.loop_out_sec).toBe(8);
+    expect(parsedTl.markers).toHaveLength(2);
+    expect(parsedTl.markers?.[1]).toMatchObject({ label: "Drop", time_sec: 4 });
+    const curves = parsedTl.tracks[0].clips[0].automation_curves;
+    expect(curves).toHaveLength(2);
+    expect(curves?.[0].keyframes[0].out_handle).toEqual([0.4, 0.0]);
+    expect(curves?.[0].keyframes[1].in_handle).toEqual([0.6, 1.0]);
+  });
 });

@@ -40,7 +40,7 @@ pub enum ShowError {
     #[error("missing target_group on both container and FX block '{0}'")]
     MissingTargetGroup(String),
 
-    #[error("show file is read-only (schema version '{0}' is newer than supported '1.0')")]
+    #[error("show file is read-only (schema version '{0}' is newer than supported '1.1')")]
     ReadOnlyNewerSchema(String),
 
     #[error("XML error: {0}")]

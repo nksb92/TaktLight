@@ -13,12 +13,13 @@ use crate::mixer::traits::{
     FixtureTraitDelta, FixtureTraitState, MergeOp, ShutterState,
 };
 use crate::show::xml::{
-    ClipDef, DurationUnit, FxBlockDef, FxElementDef, SceneDef, SceneSequenceStepDef,
-    SequencePlaybackMode, TempoPointDef,
+    AutomationTarget, ClipDef, DurationUnit, FxBlockDef, FxElementDef, SceneDef,
+    SceneSequenceStepDef, SequencePlaybackMode, TempoPointDef,
 };
 use crate::state::plan::RenderPlan;
 use crate::state::runtime::RuntimeControl;
 
+use super::automation::{evaluate_automation_curve, CompiledClipPhaseLut};
 use super::evaluators::{
     evaluate_curve_1d_phase, evaluate_spatial_shader_2d_phase, evaluate_step_chase_phase,
     resolve_gizmo_half_extents,
@@ -1151,25 +1152,74 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
         runtime.active_timeline_id.as_deref(),
         resolved_timeline_playhead,
     ) {
-        if let Some(timeline) = plan.timelines.iter().find(|t| t.id == tl_id) {
-            for track in &timeline.tracks {
+        if let Some((tl_idx, timeline)) = plan
+            .timelines
+            .iter()
+            .enumerate()
+            .find(|(_, t)| t.id == tl_id)
+        {
+            for (tr_idx, track) in timeline.tracks.iter().enumerate() {
                 let track_target = track
                     .target_group
                     .as_deref()
                     .map(str::trim)
                     .filter(|s| !s.is_empty());
-                for clip in &track.clips {
-                    let clip_alpha = clip_alpha_at(clip, t_tl);
+                for (clip_idx, clip) in track.clips.iter().enumerate() {
+                    let base_alpha = clip_alpha_at(clip, t_tl);
+                    if base_alpha <= 0.0 {
+                        continue;
+                    }
+                    let t_local_raw = (t_tl - clip.start_sec).max(0.0);
+
+                    // Apply Dimmer / Opacity automation curve multiplier (composes with fade_in/fade_out)
+                    let dimmer_mult = clip
+                        .automation_curves
+                        .iter()
+                        .find(|c| c.target == AutomationTarget::Dimmer && !c.keyframes.is_empty())
+                        .map(|c| evaluate_automation_curve(c, t_local_raw, 1.0).clamp(0.0, 1.0))
+                        .unwrap_or(1.0);
+                    let clip_alpha = (base_alpha * dimmer_mult).clamp(0.0, 1.0);
                     if clip_alpha <= 0.0 {
                         continue;
                     }
-                    let t_local = (t_tl - clip.start_sec).max(0.0);
-                    let b_local = integrate_tempo_map_beats(
-                        &timeline.tempo_map,
-                        plan.show_bpm,
-                        clip.start_sec,
-                        t_tl,
-                    );
+
+                    // Resolve integrated phase from precomputed Speed LUT (or on-the-fly fallback if RenderPlan was built directly in tests)
+                    let precomputed_lut = plan
+                        .clip_phase_luts
+                        .get(tl_idx)
+                        .and_then(|t| t.get(tr_idx))
+                        .and_then(|c| c.get(clip_idx))
+                        .and_then(|o| o.as_ref());
+
+                    let (t_local, b_local) = if let Some(lut) = precomputed_lut {
+                        (lut.sample_time(t_local_raw), lut.sample_beats(t_local_raw))
+                    } else if let Some(speed_curve) = clip
+                        .automation_curves
+                        .iter()
+                        .find(|c| c.target == AutomationTarget::Speed && !c.keyframes.is_empty())
+                    {
+                        let fallback_lut = CompiledClipPhaseLut::build(
+                            speed_curve,
+                            clip.start_sec,
+                            clip.duration_sec,
+                            &timeline.tempo_map,
+                            plan.show_bpm,
+                        );
+                        (
+                            fallback_lut.sample_time(t_local_raw),
+                            fallback_lut.sample_beats(t_local_raw),
+                        )
+                    } else {
+                        (
+                            t_local_raw,
+                            integrate_tempo_map_beats(
+                                &timeline.tempo_map,
+                                plan.show_bpm,
+                                clip.start_sec,
+                                t_tl,
+                            ),
+                        )
+                    };
 
                     if let Some(ref block_ref) = clip.ref_block {
                         let Some(block) = block_map.get(block_ref.as_str()).copied() else {
@@ -1611,8 +1661,10 @@ mod tests {
                     audio_file: None,
                     time_stretch,
                     source_duration_sec: Some(3.0),
+                    ..Default::default()
                 }],
             }],
+            ..Default::default()
         });
 
         let plan = compile_render_plan(1, &show, &lib).expect("compile plan");

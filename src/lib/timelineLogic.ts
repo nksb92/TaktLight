@@ -1,10 +1,12 @@
-import type { TrackDef } from "./mixerLogic";
+import { sliceAutomationCurvesForTrim } from "./automationLogic";
+import type { AutomationCurveDef, TrackDef } from "./mixerLogic";
 
 export interface TimeInterval {
   start_sec: number;
   duration_sec: number;
   fade_in_sec?: number;
   fade_out_sec?: number;
+  automation_curves?: AutomationCurveDef[];
 }
 
 const EPS = 1e-4;
@@ -74,6 +76,15 @@ export function applySingleTrackOverwrite<T extends TimeInterval>(
             ? { fade_in_sec: Math.min(clip.fade_in_sec, leftDur * 0.5) }
             : {}),
           ...(clip.fade_out_sec !== undefined ? { fade_out_sec: 0 } : {}),
+          ...(clip.automation_curves !== undefined
+            ? {
+                automation_curves: sliceAutomationCurvesForTrim(
+                  clip.automation_curves,
+                  0,
+                  leftDur,
+                ),
+              }
+            : {}),
         });
       }
       if (rightDur >= minDur) {
@@ -84,6 +95,15 @@ export function applySingleTrackOverwrite<T extends TimeInterval>(
           ...(clip.fade_in_sec !== undefined ? { fade_in_sec: 0 } : {}),
           ...(clip.fade_out_sec !== undefined
             ? { fade_out_sec: Math.min(clip.fade_out_sec, rightDur * 0.5) }
+            : {}),
+          ...(clip.automation_curves !== undefined
+            ? {
+                automation_curves: sliceAutomationCurvesForTrim(
+                  clip.automation_curves,
+                  inEnd - cStart,
+                  rightDur,
+                ),
+              }
             : {}),
         });
       }
@@ -104,6 +124,15 @@ export function applySingleTrackOverwrite<T extends TimeInterval>(
           ...(clip.fade_out_sec !== undefined
             ? { fade_out_sec: Math.min(clip.fade_out_sec, nextDur * 0.5) }
             : {}),
+          ...(clip.automation_curves !== undefined
+            ? {
+                automation_curves: sliceAutomationCurvesForTrim(
+                  clip.automation_curves,
+                  0,
+                  nextDur,
+                ),
+              }
+            : {}),
         });
       }
       continue;
@@ -122,6 +151,15 @@ export function applySingleTrackOverwrite<T extends TimeInterval>(
             : {}),
           ...(clip.fade_out_sec !== undefined
             ? { fade_out_sec: Math.min(clip.fade_out_sec, nextDur * 0.5) }
+            : {}),
+          ...(clip.automation_curves !== undefined
+            ? {
+                automation_curves: sliceAutomationCurvesForTrim(
+                  clip.automation_curves,
+                  inEnd - cStart,
+                  nextDur,
+                ),
+              }
             : {}),
         });
       }
@@ -501,7 +539,7 @@ export function ensureTrailingEmptyTrack(tracks: TrackDef[]): TrackDef[] {
   ];
 }
 
-export type SnapTargetKind = "beat" | "kick" | "snare" | "clip";
+export type SnapTargetKind = "beat" | "kick" | "snare" | "clip" | "marker";
 
 export interface SnapTarget {
   time_sec: number;
@@ -509,6 +547,7 @@ export interface SnapTarget {
 }
 
 const SNAP_KIND_PRIORITY: Record<SnapTargetKind, number> = {
+  marker: 4,
   snare: 3,
   kick: 3,
   beat: 2,
@@ -532,9 +571,18 @@ export function buildTimelineSnapTargets(args: {
   showSnares: boolean;
   transients: ReadonlyArray<{ time_sec: number; band: "kick" | "snare" }>;
   tracks: ReadonlyArray<TrackDef>;
+  markers?: ReadonlyArray<{ time_sec: number }>;
   excludeClip?: { trackId: string; clipIndex: number } | null;
 }): SnapTarget[] {
   const targets: SnapTarget[] = [];
+
+  if (args.markers) {
+    for (const mk of args.markers) {
+      if (Number.isFinite(mk.time_sec) && mk.time_sec >= 0) {
+        targets.push({ time_sec: mk.time_sec, kind: "marker" });
+      }
+    }
+  }
 
   if (args.showBeats) {
     const gridTimes = computeSnapGridMarkers(

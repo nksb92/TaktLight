@@ -29,6 +29,9 @@ import {
   analyzeSyntheticTimelineAudio,
   type AudioAnalysisResult,
   type AudioTrackDef,
+  type AutomationCurveDef,
+  type AutomationKeyframeDef,
+  type AutomationTarget,
   type BeatClockAnchor,
   type ClipDef,
   ColorPaletteDef,
@@ -42,12 +45,14 @@ import {
   type FxBlockDef,
   type FxElementDef,
   type FxKindTag,
+  type KeyframeInterpolation,
   type MergeOp,
   type SceneDef,
   type Shader2DKind,
   SmartControlLayer,
   type TempoPointDef,
   type TimelineDef,
+  type TimelineMarkerDef,
   type TrackDef,
   type TrackType,
   type Waveform1D,
@@ -197,7 +202,8 @@ function loadStudioLayoutFromStorage(): StudioLayoutState {
     const raw = window.localStorage.getItem(STUDIO_LAYOUT_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_STUDIO_LAYOUT };
     const parsed = JSON.parse(raw) as Partial<StudioLayoutState>;
-    return clampStudioLayout(parsed);
+    // Always start timelines docked; do not restore expanded/fullscreen mode across sessions
+    return clampStudioLayout({ ...parsed, timelineExpanded: false });
   } catch {
     return { ...DEFAULT_STUDIO_LAYOUT };
   }
@@ -208,7 +214,10 @@ function saveStudioLayoutToStorage(layout: StudioLayoutState): void {
     if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
       return;
     }
-    window.localStorage.setItem(STUDIO_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
+    window.localStorage.setItem(
+      STUDIO_LAYOUT_STORAGE_KEY,
+      JSON.stringify({ ...layout, timelineExpanded: false }),
+    );
   } catch {
     // Ignore storage quota / disabled storage errors
   }
@@ -635,6 +644,8 @@ function createInitialState() {
     timelineTimeUnit: "beats" as "beats" | "seconds",
     timelineSensitivity: 0.65,
     timelineShowTransients: true,
+    timelineAutomationDrawerOpen: false,
+    timelineAutomationTarget: "speed" as AutomationTarget,
     timelineProjectTransients: false,
     timelineShowBeats: true,
     timelineShowKicks: true,
@@ -666,6 +677,8 @@ function createInitialState() {
     recentProjects: loadRecentProjectsFromStorage(),
     studioLayout: loadStudioLayoutFromStorage(),
     gizmoAutoFit: true,
+    shaderGizmoActive: false,
+    lastAutoGizmoBlockId: null as string | null,
     missingAudioFiles: [] as MissingAudioFileEntry[],
     missingAudioModalOpen: false,
     missingFixtures: [] as MissingFixtureItem[],
@@ -1310,6 +1323,15 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
       const audioLine = tl.audio_track
         ? `      <AudioTrack file="${esc(tl.audio_track.file)}"${tl.audio_track.abs_fallback ? ` abs_fallback="${esc(tl.audio_track.abs_fallback)}"` : ""}${tl.audio_track.sha256 ? ` sha256="${esc(tl.audio_track.sha256)}"` : ""} offset_sec="${tl.audio_track.offset_sec}" transient_sensitivity="${tl.audio_track.transient_sensitivity}" />\n`
         : "";
+      const markersBlock =
+        tl.markers && tl.markers.length > 0
+          ? `      <Markers>\n${tl.markers
+              .map(
+                (m) =>
+                  `        <Marker id="${esc(m.id)}" time_sec="${Math.max(0, m.time_sec)}" label="${esc(m.label)}" color="${esc(m.color || "#38bdf8")}" />`,
+              )
+              .join("\n")}\n      </Markers>\n`
+          : "";
       const trackLines = tl.tracks
         .map((trk) => {
           const tg = trk.target_group ? ` target_group="${esc(trk.target_group)}"` : "";
@@ -1323,18 +1345,48 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
                 clip.source_duration_sec != null
                   ? ` source_duration_sec="${clip.source_duration_sec}"`
                   : "";
-              if (clip.inline_fx.length === 0) {
+              const curvesXml = (clip.automation_curves ?? [])
+                .filter((c) => c.keyframes.length > 0)
+                .map((c) => {
+                  const kfLines = c.keyframes
+                    .map((kf) => {
+                      const outAttrs = kf.out_handle
+                        ? ` out_x="${kf.out_handle[0]}" out_y="${kf.out_handle[1]}"`
+                        : "";
+                      const inAttrs = kf.in_handle
+                        ? ` in_x="${kf.in_handle[0]}" in_y="${kf.in_handle[1]}"`
+                        : "";
+                      return `            <Keyframe time_sec="${Math.max(0, kf.time_sec)}" value="${kf.value}" interpolation="${esc(kf.interpolation || "linear")}"${outAttrs}${inAttrs} />`;
+                    })
+                    .join("\n");
+                  return `          <AutomationCurve target="${esc(c.target)}">\n${kfLines}\n          </AutomationCurve>`;
+                })
+                .join("\n");
+              const inlineXml =
+                clip.inline_fx.length > 0
+                  ? serializeFxElementsXml(clip.inline_fx, "          ", esc)
+                  : "";
+              const childBlocks = [inlineXml, curvesXml].filter(Boolean).join("\n");
+              if (!childBlocks) {
                 return `        <Clip${rb}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ts}${sd} />`;
               }
-              const inlineXml = serializeFxElementsXml(clip.inline_fx, "          ", esc);
-              return `        <Clip${rb}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ts}${sd}>\n${inlineXml}\n        </Clip>`;
+              return `        <Clip${rb}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ts}${sd}>\n${childBlocks}\n        </Clip>`;
             })
             .join("\n");
           return `      <Track id="${esc(trk.id)}" name="${esc(trk.name)}"${tt}${tg}>\n${clipLines}\n      </Track>`;
         })
         .join("\n");
       const lp = tl.loop_timeline ? ` loop_timeline="true"` : "";
-      return `    <Timeline id="${esc(tl.id)}" name="${esc(tl.name)}" duration_sec="${tl.duration_sec}" grid_offset_sec="${tl.grid_offset_sec}"${lp}>\n      <TempoMap>\n${tempoLines}\n      </TempoMap>\n${audioLine}${trackLines}\n    </Timeline>`;
+      const lre = tl.loop_region_enabled ? ` loop_region_enabled="true"` : "";
+      const lin =
+        tl.loop_in_sec != null && Number.isFinite(tl.loop_in_sec)
+          ? ` loop_in_sec="${tl.loop_in_sec}"`
+          : "";
+      const lout =
+        tl.loop_out_sec != null && Number.isFinite(tl.loop_out_sec)
+          ? ` loop_out_sec="${tl.loop_out_sec}"`
+          : "";
+      return `    <Timeline id="${esc(tl.id)}" name="${esc(tl.name)}" duration_sec="${tl.duration_sec}" grid_offset_sec="${tl.grid_offset_sec}"${lp}${lre}${lin}${lout}>\n      <TempoMap>\n${tempoLines}\n      </TempoMap>\n${audioLine}${markersBlock}${trackLines}\n    </Timeline>`;
     })
     .join("\n");
 
@@ -1378,7 +1430,7 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
       : "";
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<TaktLightShow version="1.0" name="${esc(show.name)}" bpm="${show.bpm}">
+<TaktLightShow version="1.1" name="${esc(show.name)}" bpm="${show.bpm}">
   <NetworkOutputs frame_rate_hz="${show.network_outputs.frame_rate_hz}" adapter="${esc(show.network_outputs.adapter)}" offline_fallback="${show.network_outputs.offline_fallback}" artsync="${show.network_outputs.artsync}">
 ${uniLines}
   </NetworkOutputs>
@@ -1782,12 +1834,63 @@ function parseShowXmlLocally(
         }
       : null;
 
+    const markers: TimelineMarkerDef[] = [];
+    el.querySelectorAll(":scope > Markers > Marker").forEach((mEl) => {
+      markers.push({
+        id: mEl.getAttribute("id") ?? `m_${markers.length + 1}`,
+        time_sec: Math.max(0, Number(mEl.getAttribute("time_sec") ?? 0)),
+        label: mEl.getAttribute("label") ?? "Marker",
+        color: mEl.getAttribute("color") ?? "#38bdf8",
+      });
+    });
+    markers.sort((a, b) => a.time_sec - b.time_sec);
+
     const tracks: TrackDef[] = [];
     el.querySelectorAll(":scope > Track").forEach((trkEl) => {
       const clips: ClipDef[] = [];
       trkEl.querySelectorAll(":scope > Clip").forEach((cEl) => {
         const srcDurAttr = cEl.getAttribute("source_duration_sec");
         const srcDurNum = srcDurAttr !== null ? Number(srcDurAttr) : NaN;
+        const automation_curves: AutomationCurveDef[] = [];
+        cEl.querySelectorAll(":scope > AutomationCurve").forEach((acEl) => {
+          const rawTarget = (acEl.getAttribute("target") ?? "speed")
+            .trim()
+            .toLowerCase();
+          const target: AutomationTarget =
+            rawTarget === "dimmer" || rawTarget === "opacity" ? "dimmer" : "speed";
+          const keyframes: AutomationKeyframeDef[] = [];
+          acEl.querySelectorAll(":scope > Keyframe").forEach((kfEl) => {
+            const rawInterp = (kfEl.getAttribute("interpolation") ?? "linear")
+              .trim()
+              .toLowerCase();
+            const interpolation: KeyframeInterpolation =
+              rawInterp === "ease_in" ||
+              rawInterp === "ease_out" ||
+              rawInterp === "ease_in_out" ||
+              rawInterp === "bezier"
+                ? rawInterp
+                : "linear";
+            const outX = kfEl.getAttribute("out_x");
+            const outY = kfEl.getAttribute("out_y");
+            const inX = kfEl.getAttribute("in_x");
+            const inY = kfEl.getAttribute("in_y");
+            keyframes.push({
+              time_sec: Math.max(0, Number(kfEl.getAttribute("time_sec") ?? 0)),
+              value: Number(kfEl.getAttribute("value") ?? 1),
+              interpolation,
+              ...(outX !== null && outY !== null
+                ? { out_handle: [Number(outX), Number(outY)] as [number, number] }
+                : {}),
+              ...(inX !== null && inY !== null
+                ? { in_handle: [Number(inX), Number(inY)] as [number, number] }
+                : {}),
+            });
+          });
+          keyframes.sort((a, b) => a.time_sec - b.time_sec);
+          if (keyframes.length > 0) {
+            automation_curves.push({ target, keyframes });
+          }
+        });
         clips.push({
           ref_block: cEl.getAttribute("ref_block"),
           start_sec: Number(cEl.getAttribute("start_sec") ?? 0),
@@ -1798,6 +1901,7 @@ function parseShowXmlLocally(
           audio_file: cEl.getAttribute("audio_file") || null,
           time_stretch: cEl.getAttribute("time_stretch") === "true" ? true : undefined,
           source_duration_sec: Number.isFinite(srcDurNum) ? srcDurNum : undefined,
+          ...(automation_curves.length > 0 ? { automation_curves } : {}),
         });
       });
       tracks.push({
@@ -1809,6 +1913,11 @@ function parseShowXmlLocally(
       });
     });
 
+    const loopInAttr = el.getAttribute("loop_in_sec");
+    const loopOutAttr = el.getAttribute("loop_out_sec");
+    const loopInNum = loopInAttr !== null ? Number(loopInAttr) : NaN;
+    const loopOutNum = loopOutAttr !== null ? Number(loopOutAttr) : NaN;
+
     timelines.push({
       id: el.getAttribute("id") ?? `tl_${timelines.length + 1}`,
       name: el.getAttribute("name") ?? "Timeline",
@@ -1817,6 +1926,10 @@ function parseShowXmlLocally(
       tempo_map,
       audio_track,
       loop_timeline: el.getAttribute("loop_timeline") === "true",
+      loop_region_enabled: el.getAttribute("loop_region_enabled") === "true",
+      loop_in_sec: Number.isFinite(loopInNum) ? loopInNum : null,
+      loop_out_sec: Number.isFinite(loopOutNum) ? loopOutNum : null,
+      markers,
       tracks,
     });
   });
@@ -1973,6 +2086,8 @@ export interface TaktStoreState {
   timelineTimeUnit: "beats" | "seconds";
   timelineSensitivity: number;
   timelineShowTransients: boolean;
+  timelineAutomationDrawerOpen: boolean;
+  timelineAutomationTarget: AutomationTarget;
   timelineProjectTransients: boolean;
   timelineShowBeats: boolean;
   timelineShowKicks: boolean;
@@ -2004,6 +2119,8 @@ export interface TaktStoreState {
   recentProjects: RecentProjectEntry[];
   studioLayout: StudioLayoutState;
   gizmoAutoFit: boolean;
+  shaderGizmoActive: boolean;
+  lastAutoGizmoBlockId: string | null;
   studioOutputMode: StudioOutputMode;
   studioSubMode: StudioSubMode;
   selectedSceneId: string | null;
@@ -2050,6 +2167,8 @@ export interface TaktStoreState {
   setStudioLayout: (patch: Partial<StudioLayoutState>) => void;
   resetStudioLayout: () => void;
   setGizmoAutoFit: (enabled: boolean) => void;
+  setShaderGizmoActive: (active: boolean) => void;
+  setLastAutoGizmoBlockId: (blockId: string | null) => void;
   setSelectedUniverse: (universeId: number) => void;
   setDisplayFormat: (format: DisplayFormat) => void;
   selectChannel: (channel: number | null) => void;
@@ -2200,6 +2319,8 @@ export interface TaktStoreState {
   setTimelineTimeUnit: (unit: "beats" | "seconds") => void;
   setTimelineSensitivity: (sens: number) => void;
   setTimelineShowTransients: (enabled: boolean) => void;
+  setTimelineAutomationDrawerOpen: (open: boolean) => void;
+  setTimelineAutomationTarget: (target: AutomationTarget) => void;
   setTimelineProjectTransients: (enabled: boolean) => void;
   setTimelineShowBeats: (enabled: boolean) => void;
   setTimelineShowKicks: (enabled: boolean) => void;
@@ -2843,6 +2964,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   },
 
   setGizmoAutoFit: (enabled) => set({ gizmoAutoFit: enabled }),
+  setShaderGizmoActive: (active) => set({ shaderGizmoActive: active }),
+  setLastAutoGizmoBlockId: (blockId) => set({ lastAutoGizmoBlockId: blockId }),
 
   openProjectFromFile: async () => {
     if (isTauriEnvironment()) {
@@ -3329,7 +3452,22 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         const contentDur = tl ? computeTimelineContentDurationSec(tl.tracks) : 0;
         const elapsed = Math.max(0, (nowMs - state.timelinePlayheadAnchorMs) / 1000);
         const rawHead = state.timelinePlayheadSec + elapsed;
-        if (contentDur > 0 && rawHead >= contentDur) {
+        const hasLoopRegion =
+          Boolean(tl?.loop_region_enabled) &&
+          tl?.loop_in_sec != null &&
+          tl?.loop_out_sec != null &&
+          tl.loop_out_sec > tl.loop_in_sec + 0.05;
+        if (hasLoopRegion && rawHead >= tl!.loop_out_sec!) {
+          const loopIn = tl!.loop_in_sec!;
+          const loopLen = tl!.loop_out_sec! - loopIn;
+          const wrapped = loopIn + ((rawHead - loopIn) % loopLen);
+          set({
+            jitterSamplesUs: nextSamples,
+            timelinePlayheadSec: wrapped,
+            timelinePlayheadAnchorMs: nowMs,
+            _simTimelineAnchorTSec: state.telemetry.tSec,
+          });
+        } else if (contentDur > 0 && rawHead >= contentDur) {
           if (tl?.loop_timeline) {
             const wrapped = rawHead % contentDur;
             set({
@@ -5488,6 +5626,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     set({ timelineSensitivity: Math.max(0, Math.min(1, sens)) }),
   setTimelineShowTransients: (enabled) =>
     set({ timelineShowTransients: enabled }),
+  setTimelineAutomationDrawerOpen: (open) =>
+    set({ timelineAutomationDrawerOpen: open }),
+  setTimelineAutomationTarget: (target) =>
+    set({ timelineAutomationTarget: target }),
   setTimelineProjectTransients: (enabled) =>
     set({ timelineProjectTransients: enabled }),
   setTimelineShowBeats: (enabled) => set({ timelineShowBeats: enabled }),

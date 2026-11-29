@@ -3056,6 +3056,7 @@ mod tests {
                         }],
                         ..Default::default()
                     }],
+                    ..Default::default()
                 },
                 None,
             )
@@ -3262,6 +3263,7 @@ mod tests {
                     audio_track: None,
                     loop_timeline: false,
                     tracks: vec![],
+                    ..Default::default()
                 },
                 None,
             )

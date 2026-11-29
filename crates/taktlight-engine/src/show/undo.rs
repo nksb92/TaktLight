@@ -1116,6 +1116,7 @@ mod tests {
             audio_track: None,
             loop_timeline: false,
             tracks: vec![],
+            ..Default::default()
         };
         let mut tl2 = tl1.clone();
         tl2.duration_sec = 24.0;
