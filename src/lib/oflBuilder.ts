@@ -131,6 +131,7 @@ export interface FixtureBuilderDraft {
   modeName: string;
   includeMasterDimmer: boolean;
   dimmer16Bit: boolean;
+  dimmerPosition?: "start" | "end";
   includeStrobe: boolean;
   strobeRandom: boolean;
   strobeMinHz: number;
@@ -186,6 +187,7 @@ export function createDefaultBuilderDraft(): FixtureBuilderDraft {
     modeName: "34ch Pixel Mode",
     includeMasterDimmer: true,
     dimmer16Bit: false,
+    dimmerPosition: "start",
     includeStrobe: true,
     strobeRandom: true,
     strobeMinHz: 1,
@@ -538,6 +540,7 @@ export function buildOflFixtureJson(
   const wheels: Record<string, unknown> = {};
   const modeChannels: unknown[] = [];
 
+  const dimmerAtEnd = draft.dimmerPosition === "end";
   if (draft.includeMasterDimmer) {
     const dimmerDef: Record<string, unknown> = {
       defaultValue: 0,
@@ -547,9 +550,11 @@ export function buildOflFixtureJson(
       dimmerDef.fineChannelAliases = ["Master Dimmer fine"];
     }
     availableChannels["Master Dimmer"] = dimmerDef;
-    modeChannels.push("Master Dimmer");
-    if (draft.dimmer16Bit) {
-      modeChannels.push("Master Dimmer fine");
+    if (!dimmerAtEnd) {
+      modeChannels.push("Master Dimmer");
+      if (draft.dimmer16Bit) {
+        modeChannels.push("Master Dimmer fine");
+      }
     }
   }
 
@@ -641,6 +646,13 @@ export function buildOflFixtureJson(
       capability: { type: "NoFunction" },
     };
     modeChannels.push(chName);
+  }
+
+  if (draft.includeMasterDimmer && dimmerAtEnd) {
+    modeChannels.push("Master Dimmer");
+    if (draft.dimmer16Bit) {
+      modeChannels.push("Master Dimmer fine");
+    }
   }
 
   const root: Record<string, unknown> = {
