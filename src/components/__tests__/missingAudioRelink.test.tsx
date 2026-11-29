@@ -287,12 +287,12 @@ describe("Missing Timeline Audio Relink Modal", () => {
     // 3. Simulate app restart (in-memory audio cleared) reopening a legacy bare-filename project:
     // remembered folders in localStorage must auto-resolve both clips without prompting!
     clearAudioAssetRegistry();
-    useTaktStore.setState({
-      showState: showWithBareName,
-      missingAudioFiles: [],
-      missingAudioModalOpen: false,
-    });
     await act(async () => {
+      useTaktStore.setState({
+        showState: showWithBareName,
+        missingAudioFiles: [],
+        missingAudioModalOpen: false,
+      });
       await useTaktStore.getState().checkShowAudioFiles();
     });
     expect(screen.queryByTestId("missing-audio-modal")).not.toBeInTheDocument();

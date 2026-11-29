@@ -178,7 +178,7 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     expect(screen.queryByText(/CROSS PROTOCOL SPLIT/i)).not.toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /^Undo$/i }));
+      fireEvent.click(screen.getAllByRole("button", { name: /^Undo$/i })[0]);
       await Promise.resolve();
     });
     expect(useTaktStore.getState().showState.patch[0].universe).toBe(1);
@@ -187,10 +187,10 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     fireEvent.keyDown(window, { key: "r" });
     expect(screen.queryByText(/CROSS PROTOCOL SPLIT/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Undo$/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^Undo$/i })[0]);
     expect(useTaktStore.getState().showState.patch).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: /^Redo$/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^Redo$/i })[0]);
     expect(useTaktStore.getState().showState.patch).toHaveLength(1);
 
     fireEvent.change(screen.getByLabelText("Gamma"), {
@@ -622,10 +622,12 @@ describe("TaktLight Slice 6 Multi-Track Timeline & Transient Snap UI", () => {
     expect(musicTrack!.clips[0].duration_sec).toBeCloseTo(22.0, 1);
     // Waveform canvas rendered directly inside the music clip
     expect(screen.getByTestId(`clip-waveform-${musicTrack!.id}-0`)).toBeInTheDocument();
-    // Snap grid selector defaults to whole beats ("beat") and marker legend is present in Settings
+    // Snap grid selector defaults to whole beats ("beat") inside Tools popover and marker legend is present in Settings
+    fireEvent.click(screen.getByTestId("timeline-tools-popover-btn"));
     expect(
       (screen.getByTestId("timeline-snap-grid-select") as HTMLSelectElement).value,
     ).toBe("beat");
+    fireEvent.click(screen.getByTestId("timeline-tools-popover-btn"));
     expect(screen.getByTestId("timeline-marker-legend")).toBeInTheDocument();
 
     // Analyze Audio in Settings tab analyzes the real music clip and syncs BPM/Grid
@@ -668,7 +670,7 @@ describe("TaktLight Slice 6 Multi-Track Timeline & Transient Snap UI", () => {
       fireEvent.change(screen.getByLabelText("Timeline Playhead Sec"), {
         target: { value: "2.0" },
       });
-      fireEvent.click(screen.getByRole("button", { name: /Play Timeline/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^Play$/i }));
       await Promise.resolve();
     });
 
@@ -740,9 +742,6 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("bank-column-Bank 1")).toBeInTheDocument();
     expect(screen.getByTestId("daslight-fx-picker-grid")).toBeInTheDocument();
-    expect(screen.getByTestId("submode-builder")).toHaveTextContent(
-      "EDIT: New Scene",
-    );
     expect(screen.getByTestId("selected-fixture-banner")).toHaveTextContent(
       "Tube Stage 2 (fx_002)",
     );
@@ -750,7 +749,6 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     // 1. Network Output starts OFF by default (Item 7); inline 2D transform + Scene-bound Dimmer/Color controls present
     expect(screen.queryByTestId("output-mode-edit_preview")).not.toBeInTheDocument();
     expect(screen.getByTestId("grid-inline-transform-controls")).toBeInTheDocument();
-    expect(screen.getByTestId("topbar-open-project-btn")).toBeInTheDocument();
     expect(screen.getByTestId("topbar-save-project-btn")).toBeInTheDocument();
 
     const txToggle = screen.getByTestId("toggle-network-output-btn");
@@ -882,6 +880,7 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     expect(useTaktStore.getState().dmxByUniverse[1][0]).toBe(0);
 
     // 3. 2D Canvas Multi-Fixture Selection & 1-Click Grouping + Zoom/Rotate/Patterns
+    fireEvent.click(screen.getByTestId("grid-toggle-selection-panels"));
     expect(screen.getByTestId("selections-grouping-sidebar")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("toggle-select-fixture-fx_001"));
     fireEvent.click(screen.getByTestId("toggle-select-fixture-fx_002"));
@@ -934,7 +933,6 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
 
     // 5. Timeline Super-Scene Dock & Layering Color Scene + Effect Scene onto Tracks
-    fireEvent.click(screen.getByTestId("submode-builder"));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));
     expect(screen.queryByTestId("timeline-scene-palette")).toBeNull();
 
@@ -1071,7 +1069,8 @@ describe("TaktLight NLE Video-Editor Timeline", () => {
     expect(trkClips[1].start_sec).toBeCloseTo(4, 2);
     expect(trkClips[1].duration_sec).toBeCloseTo(4, 2);
 
-    // Duplicate selected clip
+    // Duplicate selected clip (inside Tools popover)
+    fireEvent.click(screen.getByTestId("timeline-tools-popover-btn"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("timeline-duplicate-clip-btn"));
       await Promise.resolve();
@@ -1240,7 +1239,8 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Patch Fixtures/i }));
     fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
 
-    // 2D Grid Clr leaves zero fixtures selected
+    // 2D Grid Clr leaves zero fixtures selected (reveal selection panel via Select toggle)
+    fireEvent.click(screen.getByTestId("grid-toggle-selection-panels"));
     fireEvent.click(screen.getByTestId("clear-fixture-selection-btn"));
     expect(useTaktStore.getState().selectedFixtureIds).toEqual([]);
     expect(useTaktStore.getState().selectedFixtureInstanceId).toBeNull();

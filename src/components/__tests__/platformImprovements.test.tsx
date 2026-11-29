@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../App";
 import { ErrorBoundary } from "../ErrorBoundary";
@@ -94,7 +94,9 @@ describe("Platform & Studio Improvements", () => {
     expect(useTaktStore.getState().identifiedFixtureId).toBeNull();
 
     // Switch to Monitor and select U1.001 -> shows fixture ownership
-    useTaktStore.getState().setActiveTab("monitor");
+    act(() => {
+      useTaktStore.getState().setActiveTab("monitor");
+    });
     const ch1 = await screen.findByTestId("dmx-cell-1");
     fireEvent.click(ch1);
     const ownerBadge = await screen.findByTestId("dmx-channel-owner-badge");
@@ -153,13 +155,16 @@ describe("Platform & Studio Improvements", () => {
     expect(fittedZoomPct).toBeLessThan(100);
   });
 
-  it("shows an empty-fixtures onboarding banner on PatchView with a direct Fixtures tab shortcut", () => {
+  it("shows an empty-fixtures onboarding banner on PatchView with a direct Fixtures tab shortcut", async () => {
     useTaktStore.getState().resetForTest();
     useTaktStore.setState({ fixtureSummaries: [], fixtureDetailsCache: {}, selectedFixtureId: null });
     render(<App />);
 
     expect(screen.getByTestId("empty-fixtures-onboarding-banner")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("go-to-fixtures-btn"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("go-to-fixtures-btn"));
+      await Promise.resolve();
+    });
     expect(useTaktStore.getState().activeTab).toBe("fixtures");
   });
 
