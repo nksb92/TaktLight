@@ -882,6 +882,7 @@ mod tests {
                     ..Default::default()
                 },
             ],
+            ..Default::default()
         });
 
         let plan = compile_render_plan(2, &show, &lib).unwrap();
@@ -2267,5 +2268,217 @@ mod tests {
             &mut q,
         );
         assert_eq!(f_closed.cell_preview_rgbd[3], 0);
+    }
+
+    #[test]
+    fn timeline_clip_speed_and_dimmer_automation_modulates_dmx_and_color_mappings() {
+        use crate::ofl::library::FixtureLibrary;
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::patch::{FixtureCalibration, FixtureInstance};
+        use crate::show::spatial::GridPos;
+        use crate::show::xml::{
+            AutomationCurveDef, AutomationKeyframeDef, AutomationTarget, ClipDef, FxBlockDef,
+            FxElementDef, KeyframeInterpolation, ShowState, TempoPointDef, TimelineDef, TrackDef,
+        };
+
+        let lib = FixtureLibrary::load_with_test_fixtures();
+        let make_show = |speed_val: Option<f32>, dimmer_val: Option<f32>| {
+            let mut show = ShowState::default();
+            show.bpm = 120.0;
+            show.patch.push(FixtureInstance {
+                id: "fx_1".into(),
+                profile: "user/test_tube_8seg.json".into(),
+                mode: "34ch Pixel Mode".into(),
+                name: "Tube 1".into(),
+                universe: 1,
+                address: 1,
+                channel_count: 34,
+                grid_pos: GridPos {
+                    x: 0.5,
+                    y: 0.5,
+                    rotation: 0.0,
+                    scale_x: 0.4,
+                    scale_y: 0.04,
+                },
+                calibration: FixtureCalibration::default(),
+            });
+            show.fx_library.push(FxBlockDef {
+                id: "blk_color_map".into(),
+                name: "Color Mapping Sweep".into(),
+                target_group: Some("all".into()),
+                duration_beats: 8.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![
+                    FxElementDef::StaticTrait {
+                        trait_name: "dimmer".into(),
+                        op: "htp".into(),
+                        palette_ref: None,
+                        value_start: Some(1.0),
+                        value_end: Some(1.0),
+                        hex_start: None,
+                        hex_end: None,
+                        order: None,
+                    },
+                    FxElementDef::SpatialShader2D {
+                        trait_name: "color".into(),
+                        op: "ltp".into(),
+                        shader: "linear_sweep".into(),
+                        palette_ref: None,
+                        rate_beats: Some(4.0),
+                        speed_hz: None,
+                        rate_cycles: None,
+                        phase_offset: None,
+                        spatial_freq: 1.0,
+                        color_width: 1.0,
+                        gradient: 1.0,
+                        grayscale: false,
+                        transform: None,
+                        inline_colors: vec!["#FF0000".into(), "#0000FF".into()],
+                        value_stops: Vec::new(),
+                        direction_deg: 0.0,
+                        center_x: 0.5,
+                        center_y: 0.5,
+                        box_half_x: None,
+                        box_half_y: None,
+                    },
+                ],
+            });
+
+            let mut curves = Vec::new();
+            if let Some(sv) = speed_val {
+                curves.push(AutomationCurveDef {
+                    target: AutomationTarget::Speed,
+                    keyframes: vec![
+                        AutomationKeyframeDef {
+                            time_sec: 0.0,
+                            value: sv,
+                            interpolation: KeyframeInterpolation::Linear,
+                            out_handle: None,
+                            in_handle: None,
+                        },
+                        AutomationKeyframeDef {
+                            time_sec: 4.0,
+                            value: sv,
+                            interpolation: KeyframeInterpolation::Linear,
+                            out_handle: None,
+                            in_handle: None,
+                        },
+                    ],
+                });
+            }
+            if let Some(dv) = dimmer_val {
+                curves.push(AutomationCurveDef {
+                    target: AutomationTarget::Dimmer,
+                    keyframes: vec![
+                        AutomationKeyframeDef {
+                            time_sec: 0.0,
+                            value: dv,
+                            interpolation: KeyframeInterpolation::Linear,
+                            out_handle: None,
+                            in_handle: None,
+                        },
+                        AutomationKeyframeDef {
+                            time_sec: 4.0,
+                            value: dv,
+                            interpolation: KeyframeInterpolation::Linear,
+                            out_handle: None,
+                            in_handle: None,
+                        },
+                    ],
+                });
+            }
+
+            show.timelines.push(TimelineDef {
+                id: "tl_auto".into(),
+                name: "Auto TL".into(),
+                duration_sec: 8.0,
+                grid_offset_sec: 0.0,
+                tempo_map: vec![TempoPointDef {
+                    at_sec: 0.0,
+                    bpm: 120.0,
+                }],
+                tracks: vec![TrackDef {
+                    id: "trk_1".into(),
+                    name: "Color Track".into(),
+                    target_group: Some("all".into()),
+                    clips: vec![ClipDef {
+                        ref_block: Some("blk_color_map".into()),
+                        start_sec: 0.0,
+                        duration_sec: 4.0,
+                        automation_curves: curves,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+            compile_render_plan(1, &show, &lib).expect("compile plan")
+        };
+
+        let plan_1x = make_show(None, None);
+        let plan_2x = make_show(Some(2.0), None);
+        let plan_dim_half = make_show(None, Some(0.5));
+        let plan_dim_zero = make_show(None, Some(0.0));
+
+        // Verify phase LUT was precompiled for 2x speed clip
+        assert!(plan_2x.clip_phase_luts[0][0][0].is_some());
+        assert!(plan_1x.clip_phase_luts[0][0][0].is_none());
+
+        let mut rt = RuntimeControl::new();
+        let mut q = QuantizerState::default();
+
+        // 2x speed at t=0.5s must match 1x speed at t=1.0s for SpatialShader2D Color Mapping!
+        rt.set_timeline_transport(Some("tl_auto".into()), false, Some(1.0), 0.0);
+        let f_1x_at_1s = Engine::evaluate_frame(
+            &plan_1x,
+            &ClockInput { t_sec: 0.0, frame_index: 1 },
+            &rt,
+            &mut q,
+        );
+
+        rt.set_timeline_transport(Some("tl_auto".into()), false, Some(0.5), 0.0);
+        let f_2x_at_half_s = Engine::evaluate_frame(
+            &plan_2x,
+            &ClockInput { t_sec: 0.0, frame_index: 2 },
+            &rt,
+            &mut q,
+        );
+        // Compare cell 0 RGB channels (indices 2, 3, 4 in 34ch mode after master+strobe)
+        for ch in 2..6 {
+            let diff = (f_1x_at_1s.universes[0].dmx[ch] as i16
+                - f_2x_at_half_s.universes[0].dmx[ch] as i16)
+                .abs();
+            assert!(
+                diff <= 2,
+                "Color Mapping SpatialShader2D channel {ch} mismatch: 1x@1s={} vs 2x@0.5s={}",
+                f_1x_at_1s.universes[0].dmx[ch],
+                f_2x_at_half_s.universes[0].dmx[ch]
+            );
+        }
+
+        // Dimmer automation curve attenuates output cleanly
+        let f_half = Engine::evaluate_frame(
+            &plan_dim_half,
+            &ClockInput { t_sec: 0.0, frame_index: 3 },
+            &rt,
+            &mut q,
+        );
+        let f_zero = Engine::evaluate_frame(
+            &plan_dim_zero,
+            &ClockInput { t_sec: 0.0, frame_index: 4 },
+            &rt,
+            &mut q,
+        );
+        // Master dimmer + RGBW pixel channels are lower at 0.5 and 0 at 0.0 (excluding shutter default on ch1)
+        let sum_rgbw = |frame: &EvaluatedFrame| -> u32 {
+            frame.universes[0].dmx[2..34].iter().map(|&v| v as u32).sum()
+        };
+        let sum_full = sum_rgbw(&f_1x_at_1s);
+        let sum_half = sum_rgbw(&f_half);
+        let sum_zero = sum_rgbw(&f_zero);
+        assert!(sum_half > 0 && sum_half < sum_full, "half={sum_half}, full={sum_full}");
+        assert_eq!(f_zero.universes[0].dmx[0], 0);
+        assert_eq!(sum_zero, 0);
     }
 }

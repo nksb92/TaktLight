@@ -16,7 +16,7 @@ use super::patch::{validate_patch_no_collisions, FixtureCalibration, FixtureInst
 use super::spatial::{GridPos, OrderRule};
 use super::ShowError;
 
-pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.0";
+pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.1";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColorPaletteDef {
@@ -308,6 +308,57 @@ pub enum TrackType {
     Music,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutomationTarget {
+    #[default]
+    Speed,
+    Dimmer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyframeInterpolation {
+    #[default]
+    Linear,
+    EaseIn,
+    EaseOut,
+    EaseInOut,
+    Bezier,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutomationKeyframeDef {
+    pub time_sec: f64,
+    pub value: f32,
+    #[serde(default)]
+    pub interpolation: KeyframeInterpolation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_handle: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_handle: Option<[f32; 2]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutomationCurveDef {
+    pub target: AutomationTarget,
+    #[serde(default)]
+    pub keyframes: Vec<AutomationKeyframeDef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TimelineMarkerDef {
+    pub id: String,
+    pub time_sec: f64,
+    pub label: String,
+    #[serde(default = "default_marker_color")]
+    pub color: String,
+}
+
+fn default_marker_color() -> String {
+    "#38bdf8".to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ClipDef {
     #[serde(default)]
@@ -326,6 +377,8 @@ pub struct ClipDef {
     pub time_stretch: bool,
     #[serde(default)]
     pub source_duration_sec: Option<f64>,
+    #[serde(default)]
+    pub automation_curves: Vec<AutomationCurveDef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -340,7 +393,7 @@ pub struct TrackDef {
     pub clips: Vec<ClipDef>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TimelineDef {
     pub id: String,
     pub name: String,
@@ -353,6 +406,14 @@ pub struct TimelineDef {
     pub audio_track: Option<AudioTrackDef>,
     #[serde(default)]
     pub loop_timeline: bool,
+    #[serde(default)]
+    pub loop_region_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_in_sec: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_out_sec: Option<f64>,
+    #[serde(default)]
+    pub markers: Vec<TimelineMarkerDef>,
     #[serde(default)]
     pub tracks: Vec<TrackDef>,
 }
@@ -1096,6 +1157,50 @@ enum FxElementXml {
         #[serde(rename = "Step", default)]
         steps: Vec<SceneSequenceStepXml>,
     },
+    AutomationCurve {
+        #[serde(rename = "@target")]
+        target: String,
+        #[serde(rename = "Keyframe", default)]
+        keyframes: Vec<AutomationKeyframeXml>,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct AutomationKeyframeXml {
+    #[serde(rename = "@time_sec")]
+    time_sec: f64,
+    #[serde(rename = "@value")]
+    value: f32,
+    #[serde(
+        rename = "@interpolation",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    interpolation: Option<String>,
+    #[serde(
+        rename = "@out_x",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    out_x: Option<f32>,
+    #[serde(
+        rename = "@out_y",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    out_y: Option<f32>,
+    #[serde(
+        rename = "@in_x",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    in_x: Option<f32>,
+    #[serde(
+        rename = "@in_y",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    in_y: Option<f32>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1182,6 +1287,12 @@ struct TimelineXml {
     grid_offset_sec: f64,
     #[serde(rename = "@loop_timeline", default, skip_serializing_if = "is_false")]
     loop_timeline: bool,
+    #[serde(rename = "@loop_region_enabled", default, skip_serializing_if = "is_false")]
+    loop_region_enabled: bool,
+    #[serde(rename = "@loop_in_sec", default, skip_serializing_if = "Option::is_none")]
+    loop_in_sec: Option<f64>,
+    #[serde(rename = "@loop_out_sec", default, skip_serializing_if = "Option::is_none")]
+    loop_out_sec: Option<f64>,
     #[serde(rename = "TempoMap", default)]
     tempo_map: TempoMapXml,
     #[serde(
@@ -1190,8 +1301,34 @@ struct TimelineXml {
         skip_serializing_if = "Option::is_none"
     )]
     audio_track: Option<AudioTrackXml>,
+    #[serde(rename = "Markers", default, skip_serializing_if = "MarkersXml::is_empty")]
+    markers: MarkersXml,
     #[serde(rename = "Track", default)]
     tracks: Vec<TrackXml>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct MarkersXml {
+    #[serde(rename = "Marker", default)]
+    markers: Vec<MarkerXml>,
+}
+
+impl MarkersXml {
+    fn is_empty(&self) -> bool {
+        self.markers.is_empty()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct MarkerXml {
+    #[serde(rename = "@id")]
+    id: String,
+    #[serde(rename = "@time_sec")]
+    time_sec: f64,
+    #[serde(rename = "@label")]
+    label: String,
+    #[serde(rename = "@color", default = "default_marker_color")]
+    color: String,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -1542,6 +1679,9 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
                 steps: converted_steps,
             })
         }
+        FxElementXml::AutomationCurve { .. } => Err(ShowError::Xml(
+            "AutomationCurve is only valid inside a Timeline Clip".to_string(),
+        )),
     }
 }
 
@@ -1884,6 +2024,9 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
             duration_sec: tl.duration_sec,
             grid_offset_sec: tl.grid_offset_sec,
             loop_timeline: tl.loop_timeline,
+            loop_region_enabled: tl.loop_region_enabled,
+            loop_in_sec: tl.loop_in_sec,
+            loop_out_sec: tl.loop_out_sec,
             tempo_map: TempoMapXml {
                 tempos: tl
                     .tempo_map
@@ -1901,6 +2044,18 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                 offset_sec: a.offset_sec,
                 transient_sensitivity: a.transient_sensitivity,
             }),
+            markers: MarkersXml {
+                markers: tl
+                    .markers
+                    .iter()
+                    .map(|m| MarkerXml {
+                        id: m.id.clone(),
+                        time_sec: m.time_sec.max(0.0),
+                        label: m.label.clone(),
+                        color: m.color.clone(),
+                    })
+                    .collect(),
+            },
             tracks: tl
                 .tracks
                 .iter()
@@ -1916,16 +2071,55 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                     clips: tr
                         .clips
                         .iter()
-                        .map(|c| ClipXml {
-                            ref_block: c.ref_block.clone(),
-                            start_sec: c.start_sec,
-                            duration_sec: c.duration_sec,
-                            fade_in_sec: c.fade_in_sec,
-                            fade_out_sec: c.fade_out_sec,
-                            audio_file: c.audio_file.clone(),
-                            time_stretch: c.time_stretch,
-                            source_duration_sec: c.source_duration_sec,
-                            elements: c.inline_fx.iter().map(fx_to_xml).collect(),
+                        .map(|c| {
+                            let mut elements: Vec<FxElementXml> =
+                                c.inline_fx.iter().map(fx_to_xml).collect();
+                            for curve in &c.automation_curves {
+                                if curve.keyframes.is_empty() {
+                                    continue;
+                                }
+                                let target_str = match curve.target {
+                                    AutomationTarget::Speed => "speed",
+                                    AutomationTarget::Dimmer => "dimmer",
+                                };
+                                let keyframes = curve
+                                    .keyframes
+                                    .iter()
+                                    .map(|kf| {
+                                        let interp_str = match kf.interpolation {
+                                            KeyframeInterpolation::Linear => "linear",
+                                            KeyframeInterpolation::EaseIn => "ease_in",
+                                            KeyframeInterpolation::EaseOut => "ease_out",
+                                            KeyframeInterpolation::EaseInOut => "ease_in_out",
+                                            KeyframeInterpolation::Bezier => "bezier",
+                                        };
+                                        AutomationKeyframeXml {
+                                            time_sec: kf.time_sec.max(0.0),
+                                            value: kf.value,
+                                            interpolation: Some(interp_str.to_string()),
+                                            out_x: kf.out_handle.map(|h| h[0]),
+                                            out_y: kf.out_handle.map(|h| h[1]),
+                                            in_x: kf.in_handle.map(|h| h[0]),
+                                            in_y: kf.in_handle.map(|h| h[1]),
+                                        }
+                                    })
+                                    .collect();
+                                elements.push(FxElementXml::AutomationCurve {
+                                    target: target_str.to_string(),
+                                    keyframes,
+                                });
+                            }
+                            ClipXml {
+                                ref_block: c.ref_block.clone(),
+                                start_sec: c.start_sec,
+                                duration_sec: c.duration_sec,
+                                fade_in_sec: c.fade_in_sec,
+                                fade_out_sec: c.fade_out_sec,
+                                audio_file: c.audio_file.clone(),
+                                time_stretch: c.time_stretch,
+                                source_duration_sec: c.source_duration_sec,
+                                elements,
+                            }
                         })
                         .collect(),
                 })
@@ -2028,7 +2222,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
     let current_tuple = parse_version_tuple(CURRENT_SHOW_SCHEMA_VERSION);
 
     let read_only_newer = ver_tuple > current_tuple;
-    let migrated_xml = if ver_tuple < current_tuple {
+    let migrated_xml = if ver_tuple < (1, 0) {
         migrate_v0_9_to_v1_0(raw_xml)
     } else {
         raw_xml.to_string()
@@ -2244,15 +2438,66 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                     if tr.target_group.is_none() && block_target.is_none() {
                         return Err(ShowError::MissingTargetGroup(ref_id.clone()));
                     }
-                } else if tr.target_group.is_none() && !c.elements.is_empty() {
-                    return Err(ShowError::MissingTargetGroup(tr.id.clone()));
                 }
-
-                let mut inline_fx = Vec::with_capacity(c.elements.len());
+                let mut inline_fx = Vec::new();
+                let mut automation_curves = Vec::new();
                 for el in c.elements {
-                    let conv = fx_from_xml(el)?;
-                    validate_fx_palette_ref(&conv, &palette_ids)?;
-                    inline_fx.push(conv);
+                    match el {
+                        FxElementXml::AutomationCurve { target, keyframes } => {
+                            let parsed_target = match target.trim().to_ascii_lowercase().as_str() {
+                                "dimmer" | "opacity" => AutomationTarget::Dimmer,
+                                _ => AutomationTarget::Speed,
+                            };
+                            let mut parsed_kfs: Vec<AutomationKeyframeDef> = keyframes
+                                .into_iter()
+                                .map(|kf| {
+                                    let interp = match kf
+                                        .interpolation
+                                        .as_deref()
+                                        .map(str::trim)
+                                        .map(|s| s.to_ascii_lowercase())
+                                        .as_deref()
+                                    {
+                                        Some("ease_in") => KeyframeInterpolation::EaseIn,
+                                        Some("ease_out") => KeyframeInterpolation::EaseOut,
+                                        Some("ease_in_out") => KeyframeInterpolation::EaseInOut,
+                                        Some("bezier") => KeyframeInterpolation::Bezier,
+                                        _ => KeyframeInterpolation::Linear,
+                                    };
+                                    let out_handle = match (kf.out_x, kf.out_y) {
+                                        (Some(x), Some(y)) => Some([x, y]),
+                                        _ => None,
+                                    };
+                                    let in_handle = match (kf.in_x, kf.in_y) {
+                                        (Some(x), Some(y)) => Some([x, y]),
+                                        _ => None,
+                                    };
+                                    AutomationKeyframeDef {
+                                        time_sec: kf.time_sec.max(0.0),
+                                        value: kf.value,
+                                        interpolation: interp,
+                                        out_handle,
+                                        in_handle,
+                                    }
+                                })
+                                .collect();
+                            parsed_kfs.sort_by(|a, b| a.time_sec.total_cmp(&b.time_sec));
+                            if !parsed_kfs.is_empty() {
+                                automation_curves.push(AutomationCurveDef {
+                                    target: parsed_target,
+                                    keyframes: parsed_kfs,
+                                });
+                            }
+                        }
+                        other => {
+                            let conv = fx_from_xml(other)?;
+                            validate_fx_palette_ref(&conv, &palette_ids)?;
+                            inline_fx.push(conv);
+                        }
+                    }
+                }
+                if c.ref_block.is_none() && tr.target_group.is_none() && !inline_fx.is_empty() {
+                    return Err(ShowError::MissingTargetGroup(tr.id.clone()));
                 }
                 clips.push(ClipDef {
                     ref_block: c.ref_block,
@@ -2264,6 +2509,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                     audio_file: c.audio_file,
                     time_stretch: c.time_stretch,
                     source_duration_sec: c.source_duration_sec,
+                    automation_curves,
                 });
             }
             let inferred_type = match tr.track_type.as_deref() {
@@ -2311,6 +2557,24 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 transient_sensitivity: a.transient_sensitivity,
             }),
             loop_timeline: tl.loop_timeline,
+            loop_region_enabled: tl.loop_region_enabled,
+            loop_in_sec: tl.loop_in_sec,
+            loop_out_sec: tl.loop_out_sec,
+            markers: {
+                let mut ms: Vec<TimelineMarkerDef> = tl
+                    .markers
+                    .markers
+                    .into_iter()
+                    .map(|m| TimelineMarkerDef {
+                        id: m.id,
+                        time_sec: m.time_sec.max(0.0),
+                        label: m.label,
+                        color: m.color,
+                    })
+                    .collect();
+                ms.sort_by(|a, b| a.time_sec.total_cmp(&b.time_sec));
+                ms
+            },
             tracks,
         });
     }
@@ -2566,7 +2830,7 @@ mod tests {
             .replace("version=\"1.0\"", "version=\"0.9\"")
             .replace("offline_fallback=\"true\" ", "");
         let migrated = deserialize_show_xml(&legacy).unwrap();
-        assert_eq!(migrated.version, "1.0");
+        assert_eq!(migrated.version, CURRENT_SHOW_SCHEMA_VERSION);
         assert!(!migrated.read_only_newer_version);
         assert!(migrated.network_outputs.offline_fallback);
 
@@ -2822,5 +3086,88 @@ mod tests {
             .find(|b| b.id == "blk_seq")
             .expect("blk_seq present");
         assert_eq!(seq_blk.elements, show.fx_library[1].elements);
+    }
+
+    #[test]
+    fn round_trips_v1_1_clip_automation_loop_regions_and_markers() {
+        let mut show = deserialize_show_xml(ARCHITECTURE_REFERENCE_XML).expect("parse v1.0");
+        assert_eq!(show.version, "1.1");
+        assert!(!show.read_only_newer_version);
+
+        let tl = &mut show.timelines[0];
+        tl.loop_region_enabled = true;
+        tl.loop_in_sec = Some(8.0);
+        tl.loop_out_sec = Some(16.0);
+        tl.markers = vec![
+            TimelineMarkerDef {
+                id: "m_1".into(),
+                time_sec: 0.0,
+                label: "Intro".into(),
+                color: "#38bdf8".into(),
+            },
+            TimelineMarkerDef {
+                id: "m_2".into(),
+                time_sec: 8.0,
+                label: "Drop".into(),
+                color: "#ef4444".into(),
+            },
+        ];
+        tl.tracks[0].clips[0].automation_curves = vec![
+            AutomationCurveDef {
+                target: AutomationTarget::Speed,
+                keyframes: vec![
+                    AutomationKeyframeDef {
+                        time_sec: 0.0,
+                        value: 1.0,
+                        interpolation: KeyframeInterpolation::Bezier,
+                        out_handle: Some([0.4, 0.0]),
+                        in_handle: None,
+                    },
+                    AutomationKeyframeDef {
+                        time_sec: 4.0,
+                        value: 3.5,
+                        interpolation: KeyframeInterpolation::Linear,
+                        out_handle: None,
+                        in_handle: Some([0.6, 1.0]),
+                    },
+                ],
+            },
+            AutomationCurveDef {
+                target: AutomationTarget::Dimmer,
+                keyframes: vec![
+                    AutomationKeyframeDef {
+                        time_sec: 0.0,
+                        value: 0.25,
+                        interpolation: KeyframeInterpolation::EaseInOut,
+                        out_handle: None,
+                        in_handle: None,
+                    },
+                    AutomationKeyframeDef {
+                        time_sec: 4.0,
+                        value: 1.0,
+                        interpolation: KeyframeInterpolation::Linear,
+                        out_handle: None,
+                        in_handle: None,
+                    },
+                ],
+            },
+        ];
+
+        let xml_out = serialize_show_xml(&show).expect("serialize v1.1");
+        assert!(xml_out.contains("version=\"1.1\""));
+        assert!(xml_out.contains("loop_region_enabled=\"true\""));
+        assert!(xml_out.contains("<Markers>"));
+        assert!(xml_out.contains("<AutomationCurve"));
+        assert!(xml_out.contains("<Keyframe"));
+
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize v1.1");
+        assert_eq!(parsed.timelines[0].loop_region_enabled, true);
+        assert_eq!(parsed.timelines[0].loop_in_sec, Some(8.0));
+        assert_eq!(parsed.timelines[0].loop_out_sec, Some(16.0));
+        assert_eq!(parsed.timelines[0].markers, show.timelines[0].markers);
+        assert_eq!(
+            parsed.timelines[0].tracks[0].clips[0].automation_curves,
+            show.timelines[0].tracks[0].clips[0].automation_curves
+        );
     }
 }

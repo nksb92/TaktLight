@@ -1,0 +1,122 @@
+# TaktLight Feature Overview
+
+TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and show designer built with Rust (Tauri v2) and React/TypeScript. This document lists the implemented capabilities of the software across its real-time engine, fixture system, spatial mixer, live busking workspace, and music-synced timeline.
+
+---
+
+## 1. Real-Time DMX Engine & Network Output
+
+* **Deterministic 44 Hz Rust Engine:** Runs the entire frame evaluation, mixing, quantization, and packet transmission loop in Rust, decoupled from the UI thread so visual stalls never interrupt DMX output.
+* **Offline-First Operation:** Works with zero cloud or internet dependencies. Automatically falls back to an internal offline sink when a network interface is unavailable, and periodically retries NIC reconnection.
+* **Art-Net v4 (`UDP 6454`):**
+  * Supports both Unicast and Broadcast `ArtDmx` output per universe.
+  * Supports unicast-aware multi-universe synchronization via `ArtSync`.
+  * Performs continuous multi-port node discovery via `ArtPoll` and `ArtPollReply`, tracking nodes by IP address and `BindIndex`.
+* **sACN / ANSI E1.31 (`UDP 5568`):**
+  * Supports Multicast (`239.255.x.x`) and Unicast streaming.
+  * Supports configurable universe priority and non-blocking 3-packet `Stream_Terminated` pacing when stopping output.
+* **Multi-Universe Architecture:** Supports multiple independently configured universes (Art-Net or sACN per universe) with automatic universe creation and cross-universe fixture rollover.
+* **Output Safety Modes:** Supports `Live`, `Edit Preview`, and `Blind` studio output modes, plus global `Grand Master` and instant `Blackout` controls.
+
+---
+
+## 2. Fixture Library, OFL Profiles & Patching
+
+* **Native Open Fixture Library (OFL) `.json` Support:** Loads, validates, and expands standard OFL fixture definitions offline using JSON Schema validation.
+* **Built-In Standard Profile & User Library:** Ships with the `RLCV3` 24-segment RGB LED tube profile (supporting 1 to 24 segment modes up to 73 channels) and persists user-authored or imported profiles locally.
+* **In-App Fixture Builder:**
+  * Visual editor and raw JSON editor for creating, modifying, validating, importing, and exporting custom OFL profiles.
+  * Supports 8-bit and 16-bit (`fine`) `Intensity`, `ColorIntensity` (`Red`, `Green`, `Blue`, `White`, `Warm White`, `Cold White`, `Amber`, `Cyan`, `Magenta`, `Yellow`), `ShutterStrobe` (open, closed, variable Hz strobe, random strobe), `WheelSlot` (color wheels with Oklab color matching), and custom control channels.
+  * Supports multi-cell pixel bars and LED matrices via `matrix.pixelCount`, `pixelGroups`, and `templateChannels`.
+* **Dual-Universe Patch View:**
+  * Visual 512-channel address grid with drag-and-drop placement, click-to-move, ghost footprint previews, batch auto-patching, and collision detection.
+  * Configurable cross-universe rollover (split a fixture across universe boundaries or move it whole to the next fitting block, with cross-protocol warnings).
+  * One-click fixture `Locate / Identify` override (forces a target fixture to open white for benchtop verification).
+* **Per-Fixture Calibration:**
+  * Configurable perceptual gamma curve (default `2.2`).
+  * Dimmer deadzone clamping (`min_dimmer_dmx`, `max_dimmer_dmx`) with exact zero preservation.
+  * Configurable RGBW white-channel extraction (`Off`, `Replace`, `Add`) with luminance compensation and `white_gain`.
+* **Missing-Fixture Recovery & Embedded Profiles:** Embeds used custom fixture profiles inside `.takt.xml` show files and surfaces a recovery dialog if a show references a missing profile.
+
+---
+
+## 3. 2D Spatial Stage Grid & Grouping
+
+* **Interactive 2D Stage Canvas:**
+  * Pan and zoom from `15%` to `1200%` with dynamically scaled cell squares and cell index labels so individual pixel numbers remain legible up close.
+  * Supports negative coordinates, optional grid snapping, auto-fit framing, fixture rotation handles, and marquee multi-selection.
+  * Displays live per-cell RGB and dimmer preview directly from the evaluated DMX frame (reflecting Color Wheels, hardware/software strobe gating, and parked channels).
+* **Fixture & Partial-Cell Grouping:**
+  * Supports selecting full fixtures or individual pixel cells (`Fixtures` and `Cells` modes) plus pattern selection (`1/2`, `1/3`, `1/4`, `Invert`, `Clear`).
+  * Supports 1D spatial ordering rules (`Linear`, `Reverse`, `Center Out`, `Mirror`, `Odd/Even`, `Blocks`).
+  * Supports interactive 2D spatial shader gizmos (`Fit`, `Auto-Fit`, drag, scale, and rotate directly on the canvas) with persisted visibility across workspace layout switches.
+
+---
+
+## 4. Trait-Space Mixer & Procedural FX Engine
+
+* **Normalized Float Trait-Space Mixer (`f32`):**
+  * Blends active timelines, scenes, sequences, and live overrides in normalized `0.0..1.0` linear space before hardware quantization.
+  * Supports `HTP` (Highest Takes Precedence) for dimmers, `LTP` (Latest Takes Precedence) crossfades for colors and base traits, and `Relative` (`Add`) bipolar modulation for layered FX.
+  * Uses Oklab perceptual color space for smooth multi-stop gradients and nearest-slot color wheel matching with hysteresis.
+  * Automatically applies a software strobe fallback (capped safely at `11 Hz` for 44 Hz DMX) on fixtures lacking a hardware shutter channel.
+* **Referenceable Palettes:**
+  * Named multi-stop `<ColorPalette>` and `<DimmerPalette>` presets with a dedicated visual palette builder.
+  * Editing a palette propagates automatically across all referencing scenes, FX blocks, and timeline clips.
+* **Procedural 1D & 2D Effect Generators:**
+  * **Static & Fanning:** Solid colors, dimmer levels, and spatial gradients across fixture groups.
+  * **1D Curve Oscillators:** `Sine`, `Triangle`, `Saw`, `Square`, and `Pulse` (configurable duty cycle) with phase offset and `0° to 360°` phase spread across cells.
+  * **Step Chases:** One-way or bounce pixel chases with configurable active pixel count/ratio and soft fade tails.
+  * **2D Spatial Matrix Shaders (Color Mappings & Value Mappings):** `Linear Sweep`, `Radial Pulse`, `Angular Pinwheel`, and `Plasma Noise` evaluated at each cell's 2D `(X, Y)` canvas coordinate.
+  * **Dual Timing Modes:** Driven by absolute time (`Hz` / `Seconds`) or musical tempo (`BPM` / `Beats`).
+
+---
+
+## 5. Scenes, Scene Sequences & Live Busking
+
+* **Bank-Organized Scenes:**
+  * Organizes scenes into color-coded banks with mutually exclusive bank playback or overlay stacking by priority and trigger order.
+  * Per-scene fade-in and fade-out envelopes with continuous mid-fade release transitions.
+* **Scene Sequences:** Multi-step scene playlists supporting `Loop`, `One-Shot`, and `Bounce` playback modes, per-step duration in beats or seconds, and crossfade transitions.
+* **Live Busking Controls:**
+  * Per-group live mixer strips with Dimmer, Hue Shift, Saturation, Strobe toggle/rate, `Full`, `Exclusive Full`, `Flash`, `Exclusive Flash`, and `Blackout` overrides.
+  * Phase-continuous `Tap Tempo` and live BPM adjustment without jumping active oscillators.
+  * Customizable keyboard bindings (`KeyBindings`) for triggering scenes and busking actions.
+
+---
+
+## 6. Multi-Track Audio Timeline & Keyframe Automation
+
+* **DAW/NLE Multi-Track Timeline:**
+  * Synchronizes multi-track lighting clips to audio files (`.wav` 16/24-bit PCM and 32-bit float, `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aac`, `.opus`) using Web Audio playback locked to the Rust `InterpolatedAudioClock` with configurable latency offset (`-500 ms` to `+500 ms`).
+  * Supports drag-and-drop placement, non-overlapping NLE overwrite/trim/split, clip duplication, fade-in/fade-out handles, time-stretch cycle scaling, zoom-adaptive ruler (`Beats` or `Seconds`), and magnetic snapping to beats, transients, clip edges, and markers.
+  * Opens docked by default with an expandable full-width workspace mode and a collapsible right properties inspector.
+* **Offline Audio Analysis & Transient Detection:**
+  * Streaming radix-2 FFT dual-band spectral-flux detector identifying low-band kicks (`40 to 140 Hz`) and high-band snares (`1.5 to 8 kHz`) with adjustable sensitivity and SHA-256 analysis caching.
+  * Autocorrelation BPM estimation and automatic beat-grid phase alignment.
+  * High-resolution PCM waveform rendering with kick/snare tick overlays and automated kick/snare/beat clip placement (`Kicks` auto-fill with cadence and hit-count limits).
+  * Missing-audio relinking with folder scanning and SHA-256 verification.
+* **Clip Keyframe Automation (Speed & Dimmer):**
+  * Dedicated timeline Curve Editor drawer supporting both **Speed** (`0.0x` phase freeze to `4.0x` on the lane, up to `8.0x` numeric) and **Dimmer / Opacity** (`0% to 100%`, composed with clip fades).
+  * Supports `Linear`, `Ease In`, `Ease Out`, `Ease In-Out`, and draggable cubic `Bezier` tangent handles, plus quick curve presets and clip-local keyframe slicing on trim/split.
+  * Precomputes deterministic cumulative phase lookup tables (`CompiledClipPhaseLut`) during `RenderPlan` compilation so speed ramps and decelerations never reverse phase or jump while scrubbing, applying across 1D FX, Step Chases, 2D Color Mappings, and Scene Sequences.
+  * Displays mini curve previews directly on timeline clips, adapts X-axis units to `Beats` or `Seconds`, and renders a live 60 fps playhead indicator inside the curve canvas.
+* **A/B Loop Regions & Section Markers:**
+  * Persisted A/B loop brackets (`I` / `O` shortcuts or draggable ruler handles) that override full-timeline looping to rehearse specific drops or transitions continuously.
+  * Persisted color-coded section markers (`Intro`, `Build`, `Drop`, `Breakdown`) with snap targets and keyboard navigation (`M` to add, `[` / `]` to jump).
+
+---
+
+## 7. DMX Monitor, Diagnostics & Project Persistence
+
+* **DMX Monitor & Channel Park:**
+  * Live 512-channel byte table per universe displaying values in `DEC`, `HEX`, or `PCT` along with fixture/channel ownership.
+  * Session-only `Channel Park` overrides that take precedence over all scenes, timelines, and blackout.
+  * Real-time microsecond frame-time jitter histogram (mean, p99, max, dropped frames) and network error diagnostics.
+* **Versioned `.takt.xml` Project Format (v1.1):**
+  * Human-readable XML show format storing network outputs, palettes, patch, groups, FX library, scenes, timelines, automation curves, loop regions, markers, bank colors, key bindings, group mixer strips, and embedded custom fixtures.
+  * Backward-compatible migration of older show versions (`v0.9`, `v1.0` to `v1.1`) and read-only protection when opening files from newer schema versions.
+* **Undo/Redo, Autosave & Crash Recovery:**
+  * Full command-based Undo/Redo history with gesture coalescing for continuous slider and drag edits.
+  * Automatic `.autosave` snapshots every 20 revisions or 60 seconds with startup crash recovery, unsaved-changes close guard, and recent projects list.
+  * Rolling production log file (`taktlight.log`), Rust panic hook, React error boundary, and global UI error reporting.

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
+use crate::fx::automation::CompiledClipPhaseLut;
 use crate::mixer::color::{CompiledColorPalette, CompiledDimmerPalette};
 use crate::mixer::quantizer::resolve_slot_oklab;
 use crate::ofl::expander::ChannelRole;
@@ -9,7 +10,7 @@ use crate::state::plan::{CompiledCell, CompiledChannelSlot, CompiledFixture, Com
 
 use super::spatial::compute_order_u;
 use super::targets::TargetRef;
-use super::xml::ShowState;
+use super::xml::{AutomationTarget, ShowState};
 use super::ShowError;
 
 pub fn compile_render_plan(
@@ -198,6 +199,38 @@ pub fn compile_render_plan(
         }
     }
 
+    // Precompute deterministic cumulative phase LUTs for clips with Speed automation curves
+    let clip_phase_luts: Vec<Vec<Vec<Option<CompiledClipPhaseLut>>>> = show
+        .timelines
+        .iter()
+        .map(|tl| {
+            tl.tracks
+                .iter()
+                .map(|tr| {
+                    tr.clips
+                        .iter()
+                        .map(|clip| {
+                            clip.automation_curves
+                                .iter()
+                                .find(|c| {
+                                    c.target == AutomationTarget::Speed && !c.keyframes.is_empty()
+                                })
+                                .map(|speed_curve| {
+                                    CompiledClipPhaseLut::build(
+                                        speed_curve,
+                                        clip.start_sec,
+                                        clip.duration_sec,
+                                        &tl.tempo_map,
+                                        show.bpm,
+                                    )
+                                })
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+        .collect();
+
     Ok(RenderPlan {
         revision,
         universes,
@@ -214,6 +247,7 @@ pub fn compile_render_plan(
         fx_blocks: show.fx_library.clone(),
         scenes: show.scenes.clone(),
         timelines: show.timelines.clone(),
+        clip_phase_luts,
     })
 }
 

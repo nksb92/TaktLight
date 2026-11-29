@@ -1,18 +1,23 @@
 import {
+  Camera,
   ChevronDown,
   ChevronRight,
   Cpu,
   FilePlus,
   FolderOpen,
   History,
+  Keyboard,
   LayoutGrid,
   Lock,
   Network,
   Power,
-  Radio,
+  Redo2,
   RotateCcw,
   Save,
   ShieldAlert,
+  Square,
+  Undo2,
+  Wrench,
   XCircle,
 } from "lucide-react";
 import { type ChangeEvent, memo, useEffect, useRef, useState } from "react";
@@ -38,7 +43,17 @@ function keyToSelection(key: string): AdapterSelection {
   return { mode: "named", name, subnet_cidr };
 }
 
-const EngineTelemetryPill = memo(function EngineTelemetryPill() {
+const EngineTelemetryPill = memo(function EngineTelemetryPill({
+  onlineNodeCount,
+  discoveryAvailable,
+  isOffline,
+  onOpenMonitor,
+}: {
+  onlineNodeCount: number;
+  discoveryAvailable: boolean;
+  isOffline: boolean;
+  onOpenMonitor: () => void;
+}) {
   const telemetry = useTaktStore((s) => s.telemetry);
   const jitterSamplesUs = useTaktStore((s) => s.jitterSamplesUs);
 
@@ -53,23 +68,32 @@ const EngineTelemetryPill = memo(function EngineTelemetryPill() {
     jitterSamplesUs.length > 0 ? recentDrops === 0 : telemetry.droppedFrames === 0;
 
   return (
-    <HelpTooltip text="Real-time 44 Hz DMX engine loop rate, mean frame interval, and p99 jitter.">
-      <div
-        className={`flex items-center gap-2 px-3 py-1 rounded-md border font-mono text-xs ${
+    <HelpTooltip
+      text={`${hz} Hz | ${meanMs} ms ± ${p99Ms} ms · ${
+        discoveryAvailable && !isOffline
+          ? `ArtPoll nodes: ${onlineNodeCount}`
+          : "ArtPoll discovery offline"
+      }. Click to open DMX Monitor.`}
+    >
+      <button
+        type="button"
+        data-testid="topbar-telemetry-pill"
+        onClick={onOpenMonitor}
+        className={`flex items-center gap-1.5 px-2 py-1 rounded-md border font-mono text-[11px] transition-colors ${
           timingHealthy
-            ? "bg-pitch border-pine text-mist"
+            ? "bg-pitch border-pine/70 text-mist hover:border-pine"
             : "bg-pitch border-signal text-frost"
         }`}
       >
         <span
-          className={`w-2 h-2 rounded-full ${
+          className={`w-1.5 h-1.5 rounded-full ${
             timingHealthy ? "bg-pine" : "bg-signal animate-pulse"
           }`}
         />
-        <span>
-          {hz} Hz | {meanMs} ms ± {p99Ms} ms
-        </span>
-      </div>
+        <span>{hz} Hz</span>
+        <span className="text-fog">·</span>
+        <span className="text-fog">NODES: {onlineNodeCount}</span>
+      </button>
     </HelpTooltip>
   );
 });
@@ -90,12 +114,26 @@ export function TopStatusBar() {
   const autosaveEnabled = useTaktStore((s) => s.autosaveEnabled);
   const recentProjects = useTaktStore((s) => s.recentProjects);
   const studioLayout = useTaktStore((s) => s.studioLayout);
+  const liveBpm = useTaktStore((s) => s.liveBpm);
+  const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
+  const canUndo = useTaktStore((s) => s.canUndo);
+  const canRedo = useTaktStore((s) => s.canRedo);
 
+  const setActiveTab = useTaktStore((s) => s.setActiveTab);
   const setBlackout = useTaktStore((s) => s.setBlackout);
   const setGrandMaster = useTaktStore((s) => s.setGrandMaster);
   const setNetworkAdapter = useTaktStore((s) => s.setNetworkAdapter);
   const setOutputEnabled = useTaktStore((s) => s.setOutputEnabled);
   const setAutosaveEnabled = useTaktStore((s) => s.setAutosaveEnabled);
+  const setLiveBpm = useTaktStore((s) => s.setLiveBpm);
+  const tapTempo = useTaktStore((s) => s.tapTempo);
+  const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
+  const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
+  const captureLiveSnapshotToScene = useTaktStore(
+    (s) => s.captureLiveSnapshotToScene,
+  );
+  const undoShow = useTaktStore((s) => s.undoShow);
+  const redoShow = useTaktStore((s) => s.redoShow);
   const requestProjectAction = useTaktStore((s) => s.requestProjectAction);
   const saveProjectToFile = useTaktStore((s) => s.saveProjectToFile);
   const saveProjectAsFile = useTaktStore((s) => s.saveProjectAsFile);
@@ -534,7 +572,7 @@ export function TopStatusBar() {
           </div>
         </div>
 
-        {/* Project Open / Save Quick Icon Controls */}
+        {/* Project Save Quick Icon Control + Hidden Fallback File Input */}
         <div className="flex items-center gap-1">
           <input
             ref={openFileInputRef}
@@ -544,17 +582,6 @@ export function TopStatusBar() {
             onChange={(e) => void handleOpenProjectFile(e)}
             className="hidden"
           />
-          <HelpTooltip text="Open Project (.takt.xml) [Ctrl+O]">
-            <button
-              type="button"
-              data-testid="topbar-open-project-btn"
-              aria-label="Open Project"
-              onClick={() => void handleOpenProject()}
-              className="p-1.5 rounded-md bg-ink border border-steel text-mist hover:border-cobalt hover:text-frost transition-colors"
-            >
-              <FolderOpen className="w-3.5 h-3.5" />
-            </button>
-          </HelpTooltip>
           <HelpTooltip
             text={
               isDirty
@@ -582,8 +609,127 @@ export function TopStatusBar() {
           </HelpTooltip>
         </div>
 
-        {/* 44 Hz Telemetry Pill (isolated memo component to avoid 44 Hz header re-renders) */}
-        <EngineTelemetryPill />
+        {/* Compact 44 Hz Telemetry & Nodes Pill (click opens DMX Monitor) */}
+        <EngineTelemetryPill
+          onlineNodeCount={onlineNodeCount}
+          discoveryAvailable={discoveryAvailable}
+          isOffline={isOffline}
+          onOpenMonitor={() => setActiveTab("monitor")}
+        />
+
+        {/* Merged Live Tempo, Stop All, Tools & Map, Undo/Redo */}
+        <div className="flex items-center gap-1 bg-ink border border-steel rounded-md px-1.5 py-0.5">
+          <input
+            aria-label="Live BPM"
+            type="number"
+            min={20}
+            max={300}
+            step={1}
+            value={liveBpm}
+            onChange={(e) => {
+              const parsed = Number(e.target.value);
+              if (!Number.isNaN(parsed)) {
+                void setLiveBpm(parsed);
+              }
+            }}
+            title="Live BPM"
+            className="w-11 bg-pitch border border-steel/70 rounded px-1 py-0.5 font-mono text-[11px] text-frost text-center"
+          />
+          <button
+            type="button"
+            onClick={() => void tapTempo()}
+            title="Tap Tempo"
+            className="px-1.5 py-0.5 rounded border border-cobalt/70 bg-cobalt/20 hover:bg-cobalt/35 font-mono text-[10px] font-medium text-frost transition-colors"
+          >
+            Tap Tempo
+          </button>
+          <button
+            type="button"
+            aria-label="Release All Scenes"
+            title="Stop All Active Scenes"
+            onClick={() => void releaseAllScenes()}
+            className="p-1 rounded border border-signal/70 bg-signal/15 hover:bg-signal/30 text-frost transition-colors"
+          >
+            <Square className="w-3 h-3 text-signal" />
+          </button>
+        </div>
+
+        <details className="relative">
+          <summary className="list-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded-md border border-steel bg-ink hover:border-cobalt font-mono text-[11px] text-mist">
+            <Wrench className="w-3 h-3 text-cobalt" />
+            <span>Tools &amp; Map ▾</span>
+          </summary>
+          <div className="absolute left-0 mt-1 z-50 bg-slate-dark border border-steel rounded p-2 shadow-xl flex flex-col gap-1.5 min-w-[180px]">
+            <button
+              type="button"
+              data-testid="toggle-key-map-overlay"
+              aria-pressed={mappingOverlayMode === "key"}
+              onClick={() =>
+                setMappingOverlayMode(
+                  mappingOverlayMode === "key" ? "off" : "key",
+                )
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-mono text-[11px] transition-colors ${
+                mappingOverlayMode === "key"
+                  ? "bg-signal/30 border-signal text-frost font-semibold"
+                  : "bg-ink border-steel text-fog hover:text-mist"
+              }`}
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+              <span>KEY MAP</span>
+            </button>
+            <button
+              type="button"
+              data-testid="toggle-midi-map-overlay"
+              aria-pressed={mappingOverlayMode === "midi"}
+              onClick={() =>
+                setMappingOverlayMode(
+                  mappingOverlayMode === "midi" ? "off" : "midi",
+                )
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-mono text-[11px] transition-colors ${
+                mappingOverlayMode === "midi"
+                  ? "bg-plum/30 border-plum text-frost font-semibold"
+                  : "bg-ink border-steel text-fog hover:text-mist"
+              }`}
+            >
+              <span>MIDI MAP</span>
+            </button>
+            <button
+              type="button"
+              data-testid="snapshot-live-scene-btn"
+              onClick={() => void captureLiveSnapshotToScene()}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 font-mono text-[11px] text-frost transition-colors"
+              title="Capture active live output into a new Scene"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>Snapshot Live Output</span>
+            </button>
+          </div>
+        </details>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={!canUndo}
+            onClick={() => void undoShow()}
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+            className="p-1.5 rounded-md border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={!canRedo}
+            onClick={() => void redoShow()}
+            aria-label="Redo"
+            title="Redo (Ctrl+Y)"
+            className="p-1.5 rounded-md border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
 
         {/* Active Warning Badges */}
         {parkedCount > 0 && (
@@ -691,30 +837,12 @@ export function TopStatusBar() {
           </button>
         </div>
 
-        {/* ArtPoll Discovery Pill */}
-        <HelpTooltip
-          text={
-            discoveryAvailable
-              ? "ArtPoll UDP 6454 node discovery active on the selected network interface."
-              : "ArtPoll UDP 6454 discovery listener inactive (offline or loopback mode)."
-          }
-        >
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-ink border border-steel font-mono text-xs text-fog">
-            <Radio
-              className={`w-3.5 h-3.5 ${
-                discoveryAvailable && !isOffline ? "text-pine" : "text-fog"
-              }`}
-            />
-            <span>NODES: {onlineNodeCount}</span>
-          </div>
-        </HelpTooltip>
-
         {/* Grand Master */}
         <HelpTooltip
           testId="topbar-gm-help"
           text="Grand Master (GM): scales overall DMX output intensity (0–100%) across all universes. Parked channels bypass GM."
         >
-          <div className="flex items-center gap-2 bg-ink border border-steel rounded-md px-3 py-1">
+          <div className="flex items-center gap-1.5 bg-ink border border-steel rounded-md px-2 py-1">
             <Cpu className="w-3.5 h-3.5 text-fog" />
             <span className="font-mono text-[11px] text-fog uppercase">GM</span>
             <NumericSlider
@@ -728,9 +856,9 @@ export function TopStatusBar() {
               unit="%"
               precision={0}
               onChange={(v) => void setGrandMaster(v)}
-              className="w-44"
-              sliderClassName="w-20 accent-ember cursor-pointer"
-              inputClassName="w-12"
+              className="w-32"
+              sliderClassName="w-16 accent-ember cursor-pointer"
+              inputClassName="w-11"
             />
           </div>
         </HelpTooltip>

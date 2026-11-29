@@ -81,21 +81,22 @@ describe("TaktLight Slice 1 Studio UI", () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
-    expect(screen.getByText("Local OFL Fixture Library")).toBeInTheDocument();
-    expect(screen.getByText("RLCV3")).toBeInTheDocument();
+    expect(screen.getByText("Fixture Library")).toBeInTheDocument();
+    expect(screen.getAllByText("RLCV3").length).toBeGreaterThan(0);
 
-    // Start new custom fixture draft (starts with 0 modes), add a mode, edit name, and save to user library
+    // Start new custom fixture draft (starts with 0 modes), edit name, add a mode, and save to user library
     fireEvent.click(screen.getByRole("button", { name: /New Builder Draft/i }));
-    fireEvent.click(screen.getByTestId("add-mode-btn"));
     const nameInput = screen.getByLabelText("Fixture Name");
     fireEvent.change(nameInput, { target: { value: "Studio Neon Bar" } });
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
+    fireEvent.click(screen.getByTestId("add-mode-btn"));
 
     fireEvent.click(
       screen.getByRole("button", { name: /Save to User Library/i }),
     );
     expect(
-      await screen.findByText("Studio Neon Bar"),
-    ).toBeInTheDocument();
+      (await screen.findAllByText("Studio Neon Bar")).length,
+    ).toBeGreaterThan(0);
 
     // Switch to Raw JSON Editor and introduce invalid JSON / schema error
     fireEvent.click(screen.getByRole("button", { name: /Raw JSON Editor/i }));
@@ -209,7 +210,7 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Export .takt.xml/i }));
     const xmlPreview = await screen.findByTestId("show-xml-preview");
-    expect(xmlPreview).toHaveTextContent('<TaktLightShow version="1.0"');
+    expect(xmlPreview).toHaveTextContent('<TaktLightShow version="1.1"');
     expect(xmlPreview).toHaveTextContent(`profile="${TEST_TUBE_8SEG_ID}"`);
   }, 60000);
 
@@ -228,6 +229,7 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByTestId("grid-toggle-selection-panels"));
 
     expect(screen.getByTestId("fixture-grid-canvas")).toBeInTheDocument();
     expect(screen.getByText("Tube A")).toBeInTheDocument();
@@ -1143,6 +1145,7 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
       await Promise.resolve();
     });
+    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Add Control Channel/i }));
       await Promise.resolve();

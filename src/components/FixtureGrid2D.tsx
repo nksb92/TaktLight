@@ -30,7 +30,6 @@ import {
 import { registerCanvasGeometry } from "../lib/testBridge";
 import { type CellSelectionPattern, useTaktStore } from "../store/useTaktStore";
 import { HelpTooltip } from "./HelpTooltip";
-import { NumericSlider } from "./NumericSlider";
 
 const CANVAS_WIDTH = 840;
 const CANVAS_HEIGHT = 480;
@@ -130,6 +129,10 @@ export function FixtureGrid2D({
   const clearSelections = useTaktStore((s) => s.clearSelections);
   const gizmoAutoFit = useTaktStore((s) => s.gizmoAutoFit);
   const setGizmoAutoFit = useTaktStore((s) => s.setGizmoAutoFit);
+  const shaderGizmoActive = useTaktStore((s) => s.shaderGizmoActive);
+  const setShaderGizmoActive = useTaktStore((s) => s.setShaderGizmoActive);
+  const lastAutoGizmoBlockId = useTaktStore((s) => s.lastAutoGizmoBlockId);
+  const setLastAutoGizmoBlockId = useTaktStore((s) => s.setLastAutoGizmoBlockId);
   const setCanvasOrderRule = useTaktStore((s) => s.setCanvasOrderRule);
   const undoShow = useTaktStore((s) => s.undoShow);
   const redoShow = useTaktStore((s) => s.redoShow);
@@ -142,7 +145,7 @@ export function FixtureGrid2D({
   const [selectionMode, setSelectionMode] = useState<"fixtures" | "cells">(
     "fixtures",
   );
-  const [shaderGizmoActive, setShaderGizmoActive] = useState<boolean>(false);
+  const [showSelectionPanels, setShowSelectionPanels] = useState<boolean>(!_compact);
   const [quickGroupName, setQuickGroupName] = useState<string>("Stage Group");
   const [dragRenderTick, setDragRenderTick] = useState<number>(0);
   const dragOverridesRef = useRef<Record<string, GridPos>>({});
@@ -337,7 +340,6 @@ export function FixtureGrid2D({
     showState.scenes,
   ]);
 
-  const lastAutoGizmoBlockIdRef = useRef<string | null>(null);
   useEffect(() => {
     const shaderEl = activeShaderBlock?.elements.find(
       (el) => el.kind === "spatial_shader_2d",
@@ -356,14 +358,19 @@ export function FixtureGrid2D({
         boxHalfX,
         boxHalfY,
       });
-      if (activeShaderBlock && lastAutoGizmoBlockIdRef.current !== activeShaderBlock.id) {
-        lastAutoGizmoBlockIdRef.current = activeShaderBlock.id;
+      if (activeShaderBlock && lastAutoGizmoBlockId !== activeShaderBlock.id) {
+        setLastAutoGizmoBlockId(activeShaderBlock.id);
         setShaderGizmoActive(true);
       }
-    } else {
-      lastAutoGizmoBlockIdRef.current = null;
+    } else if (lastAutoGizmoBlockId !== null) {
+      setLastAutoGizmoBlockId(null);
     }
-  }, [activeShaderBlock]);
+  }, [
+    activeShaderBlock,
+    lastAutoGizmoBlockId,
+    setLastAutoGizmoBlockId,
+    setShaderGizmoActive,
+  ]);
 
   const selectedFixture = useMemo(
     () =>
@@ -534,7 +541,7 @@ export function FixtureGrid2D({
     const selectedCellSet = new Set(selectedCellIndices);
     const overrides = dragOverridesRef.current;
     const fxPatchById = new Map(showState.patch.map((f) => [f.id, f]));
-    const defaultCellSize = Math.round(16 * Math.min(1.5, Math.max(0.75, zoom)));
+    const defaultCellSize = Math.round(16 * Math.min(4.0, Math.max(0.75, zoom)));
     const fixtureScreenCoords = new Map<string, Array<[number, number]>>();
     const cellScreenCoords: Array<[number, number]> = compiledCells.map((cell) => {
       const baseFx = fxPatchById.get(cell.fixture_id);
@@ -619,9 +626,29 @@ export function FixtureGrid2D({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const dpr =
+      typeof window !== "undefined"
+        ? Math.min(3, Math.max(1, window.devicePixelRatio || 1))
+        : 1;
+    const rect = canvas.getBoundingClientRect();
+    const cssScale =
+      rect.width > 0 && rect.height > 0
+        ? Math.min(rect.width / CANVAS_WIDTH, rect.height / CANVAS_HEIGHT)
+        : 1;
+    const renderScale = Math.max(1, Math.min(4, cssScale * dpr));
+    const targetW = Math.round(CANVAS_WIDTH * renderScale);
+    const targetH = Math.round(CANVAS_HEIGHT * renderScale);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    if (typeof ctx.setTransform === "function") {
+      ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+    }
+
     const cellPreviewRgbd = useTaktStore.getState().cellPreviewRgbd;
-    const w = canvas.width;
-    const h = canvas.height;
+    const w = CANVAS_WIDTH;
+    const h = CANVAS_HEIGHT;
 
     ctx.fillStyle = "#0A0F18";
     ctx.fillRect(0, 0, w, h);
@@ -774,8 +801,9 @@ export function FixtureGrid2D({
     }
 
     // Draw lighting cells as crisp Daslight-style numbered squares using precomputed layout
-    ctx.font = "9px monospace";
     ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    let lastBadgeFontPx = -1;
     for (let idx = 0; idx < cachedCellLayout.length; idx++) {
       const c = cachedCellLayout[idx];
       const base = idx * 4;
@@ -830,12 +858,18 @@ export function FixtureGrid2D({
       ctx.strokeRect(c.cx - c.half, c.cy - c.half, c.cellSize, c.cellSize);
 
       if (c.badgeText) {
+        const badgeFontPx = Math.max(9, Math.min(20, Math.round(c.cellSize * 0.46)));
+        if (badgeFontPx !== lastBadgeFontPx) {
+          ctx.font = `${badgeFontPx}px monospace`;
+          lastBadgeFontPx = badgeFontPx;
+        }
         const luminance = 0.299 * litR + 0.587 * litG + 0.114 * litB;
         ctx.fillStyle = hasOutput && luminance > 140 ? "#0A0F18" : "#F2F6FB";
-        ctx.fillText(c.badgeText, c.cx, c.cy + 3);
+        ctx.fillText(c.badgeText, c.cx, c.cy);
       }
     }
     ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
 
     // Draw fixture anchors & selection rings
     ctx.font = "11px monospace";
@@ -968,6 +1002,15 @@ export function FixtureGrid2D({
   useEffect(() => {
     drawCanvas();
   }, [drawCanvas]);
+
+  // Repaint at native HiDPI pixel density when canvas or split pane resizes
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => drawCanvasRef.current());
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, []);
 
   // Imperative 44 Hz live frame subscription: draws directly on canvas via rAF with 0 React re-renders
   useEffect(() => {
@@ -1530,8 +1573,8 @@ export function FixtureGrid2D({
   const handleCanvasWheel = (e: WheelEvent<HTMLCanvasElement>) => {
     if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) < 1) return;
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    setZoom((z) => Math.max(0.15, Math.min(4.0, Number((z * factor).toFixed(2)))));
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    setZoom((z) => Math.max(0.15, Math.min(12.0, Number((z * factor).toFixed(2)))));
   };
 
   const updateGridField = (patch: Partial<GridPos>) => {
@@ -1602,28 +1645,16 @@ export function FixtureGrid2D({
                 type="button"
                 data-testid="grid-zoom-out"
                 onClick={() =>
-                  setZoom((z) => Math.max(0.15, Number((z - 0.25).toFixed(2))))
+                  setZoom((z) => {
+                    const step = z > 4 ? 1.0 : z > 2 ? 0.5 : 0.25;
+                    return Math.max(0.15, Number((z - step).toFixed(2)));
+                  })
                 }
                 title="Zoom Out"
                 className="p-0.5 text-mist hover:text-ember"
               >
                 <ZoomOut className="w-3 h-3" />
               </button>
-              <NumericSlider
-                ariaLabel="2D Grid Zoom Slider"
-                value={zoom}
-                defaultValue={1.0}
-                min={0.15}
-                max={2.5}
-                step={0.05}
-                displayMultiplier={100}
-                unit="%"
-                precision={0}
-                onChange={(val) => setZoom(val)}
-                className="hidden sm:flex w-36"
-                sliderClassName="w-14 accent-ember"
-                inputClassName="w-11 text-[10px]"
-              />
               <button
                 type="button"
                 data-testid="grid-zoom-reset"
@@ -1632,7 +1663,7 @@ export function FixtureGrid2D({
                   setPan({ x: 0, y: 0 });
                 }}
                 title="Reset Zoom & Pan (100%)"
-                className="px-1 text-frost hover:text-ember"
+                className="px-1.5 text-frost hover:text-ember min-w-[38px] text-center"
               >
                 <span data-testid="grid-zoom-value">
                   {Math.round(zoom * 100)}%
@@ -1642,7 +1673,10 @@ export function FixtureGrid2D({
                 type="button"
                 data-testid="grid-zoom-in"
                 onClick={() =>
-                  setZoom((z) => Math.min(4.0, Number((z + 0.25).toFixed(2))))
+                  setZoom((z) => {
+                    const step = z >= 4 ? 1.0 : z >= 2 ? 0.5 : 0.25;
+                    return Math.min(12.0, Number((z + step).toFixed(2)));
+                  })
                 }
                 title="Zoom In"
                 className="p-0.5 text-mist hover:text-ember"
@@ -1660,6 +1694,21 @@ export function FixtureGrid2D({
               >
                 <Maximize2 className="w-3 h-3 text-ember" />
                 <span>Fit All</span>
+              </button>
+            </HelpTooltip>
+            <HelpTooltip text="Show or hide fixture selection list and pixel pattern tools.">
+              <button
+                type="button"
+                data-testid="grid-toggle-selection-panels"
+                aria-pressed={showSelectionPanels}
+                onClick={() => setShowSelectionPanels((v) => !v)}
+                className={`px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                  showSelectionPanels
+                    ? "bg-plum/25 border-plum text-frost font-semibold"
+                    : "bg-ink border-steel text-fog hover:text-mist"
+                }`}
+              >
+                Select
               </button>
             </HelpTooltip>
           </div>
@@ -1765,7 +1814,7 @@ export function FixtureGrid2D({
                 type="button"
                 data-testid="toggle-2d-shader-gizmo"
                 aria-pressed={shaderGizmoActive}
-                onClick={() => setShaderGizmoActive((v) => !v)}
+                onClick={() => setShaderGizmoActive(!shaderGizmoActive)}
                 className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
                   shaderGizmoActive
                     ? "bg-plum/30 border-plum text-frost font-semibold"
@@ -1928,42 +1977,44 @@ export function FixtureGrid2D({
           </div>
         </div>
 
-        {/* Daslight 5 2D Grid Split: Left Vertical Pattern Rail | Center Canvas | Right SELECTIONS */}
+        {/* Daslight 5 2D Grid Split: Optional Pattern Rail | Center Canvas | Optional SELECTIONS */}
         <div className="flex-1 min-h-0 flex gap-1.5 items-stretch">
           {/* Left Vertical Pixel Sub-Selection Rail */}
-          <div className="w-9 shrink-0 bg-pitch border border-steel rounded py-1 px-0.5 flex flex-col items-center gap-1 font-mono text-[9px] overflow-y-auto">
-            {PATTERN_FILTERS.map((f) => (
+          {showSelectionPanels && (
+            <div className="w-9 shrink-0 bg-pitch border border-steel rounded py-1 px-0.5 flex flex-col items-center gap-1 font-mono text-[9px] overflow-y-auto">
+              {PATTERN_FILTERS.map((f) => (
+                <button
+                  key={f.pattern}
+                  type="button"
+                  data-testid={`pattern-filter-${f.pattern}`}
+                  onClick={() =>
+                    applyCellSelectionPattern(f.pattern, activeGroupFilterId)
+                  }
+                  title={`Select ${f.label}`}
+                  className="w-full py-1 rounded bg-ink border border-steel/70 text-mist hover:border-ember hover:text-frost text-center leading-none"
+                >
+                  {f.pattern === "shift_left"
+                    ? "◂"
+                    : f.pattern === "shift_right"
+                      ? "▸"
+                      : f.pattern === "invert"
+                        ? "⇄"
+                        : f.label}
+                </button>
+              ))}
               <button
-                key={f.pattern}
                 type="button"
-                data-testid={`pattern-filter-${f.pattern}`}
+                data-testid="pattern-filter-none"
                 onClick={() =>
-                  applyCellSelectionPattern(f.pattern, activeGroupFilterId)
+                  applyCellSelectionPattern("none", activeGroupFilterId)
                 }
-                title={`Select ${f.label}`}
-                className="w-full py-1 rounded bg-ink border border-steel/70 text-mist hover:border-ember hover:text-frost text-center leading-none"
+                title="Clear pixel pattern selection"
+                className="w-full py-1 rounded bg-ink border border-steel/70 text-fog hover:border-signal hover:text-frost text-center leading-none mt-auto"
               >
-                {f.pattern === "shift_left"
-                  ? "◂"
-                  : f.pattern === "shift_right"
-                    ? "▸"
-                    : f.pattern === "invert"
-                      ? "⇄"
-                      : f.label}
+                None
               </button>
-            ))}
-            <button
-              type="button"
-              data-testid="pattern-filter-none"
-              onClick={() =>
-                applyCellSelectionPattern("none", activeGroupFilterId)
-              }
-              title="Clear pixel pattern selection"
-              className="w-full py-1 rounded bg-ink border border-steel/70 text-fog hover:border-signal hover:text-frost text-center leading-none mt-auto"
-            >
-              None
-            </button>
-          </div>
+            </div>
+          )}
 
           {/* Center 2D Grid Canvas */}
           <div className="flex-1 min-w-0 min-h-0 relative bg-void border border-steel rounded overflow-hidden flex items-center justify-center p-1">
@@ -1981,10 +2032,11 @@ export function FixtureGrid2D({
           </div>
 
           {/* Right SELECTIONS Sidebar */}
-          <div
-            data-testid="selections-grouping-sidebar"
-            className="w-44 sm:w-48 shrink-0 bg-pitch border border-steel rounded p-1.5 flex flex-col justify-between gap-1.5 min-h-0"
-          >
+          {showSelectionPanels && (
+            <div
+              data-testid="selections-grouping-sidebar"
+              className="w-44 sm:w-48 shrink-0 bg-pitch border border-steel rounded p-1.5 flex flex-col justify-between gap-1.5 min-h-0"
+            >
             <div className="flex-1 min-h-0 flex flex-col gap-1">
               <div className="flex items-center justify-between gap-1 border-b border-steel/60 pb-1 shrink-0">
                 <span className="font-mono text-[10px] font-bold uppercase text-frost">
@@ -2099,6 +2151,7 @@ export function FixtureGrid2D({
               </button>
             </div>
           </div>
+          )}
         </div>
       </section>
 

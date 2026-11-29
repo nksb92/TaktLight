@@ -323,13 +323,14 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
 
     // L9: Clicking a preset keeps Visual Builder open (Raw JSON Editor not forced)
     await act(async () => {
-      fireEvent.click(screen.getByText("Test 8-Segment RGBW Tube"));
+      fireEvent.click(screen.getAllByText("Test 8-Segment RGBW Tube")[0]);
       await Promise.resolve();
     });
     expect(screen.queryByLabelText("Raw OFL JSON Editor")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Fixture Name")).toBeInTheDocument();
 
-    // L10: Add a mode and configure its name + channels visually
+    // L10: Switch to DMX Modes tab, add a mode, and configure its name visually
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("add-mode-btn"));
       await Promise.resolve();

@@ -98,7 +98,8 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
       target: { value: "Custom Dual Mode Bar" },
     });
 
-    // Add two DMX modes via add-mode-btn
+    // Switch to DMX Modes tab and add two DMX modes via add-mode-btn
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     fireEvent.click(screen.getByTestId("add-mode-btn"));
     fireEvent.click(screen.getByTestId("add-mode-btn"));
 
@@ -190,12 +191,15 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
     const textarea = screen.getByLabelText("Raw OFL JSON Editor") as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: alphabeticalJson } });
 
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("add-mode-btn"));
       await Promise.resolve();
     });
 
-    const updated = JSON.parse(textarea.value) as {
+    fireEvent.click(screen.getByTestId("fixture-tab-raw"));
+    const updatedTextarea = screen.getByLabelText("Raw OFL JSON Editor") as HTMLTextAreaElement;
+    const updated = JSON.parse(updatedTextarea.value) as {
       modes: Array<{
         channels: Array<string | { insert?: string; templateChannels?: string[] }>;
       }>;
@@ -216,6 +220,7 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
     fireEvent.click(screen.getByRole("button", { name: /New Builder Draft/i }));
+    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
 
     fireEvent.change(screen.getByLabelText("RGB Color Order"), {
       target: { value: "GRB" },
@@ -227,6 +232,7 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
       target: { value: "before" },
     });
 
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("add-mode-btn"));
       await Promise.resolve();

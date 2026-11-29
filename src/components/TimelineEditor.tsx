@@ -1,12 +1,15 @@
 import {
+  Activity,
   AudioWaveform,
   Clock,
   Copy,
+  Flag,
   Magnet,
   Maximize2,
   Minimize2,
   MoveHorizontal,
   Music,
+  PanelRight,
   Pause,
   Play,
   Redo2,
@@ -16,6 +19,7 @@ import {
   Sparkles,
   Trash2,
   Undo2,
+  Wrench,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -38,13 +42,22 @@ import {
   timelineAudioPlayer,
 } from "../lib/audioEngine";
 import {
+  buildCurveSvgPoints,
+  findAdjacentMarker,
+  getClipAutomationCurve,
+  SECTION_MARKER_PRESETS,
+  sliceAutomationCurvesForTrim,
+} from "../lib/automationLogic";
+import {
   type AudioAnalysisResult,
+  type AutomationCurveDef,
   type ClipDef,
   computeBeatGridMarkers,
   computeSceneSequenceDurationSec,
   type FxElementDef,
   sampleOklabGradientHex,
   type TimelineDef,
+  type TimelineMarkerDef,
   type TrackDef,
   type TrackType,
 } from "../lib/mixerLogic";
@@ -67,8 +80,9 @@ import {
   snapTimeSecToTargets,
 } from "../lib/timelineLogic";
 import { isTauriEnvironment, useTaktStore } from "../store/useTaktStore";
-import { HelpTooltip } from "./HelpTooltip";
+import { ClipAutomationDrawer } from "./ClipAutomationDrawer";
 import { classifySceneMode } from "./SceneAndFxManager";
+import { TimelineRightInspector } from "./TimelineRightInspector";
 
 type DragMode =
   | "move"
@@ -77,7 +91,9 @@ type DragMode =
   | "trim_end"
   | "fade_in"
   | "fade_out"
-  | "scrub";
+  | "scrub"
+  | "loop_in"
+  | "loop_out";
 
 interface ClipDragState {
   mode: DragMode;
@@ -314,6 +330,16 @@ export function TimelineEditor({
   const setShowKicks = useTaktStore((s) => s.setTimelineShowKicks);
   const showSnares = useTaktStore((s) => s.timelineShowSnares);
   const setShowSnares = useTaktStore((s) => s.setTimelineShowSnares);
+  const automationDrawerOpen = useTaktStore(
+    (s) => s.timelineAutomationDrawerOpen,
+  );
+  const setAutomationDrawerOpen = useTaktStore(
+    (s) => s.setTimelineAutomationDrawerOpen,
+  );
+  const automationTarget = useTaktStore((s) => s.timelineAutomationTarget);
+  const setAutomationTarget = useTaktStore(
+    (s) => s.setTimelineAutomationTarget,
+  );
   const canUndo = useTaktStore((s) => s.canUndo);
   const canRedo = useTaktStore((s) => s.canRedo);
 
@@ -344,6 +370,7 @@ export function TimelineEditor({
     showState.scenes[0]?.id ?? "",
   );
   const [kicksPopoverOpen, setKicksPopoverOpen] = useState(false);
+  const [toolsPopoverOpen, setToolsPopoverOpen] = useState(false);
   const [kicksSelectedBlockId, setKicksSelectedBlockId] = useState<string>("");
   const [kicksTriggerBand, setKicksTriggerBand] = useState<
     "kick" | "snare" | "beat"
@@ -366,6 +393,14 @@ export function TimelineEditor({
     x: number;
     y: number;
   } | null>(null);
+  const [clipContextMenu, setClipContextMenu] = useState<{
+    trackId: string;
+    clipIndex: number;
+    isMusic: boolean;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [expandedInspectorOpen, setExpandedInspectorOpen] = useState(true);
   const [displayPlayheadSec, setDisplayPlayheadSec] = useState(
     timelinePlayheadSec,
   );
@@ -546,6 +581,22 @@ export function TimelineEditor({
         typeof performance !== "undefined" ? performance.now() : Date.now();
       const elapsed = Math.max(0, (nowMs - timelinePlayheadAnchorMs) / 1000);
       const rawHead = timelinePlayheadSec + elapsed;
+
+      const hasLoopRegion =
+        Boolean(currentTimeline.loop_region_enabled) &&
+        currentTimeline.loop_in_sec != null &&
+        currentTimeline.loop_out_sec != null &&
+        currentTimeline.loop_out_sec > currentTimeline.loop_in_sec + 0.05;
+
+      if (hasLoopRegion && rawHead >= currentTimeline.loop_out_sec!) {
+        const loopIn = currentTimeline.loop_in_sec!;
+        const loopLen = currentTimeline.loop_out_sec! - loopIn;
+        const wrapped = loopIn + ((rawHead - loopIn) % loopLen);
+        syncPlayheadDom(wrapped, nowMs, true);
+        setDisplayPlayheadSec(wrapped);
+        void setTimelineTransport(currentTimeline.id, true, wrapped);
+        return;
+      }
 
       if (contentDurationSec > 0 && rawHead >= contentDurationSec) {
         if (currentTimeline.loop_timeline) {
@@ -737,6 +788,7 @@ export function TimelineEditor({
       showSnares,
       transients: timelineTransients,
       tracks: currentTimeline?.tracks ?? [],
+      markers: currentTimeline?.markers ?? [],
       excludeClip: null,
     });
   }, [
@@ -784,6 +836,7 @@ export function TimelineEditor({
       showSnares,
       transients: timelineTransients,
       tracks: currentTimeline?.tracks ?? [],
+      markers: currentTimeline?.markers ?? [],
       excludeClip: excludeDraggedClip,
     });
   }, [
@@ -801,11 +854,14 @@ export function TimelineEditor({
   ]);
 
   useEffect(() => {
-    if (!trackContextMenu) return;
-    const close = () => setTrackContextMenu(null);
+    if (!trackContextMenu && !clipContextMenu) return;
+    const close = () => {
+      setTrackContextMenu(null);
+      setClipContextMenu(null);
+    };
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
-  }, [trackContextMenu]);
+  }, [trackContextMenu, clipContextMenu]);
 
   const getClipNaturalCycleSec = useCallback(
     (clip: ClipDef): number => {
@@ -1103,6 +1159,44 @@ export function TimelineEditor({
         return;
       }
 
+      if (clipDragState.mode === "loop_in" || clipDragState.mode === "loop_out") {
+        const rect = lanesViewportRef.current?.getBoundingClientRect();
+        const left = rect?.left ?? 0;
+        const frac = Math.max(0, Math.min(1, (e.clientX - left) / vw));
+        const rawSec = frac * viewportDurationSec;
+        const snapRes = magneticSnap
+          ? snapTimeSecToTargets(rawSec, baseSnapTargets, scrubSnapThresholdSec)
+          : { time_sec: Number(rawSec.toFixed(3)), snappedTo: null };
+        activeSnapGuideRef.current = snapRes.snappedTo;
+        const sec = Math.max(0, Number(snapRes.time_sec.toFixed(3)));
+        if (clipDragState.mode === "loop_in") {
+          const curOut = currentTimeline.loop_out_sec ?? Math.max(sec + 2, 4);
+          const nextIn = Math.min(sec, Math.max(0, curOut - 0.1));
+          void upsertTimeline(
+            {
+              ...currentTimeline,
+              loop_region_enabled: true,
+              loop_in_sec: Number(nextIn.toFixed(3)),
+              loop_out_sec: curOut,
+            },
+            "loop_bracket_drag",
+          );
+        } else {
+          const curIn = currentTimeline.loop_in_sec ?? 0;
+          const nextOut = Math.max(sec, curIn + 0.1);
+          void upsertTimeline(
+            {
+              ...currentTimeline,
+              loop_region_enabled: true,
+              loop_in_sec: curIn,
+              loop_out_sec: Number(nextOut.toFixed(3)),
+            },
+            "loop_bracket_drag",
+          );
+        }
+        return;
+      }
+
       const { trackId, clipIndex } = clipDragState;
       if (!trackId || clipIndex === undefined) return;
 
@@ -1394,6 +1488,144 @@ export function TimelineEditor({
       loop_timeline: !currentTimeline.loop_timeline,
     });
   };
+
+  const handleSetLoopIn = useCallback(
+    (atSec?: number) => {
+      if (!currentTimeline) return;
+      const t = Number(Math.max(0, atSec ?? livePlayheadSecRef.current).toFixed(3));
+      const existingOut = currentTimeline.loop_out_sec;
+      const nextOut =
+        existingOut != null && existingOut > t + 0.1
+          ? existingOut
+          : Number(Math.max(t + 4, contentDurationSec || t + 4).toFixed(3));
+      void upsertTimeline({
+        ...currentTimeline,
+        loop_region_enabled: true,
+        loop_in_sec: t,
+        loop_out_sec: nextOut,
+      });
+    },
+    [contentDurationSec, currentTimeline, upsertTimeline],
+  );
+
+  const handleSetLoopOut = useCallback(
+    (atSec?: number) => {
+      if (!currentTimeline) return;
+      const t = Number(Math.max(0.1, atSec ?? livePlayheadSecRef.current).toFixed(3));
+      const existingIn = currentTimeline.loop_in_sec;
+      const nextIn =
+        existingIn != null && existingIn < t - 0.1
+          ? existingIn
+          : Number(Math.max(0, t - 4).toFixed(3));
+      void upsertTimeline({
+        ...currentTimeline,
+        loop_region_enabled: true,
+        loop_in_sec: nextIn,
+        loop_out_sec: t,
+      });
+    },
+    [currentTimeline, upsertTimeline],
+  );
+
+  const handleToggleLoopRegion = useCallback(() => {
+    if (!currentTimeline) return;
+    const nextEnabled = !currentTimeline.loop_region_enabled;
+    const hasBounds =
+      currentTimeline.loop_in_sec != null &&
+      currentTimeline.loop_out_sec != null &&
+      currentTimeline.loop_out_sec > currentTimeline.loop_in_sec + 0.05;
+    void upsertTimeline({
+      ...currentTimeline,
+      loop_region_enabled: nextEnabled,
+      loop_in_sec: hasBounds ? currentTimeline.loop_in_sec : 0,
+      loop_out_sec: hasBounds
+        ? currentTimeline.loop_out_sec
+        : Number(Math.max(4, Math.min(16, contentDurationSec || 8)).toFixed(3)),
+    });
+  }, [contentDurationSec, currentTimeline, upsertTimeline]);
+
+  const handleClearLoopRegion = useCallback(() => {
+    if (!currentTimeline) return;
+    void upsertTimeline({
+      ...currentTimeline,
+      loop_region_enabled: false,
+      loop_in_sec: null,
+      loop_out_sec: null,
+    });
+  }, [currentTimeline, upsertTimeline]);
+
+  const handleAddMarker = useCallback(
+    (label?: string, color?: string, atSec?: number) => {
+      if (!currentTimeline) return;
+      const t = Number(Math.max(0, atSec ?? livePlayheadSecRef.current).toFixed(3));
+      const existing = currentTimeline.markers ?? [];
+      const preset = SECTION_MARKER_PRESETS[existing.length % SECTION_MARKER_PRESETS.length];
+      const nextMarker: TimelineMarkerDef = {
+        id: `mk_${Date.now().toString(36)}_${existing.length + 1}`,
+        time_sec: t,
+        label: label ?? preset.label,
+        color: color ?? preset.color,
+      };
+      const nextMarkers = [...existing, nextMarker].sort((a, b) => a.time_sec - b.time_sec);
+      void upsertTimeline({
+        ...currentTimeline,
+        markers: nextMarkers,
+      });
+    },
+    [currentTimeline, upsertTimeline],
+  );
+
+  const handleDeleteMarker = useCallback(
+    (markerId: string) => {
+      if (!currentTimeline) return;
+      void upsertTimeline({
+        ...currentTimeline,
+        markers: (currentTimeline.markers ?? []).filter((m) => m.id !== markerId),
+      });
+    },
+    [currentTimeline, upsertTimeline],
+  );
+
+  const handleJumpMarker = useCallback(
+    (direction: "prev" | "next") => {
+      if (!currentTimeline) return;
+      const target = findAdjacentMarker(
+        currentTimeline.markers,
+        livePlayheadSecRef.current,
+        direction,
+      );
+      if (!target) return;
+      livePlayheadSecRef.current = target.time_sec;
+      setDisplayPlayheadSec(target.time_sec);
+      void setTimelineTransport(currentTimeline.id, timelinePlaying, target.time_sec);
+    },
+    [currentTimeline, setTimelineTransport, timelinePlaying],
+  );
+
+  const handleUpdateSelectedClipCurves = useCallback(
+    (nextCurves: AutomationCurveDef[]) => {
+      if (!currentTimeline || !resolvedSelectedClip) return;
+      const { trackId, clipIndex } = resolvedSelectedClip;
+      const nextTracks = currentTimeline.tracks.map((tr) =>
+        tr.id !== trackId
+          ? tr
+          : {
+              ...tr,
+              clips: tr.clips.map((c, idx) =>
+                idx === clipIndex ? { ...c, automation_curves: nextCurves } : c,
+              ),
+            },
+      );
+      void upsertTimeline(
+        {
+          ...currentTimeline,
+          tracks: nextTracks,
+        },
+        "clip_automation_edit",
+      );
+    },
+    [currentTimeline, resolvedSelectedClip, upsertTimeline],
+  );
 
   const handleDeleteTrack = async (trackId: string) => {
     if (!currentTimeline) return;
@@ -1796,6 +2028,15 @@ export function TimelineEditor({
       duration_sec: leftDur,
       fade_in_sec: Math.min(targetClip.fade_in_sec, leftDur),
       fade_out_sec: 0,
+      ...(targetClip.automation_curves
+        ? {
+            automation_curves: sliceAutomationCurvesForTrim(
+              targetClip.automation_curves,
+              0,
+              leftDur,
+            ),
+          }
+        : {}),
     };
     const rightClip: ClipDef = {
       ...targetClip,
@@ -1803,6 +2044,15 @@ export function TimelineEditor({
       duration_sec: rightDur,
       fade_in_sec: 0,
       fade_out_sec: Math.min(targetClip.fade_out_sec, rightDur),
+      ...(targetClip.automation_curves
+        ? {
+            automation_curves: sliceAutomationCurvesForTrim(
+              targetClip.automation_curves,
+              leftDur,
+              rightDur,
+            ),
+          }
+        : {}),
     };
 
     await saveTimelineTracks(
@@ -1892,13 +2142,35 @@ export function TimelineEditor({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
         e.preventDefault();
         void redoShow();
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === "i") {
+          e.preventDefault();
+          handleSetLoopIn();
+        } else if (lower === "o") {
+          e.preventDefault();
+          handleSetLoopOut();
+        } else if (lower === "m") {
+          e.preventDefault();
+          handleAddMarker();
+        } else if (e.key === "[") {
+          e.preventDefault();
+          handleJumpMarker("prev");
+        } else if (e.key === "]") {
+          e.preventDefault();
+          handleJumpMarker("next");
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     currentTimeline,
+    handleAddMarker,
     handleDeleteSelectedClip,
+    handleJumpMarker,
+    handleSetLoopIn,
+    handleSetLoopOut,
     redoShow,
     resolvedSelectedClip,
     setTimelineTransport,
@@ -2278,34 +2550,32 @@ export function TimelineEditor({
 
   return (
     <div className="h-full min-h-0 flex flex-col bg-slate-dark border border-steel rounded overflow-hidden">
-      {/* Two-Row NLE Toolbar: Row 1 = Transport & View Settings, Row 2 = Editing Tools & Guide Toggles */}
+      {/* Single-Row NLE Primary Toolbar + Compact Tools Popover */}
       <div className="shrink-0 bg-slate border-b border-steel flex flex-col">
-        {/* Row 1: Identity & Transport (Left) + Display/Zoom/Expand Settings (Right) */}
         <div
           data-testid="timeline-toolbar-row-1"
-          className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1 border-b border-steel/60"
+          className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1"
         >
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
             <AudioWaveform className="w-3.5 h-3.5 text-cobalt shrink-0" />
-            <h2 className="font-sans text-xs font-semibold text-frost truncate max-w-[140px]">
+            <h2
+              className="font-sans text-xs font-semibold text-frost truncate max-w-[120px]"
+              title={`${currentTimeline.name} · ${contentDurationSec.toFixed(1)}s · ${effectiveBpm} BPM`}
+            >
               {currentTimeline.name}
             </h2>
-            <span
-              data-testid="timeline-content-length"
-              className="font-mono text-[10px] text-fog bg-pitch border border-steel rounded px-1.5 py-0.5 shrink-0"
-              title="Dynamic timeline length (end of last clip)"
-            >
+            <span data-testid="timeline-content-length" className="sr-only">
               {contentDurationSec.toFixed(1)}s
             </span>
             <span
               data-testid="timeline-header-bpm"
-              className="font-mono text-[10px] text-plum bg-pitch border border-steel rounded px-1.5 py-0.5 shrink-0"
-              title="Current timeline tempo in BPM (edit in right-side Timeline Settings tab)"
+              className="font-mono text-[10px] text-plum bg-pitch border border-steel/70 rounded px-1 py-0.5 shrink-0"
+              title="Current timeline tempo in BPM (edit in Timeline Settings)"
             >
-              {effectiveBpm} BPM
+              {effectiveBpm}
             </span>
 
-            <span className="h-4 w-px bg-steel/70 mx-0.5" />
+            <span className="h-4 w-px bg-steel/60 mx-0.5" />
 
             <button
               type="button"
@@ -2333,12 +2603,12 @@ export function TimelineEditor({
               {timelinePlaying ? (
                 <>
                   <Pause className="w-3 h-3" />
-                  <span>Pause Timeline</span>
+                  <span>Pause</span>
                 </>
               ) : (
                 <>
                   <Play className="w-3 h-3" />
-                  <span>Play Timeline</span>
+                  <span>Play</span>
                 </>
               )}
             </button>
@@ -2353,18 +2623,17 @@ export function TimelineEditor({
                   ? "Loop Enabled: wraps back to 0s at end of last clip"
                   : "One-Shot: stops and releases at end of last clip"
               }
-              className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+              className={`p-1 rounded border font-mono text-[10px] transition-colors ${
                 currentTimeline.loop_timeline
                   ? "border-pine bg-pine/25 text-frost font-semibold"
                   : "border-steel bg-ink text-fog hover:text-mist"
               }`}
             >
               <Repeat className="w-3 h-3" />
-              <span>Loop</span>
             </button>
 
             <label
-              className="flex items-center gap-1 bg-pitch border border-steel rounded px-1.5 py-0.5"
+              className="flex items-center gap-1 bg-pitch border border-steel rounded px-1 py-0.5"
               title="Current playhead position in seconds"
             >
               <Clock className="w-3 h-3 text-ember" />
@@ -2385,176 +2654,27 @@ export function TimelineEditor({
                     next,
                   );
                 }}
-                className="w-12 bg-ink border border-steel rounded px-1 py-0.5 font-mono text-[10px] text-frost"
+                className="w-11 bg-ink border border-steel/70 rounded px-1 py-0 font-mono text-[10px] text-frost"
               />
             </label>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-1">
-            <div
-              className="flex items-center gap-0.5 bg-ink border border-steel rounded p-0.5 font-mono text-[10px]"
-              title="Switch ruler and clip inspector between Beats and Seconds"
+            <span className="h-4 w-px bg-steel/60 mx-0.5" />
+
+            <button
+              type="button"
+              data-testid="timeline-curves-drawer-toggle"
+              aria-pressed={automationDrawerOpen}
+              onClick={() => setAutomationDrawerOpen(!automationDrawerOpen)}
+              title="Toggle Speed & Dimmer Keyframe Curve Editor"
+              className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+                automationDrawerOpen
+                  ? "border-amber-400 bg-amber-500/20 text-amber-200 font-semibold"
+                  : "border-steel bg-ink text-fog hover:text-mist hover:border-amber-400/60"
+              }`}
             >
-              <button
-                type="button"
-                data-testid="timeline-unit-beats"
-                aria-pressed={timeUnit === "beats"}
-                onClick={() => setTimeUnit("beats")}
-                className={`px-1.5 py-0.5 rounded ${
-                  timeUnit === "beats"
-                    ? "bg-plum/30 text-frost font-semibold"
-                    : "text-fog hover:text-mist"
-                }`}
-              >
-                Beats
-              </button>
-              <button
-                type="button"
-                data-testid="timeline-unit-seconds"
-                aria-pressed={timeUnit === "seconds"}
-                onClick={() => setTimeUnit("seconds")}
-                className={`px-1.5 py-0.5 rounded ${
-                  timeUnit === "seconds"
-                    ? "bg-cobalt/30 text-frost font-semibold"
-                    : "text-fog hover:text-mist"
-                }`}
-              >
-                Sec
-              </button>
-            </div>
-
-            {/* Zoom Controls */}
-            <div
-              className="flex items-center gap-0.5 bg-ink border border-steel rounded p-0.5 font-mono text-[10px]"
-              title="Zoom timeline horizontally (or hold Ctrl + Mousewheel)"
-            >
-              <button
-                type="button"
-                data-testid="timeline-zoom-out"
-                onClick={() => requestZoomChange((z) => z - 0.25)}
-                title="Zoom Out"
-                className="p-0.5 text-mist hover:text-ember"
-              >
-                <ZoomOut className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                data-testid="timeline-zoom-reset"
-                onClick={() => requestZoomChange(() => 1.0)}
-                title="Reset Zoom to 1.0x"
-                className="px-1 text-frost"
-              >
-                {timelineZoom.toFixed(1)}×
-              </button>
-              <button
-                type="button"
-                data-testid="timeline-zoom-in"
-                onClick={() => requestZoomChange((z) => z + 0.5)}
-                title="Zoom In"
-                className="p-0.5 text-mist hover:text-ember"
-              >
-                <ZoomIn className="w-3 h-3" />
-              </button>
-            </div>
-
-            {!hideUndoRedo && (
-              <>
-                <button
-                  type="button"
-                  disabled={!canUndo}
-                  onClick={() => void undoShow()}
-                  className="p-1 rounded border border-steel bg-ink text-mist disabled:opacity-40"
-                >
-                  <Undo2 className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!canRedo}
-                  onClick={() => void redoShow()}
-                  className="p-1 rounded border border-steel bg-ink text-mist disabled:opacity-40"
-                >
-                  <Redo2 className="w-3 h-3" />
-                </button>
-              </>
-            )}
-
-            {onToggleExpand && (
-              <button
-                type="button"
-                data-testid="timeline-expand-toggle"
-                aria-pressed={expanded}
-                onClick={onToggleExpand}
-                title={
-                  expanded
-                    ? "Collapse Timeline to Bottom-Right Dock"
-                    : "Expand Timeline to Full Bottom Width"
-                }
-                className="p-1 rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost"
-              >
-                {expanded ? (
-                  <Minimize2 className="w-3.5 h-3.5" />
-                ) : (
-                  <Maximize2 className="w-3.5 h-3.5" />
-                )}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Row 2: Editing Tools (Left) + Independent Guide/Transient Toggles (Right) */}
-        <div
-          data-testid="timeline-toolbar-row-2"
-          className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1 bg-pitch/60"
-        >
-          <div className="flex flex-wrap items-center gap-1">
-            {/* Snap + Snap Grid Subdivision */}
-            <div className="flex items-center gap-0.5 rounded border border-steel bg-ink px-1 py-0.5 font-mono text-[10px] text-mist">
-              <HelpTooltip text="Magnetically snap clips and playhead to enabled Beat/Transient guides and clip edges.">
-                <label className="flex items-center gap-1 cursor-pointer pr-1">
-                  <input
-                    aria-label="Magnetic Snap"
-                    type="checkbox"
-                    checked={magneticSnap}
-                    onChange={(e) => setMagneticSnap(e.target.checked)}
-                  />
-                  <Magnet className="w-3 h-3 text-plum" />
-                  <span>Snap</span>
-                </label>
-              </HelpTooltip>
-              <select
-                aria-label="Snap Grid Subdivision"
-                data-testid="timeline-snap-grid-select"
-                disabled={!magneticSnap || !showBeats}
-                value={snapGrid}
-                onChange={(e) =>
-                  setSnapGrid(e.target.value as SnapGridSubdivision)
-                }
-                title="Snap grid resolution: Whole Beats (default), Bars (4 beats), 1/2 Beat, or 1/4 Beat"
-                className="bg-pitch border border-steel/70 rounded px-1 py-0 text-[10px] text-frost disabled:opacity-40"
-              >
-                <option value="bar">Bar</option>
-                <option value="beat">Beat</option>
-                <option value="half">1/2</option>
-                <option value="quarter">1/4</option>
-              </select>
-            </div>
-
-            <HelpTooltip text="Time-Stretch Tool: dragging a clip's edges stretches or compresses its FX speed to fit instead of looping.">
-              <button
-                type="button"
-                data-testid="timeline-stretch-tool-toggle"
-                aria-pressed={stretchToolActive}
-                onClick={() => setStretchToolActive((v) => !v)}
-                className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
-                  stretchToolActive
-                    ? "border-ember bg-ember/25 text-frost font-semibold"
-                    : "border-steel bg-ink text-fog hover:text-mist"
-                }`}
-              >
-                <MoveHorizontal className="w-3 h-3" />
-                <span>Stretch</span>
-              </button>
-            </HelpTooltip>
+              <Activity className="w-3 h-3 text-amber-400" />
+              <span>Curves</span>
+            </button>
 
             <button
               type="button"
@@ -2565,17 +2685,6 @@ export function TimelineEditor({
             >
               <Scissors className="w-3 h-3 text-ember" />
               <span>Split</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="timeline-duplicate-clip-btn"
-              disabled={!resolvedSelectedClip}
-              onClick={() => void handleDuplicateSelectedClip()}
-              title="Duplicate selected clip (Ctrl+D, or Alt+Drag any clip)"
-              className="flex items-center gap-1 px-1.5 py-1 rounded bg-ink border border-steel hover:border-cobalt font-mono text-[10px] text-frost disabled:opacity-40"
-            >
-              <Copy className="w-3 h-3 text-cobalt" />
             </button>
 
             {/* Kicks / Auto-Fill Popover */}
@@ -2848,60 +2957,368 @@ export function TimelineEditor({
               <Music className="w-3 h-3 text-cobalt" />
               <span>Music</span>
             </button>
-          </div>
 
-          {/* Right: Independent Beat / Kick / Snare Visual & Snap Toggles */}
-          <div className="flex items-center gap-1 font-mono text-[10px]">
-            <HelpTooltip text="Toggle beat grid lines and beat snapping on/off independently.">
+            {/* Compact Tools Popover: Snap, Guides, Stretch, Duplicate, A/B Loop, Markers */}
+            <div className="relative">
               <button
                 type="button"
-                data-testid="timeline-toggle-beats"
-                aria-pressed={showBeats}
-                onClick={() => setShowBeats(!showBeats)}
-                className={`px-1.5 py-0.5 rounded border transition-colors ${
-                  showBeats
-                    ? "bg-slate-dark border-frost/70 text-frost font-semibold"
-                    : "bg-ink border-steel text-fog hover:text-mist"
+                data-testid="timeline-tools-popover-btn"
+                aria-expanded={toolsPopoverOpen}
+                onClick={() => {
+                  setToolsPopoverOpen((v) => !v);
+                  setKicksPopoverOpen(false);
+                }}
+                title="Snap, Guides, Stretch, A/B Loop Region & Section Markers"
+                className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+                  toolsPopoverOpen ||
+                  currentTimeline.loop_region_enabled ||
+                  stretchToolActive
+                    ? "border-cobalt bg-cobalt/20 text-frost font-semibold"
+                    : "border-steel bg-ink text-fog hover:text-mist"
+                }`}
+              >
+                <Wrench className="w-3 h-3 text-cobalt" />
+                <span>Tools ▾</span>
+              </button>
+
+              {toolsPopoverOpen && (
+                <div
+                  data-testid="timeline-tools-popover"
+                  className="absolute right-0 top-full mt-1 z-50 w-72 rounded border border-steel bg-slate-dark shadow-2xl p-2.5 flex flex-col gap-2.5 font-mono text-[10px] text-mist"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 cursor-pointer text-mist">
+                      <input
+                        aria-label="Magnetic Snap"
+                        type="checkbox"
+                        checked={magneticSnap}
+                        onChange={(e) => setMagneticSnap(e.target.checked)}
+                      />
+                      <Magnet className="w-3 h-3 text-plum" />
+                      <span>Magnetic Snap</span>
+                    </label>
+                    <select
+                      aria-label="Snap Grid Subdivision"
+                      data-testid="timeline-snap-grid-select"
+                      disabled={!magneticSnap || !showBeats}
+                      value={snapGrid}
+                      onChange={(e) =>
+                        setSnapGrid(e.target.value as SnapGridSubdivision)
+                      }
+                      className="bg-pitch border border-steel rounded px-1.5 py-0.5 text-[10px] text-frost disabled:opacity-40"
+                    >
+                      <option value="bar">Bar</option>
+                      <option value="beat">Beat</option>
+                      <option value="half">1/2</option>
+                      <option value="quarter">1/4</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1 border-t border-steel/60 pt-2">
+                    <span className="text-fog">Guides:</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        data-testid="timeline-toggle-beats"
+                        aria-pressed={showBeats}
+                        onClick={() => setShowBeats(!showBeats)}
+                        className={`px-1.5 py-0.5 rounded border transition-colors ${
+                          showBeats
+                            ? "bg-slate border-frost/70 text-frost font-semibold"
+                            : "bg-ink border-steel text-fog hover:text-mist"
+                        }`}
+                      >
+                        Beats
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="timeline-toggle-kicks"
+                        aria-pressed={showKicks}
+                        onClick={() => setShowKicks(!showKicks)}
+                        className={`px-1.5 py-0.5 rounded border transition-colors ${
+                          showKicks
+                            ? "bg-amber-500/20 border-amber-400 text-amber-300 font-semibold"
+                            : "bg-ink border-steel text-fog hover:text-mist"
+                        }`}
+                      >
+                        Kicks
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="timeline-toggle-snares"
+                        aria-pressed={showSnares}
+                        onClick={() => setShowSnares(!showSnares)}
+                        className={`px-1.5 py-0.5 rounded border transition-colors ${
+                          showSnares
+                            ? "bg-cyan-500/20 border-cyan-400 text-cyan-300 font-semibold"
+                            : "bg-ink border-steel text-fog hover:text-mist"
+                        }`}
+                      >
+                        Snares
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1 border-t border-steel/60 pt-2">
+                    <span className="text-fog">Clip:</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        data-testid="timeline-stretch-tool-toggle"
+                        aria-pressed={stretchToolActive}
+                        onClick={() => setStretchToolActive((v) => !v)}
+                        className={`flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
+                          stretchToolActive
+                            ? "border-ember bg-ember/25 text-frost font-semibold"
+                            : "border-steel bg-ink text-fog hover:text-mist"
+                        }`}
+                      >
+                        <MoveHorizontal className="w-3 h-3" />
+                        <span>Stretch</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="timeline-duplicate-clip-btn"
+                        disabled={!resolvedSelectedClip}
+                        onClick={() => void handleDuplicateSelectedClip()}
+                        className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-ink border border-steel hover:border-cobalt text-frost disabled:opacity-40"
+                      >
+                        <Copy className="w-3 h-3 text-cobalt" />
+                        <span>Duplicate</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1 border-t border-steel/60 pt-2">
+                    <span className="text-fog">A/B Loop (I / O):</span>
+                    <div className="flex items-center rounded border border-steel bg-pitch overflow-hidden">
+                      <button
+                        type="button"
+                        data-testid="timeline-loop-region-toggle"
+                        aria-pressed={Boolean(currentTimeline.loop_region_enabled)}
+                        onClick={handleToggleLoopRegion}
+                        className={`px-1.5 py-0.5 transition-colors ${
+                          currentTimeline.loop_region_enabled
+                            ? "bg-amber-500/25 text-amber-300 font-semibold"
+                            : "text-fog hover:text-mist"
+                        }`}
+                      >
+                        A/B
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="timeline-loop-set-in"
+                        onClick={() => handleSetLoopIn()}
+                        className="px-1.5 py-0.5 border-l border-steel/70 text-fog hover:text-amber-300"
+                      >
+                        I
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="timeline-loop-set-out"
+                        onClick={() => handleSetLoopOut()}
+                        className="px-1.5 py-0.5 border-l border-steel/70 text-fog hover:text-amber-300"
+                      >
+                        O
+                      </button>
+                      {currentTimeline.loop_in_sec != null &&
+                        currentTimeline.loop_out_sec != null && (
+                          <button
+                            type="button"
+                            data-testid="timeline-loop-clear"
+                            onClick={handleClearLoopRegion}
+                            className="px-1.5 py-0.5 border-l border-steel/70 text-fog hover:text-rose-300"
+                          >
+                            ×
+                          </button>
+                        )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1 border-t border-steel/60 pt-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-fog flex items-center gap-1">
+                        <Flag className="w-3 h-3 text-sky-400" />
+                        Markers at {displayPlayheadSec.toFixed(1)}s (M)
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          data-testid="timeline-marker-prev"
+                          onClick={() => handleJumpMarker("prev")}
+                          className="px-1.5 py-0.5 rounded border border-steel bg-pitch text-fog hover:text-mist"
+                        >
+                          [
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="timeline-marker-next"
+                          onClick={() => handleJumpMarker("next")}
+                          className="px-1.5 py-0.5 rounded border border-steel bg-pitch text-fog hover:text-mist"
+                        >
+                          ]
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {SECTION_MARKER_PRESETS.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          data-testid={`timeline-marker-preset-${preset.label.toLowerCase()}`}
+                          onClick={() => {
+                            handleAddMarker(preset.label, preset.color);
+                            setToolsPopoverOpen(false);
+                          }}
+                          className="flex items-center gap-1.5 px-2 py-1 rounded border border-steel/70 bg-ink hover:border-sky-400/60 text-left text-mist"
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: preset.color }}
+                          />
+                          <span>{preset.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Units, Zoom, Undo/Redo, Inspector, Expand */}
+          <div className="flex flex-wrap items-center gap-1">
+            <div
+              className="flex items-center gap-0.5 bg-ink border border-steel rounded p-0.5 font-mono text-[10px]"
+              title="Switch ruler and clip inspector between Beats and Seconds"
+            >
+              <button
+                type="button"
+                data-testid="timeline-unit-beats"
+                aria-pressed={timeUnit === "beats"}
+                onClick={() => setTimeUnit("beats")}
+                className={`px-1.5 py-0.5 rounded ${
+                  timeUnit === "beats"
+                    ? "bg-plum/30 text-frost font-semibold"
+                    : "text-fog hover:text-mist"
                 }`}
               >
                 Beats
               </button>
-            </HelpTooltip>
-            <HelpTooltip text="Toggle Kick transient markers & Kick snapping independently.">
               <button
                 type="button"
-                data-testid="timeline-toggle-kicks"
-                aria-pressed={showKicks}
-                onClick={() => setShowKicks(!showKicks)}
-                className={`px-1.5 py-0.5 rounded border transition-colors ${
-                  showKicks
-                    ? "bg-amber-500/20 border-amber-400 text-amber-300 font-semibold"
-                    : "bg-ink border-steel text-fog hover:text-mist"
+                data-testid="timeline-unit-seconds"
+                aria-pressed={timeUnit === "seconds"}
+                onClick={() => setTimeUnit("seconds")}
+                className={`px-1.5 py-0.5 rounded ${
+                  timeUnit === "seconds"
+                    ? "bg-cobalt/30 text-frost font-semibold"
+                    : "text-fog hover:text-mist"
                 }`}
               >
-                Kicks
+                Sec
               </button>
-            </HelpTooltip>
-            <HelpTooltip text="Toggle Snare transient markers & Snare snapping independently.">
+            </div>
+
+            <div
+              className="flex items-center gap-0.5 bg-ink border border-steel rounded p-0.5 font-mono text-[10px]"
+              title="Zoom timeline horizontally (or hold Ctrl + Mousewheel)"
+            >
               <button
                 type="button"
-                data-testid="timeline-toggle-snares"
-                aria-pressed={showSnares}
-                onClick={() => setShowSnares(!showSnares)}
-                className={`px-1.5 py-0.5 rounded border transition-colors ${
-                  showSnares
-                    ? "bg-cyan-500/20 border-cyan-400 text-cyan-300 font-semibold"
-                    : "bg-ink border-steel text-fog hover:text-mist"
+                data-testid="timeline-zoom-out"
+                onClick={() => requestZoomChange((z) => z - 0.25)}
+                title="Zoom Out"
+                className="p-0.5 text-mist hover:text-ember"
+              >
+                <ZoomOut className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                data-testid="timeline-zoom-reset"
+                onClick={() => requestZoomChange(() => 1.0)}
+                title="Reset Zoom to 1.0x"
+                className="px-1 text-frost"
+              >
+                {timelineZoom.toFixed(1)}×
+              </button>
+              <button
+                type="button"
+                data-testid="timeline-zoom-in"
+                onClick={() => requestZoomChange((z) => z + 0.5)}
+                title="Zoom In"
+                className="p-0.5 text-mist hover:text-ember"
+              >
+                <ZoomIn className="w-3 h-3" />
+              </button>
+            </div>
+
+            {!hideUndoRedo && (
+              <>
+                <button
+                  type="button"
+                  disabled={!canUndo}
+                  onClick={() => void undoShow()}
+                  className="p-1 rounded border border-steel bg-ink text-mist disabled:opacity-40"
+                >
+                  <Undo2 className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!canRedo}
+                  onClick={() => void redoShow()}
+                  className="p-1 rounded border border-steel bg-ink text-mist disabled:opacity-40"
+                >
+                  <Redo2 className="w-3 h-3" />
+                </button>
+              </>
+            )}
+
+            {expanded && (
+              <button
+                type="button"
+                data-testid="timeline-expanded-inspector-toggle"
+                aria-pressed={expandedInspectorOpen}
+                onClick={() => setExpandedInspectorOpen((v) => !v)}
+                title="Toggle Clip & Timeline Properties Inspector"
+                className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+                  expandedInspectorOpen
+                    ? "border-cobalt bg-cobalt/20 text-frost font-semibold"
+                    : "border-steel bg-ink text-fog hover:text-mist"
                 }`}
               >
-                Snares
+                <PanelRight className="w-3 h-3" />
+                <span>Inspector</span>
               </button>
-            </HelpTooltip>
+            )}
+
+            {onToggleExpand && (
+              <button
+                type="button"
+                data-testid="timeline-expand-toggle"
+                aria-pressed={expanded}
+                onClick={onToggleExpand}
+                title={
+                  expanded
+                    ? "Collapse Timeline to Bottom-Right Dock"
+                    : "Expand Timeline to Full Bottom Width"
+                }
+                className="p-1 rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost"
+              >
+                {expanded ? (
+                  <Minimize2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Maximize2 className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Multi-Track Infinite-Canvas NLE Area */}
+      {/* Multi-Track Infinite-Canvas NLE Area + Collapsible Fullscreen Inspector */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
       <section
         onDragOver={(e: DragEvent<HTMLElement>) => {
           if (e.dataTransfer?.types?.includes("Files")) {
@@ -3077,6 +3494,91 @@ export function TimelineEditor({
                   >
                     {tick.label}
                   </div>
+                ))}
+
+                {/* A/B Loop Region Bracket Overlay */}
+                {currentTimeline.loop_in_sec != null &&
+                  currentTimeline.loop_out_sec != null &&
+                  currentTimeline.loop_out_sec > currentTimeline.loop_in_sec + 0.05 && (
+                    <div
+                      data-testid="timeline-loop-region-bracket"
+                      style={{
+                        left: `${(currentTimeline.loop_in_sec / viewportDurationSec) * 100}%`,
+                        width: `${((currentTimeline.loop_out_sec - currentTimeline.loop_in_sec) / viewportDurationSec) * 100}%`,
+                      }}
+                      className={`absolute top-0 bottom-0 z-[12] border-y-2 ${
+                        currentTimeline.loop_region_enabled
+                          ? "bg-amber-400/20 border-amber-400"
+                          : "bg-gray-500/15 border-gray-500/60"
+                      }`}
+                    >
+                      <div
+                        data-testid="timeline-loop-handle-in"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setClipDragState({
+                            mode: "loop_in",
+                            initialClientX: e.clientX,
+                            initialStartSec: currentTimeline.loop_in_sec ?? 0,
+                            initialDurationSec: 0,
+                            initialFadeInSec: 0,
+                            initialFadeOutSec: 0,
+                          });
+                        }}
+                        title={`Loop In: ${currentTimeline.loop_in_sec.toFixed(2)}s (drag to adjust)`}
+                        className="absolute left-0 top-0 bottom-0 w-2 -translate-x-1/2 cursor-ew-resize bg-amber-400/90 hover:bg-amber-300"
+                      />
+                      <div
+                        data-testid="timeline-loop-handle-out"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setClipDragState({
+                            mode: "loop_out",
+                            initialClientX: e.clientX,
+                            initialStartSec: currentTimeline.loop_out_sec ?? 0,
+                            initialDurationSec: 0,
+                            initialFadeInSec: 0,
+                            initialFadeOutSec: 0,
+                          });
+                        }}
+                        title={`Loop Out: ${currentTimeline.loop_out_sec.toFixed(2)}s (drag to adjust)`}
+                        className="absolute right-0 top-0 bottom-0 w-2 translate-x-1/2 cursor-ew-resize bg-amber-400/90 hover:bg-amber-300"
+                      />
+                    </div>
+                  )}
+
+                {/* Color-Coded Section Markers */}
+                {(currentTimeline.markers ?? []).map((mk) => (
+                  <button
+                    key={mk.id}
+                    type="button"
+                    data-testid={`timeline-marker-flag-${mk.id}`}
+                    style={{
+                      left: `${(mk.time_sec / viewportDurationSec) * 100}%`,
+                      borderColor: mk.color,
+                      backgroundColor: `${mk.color}33`,
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      livePlayheadSecRef.current = mk.time_sec;
+                      setDisplayPlayheadSec(mk.time_sec);
+                      void setTimelineTransport(
+                        currentTimeline.id,
+                        timelinePlaying,
+                        mk.time_sec,
+                      );
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleDeleteMarker(mk.id);
+                    }}
+                    title={`${mk.label} (${mk.time_sec.toFixed(2)}s) — Click to jump, Right-click to delete`}
+                    className="absolute bottom-0 z-[18] px-1 py-0 border-l-2 rounded-tr text-[8px] font-mono font-bold text-frost whitespace-nowrap hover:brightness-125"
+                  >
+                    {mk.label}
+                  </button>
                 ))}
                 <div
                   ref={playheadHitboxRef}
@@ -3268,6 +3770,22 @@ export function TimelineEditor({
                             clipIndex: idx,
                           });
                         }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setSelectedClip({
+                            trackId: track.id,
+                            clipIndex: idx,
+                          });
+                          setTrackContextMenu(null);
+                          setClipContextMenu({
+                            trackId: track.id,
+                            clipIndex: idx,
+                            isMusic: isMusicClip,
+                            x: e.clientX,
+                            y: e.clientY,
+                          });
+                        }}
                         className={`absolute top-1 bottom-1 rounded border flex items-stretch overflow-hidden transition-shadow ${
                           isSelected
                             ? "border-2 border-frost ring-2 ring-cyan-400 bg-slate shadow-[0_0_12px_rgba(34,211,238,0.45)] z-10"
@@ -3333,6 +3851,63 @@ export function TimelineEditor({
                                   />
                                 ))}
                               </>
+                            );
+                          })()}
+
+                        {/* Mini Automation Curve Preview Lines (Speed = Amber, Dimmer = Sky) */}
+                        {!isMusicClip &&
+                          clip.automation_curves &&
+                          clip.automation_curves.length > 0 &&
+                          (() => {
+                            const speedCurve = getClipAutomationCurve(
+                              clip.automation_curves,
+                              "speed",
+                            );
+                            const dimmerCurve = getClipAutomationCurve(
+                              clip.automation_curves,
+                              "dimmer",
+                            );
+                            if (!speedCurve && !dimmerCurve) return null;
+                            return (
+                              <svg
+                                data-testid={`clip-automation-preview-${track.id}-${idx}`}
+                                viewBox="0 0 100 40"
+                                preserveAspectRatio="none"
+                                className="pointer-events-none absolute inset-0 w-full h-full z-[11]"
+                              >
+                                {dimmerCurve && (
+                                  <polyline
+                                    fill="none"
+                                    stroke="#38bdf8"
+                                    strokeWidth="1.5"
+                                    strokeOpacity="0.9"
+                                    vectorEffect="non-scaling-stroke"
+                                    points={buildCurveSvgPoints(
+                                      dimmerCurve,
+                                      clip.duration_sec,
+                                      100,
+                                      40,
+                                      32,
+                                    )}
+                                  />
+                                )}
+                                {speedCurve && (
+                                  <polyline
+                                    fill="none"
+                                    stroke="#f59e0b"
+                                    strokeWidth="1.75"
+                                    strokeOpacity="0.95"
+                                    vectorEffect="non-scaling-stroke"
+                                    points={buildCurveSvgPoints(
+                                      speedCurve,
+                                      clip.duration_sec,
+                                      100,
+                                      40,
+                                      32,
+                                    )}
+                                  />
+                                )}
+                              </svg>
                             );
                           })()}
 
@@ -3816,6 +4391,114 @@ export function TimelineEditor({
           </div>
         </div>
       </section>
+
+      {automationDrawerOpen && (
+        <ClipAutomationDrawer
+          clip={
+            resolvedSelectedClip && !resolvedSelectedClip.clip.audio_file
+              ? resolvedSelectedClip.clip
+              : null
+          }
+          clipLabel={
+            resolvedSelectedClip && !resolvedSelectedClip.clip.audio_file
+              ? (showState.fx_library.find(
+                  (b) => b.id === resolvedSelectedClip.clip.ref_block,
+                )?.name ??
+                resolvedSelectedClip.clip.ref_block ??
+                "Inline FX Clip")
+              : ""
+          }
+          target={automationTarget}
+          onTargetChange={setAutomationTarget}
+          onUpdateCurves={handleUpdateSelectedClipCurves}
+          onClose={() => setAutomationDrawerOpen(false)}
+          playheadSec={displayPlayheadSec}
+          bpm={effectiveBpm}
+          timeUnit={timeUnit}
+        />
+      )}
+      </div>
+
+      {expanded && expandedInspectorOpen && (
+        <aside
+          data-testid="timeline-expanded-inspector-sidebar"
+          className="w-[290px] shrink-0 border-l border-steel bg-slate-dark/95 p-2 flex flex-col min-h-0 overflow-y-auto"
+        >
+          <TimelineRightInspector timelineId={currentTimeline.id} />
+        </aside>
+      )}
+      </div>
+
+      {clipContextMenu && (
+        <div
+          data-testid={`clip-context-menu-${clipContextMenu.trackId}-${clipContextMenu.clipIndex}`}
+          onClick={(e) => e.stopPropagation()}
+          style={{ left: clipContextMenu.x, top: clipContextMenu.y }}
+          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[180px] font-mono text-xs"
+        >
+          {!clipContextMenu.isMusic && (
+            <>
+              <button
+                type="button"
+                data-testid="clip-ctx-speed-curve"
+                onClick={() => {
+                  setAutomationTarget("speed");
+                  setAutomationDrawerOpen(true);
+                  setClipContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left text-amber-300 hover:bg-ink"
+              >
+                Edit Speed Curve
+              </button>
+              <button
+                type="button"
+                data-testid="clip-ctx-dimmer-curve"
+                onClick={() => {
+                  setAutomationTarget("dimmer");
+                  setAutomationDrawerOpen(true);
+                  setClipContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left text-sky-300 hover:bg-ink border-b border-steel/50"
+              >
+                Edit Dimmer Curve
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            data-testid="clip-ctx-duplicate"
+            onClick={() => {
+              void handleDuplicateSelectedClip();
+              setClipContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
+          >
+            Duplicate Clip
+          </button>
+          <button
+            type="button"
+            data-testid="clip-ctx-split"
+            onClick={() => {
+              void handleSplitClipAtPlayhead();
+              setClipContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
+          >
+            Split at Playhead
+          </button>
+          <button
+            type="button"
+            data-testid="clip-ctx-delete"
+            onClick={() => {
+              void handleDeleteSelectedClip();
+              setClipContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 text-left text-rose-400 hover:bg-ink border-t border-steel/50"
+          >
+            Delete Clip
+          </button>
+        </div>
+      )}
 
       {trackContextMenu && (
         <div

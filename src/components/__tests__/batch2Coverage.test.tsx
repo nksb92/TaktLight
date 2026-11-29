@@ -72,16 +72,15 @@ describe("Batch 2 Coverage — FixtureBuilder", () => {
 
     // Click New Builder Draft to start fresh, then add 2 modes
     fireEvent.click(screen.getByRole("button", { name: /New Builder Draft/i }));
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     fireEvent.click(screen.getByRole("button", { name: /Add Mode/i }));
     fireEvent.click(screen.getByRole("button", { name: /Add Mode/i }));
 
-    // Edit metadata
+    // Edit metadata on Basics tab
+    fireEvent.click(screen.getByTestId("fixture-tab-basics"));
     const defaultDraft = createDefaultBuilderDraft();
     fireEvent.change(screen.getByDisplayValue(defaultDraft.name), {
       target: { value: "Quad Bar Pro" },
-    });
-    fireEvent.change(screen.getByDisplayValue(defaultDraft.shortName), {
-      target: { value: "QuadPro" },
     });
     fireEvent.change(screen.getByDisplayValue(defaultDraft.category), {
       target: { value: "LED Tube" },
@@ -89,7 +88,6 @@ describe("Batch 2 Coverage — FixtureBuilder", () => {
 
     // Matrix X/Y/Z and Order (tests 1D, 2D, 3D pixel key generation in handleSetModeSegments)
     const numInputs = screen.getAllByRole("spinbutton");
-    // X, Y, Z are the first three spinbuttons
     fireEvent.change(numInputs[0], { target: { value: "4" } });
     fireEvent.change(numInputs[1], { target: { value: "2" } });
     fireEvent.change(numInputs[2], { target: { value: "2" } });
@@ -98,22 +96,28 @@ describe("Batch 2 Coverage — FixtureBuilder", () => {
     });
 
     // Mode segment selector on 3D matrix (4x2x2 = 16px -> 4 seg)
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     const segSelect = screen.getByTestId("mode-segment-count-select");
     fireEvent.change(segSelect, { target: { value: "4" } });
 
     // Switch back to 2D (Z=1) and set segments
-    fireEvent.change(numInputs[2], { target: { value: "1" } });
+    fireEvent.click(screen.getByTestId("fixture-tab-basics"));
+    fireEvent.change(screen.getAllByRole("spinbutton")[2], { target: { value: "1" } });
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     fireEvent.change(screen.getByTestId("mode-segment-count-select"), {
       target: { value: "2" },
     });
 
     // Switch to 1D (Y=1, Z=1) and set segments
-    fireEvent.change(numInputs[1], { target: { value: "1" } });
+    fireEvent.click(screen.getByTestId("fixture-tab-basics"));
+    fireEvent.change(screen.getAllByRole("spinbutton")[1], { target: { value: "1" } });
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     fireEvent.change(screen.getByTestId("mode-segment-count-select"), {
       target: { value: "2" },
     });
 
-    // Toggle 16-bit fine, hardware strobe, random strobe, master dimmer
+    // Toggle 16-bit fine, hardware strobe, random strobe, master dimmer on Channels tab
+    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
     fireEvent.click(screen.getByLabelText(/16 Bit Fine/i));
     fireEvent.click(screen.getByLabelText(/Random Strobe/i));
     fireEvent.click(screen.getByLabelText(/Hardware Strobe/i));
@@ -122,6 +126,7 @@ describe("Batch 2 Coverage — FixtureBuilder", () => {
     fireEvent.click(screen.getByLabelText(/Master Dimmer/i));
 
     // Toggle mode name, mode channel toggles, matrix toggle, and delete mode
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     fireEvent.change(screen.getByLabelText("Selected Mode Name"), {
       target: { value: "Custom Seg Mode" },
     });
@@ -134,10 +139,12 @@ describe("Batch 2 Coverage — FixtureBuilder", () => {
     fireEvent.click(matrixToggle);
 
     // Toggle Multi Cell off and back on
+    fireEvent.click(screen.getByTestId("fixture-tab-basics"));
     fireEvent.click(screen.getByLabelText(/Multi Cell/i));
     fireEvent.click(screen.getByLabelText(/Multi Cell/i));
 
     // Delete mode
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     fireEvent.click(screen.getByTestId("delete-selected-mode-btn"));
 
     // Select a fixture from the library list
@@ -171,7 +178,8 @@ describe("Batch 2 Coverage — FixtureBuilder", () => {
       expect(screen.getByText(/VALID OFL SCHEMA/i)).toBeInTheDocument();
     });
 
-    // Switch to Color Wheel
+    // Switch to Channels tab & Color Wheel
+    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
     fireEvent.click(screen.getByRole("button", { name: /Color Wheel/i }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Add Wheel Slot/i })).toBeInTheDocument();
@@ -191,15 +199,21 @@ describe("Batch 2 Coverage — FixtureBuilder", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: /Delete wheel slot 1/i }));
 
-    // Add a custom control / macro channel, edit name + default, delete
+    // Add a custom control / macro channel, edit name + default, verify on DMX Modes tab, delete
     fireEvent.click(screen.getByRole("button", { name: /Add Control Channel/i }));
     const macroInput = screen.getByDisplayValue("Macro 1");
     fireEvent.change(macroInput, { target: { value: "Fan Speed" } });
     const defInput = screen.getByDisplayValue("0");
     fireEvent.change(defInput, { target: { value: "128" } });
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
+    const fanToggle = await screen.findByTestId("mode-ch-toggle-Fan Speed");
+    if (fanToggle.getAttribute("aria-pressed") !== "true") {
+      fireEvent.click(fanToggle);
+    }
     await waitFor(() => {
       expect(screen.getByText(/Unmapped/i)).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
     fireEvent.click(screen.getByRole("button", { name: /Delete control channel Fan Speed/i }));
 
     // Export JSON
@@ -219,6 +233,7 @@ describe("Batch 2 Coverage — FixtureBuilder", () => {
     const textarea = screen.getByLabelText("Raw OFL JSON Editor");
     fireEvent.change(textarea, { target: { value: "{ invalid json" } });
 
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     fireEvent.click(screen.getByRole("button", { name: /Add Mode/i }));
     expect(
       screen.getByText(/Cannot add mode: fix JSON syntax first/i),

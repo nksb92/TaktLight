@@ -1,3 +1,8 @@
+import {
+  evaluateAutomationCurve,
+  getClipAutomationCurve,
+  integrateSpeedCurvePhase,
+} from "./automationLogic";
 import type { ExpandedChannel, FixtureDetail } from "./oflBuilder";
 import {
   type CompiledCell,
@@ -296,6 +301,35 @@ export interface AudioTrackDef {
 
 export type TrackType = "untyped" | "effect" | "music";
 
+export type AutomationTarget = "speed" | "dimmer";
+
+export type KeyframeInterpolation =
+  | "linear"
+  | "ease_in"
+  | "ease_out"
+  | "ease_in_out"
+  | "bezier";
+
+export interface AutomationKeyframeDef {
+  time_sec: number;
+  value: number;
+  interpolation: KeyframeInterpolation;
+  out_handle?: [number, number] | null;
+  in_handle?: [number, number] | null;
+}
+
+export interface AutomationCurveDef {
+  target: AutomationTarget;
+  keyframes: AutomationKeyframeDef[];
+}
+
+export interface TimelineMarkerDef {
+  id: string;
+  time_sec: number;
+  label: string;
+  color: string;
+}
+
 export interface ClipDef {
   ref_block: string | null;
   start_sec: number;
@@ -306,6 +340,7 @@ export interface ClipDef {
   audio_file?: string | null;
   time_stretch?: boolean;
   source_duration_sec?: number | null;
+  automation_curves?: AutomationCurveDef[];
 }
 
 export interface TrackDef {
@@ -324,6 +359,10 @@ export interface TimelineDef {
   tempo_map: TempoPointDef[];
   audio_track: AudioTrackDef | null;
   loop_timeline?: boolean;
+  loop_region_enabled?: boolean;
+  loop_in_sec?: number | null;
+  loop_out_sec?: number | null;
+  markers?: TimelineMarkerDef[];
   tracks: TrackDef[];
 }
 
@@ -2322,15 +2361,38 @@ export function evaluateSimulationLayersToDmx(args: {
     for (const track of activeTimeline.tracks) {
       const trackTarget = track.target_group?.trim() || "";
       for (const clip of track.clips) {
-        const clipAlpha = computeClipAlphaAt(clip, effectiveTimelineSec);
+        const baseAlpha = computeClipAlphaAt(clip, effectiveTimelineSec);
+        if (baseAlpha <= 0) continue;
+        const tLocalRaw = Math.max(0, effectiveTimelineSec - clip.start_sec);
+
+        const dimmerCurve = getClipAutomationCurve(clip.automation_curves, "dimmer");
+        const dimmerMult = dimmerCurve
+          ? Math.max(0, Math.min(1, evaluateAutomationCurve(dimmerCurve, tLocalRaw, 1.0)))
+          : 1;
+        const clipAlpha = Math.max(0, Math.min(1, baseAlpha * dimmerMult));
         if (clipAlpha <= 0) continue;
-        const tLocal = Math.max(0, effectiveTimelineSec - clip.start_sec);
-        const bLocal = integrateTempoMapBeats(
-          activeTimeline.tempo_map,
-          show.bpm || 120,
-          clip.start_sec,
-          effectiveTimelineSec,
-        );
+
+        const speedCurve = getClipAutomationCurve(clip.automation_curves, "speed");
+        let tLocal = tLocalRaw;
+        let bLocal: number;
+        if (speedCurve) {
+          const integrated = integrateSpeedCurvePhase(
+            speedCurve,
+            clip.start_sec,
+            tLocalRaw,
+            activeTimeline.tempo_map,
+            show.bpm || 120,
+          );
+          tLocal = integrated.effTimeSec;
+          bLocal = integrated.effBeats;
+        } else {
+          bLocal = integrateTempoMapBeats(
+            activeTimeline.tempo_map,
+            show.bpm || 120,
+            clip.start_sec,
+            effectiveTimelineSec,
+          );
+        }
         if (clip.ref_block) {
           const block = show.fx_library.find((b) => b.id === clip.ref_block);
           if (!block) continue;
