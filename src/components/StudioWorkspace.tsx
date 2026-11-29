@@ -1,17 +1,9 @@
 import {
-  Activity,
-  Camera,
-  Keyboard,
   PanelBottom,
   PanelRight,
   Plus,
-  Redo2,
-  Sliders,
-  Square,
   Trash2,
-  Undo2,
   Users,
-  Wrench,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { OrderRuleStr } from "../lib/patchLogic";
@@ -38,8 +30,6 @@ function slugGroupId(name: string, existingIds: string[]): string {
 
 export function StudioWorkspace() {
   const showState = useTaktStore((s) => s.showState);
-  const canUndo = useTaktStore((s) => s.canUndo);
-  const canRedo = useTaktStore((s) => s.canRedo);
   const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
   const selectedMappingTarget = useTaktStore((s) => s.selectedMappingTarget);
   const keyBindings = useTaktStore((s) => s.keyBindings);
@@ -48,26 +38,15 @@ export function StudioWorkspace() {
   const selectedCellIndices = useTaktStore((s) => s.selectedCellIndices);
   const compiledCells = useTaktStore((s) => s.compiledCells);
   const canvasOrderRule = useTaktStore((s) => s.canvasOrderRule);
-  const liveBpm = useTaktStore((s) => s.liveBpm);
   const selectedSceneId = useTaktStore((s) => s.selectedSceneId);
 
-  const undoShow = useTaktStore((s) => s.undoShow);
-  const redoShow = useTaktStore((s) => s.redoShow);
   const upsertGroup = useTaktStore((s) => s.upsertGroup);
   const deleteGroup = useTaktStore((s) => s.deleteGroup);
-  const setStudioSubMode = useTaktStore((s) => s.setStudioSubMode);
-  const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
   const bindKeyToTarget = useTaktStore((s) => s.bindKeyToTarget);
   const bindMidiToTarget = useTaktStore((s) => s.bindMidiToTarget);
-  const captureLiveSnapshotToScene = useTaktStore(
-    (s) => s.captureLiveSnapshotToScene,
-  );
   const setActiveGroupFilterId = useTaktStore((s) => s.setActiveGroupFilterId);
   const triggerScene = useTaktStore((s) => s.triggerScene);
   const releaseScene = useTaktStore((s) => s.releaseScene);
-  const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
-  const setLiveBpm = useTaktStore((s) => s.setLiveBpm);
-  const tapTempo = useTaktStore((s) => s.tapTempo);
   const studioLayout = useTaktStore((s) => s.studioLayout);
   const setStudioLayout = useTaktStore((s) => s.setStudioLayout);
 
@@ -186,176 +165,6 @@ export function StudioWorkspace() {
       ref={workspaceContainerRef}
       className="flex-1 min-h-0 flex flex-col gap-1.5"
     >
-      {/* Slim Daslight Control Header Strip */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-slate-dark border border-steel rounded px-2.5 py-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 pr-2 border-r border-steel/60">
-            <Sliders className="w-3.5 h-3.5 text-ember" />
-            <span className="font-mono text-[11px] font-semibold tracking-wider text-frost uppercase">
-              CONTROL
-            </span>
-          </div>
-
-          {/* Global Transport / Tempo */}
-          <label className="flex items-center gap-1 bg-pitch border border-steel rounded px-2 py-0.5">
-            <Activity className="w-3 h-3 text-pine" />
-            <span className="font-mono text-[10px] text-fog">BPM</span>
-            <input
-              aria-label="Live BPM"
-              type="number"
-              min={20}
-              max={300}
-              step={1}
-              value={liveBpm}
-              onChange={(e) => {
-                const parsed = Number(e.target.value);
-                if (!Number.isNaN(parsed)) {
-                  void setLiveBpm(parsed);
-                }
-              }}
-              className="w-12 bg-ink border border-steel rounded px-1 py-0.5 font-mono text-[11px] text-frost"
-            />
-          </label>
-
-          <button
-            type="button"
-            onClick={() => void tapTempo()}
-            className="px-2 py-0.5 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 font-mono text-[11px] font-medium text-frost transition-colors"
-          >
-            Tap Tempo
-          </button>
-
-          <button
-            type="button"
-            aria-label="Release All Scenes"
-            title="Stop All Active Scenes"
-            onClick={() => void releaseAllScenes()}
-            className="flex items-center gap-1 p-1 rounded border border-signal/70 bg-signal/15 hover:bg-signal/30 font-mono text-[11px] font-medium text-frost transition-colors"
-          >
-            <Square className="w-3 h-3 text-signal" />
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Tools & Mapping Popover */}
-          <details className="relative">
-            <summary className="list-none cursor-pointer flex items-center gap-1 px-2 py-0.5 rounded border border-steel bg-ink hover:border-cobalt font-mono text-[11px] text-mist">
-              <Wrench className="w-3 h-3 text-cobalt" />
-              <span>Tools &amp; Map ▾</span>
-            </summary>
-            <div className="absolute right-0 mt-1 z-30 bg-slate-dark border border-steel rounded p-2 shadow-xl flex flex-col gap-1.5 min-w-[180px]">
-              <button
-                type="button"
-                data-testid="toggle-key-map-overlay"
-                aria-pressed={mappingOverlayMode === "key"}
-                onClick={() =>
-                  setMappingOverlayMode(
-                    mappingOverlayMode === "key" ? "off" : "key",
-                  )
-                }
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-mono text-[11px] transition-colors ${
-                  mappingOverlayMode === "key"
-                    ? "bg-signal/30 border-signal text-frost font-semibold"
-                    : "bg-ink border-steel text-fog hover:text-mist"
-                }`}
-              >
-                <Keyboard className="w-3.5 h-3.5" />
-                <span>KEY MAP</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="toggle-midi-map-overlay"
-                aria-pressed={mappingOverlayMode === "midi"}
-                onClick={() =>
-                  setMappingOverlayMode(
-                    mappingOverlayMode === "midi" ? "off" : "midi",
-                  )
-                }
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-mono text-[11px] transition-colors ${
-                  mappingOverlayMode === "midi"
-                    ? "bg-plum/30 border-plum text-frost font-semibold"
-                    : "bg-ink border-steel text-fog hover:text-mist"
-                }`}
-              >
-                <span>MIDI MAP</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="snapshot-live-scene-btn"
-                onClick={() => void captureLiveSnapshotToScene()}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 font-mono text-[11px] text-frost transition-colors"
-                title="Capture active live output into a new Scene"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span>Snapshot Live Output</span>
-              </button>
-            </div>
-          </details>
-
-          <button
-            type="button"
-            disabled={!canUndo}
-            onClick={() => void undoShow()}
-            aria-label="Undo"
-            title="Undo (Ctrl+Z)"
-            className="p-1 rounded border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            disabled={!canRedo}
-            onClick={() => void redoShow()}
-            aria-label="Redo"
-            title="Redo (Ctrl+Y)"
-            className="p-1 rounded border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
-          >
-            <Redo2 className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Daslight Pane Visibility Toggles */}
-          <div className="flex items-center gap-0.5 pl-1.5 border-l border-steel/60">
-            <HelpTooltip text="Toggle Bottom Dock (2D Grid & Controls / Timeline)">
-              <button
-                type="button"
-                data-testid="toggle-bottom-dock-btn"
-                aria-pressed={showBottomDock}
-                onClick={() =>
-                  setStudioLayout({ showBottomDock: !showBottomDock })
-                }
-                className={`p-1 rounded border transition-colors ${
-                  showBottomDock
-                    ? "bg-ink border-ember text-frost"
-                    : "bg-pitch border-steel text-fog hover:text-mist"
-                }`}
-              >
-                <PanelBottom className="w-3.5 h-3.5" />
-              </button>
-            </HelpTooltip>
-            <HelpTooltip text="Toggle Right Scene FX Inspector">
-              <button
-                type="button"
-                data-testid="toggle-right-inspector-btn"
-                aria-pressed={showInspector}
-                onClick={() =>
-                  setStudioLayout({ showInspector: !showInspector })
-                }
-                className={`p-1 rounded border transition-colors ${
-                  showInspector
-                    ? "bg-ink border-ember text-frost"
-                    : "bg-pitch border-steel text-fog hover:text-mist"
-                }`}
-              >
-                <PanelRight className="w-3.5 h-3.5" />
-              </button>
-            </HelpTooltip>
-          </div>
-        </div>
-      </div>
-
       {/* Color-Coded Mapping Overlay Banner */}
       {mappingOverlayMode !== "off" && (
         <div
@@ -568,17 +377,42 @@ export function StudioWorkspace() {
           </details>
         </div>
 
-        {/* Active Scene Edit Indicator */}
-        <div className="flex items-center gap-0.5 bg-pitch border border-steel rounded p-0.5 font-mono text-[11px]">
-          <button
-            type="button"
-            data-testid="submode-builder"
-            aria-pressed={true}
-            onClick={() => setStudioSubMode("builder")}
-            className="px-2.5 py-0.5 rounded bg-slate text-frost font-semibold border border-steel transition-colors"
-          >
-            EDIT: {activeScene ? activeScene.name : "Scene"}
-          </button>
+        {/* Pane Visibility Toggles */}
+        <div className="flex items-center gap-1">
+          <HelpTooltip text="Toggle Bottom Dock (2D Grid & Controls / Timeline)">
+            <button
+              type="button"
+              data-testid="toggle-bottom-dock-btn"
+              aria-pressed={showBottomDock}
+              onClick={() =>
+                setStudioLayout({ showBottomDock: !showBottomDock })
+              }
+              className={`p-1 rounded border transition-colors ${
+                showBottomDock
+                  ? "bg-ink border-ember text-frost"
+                  : "bg-pitch border-steel text-fog hover:text-mist"
+              }`}
+            >
+              <PanelBottom className="w-3.5 h-3.5" />
+            </button>
+          </HelpTooltip>
+          <HelpTooltip text="Toggle Right Scene FX Inspector">
+            <button
+              type="button"
+              data-testid="toggle-right-inspector-btn"
+              aria-pressed={showInspector}
+              onClick={() =>
+                setStudioLayout({ showInspector: !showInspector })
+              }
+              className={`p-1 rounded border transition-colors ${
+                showInspector
+                  ? "bg-ink border-ember text-frost"
+                  : "bg-pitch border-steel text-fog hover:text-mist"
+              }`}
+            >
+              <PanelRight className="w-3.5 h-3.5" />
+            </button>
+          </HelpTooltip>
         </div>
       </section>
 
