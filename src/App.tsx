@@ -6,6 +6,7 @@ import { DmxMonitor } from "./components/DmxMonitor";
 import { FixtureBuilder } from "./components/FixtureBuilder";
 import { JitterHistogram } from "./components/JitterHistogram";
 import { MissingAudioModal } from "./components/MissingAudioModal";
+import { MissingFixtureModal } from "./components/MissingFixtureModal";
 import { PatchView } from "./components/PatchView";
 import { StudioWorkspace } from "./components/StudioWorkspace";
 import { TopStatusBar } from "./components/TopStatusBar";
@@ -22,6 +23,21 @@ export function App() {
   const hasAutosaveRecovery = useTaktStore((s) => s.hasAutosaveRecovery);
   const recoverAutosave = useTaktStore((s) => s.recoverAutosave);
   const discardAutosave = useTaktStore((s) => s.discardAutosave);
+  const patchToast = useTaktStore((s) => s.patchToast);
+  const dismissToast = useTaktStore((s) => s.dismissToast);
+  const isErrorToast =
+    patchToast !== null &&
+    /fail|error|not found|invalid|collision|missing|warning|cannot/i.test(
+      patchToast,
+    );
+
+  useEffect(() => {
+    if (!isErrorToast) return;
+    const timer = window.setTimeout(() => {
+      dismissToast();
+    }, 10000);
+    return () => window.clearTimeout(timer);
+  }, [isErrorToast, patchToast, dismissToast]);
 
   useEffect(() => {
     const disconnect = initEngineConnection();
@@ -188,6 +204,27 @@ export function App() {
       </main>
       <BottomNavBar />
       <MissingAudioModal />
+      <MissingFixtureModal />
+
+      {isErrorToast && patchToast && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          data-testid="global-toast"
+          className="fixed bottom-12 right-4 z-50 max-w-md rounded-panel border border-signal bg-slate-dark px-3.5 py-2 shadow-2xl flex items-start gap-3 font-mono text-xs text-frost"
+        >
+          <span className="leading-snug break-words">{patchToast}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            data-testid="global-toast-dismiss"
+            onClick={() => dismissToast()}
+            className="shrink-0 text-fog hover:text-frost leading-none px-1"
+          >
+            &times;
+          </button>
+        </div>
+      )}
 
       {closePromptOpen && (
         <div

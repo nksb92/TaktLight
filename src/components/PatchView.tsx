@@ -20,6 +20,7 @@ import {
   resolveUniverseDisplayConfig,
   type WhiteMode,
 } from "../lib/patchLogic";
+import { formatErrorMessage } from "../lib/errorReporting";
 import { type UniverseConfig, useTaktStore } from "../store/useTaktStore";
 import { HelpTooltip } from "./HelpTooltip";
 
@@ -403,9 +404,7 @@ export function PatchView() {
         setExportedXml(xml);
       }
     } catch (err) {
-      setXmlError(
-        err instanceof Error ? err.message : "Failed to import .takt.xml show",
-      );
+      setXmlError(formatErrorMessage(err));
     }
   };
 
@@ -418,9 +417,7 @@ export function PatchView() {
       await importShowXml(content);
       setExportedXml(content);
     } catch (err) {
-      setXmlError(
-        err instanceof Error ? err.message : "Failed to import .takt.xml show",
-      );
+      setXmlError(formatErrorMessage(err));
     } finally {
       e.target.value = "";
     }

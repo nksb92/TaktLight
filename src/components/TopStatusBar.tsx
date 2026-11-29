@@ -124,6 +124,14 @@ export function TopStatusBar() {
     try {
       const content = await file.text();
       await importShowXml(content);
+    } catch (err) {
+      const msg =
+        typeof err === "string"
+          ? err
+          : err instanceof Error
+            ? err.message
+            : "Failed to import .takt.xml show";
+      useTaktStore.setState({ patchToast: `Failed to open project: ${msg}` });
     } finally {
       e.target.value = "";
     }
