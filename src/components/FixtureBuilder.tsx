@@ -1,5 +1,7 @@
-import { ChangeEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Code2,
   Download,
@@ -8,9 +10,11 @@ import {
   Layers,
   Plus,
   Save,
+  Search,
   ShieldAlert,
+  Sliders,
+  Table2,
   Trash2,
-  Wrench,
 } from "lucide-react";
 import {
   buildOflFixtureJson,
@@ -36,6 +40,8 @@ const CATEGORIES = [
   "Strobe",
   "Dimmer",
 ];
+
+type BuilderTab = "basics" | "channels" | "modes" | "raw";
 
 function describeRole(role: ChannelRole): string {
   switch (role.kind) {
@@ -66,7 +72,9 @@ export function FixtureBuilder() {
   const deleteUserFixture = useTaktStore((s) => s.deleteUserFixture);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [editorMode, setEditorMode] = useState<"builder" | "raw">("builder");
+  const fixtureNameInputRef = useRef<HTMLInputElement | null>(null);
+  const [activeTab, setActiveTab] = useState<BuilderTab>("basics");
+  const [libraryQuery, setLibraryQuery] = useState("");
   const [editingSource, setEditingSource] = useState<
     | { kind: "new" }
     | { kind: "user"; id: string; name: string }
@@ -82,26 +90,59 @@ export function FixtureBuilder() {
     }
     return { kind: "new" };
   });
+
+  const initialRaw =
+    selectedFixtureId && fixtureDetailsCache[selectedFixtureId]
+      ? fixtureDetailsCache[selectedFixtureId].raw_json
+      : buildOflFixtureJson(createDefaultBuilderDraft());
+
   const [draft, setDraft] = useState<FixtureBuilderDraft>(
-    createDefaultBuilderDraft,
+    () => parseOflJsonToDraft(initialRaw) ?? createDefaultBuilderDraft(),
   );
-  const [rawJson, setRawJson] = useState<string>(() => {
-    const initial =
-      selectedFixtureId && fixtureDetailsCache[selectedFixtureId]
-        ? fixtureDetailsCache[selectedFixtureId].raw_json
-        : buildOflFixtureJson(createDefaultBuilderDraft());
-    return initial;
-  });
+  const [rawJson, setRawJson] = useState<string>(initialRaw);
   const [validation, setValidation] = useState<FixtureValidationResult | null>(
     null,
   );
   const [selectedModeIdx, setSelectedModeIdx] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [saveSlug, setSaveSlug] = useState<string>("studio_rgbw_pixel_bar");
+  const [saveSlug, setSaveSlug] = useState<string>(() => {
+    const parsed = parseOflJsonToDraft(initialRaw);
+    return sanitizeSlug(parsed?.name ?? "studio_rgbw_pixel_bar") || "custom_fixture";
+  });
+
+  // Sync draft when initial selected fixture detail finishes loading
+  const syncedInitialIdRef = useRef<string | null>(
+    selectedFixtureId && fixtureDetailsCache[selectedFixtureId]
+      ? selectedFixtureId
+      : null,
+  );
 
   useEffect(() => {
     void loadFixtures();
   }, [loadFixtures]);
+
+  useEffect(() => {
+    if (!selectedFixtureId) return;
+    if (editingSource.kind === "new") return;
+    if (syncedInitialIdRef.current === selectedFixtureId) return;
+    const detail = fixtureDetailsCache[selectedFixtureId];
+    if (!detail) {
+      void selectFixture(selectedFixtureId);
+      return;
+    }
+    syncedInitialIdRef.current = selectedFixtureId;
+    setRawJson(detail.raw_json);
+    const parsedDraft = parseOflJsonToDraft(detail.raw_json);
+    if (parsedDraft) {
+      setDraft(parsedDraft);
+    }
+    setEditingSource(
+      detail.summary.origin === "user_local"
+        ? { kind: "user", id: detail.summary.id, name: detail.summary.name }
+        : { kind: "standard", id: detail.summary.id, name: detail.summary.name },
+    );
+    setSaveSlug(sanitizeSlug(detail.summary.name) || "custom_fixture");
+  }, [editingSource.kind, fixtureDetailsCache, selectFixture, selectedFixtureId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,59 +174,74 @@ export function FixtureBuilder() {
             genParsed.modes = [];
             return JSON.stringify(genParsed, null, 2);
           }
-          if (Array.isArray(prevParsed.modes) && prevParsed.modes.length > 1) {
-            const genParsed = JSON.parse(generatedJson) as {
-              availableChannels?: Record<string, unknown>;
-              templateChannels?: Record<string, unknown>;
-              matrix?: { pixelGroups?: Record<string, unknown> };
-              modes?: { name: string; shortName?: string; channels: unknown[] }[];
+          const genParsed = JSON.parse(generatedJson) as {
+            availableChannels?: Record<string, unknown>;
+            templateChannels?: Record<string, unknown>;
+            matrix?: { pixelGroups?: Record<string, unknown> };
+            modes?: { name: string; shortName?: string; channels: unknown[] }[];
+          };
+          if (genParsed.matrix && prevParsed.matrix?.pixelGroups) {
+            genParsed.matrix.pixelGroups = {
+              ...prevParsed.matrix.pixelGroups,
+              ...(genParsed.matrix.pixelGroups ?? {}),
             };
-            if (genParsed.matrix && prevParsed.matrix?.pixelGroups) {
-              genParsed.matrix.pixelGroups = {
-                ...prevParsed.matrix.pixelGroups,
-                ...(genParsed.matrix.pixelGroups ?? {}),
-              };
-            }
-            if (Array.isArray(genParsed.modes) && genParsed.modes.length >= 1) {
-              const availSet = new Set(Object.keys(genParsed.availableChannels ?? {}));
-              const tmplSet = new Set(Object.keys(genParsed.templateChannels ?? {}));
-              const fallbackCh = Object.keys(genParsed.availableChannels ?? {})[0];
-              const sanitizedExtraModes = prevParsed.modes.slice(1).map((m) => {
-                const rawChs = Array.isArray(m.channels) ? m.channels : [];
-                const validChs: unknown[] = [];
-                for (const entry of rawChs) {
-                  if (typeof entry === "string") {
-                    if (availSet.has(entry)) validChs.push(entry);
-                  } else if (
-                    entry &&
-                    typeof entry === "object" &&
-                    (entry as { insert?: string }).insert === "matrixChannels" &&
-                    genParsed.matrix
-                  ) {
-                    const mc = entry as {
-                      insert: string;
-                      repeatFor?: unknown;
-                      channelOrder?: unknown;
-                      templateChannels?: unknown[];
-                    };
-                    const validTmpls = Array.isArray(mc.templateChannels)
-                      ? mc.templateChannels.filter(
-                          (t) => typeof t === "string" && tmplSet.has(t),
-                        )
-                      : [];
-                    if (validTmpls.length > 0) {
-                      validChs.push({ ...mc, templateChannels: validTmpls });
-                    }
+          }
+          const hasSegmentedMode0 =
+            Array.isArray(prevParsed.modes) &&
+            prevParsed.modes.length > 0 &&
+            Array.isArray(prevParsed.modes[0].channels) &&
+            prevParsed.modes[0].channels.some(
+              (c) =>
+                c &&
+                typeof c === "object" &&
+                (c as { insert?: string }).insert === "matrixChannels" &&
+                Array.isArray((c as { repeatFor?: unknown }).repeatFor),
+            );
+          if (
+            Array.isArray(prevParsed.modes) &&
+            (prevParsed.modes.length > 1 || hasSegmentedMode0)
+          ) {
+            const availSet = new Set(Object.keys(genParsed.availableChannels ?? {}));
+            const orderedTmpls = orderOflChannelKeys(
+              Object.keys(genParsed.templateChannels ?? {}),
+              genParsed.templateChannels,
+              resolveDraftColorNames(next),
+            );
+            const fallbackCh = Object.keys(genParsed.availableChannels ?? {})[0];
+            const sanitizedModes = prevParsed.modes.map((m) => {
+              const rawChs = Array.isArray(m.channels) ? m.channels : [];
+              const validChs: unknown[] = [];
+              for (const entry of rawChs) {
+                if (typeof entry === "string") {
+                  if (availSet.has(entry)) validChs.push(entry);
+                } else if (
+                  entry &&
+                  typeof entry === "object" &&
+                  (entry as { insert?: string }).insert === "matrixChannels" &&
+                  genParsed.matrix
+                ) {
+                  const mc = entry as {
+                    insert: string;
+                    repeatFor?: unknown;
+                    channelOrder?: unknown;
+                    templateChannels?: unknown[];
+                  };
+                  if (orderedTmpls.length > 0) {
+                    validChs.push({
+                      ...mc,
+                      channelOrder: next.channelOrder,
+                      templateChannels: orderedTmpls,
+                    });
                   }
                 }
-                if (validChs.length === 0 && fallbackCh) {
-                  validChs.push(fallbackCh);
-                }
-                return { ...m, channels: validChs };
-              });
-              genParsed.modes = [genParsed.modes[0], ...sanitizedExtraModes];
-              return JSON.stringify(genParsed, null, 2);
-            }
+              }
+              if (validChs.length === 0 && fallbackCh) {
+                validChs.push(fallbackCh);
+              }
+              return { ...m, channels: validChs };
+            });
+            genParsed.modes = sanitizedModes;
+            return JSON.stringify(genParsed, null, 2);
           }
         } catch {
           // Fall back to freshly generated JSON if previous JSON was malformed
@@ -201,13 +257,14 @@ export function FixtureBuilder() {
   const handleSelectFixture = async (id: string) => {
     const detail = await selectFixture(id);
     if (detail) {
+      syncedInitialIdRef.current = id;
       setRawJson(detail.raw_json);
       const parsedDraft = parseOflJsonToDraft(detail.raw_json);
       if (parsedDraft) {
         setDraft(parsedDraft);
-        setEditorMode("builder");
+        if (activeTab === "raw") setActiveTab("basics");
       } else {
-        setEditorMode("raw");
+        setActiveTab("raw");
       }
       setEditingSource(
         detail.summary.origin === "user_local"
@@ -223,12 +280,23 @@ export function FixtureBuilder() {
   const handleNewDraft = () => {
     const fresh = createDefaultBuilderDraft();
     setDraft(fresh);
-    setRawJson(buildOflFixtureJson(fresh, { includeDefaultMode: false }));
+    setRawJson(buildOflFixtureJson(fresh));
     setEditingSource({ kind: "new" });
     setSaveSlug(sanitizeSlug(fresh.name) || "custom_fixture");
     setSelectedModeIdx(0);
-    setEditorMode("builder");
+    setActiveTab("basics");
     setStatusMessage(null);
+    requestAnimationFrame(() => {
+      fixtureNameInputRef.current?.focus();
+      fixtureNameInputRef.current?.select();
+    });
+  };
+
+  const handleDiscardNewDraft = () => {
+    const fallbackId = selectedFixtureId ?? fixtureSummaries[0]?.id ?? null;
+    if (fallbackId) {
+      void handleSelectFixture(fallbackId);
+    }
   };
 
   const handleAddMode = () => {
@@ -292,11 +360,22 @@ export function FixtureBuilder() {
     if (!file) return;
     const text = await file.text();
     setRawJson(text);
-    setEditorMode("raw");
+    const parsedDraft = parseOflJsonToDraft(text);
+    if (parsedDraft) {
+      setDraft(parsedDraft);
+      setActiveTab("basics");
+    } else {
+      setActiveTab("raw");
+    }
     const slug = sanitizeSlug(file.name.replace(/\.json$/i, "")) || "imported_fixture";
     setSaveSlug(slug);
     const res = await saveUserFixture(slug, text);
     if (res.ok) {
+      setEditingSource({
+        kind: "user",
+        id: res.detail.summary.id,
+        name: res.detail.summary.name,
+      });
       setStatusMessage(`Imported ${res.detail.summary.name} into local library`);
     } else {
       setStatusMessage("Imported file failed OFL schema validation");
@@ -308,7 +387,7 @@ export function FixtureBuilder() {
     let slug = saveSlug;
     try {
       const parsed = JSON.parse(rawJson) as { name?: string };
-      if (parsed.name && editorMode === "builder") {
+      if (parsed.name && activeTab !== "raw") {
         slug = sanitizeSlug(parsed.name) || slug;
       } else if (parsed.name && !slug) {
         slug = sanitizeSlug(parsed.name) || "custom_fixture";
@@ -339,7 +418,7 @@ export function FixtureBuilder() {
     URL.revokeObjectURL(url);
   };
 
-  const parsedRawOfl = (() => {
+  const parsedRawOfl = useMemo(() => {
     try {
       return JSON.parse(rawJson) as {
         availableChannels?: Record<string, unknown>;
@@ -349,7 +428,7 @@ export function FixtureBuilder() {
     } catch {
       return null;
     }
-  })();
+  }, [rawJson]);
 
   const availableChannelNames = Object.keys(parsedRawOfl?.availableChannels ?? {});
   const selectedRawMode = parsedRawOfl?.modes?.[selectedModeIdx] ?? null;
@@ -400,7 +479,6 @@ export function FixtureBuilder() {
       const nz = Math.max(1, Number(pc[2]) || 1);
       const totalPx = nx * ny * nz;
 
-      // Build canonical 1-based pixel keys matching OFL format_pixel_key
       const allKeys: string[] = [];
       for (let z = 0; z < nz; z += 1) {
         for (let y = 0; y < ny; y += 1) {
@@ -483,67 +561,113 @@ export function FixtureBuilder() {
 
   const activeMode = validation?.expanded_modes[selectedModeIdx] ?? null;
 
+  const filteredSummaries = useMemo(() => {
+    const q = libraryQuery.trim().toLowerCase();
+    if (!q) return fixtureSummaries;
+    return fixtureSummaries.filter(
+      (f) => f.name.toLowerCase().includes(q) || f.id.toLowerCase().includes(q),
+    );
+  }, [fixtureSummaries, libraryQuery]);
+
+  const modeCount = validation?.expanded_modes.length ?? 0;
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-      {/* Left Column: Local OFL Library & Offline Importer */}
-      <section className="lg:col-span-3 bg-slate border-[1.5px] border-steel rounded-panel p-4 flex flex-col gap-3">
-        <h2 className="font-sans text-base font-semibold text-mist">
-          Local OFL Fixture Library
-        </h2>
+    <div className="flex-1 min-h-0 h-full flex gap-3 overflow-hidden">
+      {/* Left Pane: Compact Searchable Fixture Library */}
+      <aside className="w-72 shrink-0 bg-slate border-[1.5px] border-steel rounded-panel flex flex-col overflow-hidden">
+        <div className="p-3 border-b border-steel/70 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-sans text-sm font-semibold text-frost">
+              Fixture Library
+            </h2>
+            <div className="flex items-center gap-1">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                aria-label="Import OFL JSON File"
+                onChange={(e) => {
+                  void handleImportFile(e);
+                }}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                title="Import OFL JSON"
+                className="flex items-center gap-1 px-2 py-1 rounded bg-ink border border-steel hover:border-ember text-mist font-mono text-[10px] transition-colors"
+              >
+                <FolderUp className="w-3 h-3 text-ember" />
+                <span>Import</span>
+              </button>
+              <button
+                type="button"
+                aria-label="New Builder Draft"
+                onClick={handleNewDraft}
+                title="Create a new custom fixture"
+                className="flex items-center gap-1 px-2 py-1 rounded bg-ember hover:bg-burnt text-frost font-mono text-[10px] font-semibold transition-colors"
+              >
+                <FilePlus2 className="w-3 h-3" />
+                <span>New</span>
+              </button>
+            </div>
+          </div>
 
-        <div className="flex flex-col gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json"
-            aria-label="Import OFL JSON File"
-            onChange={(e) => {
-              void handleImportFile(e);
-            }}
-            className="hidden"
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-ink border border-steel hover:border-ember text-mist font-sans text-xs font-medium transition-colors"
-          >
-            <FolderUp className="w-4 h-4 text-ember" />
-            <span>Import OFL JSON</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleNewDraft}
-            className="flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-ember hover:bg-burnt text-frost font-sans text-xs font-semibold transition-colors"
-          >
-            <FilePlus2 className="w-4 h-4" />
-            <span>New Builder Draft</span>
-          </button>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-fog absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={libraryQuery}
+              onChange={(e) => setLibraryQuery(e.target.value)}
+              placeholder="Filter fixtures..."
+              className="w-full bg-pitch border border-steel rounded pl-7 pr-2 py-1 text-xs text-mist placeholder:text-fog focus:outline-none focus:border-ember"
+            />
+          </div>
         </div>
 
-        <div className="flex flex-col gap-2 max-h-[540px] overflow-y-auto pr-1">
-          {fixtureSummaries.length === 0 ? (
+        <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1.5">
+          {editingSource.kind === "new" && (
+            <div
+              data-testid="fixture-library-new-draft-card"
+              className="rounded-md border border-ember bg-ember/15 px-2.5 py-2"
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[9px] uppercase px-1.5 py-0.2 rounded bg-ember text-frost font-semibold">
+                  NEW
+                </span>
+                <span className="font-sans text-xs font-semibold text-frost truncate">
+                  {draft.name || "Untitled Fixture"}
+                </span>
+              </div>
+              <div className="font-mono text-[10px] text-ember/90 mt-1">
+                Unsaved draft · click Save to add
+              </div>
+            </div>
+          )}
+
+          {filteredSummaries.length === 0 ? (
             <div className="rounded-md border border-dashed border-steel/70 bg-pitch/60 p-4 text-center">
               <div className="font-sans text-xs font-medium text-mist">
-                No fixture profiles yet
+                No fixtures found
               </div>
               <div className="font-sans text-[11px] text-fog mt-1">
-                Create one with the builder or import an OFL JSON file.
+                Click New or Import an OFL JSON file.
               </div>
             </div>
           ) : (
-            fixtureSummaries.map((item) => {
-              const isSelected = item.id === selectedFixtureId;
+            filteredSummaries.map((item) => {
+              const isSelected =
+                editingSource.kind !== "new" && item.id === selectedFixtureId;
               return (
                 <div
                   key={item.id}
-                  className={`rounded-md border p-2.5 transition-colors bg-pitch ${
+                  className={`rounded-md border px-2.5 py-2 transition-colors bg-pitch ${
                     isSelected
-                      ? "border-ember"
-                      : "border-steel/70 hover:border-fog"
+                      ? "border-ember bg-ember/10"
+                      : "border-steel/60 hover:border-fog"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -551,27 +675,29 @@ export function FixtureBuilder() {
                       }}
                       className="text-left flex-1 min-w-0"
                     >
-                      <div className="flex items-center gap-1.5 mb-1">
+                      <div className="flex items-center gap-1.5">
                         <span
-                          className={`font-mono text-[9px] uppercase px-1.5 py-0.5 rounded border ${
+                          className={`font-mono text-[9px] uppercase px-1 py-0.2 rounded border ${
                             item.origin === "standard"
-                              ? "bg-pine/25 border-pine text-mist"
-                              : "bg-cobalt/25 border-cobalt text-mist"
+                              ? "bg-pine/20 border-pine/70 text-mist"
+                              : "bg-cobalt/20 border-cobalt/70 text-mist"
                           }`}
                         >
                           {item.origin === "standard" ? "STD" : "USER"}
                         </span>
-                        <span className="font-mono text-[10px] text-fog">
-                          {item.pixel_count > 1
-                            ? `${item.pixel_count} PX`
-                            : "1 CELL"}
+                        <span className="font-sans text-xs font-semibold text-frost truncate">
+                          {item.name}
                         </span>
                       </div>
-                      <div className="font-sans text-sm font-medium text-mist truncate">
-                        {item.name}
-                      </div>
-                      <div className="font-mono text-[11px] text-fog mt-0.5">
-                        {item.modes.map((m) => m.short_name).join(" | ")}
+                      <div className="font-mono text-[10px] text-fog mt-1 flex items-center gap-2">
+                        <span>
+                          {item.pixel_count > 1 ? `${item.pixel_count} px` : "1 cell"}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {item.modes.length}{" "}
+                          {item.modes.length === 1 ? "mode" : "modes"}
+                        </span>
                       </div>
                     </button>
 
@@ -582,7 +708,7 @@ export function FixtureBuilder() {
                         onClick={() => {
                           void deleteUserFixture(item.id);
                         }}
-                        className="p-1 text-fog hover:text-signal transition-colors"
+                        className="p-1 text-fog hover:text-signal transition-colors shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -593,335 +719,487 @@ export function FixtureBuilder() {
             })
           )}
         </div>
-      </section>
+      </aside>
 
-      {/* Center Column: Visual Builder & Raw OFL JSON Editor */}
-      <section className="lg:col-span-5 bg-slate border-[1.5px] border-steel rounded-panel p-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-sans text-base font-semibold text-mist">
-            1. Fixture Hardware &amp; Channels
-          </h2>
-
-          <div className="flex items-center gap-1 bg-ink border border-steel rounded-md p-0.5">
-            <button
-              type="button"
-              aria-pressed={editorMode === "builder"}
-              onClick={() => setEditorMode("builder")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs transition-colors ${
-                editorMode === "builder"
-                  ? "bg-ember text-frost font-medium"
-                  : "text-fog hover:text-mist"
-              }`}
-            >
-              <Wrench className="w-3.5 h-3.5" />
-              <span>Visual Builder</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={editorMode === "raw"}
-              onClick={() => setEditorMode("raw")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs transition-colors ${
-                editorMode === "raw"
-                  ? "bg-ember text-frost font-medium"
-                  : "text-fog hover:text-mist"
-              }`}
-            >
-              <Code2 className="w-3.5 h-3.5" />
-              <span>Raw JSON Editor</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Editing Context Banner */}
-        <div
-          data-testid="fixture-builder-context-banner"
-          className={`flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 font-mono text-[11px] ${
-            editingSource.kind === "new"
-              ? "bg-ember/15 border-ember/60 text-frost"
-              : editingSource.kind === "user"
-                ? "bg-cobalt/15 border-cobalt/60 text-frost"
-                : "bg-pitch border-steel text-mist"
+      {/* Right Main Pane: Sticky Header + 4-Step Tabbed Workflow */}
+      <section className="flex-1 min-w-0 bg-slate border-[1.5px] border-steel rounded-panel flex flex-col overflow-hidden">
+        {/* Sticky Top Header */}
+        <header
+          className={`shrink-0 px-4 py-2.5 border-b bg-slate-dark/80 flex flex-wrap items-center justify-between gap-2 ${
+            editingSource.kind === "new" ? "border-ember/70" : "border-steel"
           }`}
         >
-          <span>
-            {editingSource.kind === "new"
-              ? "NEW DRAFT — Unsaved custom fixture (configure hardware, then add DMX modes on the right)"
-              : editingSource.kind === "user"
-                ? `EDITING USER FIXTURE: ${editingSource.name} (${editingSource.id})`
-                : `STANDARD PROFILE: ${editingSource.name} (saving creates a User Copy)`}
-          </span>
-        </div>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h1 className="font-sans text-base font-semibold text-frost truncate max-w-[260px]">
+              {draft.name || "Untitled Fixture"}
+            </h1>
+            <span
+              data-testid="fixture-builder-context-banner"
+              className={`font-mono text-[10px] px-2 py-0.5 rounded border shrink-0 ${
+                editingSource.kind === "new"
+                  ? "bg-ember/20 border-ember text-frost font-semibold"
+                  : editingSource.kind === "user"
+                    ? "bg-cobalt/15 border-cobalt/60 text-mist"
+                    : "bg-pitch border-steel text-fog"
+              }`}
+            >
+              {editingSource.kind === "new"
+                ? "New Fixture (Unsaved)"
+                : editingSource.kind === "user"
+                  ? "Editing User Profile"
+                  : "Standard Profile · Saves as User Copy"}
+            </span>
 
-        {editorMode === "builder" ? (
-          <div className="flex flex-col gap-3">
-            {/* Metadata */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="flex flex-col gap-1">
-                <span className="font-mono text-[10px] uppercase text-fog">
-                  Fixture Name
-                </span>
-                <input
-                  type="text"
-                  value={draft.name}
-                  onChange={(e) =>
-                    updateDraft((d) => ({ ...d, name: e.target.value }))
-                  }
-                  className="bg-ink border border-steel rounded px-2.5 py-1.5 text-sm text-mist focus:outline-none focus:border-ember"
-                />
-              </label>
+            {validation?.valid ? (
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-pine/20 border border-pine/70 text-mist font-mono text-[10px] shrink-0">
+                <CheckCircle2 className="w-3 h-3 text-pine" />
+                <span>Valid OFL Schema</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setActiveTab("raw")}
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-signal/20 border border-signal text-frost font-mono text-[10px] font-semibold shrink-0"
+              >
+                <ShieldAlert className="w-3 h-3 text-signal" />
+                <span>SCHEMA INVALID</span>
+              </button>
+            )}
+          </div>
 
-              <label className="flex flex-col gap-1">
-                <span className="font-mono text-[10px] uppercase text-fog">
-                  Short Name
-                </span>
-                <input
-                  type="text"
-                  value={draft.shortName}
-                  onChange={(e) =>
-                    updateDraft((d) => ({ ...d, shortName: e.target.value }))
-                  }
-                  className="bg-ink border border-steel rounded px-2.5 py-1.5 text-sm text-mist font-mono focus:outline-none focus:border-ember"
-                />
-              </label>
+          <div className="flex items-center gap-2">
+            {statusMessage && (
+              <span className="font-mono text-[11px] text-amber-300">
+                {statusMessage}
+              </span>
+            )}
+            {editingSource.kind === "new" && fixtureSummaries.length > 0 && (
+              <button
+                type="button"
+                onClick={handleDiscardNewDraft}
+                className="px-2.5 py-1.5 rounded-md bg-ink border border-steel hover:border-fog text-fog hover:text-mist font-mono text-xs transition-colors"
+              >
+                Discard
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-ink border border-steel hover:border-fog text-mist font-mono text-xs transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export JSON</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Save to User Library"
+              onClick={() => {
+                void handleSave();
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-ember hover:bg-burnt text-frost font-mono text-xs font-semibold transition-colors"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>
+                {editingSource.kind === "new"
+                  ? "Create & Save Fixture"
+                  : editingSource.kind === "standard"
+                    ? "Save as User Copy"
+                    : "Save Changes"}
+              </span>
+            </button>
+          </div>
+        </header>
 
-              <label className="flex flex-col gap-1 sm:col-span-2">
-                <span className="font-mono text-[10px] uppercase text-fog">
-                  Category
-                </span>
-                <select
-                  value={draft.category}
-                  onChange={(e) =>
-                    updateDraft((d) => ({ ...d, category: e.target.value }))
-                  }
-                  className="bg-ink border border-steel rounded px-2.5 py-1.5 text-sm text-mist focus:outline-none focus:border-ember"
-                >
-                  {CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+        {/* Workflow Step Tabs */}
+        <nav
+          aria-label="Fixture Builder Steps"
+          className="shrink-0 px-4 py-1.5 border-b border-steel/70 bg-pitch/60 flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-1 font-mono text-xs">
+            <button
+              type="button"
+              data-testid="fixture-tab-basics"
+              aria-pressed={activeTab === "basics"}
+              onClick={() => setActiveTab("basics")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors ${
+                activeTab === "basics"
+                  ? "bg-ember/20 border border-ember text-frost font-semibold"
+                  : "text-fog hover:text-mist border border-transparent"
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>1. Basics &amp; Pixels</span>
+            </button>
+            <button
+              type="button"
+              data-testid="fixture-tab-channels"
+              aria-pressed={activeTab === "channels"}
+              onClick={() => setActiveTab("channels")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors ${
+                activeTab === "channels"
+                  ? "bg-ember/20 border border-ember text-frost font-semibold"
+                  : "text-fog hover:text-mist border border-transparent"
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>2. Channels</span>
+            </button>
+            <button
+              type="button"
+              data-testid="fixture-tab-modes"
+              aria-pressed={activeTab === "modes"}
+              onClick={() => setActiveTab("modes")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors ${
+                activeTab === "modes"
+                  ? "bg-ember/20 border border-ember text-frost font-semibold"
+                  : "text-fog hover:text-mist border border-transparent"
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>3. DMX Modes ({modeCount})</span>
+            </button>
+          </div>
 
-            {/* Matrix / Pixel Config */}
-            <div className="bg-pitch border border-steel rounded-md p-3 flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs text-mist flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-ember" />
-                  <span>Matrix & Pixel Expansion</span>
+          <button
+            type="button"
+            data-testid="fixture-tab-raw"
+            aria-pressed={activeTab === "raw"}
+            onClick={() => setActiveTab("raw")}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-mono text-xs transition-colors ${
+              activeTab === "raw"
+                ? "bg-cobalt/25 border border-cobalt text-frost font-semibold"
+                : "text-fog hover:text-mist border border-steel/60 bg-ink"
+            }`}
+          >
+            <Code2 className="w-3.5 h-3.5" />
+            <span>Raw JSON Editor</span>
+          </button>
+        </nav>
+
+        {/* Schema Validation Errors Banner (if invalid) */}
+        {validation && !validation.valid && (
+          <div className="shrink-0 mx-4 mt-3 flex flex-col gap-1 max-h-28 overflow-y-auto">
+            {validation.issues.map((issue, idx) => (
+              <div
+                key={idx}
+                className="bg-pitch border border-signal rounded px-3 py-1.5 font-mono text-[11px] flex items-center justify-between gap-2"
+              >
+                <span className="text-frost font-semibold">
+                  {issue.instance_path || "/"}
                 </span>
-                <label className="flex items-center gap-2 font-mono text-xs text-mist cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={draft.isMatrix}
-                    disabled={draft.colorMode === "wheel"}
-                    onChange={(e) =>
-                      updateDraft((d) => ({ ...d, isMatrix: e.target.checked }))
-                    }
-                    className="accent-ember"
-                  />
-                  <span>Multi Cell</span>
-                </label>
+                <span className="text-fog truncate">{issue.message}</span>
               </div>
+            ))}
+          </div>
+        )}
 
-              {draft.isMatrix && draft.colorMode !== "wheel" && (
-                <div className="grid grid-cols-4 gap-2">
+        {/* Active Step Content */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4">
+          {/* TAB 1: BASICS & PIXELS */}
+          {activeTab === "basics" && (
+            <div className="max-w-3xl flex flex-col gap-4">
+              <div className="bg-pitch border border-steel rounded-lg p-4 flex flex-col gap-3">
+                <h3 className="font-mono text-xs uppercase tracking-wider text-fog">
+                  Identity
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="flex flex-col gap-1">
-                    <span className="font-mono text-[10px] text-fog">X</span>
+                    <span className="font-mono text-[10px] uppercase text-fog">
+                      Fixture Name
+                    </span>
                     <input
-                      type="number"
-                      min={1}
-                      max={128}
-                      value={draft.pixelCountX}
+                      ref={fixtureNameInputRef}
+                      type="text"
+                      value={draft.name}
                       onChange={(e) =>
                         updateDraft((d) => ({
                           ...d,
-                          pixelCountX: Math.max(1, Number(e.target.value)),
+                          name: e.target.value,
+                          shortName: e.target.value,
                         }))
                       }
-                      className="bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-mist"
+                      className="bg-ink border border-steel rounded px-3 py-2 text-sm text-frost focus:outline-none focus:border-ember"
                     />
                   </label>
                   <label className="flex flex-col gap-1">
-                    <span className="font-mono text-[10px] text-fog">Y</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={64}
-                      value={draft.pixelCountY}
-                      onChange={(e) =>
-                        updateDraft((d) => ({
-                          ...d,
-                          pixelCountY: Math.max(1, Number(e.target.value)),
-                        }))
-                      }
-                      className="bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-mist"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="font-mono text-[10px] text-fog">Z</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={16}
-                      value={draft.pixelCountZ}
-                      onChange={(e) =>
-                        updateDraft((d) => ({
-                          ...d,
-                          pixelCountZ: Math.max(1, Number(e.target.value)),
-                        }))
-                      }
-                      className="bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-mist"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="font-mono text-[10px] text-fog">
-                      Order
+                    <span className="font-mono text-[10px] uppercase text-fog">
+                      Category
                     </span>
                     <select
-                      value={draft.channelOrder}
+                      value={draft.category}
                       onChange={(e) =>
-                        updateDraft((d) => ({
-                          ...d,
-                          channelOrder: e.target.value as
-                            | "perPixel"
-                            | "perChannel",
-                        }))
+                        updateDraft((d) => ({ ...d, category: e.target.value }))
                       }
-                      className="bg-ink border border-steel rounded px-1.5 py-1 font-mono text-xs text-mist"
+                      className="bg-ink border border-steel rounded px-3 py-2 text-sm text-frost focus:outline-none focus:border-ember"
                     >
-                      <option value="perPixel">perPixel</option>
-                      <option value="perChannel">perChannel</option>
+                      {CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
                     </select>
                   </label>
                 </div>
-              )}
-            </div>
-
-            {/* Channel Composition */}
-            <div className="bg-pitch border border-steel rounded-md p-3 flex flex-col gap-2.5">
-              <div className="font-mono text-xs text-mist">
-                Channels & Capabilities
               </div>
 
-              <div className="flex flex-wrap gap-4 text-xs font-mono text-mist">
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={draft.includeMasterDimmer}
-                    onChange={(e) =>
-                      updateDraft((d) => ({
-                        ...d,
-                        includeMasterDimmer: e.target.checked,
-                      }))
-                    }
-                    className="accent-ember"
-                  />
-                  <span>Master Dimmer</span>
-                </label>
+              <div className="bg-pitch border border-steel rounded-lg p-4 flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="font-mono text-xs uppercase tracking-wider text-fog">
+                      Pixel Layout
+                    </h3>
+                    <p className="text-xs text-fog/80 mt-0.5">
+                      Enable Multi-Cell for LED bars, tubes, or pixel matrices.
+                    </p>
+                  </div>
+                  <label className="flex items-center gap-2 font-mono text-xs text-frost cursor-pointer bg-ink border border-steel rounded px-3 py-1.5">
+                    <input
+                      type="checkbox"
+                      checked={draft.isMatrix}
+                      disabled={draft.colorMode === "wheel"}
+                      onChange={(e) =>
+                        updateDraft((d) => ({ ...d, isMatrix: e.target.checked }))
+                      }
+                      className="accent-ember"
+                    />
+                    <span>Multi Cell</span>
+                  </label>
+                </div>
 
-                {draft.includeMasterDimmer && (
-                  <>
-                    <label className="flex items-center gap-1.5 cursor-pointer text-fog">
+                {draft.isMatrix && draft.colorMode !== "wheel" && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                    <label className="flex flex-col gap-1">
+                      <span className="font-mono text-[10px] text-fog">X</span>
                       <input
-                        type="checkbox"
-                        checked={draft.dimmer16Bit}
+                        type="number"
+                        min={1}
+                        max={128}
+                        value={draft.pixelCountX}
                         onChange={(e) =>
                           updateDraft((d) => ({
                             ...d,
-                            dimmer16Bit: e.target.checked,
+                            pixelCountX: Math.max(1, Number(e.target.value)),
+                          }))
+                        }
+                        className="bg-ink border border-steel rounded px-2.5 py-1.5 font-mono text-sm text-frost"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-mono text-[10px] text-fog">Y</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={64}
+                        value={draft.pixelCountY}
+                        onChange={(e) =>
+                          updateDraft((d) => ({
+                            ...d,
+                            pixelCountY: Math.max(1, Number(e.target.value)),
+                          }))
+                        }
+                        className="bg-ink border border-steel rounded px-2.5 py-1.5 font-mono text-sm text-frost"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-mono text-[10px] text-fog">Z</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={16}
+                        value={draft.pixelCountZ}
+                        onChange={(e) =>
+                          updateDraft((d) => ({
+                            ...d,
+                            pixelCountZ: Math.max(1, Number(e.target.value)),
+                          }))
+                        }
+                        className="bg-ink border border-steel rounded px-2.5 py-1.5 font-mono text-sm text-frost"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-mono text-[10px] text-fog">Order</span>
+                      <select
+                        value={draft.channelOrder}
+                        onChange={(e) =>
+                          updateDraft((d) => ({
+                            ...d,
+                            channelOrder: e.target.value as
+                              | "perPixel"
+                              | "perChannel",
+                          }))
+                        }
+                        className="bg-ink border border-steel rounded px-2 py-1.5 font-mono text-sm text-frost"
+                      >
+                        <option value="perPixel">perPixel</option>
+                        <option value="perChannel">perChannel</option>
+                      </select>
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("channels")}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-md bg-ink border border-steel hover:border-ember text-frost font-mono text-xs transition-colors"
+                >
+                  <span>Next: Channels</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-ember" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: CHANNELS & CAPABILITIES */}
+          {activeTab === "channels" && (
+            <div className="max-w-3xl flex flex-col gap-4">
+              {/* Intensity & Strobe Card */}
+              <div className="bg-pitch border border-steel rounded-lg p-4 flex flex-col gap-3">
+                <h3 className="font-mono text-xs uppercase tracking-wider text-fog">
+                  Intensity &amp; Strobe
+                </h3>
+
+                <div className="flex flex-col gap-2">
+                  {/* Master Dimmer Row */}
+                  <div className="bg-ink border border-steel rounded-md px-3 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex items-center gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.includeMasterDimmer}
+                        onChange={(e) =>
+                          updateDraft((d) => ({
+                            ...d,
+                            includeMasterDimmer: e.target.checked,
                           }))
                         }
                         className="accent-ember"
                       />
-                      <span>16 Bit Fine</span>
+                      <div className="flex flex-col">
+                        <span className="font-mono text-xs text-frost font-medium">
+                          Master Dimmer
+                        </span>
+                        <span className="text-[11px] text-fog">
+                          Global intensity channel
+                        </span>
+                      </div>
                     </label>
-                    <select
-                      aria-label="Dimmer Position"
-                      value={draft.dimmerPosition ?? "start"}
-                      onChange={(e) =>
-                        updateDraft((d) => ({
-                          ...d,
-                          dimmerPosition: e.target.value as "start" | "end",
-                        }))
-                      }
-                      className="rounded border border-steel bg-ink px-1.5 py-0.5 font-mono text-[11px] text-mist"
-                    >
-                      <option value="start">Start (Dim + RGB)</option>
-                      <option value="end">End (RGB + Dim)</option>
-                    </select>
-                  </>
-                )}
 
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={draft.includeStrobe}
-                    onChange={(e) =>
-                      updateDraft((d) => ({
-                        ...d,
-                        includeStrobe: e.target.checked,
-                      }))
-                    }
-                    className="accent-ember"
-                  />
-                  <span>Hardware Strobe</span>
-                </label>
+                    {draft.includeMasterDimmer && (
+                      <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs">
+                        <label className="flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded bg-pitch border border-steel text-mist hover:border-fog transition-colors">
+                          <input
+                            type="checkbox"
+                            checked={draft.dimmer16Bit}
+                            onChange={(e) =>
+                              updateDraft((d) => ({
+                                ...d,
+                                dimmer16Bit: e.target.checked,
+                              }))
+                            }
+                            className="accent-ember"
+                          />
+                          <span>16 Bit Fine</span>
+                        </label>
+                        <select
+                          aria-label="Dimmer Position"
+                          value={draft.dimmerPosition ?? "start"}
+                          onChange={(e) =>
+                            updateDraft((d) => ({
+                              ...d,
+                              dimmerPosition: e.target.value as "start" | "end",
+                            }))
+                          }
+                          className="rounded border border-steel bg-pitch px-2.5 py-1 font-mono text-xs text-frost focus:outline-none focus:border-ember"
+                        >
+                          <option value="start">Start (Dim + RGB)</option>
+                          <option value="end">End (RGB + Dim)</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
 
-                {draft.includeStrobe && (
-                  <label className="flex items-center gap-1.5 cursor-pointer text-fog">
-                    <input
-                      type="checkbox"
-                      checked={draft.strobeRandom}
-                      onChange={(e) =>
-                        updateDraft((d) => ({
-                          ...d,
-                          strobeRandom: e.target.checked,
-                        }))
-                      }
-                      className="accent-ember"
-                    />
-                    <span>Random Strobe</span>
-                  </label>
-                )}
+                  {/* Hardware Strobe Row */}
+                  <div className="bg-ink border border-steel rounded-md px-3 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex items-center gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.includeStrobe}
+                        onChange={(e) =>
+                          updateDraft((d) => ({
+                            ...d,
+                            includeStrobe: e.target.checked,
+                          }))
+                        }
+                        className="accent-ember"
+                      />
+                      <div className="flex flex-col">
+                        <span className="font-mono text-xs text-frost font-medium">
+                          Hardware Strobe
+                        </span>
+                        <span className="text-[11px] text-fog">
+                          Dedicated shutter / strobe channel
+                        </span>
+                      </div>
+                    </label>
+
+                    {draft.includeStrobe && (
+                      <label className="flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded bg-pitch border border-steel font-mono text-xs text-mist hover:border-fog transition-colors">
+                        <input
+                          type="checkbox"
+                          checked={draft.strobeRandom}
+                          onChange={(e) =>
+                            updateDraft((d) => ({
+                              ...d,
+                              strobeRandom: e.target.checked,
+                            }))
+                          }
+                          className="accent-ember"
+                        />
+                        <span>Random Strobe</span>
+                      </label>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              {/* Color Mixing Mode */}
-              <div className="flex flex-col gap-2 pt-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[11px] text-fog">
-                    Color System:
-                  </span>
-                  {(
-                    [
-                      { id: "rgb", label: "RGB Mixing" },
-                      { id: "wheel", label: "Color Wheel" },
-                    ] as const
-                  ).map((cm) => (
-                    <button
-                      key={cm.id}
-                      type="button"
-                      onClick={() =>
-                        updateDraft((d) => ({
-                          ...d,
-                          colorMode: cm.id,
-                          isMatrix: cm.id === "wheel" ? false : d.isMatrix,
-                        }))
-                      }
-                      className={`px-2.5 py-1 rounded font-mono text-xs border transition-colors ${
-                        draft.colorMode === cm.id
-                          ? "bg-ember/20 border-ember text-mist"
-                          : "bg-ink border-steel text-fog hover:text-mist"
-                      }`}
-                    >
-                      {cm.label}
-                    </button>
-                  ))}
+              {/* Color System Card */}
+              <div className="bg-pitch border border-steel rounded-lg p-4 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-mono text-xs uppercase tracking-wider text-fog">
+                    Color System
+                  </h3>
+                  <div className="flex items-center gap-1 bg-ink border border-steel rounded p-0.5">
+                    {(
+                      [
+                        { id: "rgb", label: "RGB Mixing" },
+                        { id: "wheel", label: "Color Wheel" },
+                      ] as const
+                    ).map((cm) => (
+                      <button
+                        key={cm.id}
+                        type="button"
+                        onClick={() =>
+                          updateDraft((d) => ({
+                            ...d,
+                            colorMode: cm.id,
+                            isMatrix: cm.id === "wheel" ? false : d.isMatrix,
+                          }))
+                        }
+                        className={`px-3 py-1 rounded font-mono text-xs transition-colors ${
+                          draft.colorMode === cm.id
+                            ? "bg-ember/25 text-frost font-semibold"
+                            : "text-fog hover:text-mist"
+                        }`}
+                      >
+                        {cm.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                {draft.colorMode === "rgb" && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5">
+                {draft.colorMode === "rgb" ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <label className="flex flex-col gap-1">
                       <span className="font-mono text-[10px] uppercase text-fog">
                         RGB Order
@@ -935,7 +1213,7 @@ export function FixtureBuilder() {
                             rgbOrder: e.target.value as RgbChannelOrder,
                           }))
                         }
-                        className="bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-mist focus:outline-none focus:border-ember"
+                        className="bg-ink border border-steel rounded px-2.5 py-1.5 font-mono text-xs text-frost focus:outline-none focus:border-ember"
                       >
                         {RGB_CHANNEL_ORDERS.map((order) => (
                           <option key={order} value={order}>
@@ -958,7 +1236,7 @@ export function FixtureBuilder() {
                             whiteMode: e.target.value as WhiteChannelMode,
                           }))
                         }
-                        className="bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-mist focus:outline-none focus:border-ember"
+                        className="bg-ink border border-steel rounded px-2.5 py-1.5 font-mono text-xs text-frost focus:outline-none focus:border-ember"
                       >
                         <option value="none">None</option>
                         <option value="white">White (W)</option>
@@ -981,7 +1259,7 @@ export function FixtureBuilder() {
                                 .value as WhiteChannelPosition,
                             }))
                           }
-                          className="bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-mist focus:outline-none focus:border-ember"
+                          className="bg-ink border border-steel rounded px-2.5 py-1.5 font-mono text-xs text-frost focus:outline-none focus:border-ember"
                         >
                           <option value="after">
                             After RGB ({draft.rgbOrder}
@@ -996,106 +1274,103 @@ export function FixtureBuilder() {
                       </label>
                     )}
                   </div>
-                )}
-              </div>
-
-              {draft.colorMode === "wheel" && (
-                <div className="flex flex-col gap-1.5 pt-1">
-                  {draft.wheelSlots.map((slot, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <select
-                        value={slot.type}
-                        onChange={(e) =>
-                          updateDraft((d) => {
-                            const next = [...d.wheelSlots];
-                            next[idx] = {
-                              ...next[idx],
-                              type: e.target.value as "Open" | "Color",
-                            };
-                            return { ...d, wheelSlots: next };
-                          })
-                        }
-                        className="bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-mist"
-                      >
-                        <option value="Open">Open</option>
-                        <option value="Color">Color</option>
-                      </select>
-                      <input
-                        type="text"
-                        value={slot.name}
-                        onChange={(e) =>
-                          updateDraft((d) => {
-                            const next = [...d.wheelSlots];
-                            next[idx] = { ...next[idx], name: e.target.value };
-                            return { ...d, wheelSlots: next };
-                          })
-                        }
-                        className="flex-1 bg-ink border border-steel rounded px-2 py-1 text-xs text-mist"
-                      />
-                      {slot.type === "Color" && (
-                        <input
-                          type="color"
-                          value={slot.colorHex}
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {draft.wheelSlots.map((slot, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <select
+                          value={slot.type}
                           onChange={(e) =>
                             updateDraft((d) => {
                               const next = [...d.wheelSlots];
                               next[idx] = {
                                 ...next[idx],
-                                colorHex: e.target.value,
+                                type: e.target.value as "Open" | "Color",
                               };
                               return { ...d, wheelSlots: next };
                             })
                           }
-                          className="w-8 h-6 bg-transparent border border-steel rounded cursor-pointer"
-                        />
-                      )}
-                      {draft.wheelSlots.length > 1 && (
-                        <button
-                          type="button"
-                          aria-label={`Delete wheel slot ${idx + 1}`}
-                          title="Delete wheel slot"
-                          onClick={() =>
-                            updateDraft((d) => ({
-                              ...d,
-                              wheelSlots: d.wheelSlots.filter((_, i) => i !== idx),
-                            }))
-                          }
-                          className="p-1 rounded bg-ink border border-steel text-fog hover:text-signal hover:border-signal transition-colors"
+                          className="bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-mist"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateDraft((d) => ({
-                        ...d,
-                        wheelSlots: [
-                          ...d.wheelSlots,
-                          {
-                            type: "Color",
-                            name: `Slot ${d.wheelSlots.length + 1}`,
-                            colorHex: "#8833AA",
-                          },
-                        ],
-                      }))
-                    }
-                    className="self-start flex items-center gap-1 font-mono text-[11px] text-ember hover:underline"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Add Wheel Slot</span>
-                  </button>
-                </div>
-              )}
+                          <option value="Open">Open</option>
+                          <option value="Color">Color</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={slot.name}
+                          onChange={(e) =>
+                            updateDraft((d) => {
+                              const next = [...d.wheelSlots];
+                              next[idx] = { ...next[idx], name: e.target.value };
+                              return { ...d, wheelSlots: next };
+                            })
+                          }
+                          className="flex-1 bg-ink border border-steel rounded px-2.5 py-1 text-xs text-frost"
+                        />
+                        {slot.type === "Color" && (
+                          <input
+                            type="color"
+                            value={slot.colorHex}
+                            onChange={(e) =>
+                              updateDraft((d) => {
+                                const next = [...d.wheelSlots];
+                                next[idx] = {
+                                  ...next[idx],
+                                  colorHex: e.target.value,
+                                };
+                                return { ...d, wheelSlots: next };
+                              })
+                            }
+                            className="w-8 h-6 bg-transparent border border-steel rounded cursor-pointer"
+                          />
+                        )}
+                        {draft.wheelSlots.length > 1 && (
+                          <button
+                            type="button"
+                            aria-label={`Delete wheel slot ${idx + 1}`}
+                            onClick={() =>
+                              updateDraft((d) => ({
+                                ...d,
+                                wheelSlots: d.wheelSlots.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            className="p-1 rounded bg-ink border border-steel text-fog hover:text-signal"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateDraft((d) => ({
+                          ...d,
+                          wheelSlots: [
+                            ...d.wheelSlots,
+                            {
+                              type: "Color",
+                              name: `Slot ${d.wheelSlots.length + 1}`,
+                              colorHex: "#8833AA",
+                            },
+                          ],
+                        }))
+                      }
+                      className="self-start flex items-center gap-1 font-mono text-xs text-ember hover:underline"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Wheel Slot</span>
+                    </button>
+                  </div>
+                )}
+              </div>
 
-              {/* Custom Unmapped / Macro Channels */}
-              <div className="flex flex-col gap-1.5 pt-1 border-t border-steel/40">
+              {/* Extra Control / Macro Channels */}
+              <div className="bg-pitch border border-steel rounded-lg p-4 flex flex-col gap-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] uppercase text-fog">
-                    Unmapped Control / Macro Channels
-                  </span>
+                  <h3 className="font-mono text-xs uppercase tracking-wider text-fog">
+                    Extra Control / Macro Channels
+                  </h3>
                   <button
                     type="button"
                     onClick={() =>
@@ -1110,412 +1385,395 @@ export function FixtureBuilder() {
                         ],
                       }))
                     }
-                    className="flex items-center gap-1 font-mono text-[11px] text-ember hover:underline"
+                    className="flex items-center gap-1 px-2.5 py-1 rounded bg-ink border border-steel hover:border-ember font-mono text-xs text-frost"
                   >
-                    <Plus className="w-3 h-3" />
+                    <Plus className="w-3 h-3 text-ember" />
                     <span>Add Control Channel</span>
                   </button>
                 </div>
 
-                {draft.customChannels.map((ch, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={ch.name}
-                      onChange={(e) =>
-                        updateDraft((d) => {
-                          const next = [...d.customChannels];
-                          next[idx] = { ...next[idx], name: e.target.value };
-                          return { ...d, customChannels: next };
-                        })
-                      }
-                      className="flex-1 bg-ink border border-steel rounded px-2 py-1 text-xs text-mist"
-                    />
-                    <span className="font-mono text-[10px] text-fog">DEF</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={255}
-                      value={ch.defaultValue}
-                      onChange={(e) =>
-                        updateDraft((d) => {
-                          const next = [...d.customChannels];
-                          next[idx] = {
-                            ...next[idx],
-                            defaultValue: Number(e.target.value),
-                          };
-                          return { ...d, customChannels: next };
-                        })
-                      }
-                      className="w-16 bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-mist"
-                    />
-                    <button
-                      type="button"
-                      aria-label={`Delete control channel ${ch.name}`}
-                      title="Delete control channel"
-                      onClick={() =>
-                        updateDraft((d) => ({
-                          ...d,
-                          customChannels: d.customChannels.filter(
-                            (_, i) => i !== idx,
-                          ),
-                        }))
-                      }
-                      className="p-1 rounded bg-ink border border-steel text-fog hover:text-signal hover:border-signal transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <textarea
-            aria-label="Raw OFL JSON Editor"
-            value={rawJson}
-            onChange={(e) => {
-              setRawJson(e.target.value);
-              setStatusMessage(null);
-            }}
-            spellCheck={false}
-            className="w-full h-[380px] bg-pitch border border-steel rounded-md p-3 font-mono text-xs text-mist leading-relaxed focus:outline-none focus:border-ember resize-y"
-          />
-        )}
-
-        {/* Save & Export Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-steel/50">
-          <div className="font-mono text-xs text-fog">
-            {statusMessage ?? ""}
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleExportJson}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-ink border border-steel hover:border-fog text-mist font-mono text-xs transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export JSON</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                void handleSave();
-              }}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-ember hover:bg-burnt text-frost font-mono text-xs font-semibold transition-colors"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>Save to User Library</span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Right Column: Schema Validator & Expanded DMX Footprint */}
-      <section className="lg:col-span-4 bg-slate border-[1.5px] border-steel rounded-panel p-4 flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-2">
-          <h2 className="font-sans text-base font-semibold text-mist">
-            2. DMX Modes &amp; Channel Footprint
-          </h2>
-
-          {validation?.valid ? (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-pine/25 border border-pine text-mist font-mono text-[11px] font-medium">
-              <CheckCircle2 className="w-3.5 h-3.5 text-pine" />
-              <span>VALID OFL SCHEMA</span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-signal/25 border border-signal text-frost font-mono text-[11px] font-semibold">
-              <ShieldAlert className="w-3.5 h-3.5 text-signal" />
-              <span>SCHEMA INVALID</span>
-            </div>
-          )}
-        </div>
-
-        {/* Schema Errors */}
-        {validation && !validation.valid && (
-          <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto">
-            {validation.issues.map((issue, idx) => (
-              <div
-                key={idx}
-                className="bg-pitch border border-signal rounded p-2 font-mono text-[11px]"
-              >
-                <div className="text-frost font-semibold">
-                  {issue.instance_path || "/"}
-                </div>
-                <div className="text-fog mt-0.5">{issue.message}</div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Modes Section & Add Mode */}
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-fog">
-              Modes ({validation?.expanded_modes.length ?? 0})
-            </span>
-            <button
-              type="button"
-              data-testid="add-mode-btn"
-              onClick={handleAddMode}
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] text-frost transition-colors"
-            >
-              <Plus className="w-3 h-3 text-ember" />
-              <span>Add Mode</span>
-            </button>
-          </div>
-          {validation && validation.expanded_modes.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {validation.expanded_modes.map((m, idx) => (
-                <button
-                  key={m.name}
-                  type="button"
-                  onClick={() => setSelectedModeIdx(idx)}
-                  className={`px-2.5 py-1 rounded font-mono text-xs border transition-colors ${
-                    idx === selectedModeIdx
-                      ? "bg-ember/20 border-ember text-mist"
-                      : "bg-pitch border-steel text-fog hover:text-mist"
-                  }`}
-                >
-                  {m.name} ({m.channel_count}ch)
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="bg-pitch border border-dashed border-steel rounded px-2.5 py-2 font-mono text-[11px] text-fog">
-              No modes defined yet. Click &ldquo;Add Mode&rdquo; to create a DMX channel mode for this fixture.
-            </div>
-          )}
-
-          {/* Visual Mode Configurator for the selected mode */}
-          {selectedRawMode && (
-            <div
-              data-testid="visual-mode-config"
-              className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5 flex-1 min-w-0">
-                  <span className="font-mono text-[10px] text-fog uppercase shrink-0">
-                    Mode Name
+                {draft.customChannels.length === 0 ? (
+                  <span className="font-mono text-xs text-fog">
+                    No extra control channels defined.
                   </span>
-                  <input
-                    type="text"
-                    aria-label="Selected Mode Name"
-                    value={selectedRawMode.name}
-                    onChange={(e) =>
-                      updateSelectedMode((m) => ({ ...m, name: e.target.value }))
-                    }
-                    className="flex-1 min-w-0 bg-ink border border-steel rounded px-1.5 py-0.5 font-mono text-xs text-mist"
-                  />
-                </label>
-                {(parsedRawOfl?.modes?.length ?? 0) >= 1 && (
-                  <button
-                    type="button"
-                    data-testid="delete-selected-mode-btn"
-                    onClick={handleDeleteSelectedMode}
-                    className="px-2 py-0.5 rounded bg-ink border border-steel hover:border-signal font-mono text-[10px] text-fog hover:text-signal"
-                  >
-                    Delete Mode
-                  </button>
+                ) : (
+                  draft.customChannels.map((ch, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={ch.name}
+                        onChange={(e) =>
+                          updateDraft((d) => {
+                            const next = [...d.customChannels];
+                            next[idx] = { ...next[idx], name: e.target.value };
+                            return { ...d, customChannels: next };
+                          })
+                        }
+                        className="flex-1 bg-ink border border-steel rounded px-2.5 py-1 text-xs text-frost"
+                      />
+                      <span className="font-mono text-[10px] text-fog">DEF</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={255}
+                        value={ch.defaultValue}
+                        onChange={(e) =>
+                          updateDraft((d) => {
+                            const next = [...d.customChannels];
+                            next[idx] = {
+                              ...next[idx],
+                              defaultValue: Number(e.target.value),
+                            };
+                            return { ...d, customChannels: next };
+                          })
+                        }
+                        className="w-16 bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-frost"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Delete control channel ${ch.name}`}
+                        onClick={() =>
+                          updateDraft((d) => ({
+                            ...d,
+                            customChannels: d.customChannels.filter(
+                              (_, i) => i !== idx,
+                            ),
+                          }))
+                        }
+                        className="p-1 rounded bg-ink border border-steel text-fog hover:text-signal"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))
                 )}
               </div>
 
-              {(availableChannelNames.length > 0 ||
-                Object.keys(parsedRawOfl?.templateChannels ?? {}).length > 0) && (
-                <div className="flex flex-col gap-1">
-                  <span className="font-mono text-[10px] text-fog uppercase">
-                    Mode Channels (toggle to include)
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("basics")}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-md bg-ink border border-steel hover:border-fog text-mist font-mono text-xs"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Basics</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("modes")}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-md bg-ink border border-steel hover:border-ember text-frost font-mono text-xs"
+                >
+                  <span>Next: DMX Modes</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-ember" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: DMX MODES & CHANNEL FOOTPRINT */}
+          {activeTab === "modes" && (
+            <div className="h-full flex flex-col gap-3">
+              {/* Clean Mode Selector Bar (Dropdown replaces 24-button wall) */}
+              <div className="shrink-0 bg-pitch border border-steel rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                  <span className="font-mono text-xs text-fog uppercase">
+                    Active Mode:
                   </span>
-                  <div className="flex flex-wrap gap-1">
-                    {availableChannelNames.map((chName) => {
-                      const included = selectedRawMode.channels.includes(chName);
-                      return (
-                        <button
-                          key={chName}
-                          type="button"
-                          data-testid={`mode-ch-toggle-${chName}`}
-                          aria-pressed={included}
-                          onClick={() =>
-                            updateSelectedMode((m) => {
-                              const exists = m.channels.includes(chName);
-                              const nextChannels = exists
-                                ? m.channels.filter((c) => c !== chName)
-                                : [...m.channels, chName];
-                              return {
-                                ...m,
-                                channels:
-                                  nextChannels.length > 0 ? nextChannels : m.channels,
-                              };
-                            })
-                          }
-                          className={`px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
-                            included
-                              ? "bg-ember/20 border-ember text-frost"
-                              : "bg-ink border-steel text-fog hover:text-mist"
-                          }`}
-                        >
-                          {included ? "✓ " : "+ "}
-                          {chName}
-                        </button>
-                      );
-                    })}
-                    {Object.keys(parsedRawOfl?.templateChannels ?? {}).length > 0 && (() => {
-                      const tmplKeys = orderOflChannelKeys(
-                        Object.keys(parsedRawOfl?.templateChannels ?? {}),
-                        parsedRawOfl?.templateChannels,
-                        resolveDraftColorNames(draft),
-                      );
-                      const hasMatrixInsert = selectedRawMode.channels.some(
-                        (c) =>
-                          c &&
-                          typeof c === "object" &&
-                          (c as { insert?: string }).insert === "matrixChannels",
-                      );
-                      const pxTotal =
-                        Math.max(1, draft.pixelCountX) *
-                        Math.max(1, draft.pixelCountY) *
-                        Math.max(1, draft.pixelCountZ);
-                      const divisors: number[] = [];
-                      for (let d = 1; d <= pxTotal; d += 1) {
-                        if (pxTotal % d === 0) divisors.push(d);
-                      }
-                      const matrixEntry = selectedRawMode.channels.find(
-                        (c) =>
-                          c &&
-                          typeof c === "object" &&
-                          (c as { insert?: string }).insert === "matrixChannels",
-                      ) as { repeatFor?: string | string[] } | undefined;
-                      const activeSegCount = !hasMatrixInsert
-                        ? 0
-                        : Array.isArray(matrixEntry?.repeatFor)
-                          ? matrixEntry.repeatFor.length
-                          : pxTotal;
-                      return (
-                        <>
+                  {validation && validation.expanded_modes.length > 0 ? (
+                    <select
+                      aria-label="Select DMX Mode"
+                      data-testid="fixture-mode-select"
+                      value={selectedModeIdx}
+                      onChange={(e) => setSelectedModeIdx(Number(e.target.value))}
+                      className="bg-ink border border-steel rounded px-2.5 py-1.5 font-mono text-xs text-frost focus:outline-none focus:border-ember min-w-[240px]"
+                    >
+                      {validation.expanded_modes.map((m, idx) => (
+                        <option key={`${m.name}-${idx}`} value={idx}>
+                          {m.name} ({m.channel_count}ch)
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="font-mono text-xs text-fog">
+                      No modes yet
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="add-mode-btn"
+                    onClick={handleAddMode}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-ink border border-steel hover:border-ember font-mono text-xs text-frost transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-ember" />
+                    <span>Add Mode</span>
+                  </button>
+                  {selectedRawMode && (
+                    <button
+                      type="button"
+                      data-testid="delete-selected-mode-btn"
+                      onClick={handleDeleteSelectedMode}
+                      className="px-2.5 py-1.5 rounded bg-ink border border-steel hover:border-signal font-mono text-xs text-fog hover:text-signal transition-colors"
+                    >
+                      Delete Mode
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Selected Mode Configuration */}
+              {selectedRawMode ? (
+                <div
+                  data-testid="visual-mode-config"
+                  className="shrink-0 bg-pitch border border-steel rounded-lg p-3 flex flex-col gap-2.5"
+                >
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 flex-1 min-w-[220px]">
+                      <span className="font-mono text-[10px] text-fog uppercase shrink-0">
+                        Mode Name
+                      </span>
+                      <input
+                        type="text"
+                        aria-label="Selected Mode Name"
+                        value={selectedRawMode.name}
+                        onChange={(e) =>
+                          updateSelectedMode((m) => ({
+                            ...m,
+                            name: e.target.value,
+                          }))
+                        }
+                        className="flex-1 min-w-0 bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-frost"
+                      />
+                    </label>
+                    {activeMode && (
+                      <span className="font-mono text-xs text-fog">
+                        {activeMode.channel_count} DMX ch · {activeMode.cells.length}{" "}
+                        {activeMode.cells.length === 1 ? "cell" : "cells"}
+                      </span>
+                    )}
+                  </div>
+
+                  {(availableChannelNames.length > 0 ||
+                    Object.keys(parsedRawOfl?.templateChannels ?? {}).length > 0) && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-steel/50">
+                      <span className="font-mono text-[10px] text-fog uppercase mr-1">
+                        Channels:
+                      </span>
+                      {availableChannelNames.map((chName) => {
+                        const included = selectedRawMode.channels.includes(chName);
+                        return (
                           <button
+                            key={chName}
                             type="button"
-                            data-testid="mode-ch-toggle-matrix"
-                            aria-pressed={hasMatrixInsert}
+                            data-testid={`mode-ch-toggle-${chName}`}
+                            aria-pressed={included}
                             onClick={() =>
                               updateSelectedMode((m) => {
-                                const withoutMatrix = m.channels.filter(
-                                  (c) =>
-                                    !(
-                                      c &&
-                                      typeof c === "object" &&
-                                      (c as { insert?: string }).insert ===
-                                        "matrixChannels"
-                                    ),
-                                );
-                                const nextChannels = hasMatrixInsert
-                                  ? withoutMatrix
-                                  : [
-                                      ...withoutMatrix,
-                                      {
-                                        insert: "matrixChannels",
-                                        repeatFor: "eachPixelABC",
-                                        channelOrder: draft.channelOrder,
-                                        templateChannels: tmplKeys,
-                                      },
-                                    ];
+                                const exists = m.channels.includes(chName);
+                                const nextChannels = exists
+                                  ? m.channels.filter((c) => c !== chName)
+                                  : [...m.channels, chName];
                                 return {
                                   ...m,
                                   channels:
-                                    nextChannels.length > 0 ? nextChannels : m.channels,
+                                    nextChannels.length > 0
+                                      ? nextChannels
+                                      : m.channels,
                                 };
                               })
                             }
                             className={`px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
-                              hasMatrixInsert
+                              included
                                 ? "bg-ember/20 border-ember text-frost"
                                 : "bg-ink border-steel text-fog hover:text-mist"
                             }`}
                           >
-                            {hasMatrixInsert ? "✓ " : "+ "}
-                            Pixel Matrix ({activeSegCount || pxTotal}×{tmplKeys.length}ch)
+                            {included ? "✓ " : "+ "}
+                            {chName}
                           </button>
-                          {hasMatrixInsert && pxTotal > 1 && (
-                            <label className="flex items-center gap-1 font-mono text-[10px] text-fog ml-1">
-                              <span>Segments:</span>
-                              <select
-                                aria-label="Mode Segments"
-                                data-testid="mode-segment-count-select"
-                                value={activeSegCount}
-                                onChange={(e) =>
-                                  handleSetModeSegments(Number(e.target.value))
+                        );
+                      })}
+
+                      {Object.keys(parsedRawOfl?.templateChannels ?? {}).length > 0 &&
+                        (() => {
+                          const tmplKeys = orderOflChannelKeys(
+                            Object.keys(parsedRawOfl?.templateChannels ?? {}),
+                            parsedRawOfl?.templateChannels,
+                            resolveDraftColorNames(draft),
+                          );
+                          const hasMatrixInsert = selectedRawMode.channels.some(
+                            (c) =>
+                              c &&
+                              typeof c === "object" &&
+                              (c as { insert?: string }).insert ===
+                                "matrixChannels",
+                          );
+                          const pxTotal =
+                            Math.max(1, draft.pixelCountX) *
+                            Math.max(1, draft.pixelCountY) *
+                            Math.max(1, draft.pixelCountZ);
+                          const divisors: number[] = [];
+                          for (let d = 1; d <= pxTotal; d += 1) {
+                            if (pxTotal % d === 0) divisors.push(d);
+                          }
+                          const matrixEntry = selectedRawMode.channels.find(
+                            (c) =>
+                              c &&
+                              typeof c === "object" &&
+                              (c as { insert?: string }).insert ===
+                                "matrixChannels",
+                          ) as { repeatFor?: string | string[] } | undefined;
+                          const activeSegCount = !hasMatrixInsert
+                            ? 0
+                            : Array.isArray(matrixEntry?.repeatFor)
+                              ? matrixEntry.repeatFor.length
+                              : pxTotal;
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                data-testid="mode-ch-toggle-matrix"
+                                aria-pressed={hasMatrixInsert}
+                                onClick={() =>
+                                  updateSelectedMode((m) => {
+                                    const withoutMatrix = m.channels.filter(
+                                      (c) =>
+                                        !(
+                                          c &&
+                                          typeof c === "object" &&
+                                          (c as { insert?: string }).insert ===
+                                            "matrixChannels"
+                                        ),
+                                    );
+                                    const nextChannels = hasMatrixInsert
+                                      ? withoutMatrix
+                                      : [
+                                          ...withoutMatrix,
+                                          {
+                                            insert: "matrixChannels",
+                                            repeatFor: "eachPixelABC",
+                                            channelOrder: draft.channelOrder,
+                                            templateChannels: tmplKeys,
+                                          },
+                                        ];
+                                    return {
+                                      ...m,
+                                      channels:
+                                        nextChannels.length > 0
+                                          ? nextChannels
+                                          : m.channels,
+                                    };
+                                  })
                                 }
-                                className="bg-ink border border-steel rounded px-1.5 py-0.5 text-[10px] text-frost"
+                                className={`px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                                  hasMatrixInsert
+                                    ? "bg-ember/20 border-ember text-frost"
+                                    : "bg-ink border-steel text-fog hover:text-mist"
+                                }`}
                               >
-                                {divisors.map((d) => (
-                                  <option key={d} value={d}>
-                                    {d} seg ({d * tmplKeys.length}ch)
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          )}
-                        </>
-                      );
-                    })()}
+                                {hasMatrixInsert ? "✓ " : "+ "}
+                                Pixel Matrix ({activeSegCount || pxTotal}×
+                                {tmplKeys.length}ch)
+                              </button>
+                              {hasMatrixInsert && pxTotal > 1 && (
+                                <label className="flex items-center gap-1 font-mono text-[10px] text-fog ml-1">
+                                  <span>Segments:</span>
+                                  <select
+                                    aria-label="Mode Segments"
+                                    data-testid="mode-segment-count-select"
+                                    value={activeSegCount}
+                                    onChange={(e) =>
+                                      handleSetModeSegments(Number(e.target.value))
+                                    }
+                                    className="bg-ink border border-steel rounded px-1.5 py-0.5 text-[10px] text-frost"
+                                  >
+                                    {divisors.map((d) => (
+                                      <option key={d} value={d}>
+                                        {d} seg ({d * tmplKeys.length}ch)
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
+                            </>
+                          );
+                        })()}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="bg-pitch border border-dashed border-steel rounded-lg p-6 text-center font-mono text-xs text-fog">
+                  No DMX modes defined yet. Click &ldquo;Add Mode&rdquo; above to create one.
+                </div>
+              )}
+
+              {/* Full-Height DMX Channel Footprint Table */}
+              {activeMode && (
+                <div className="flex-1 min-h-0 bg-pitch border border-steel rounded-lg overflow-hidden flex flex-col">
+                  <div className="shrink-0 grid grid-cols-12 px-3 py-1.5 border-b border-steel/70 bg-slate-dark/60 font-mono text-[10px] uppercase text-fog">
+                    <span className="col-span-2">DMX Ch</span>
+                    <span className="col-span-4">Channel Name</span>
+                    <span className="col-span-3">Capability / Role</span>
+                    <span className="col-span-1">Def</span>
+                    <span className="col-span-2 text-right">Target</span>
+                  </div>
+                  <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-steel/30">
+                    {activeMode.channels.map((ch) => (
+                      <div
+                        key={ch.dmx_offset}
+                        className="grid grid-cols-12 items-center px-3 py-1.5 hover:bg-ink/40 font-mono text-xs"
+                      >
+                        <span className="col-span-2 text-ember font-semibold">
+                          CH{String(ch.channel_number).padStart(2, "0")}
+                        </span>
+                        <span className="col-span-4 font-sans text-mist truncate pr-2">
+                          {ch.name}
+                        </span>
+                        <span className="col-span-3 text-[11px] text-fog truncate pr-2">
+                          {describeRole(ch.role)}
+                        </span>
+                        <span className="col-span-1 text-[11px] text-fog">
+                          {ch.default_value}
+                        </span>
+                        <span className="col-span-2 text-right">
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                              ch.target.scope === "fixture"
+                                ? "bg-ink border-steel text-fog"
+                                : "bg-cobalt/20 border-cobalt text-mist"
+                            }`}
+                          >
+                            {ch.target.scope === "fixture"
+                              ? "FIXTURE"
+                              : `CELL ${ch.target.cell_index}`}
+                          </span>
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
             </div>
           )}
+
+          {/* TAB 4: RAW JSON EDITOR */}
+          {activeTab === "raw" && (
+            <div className="h-full flex flex-col gap-2">
+              <textarea
+                aria-label="Raw OFL JSON Editor"
+                value={rawJson}
+                onChange={(e) => {
+                  setRawJson(e.target.value);
+                  setStatusMessage(null);
+                }}
+                spellCheck={false}
+                className="flex-1 min-h-[360px] w-full bg-pitch border border-steel rounded-lg p-3 font-mono text-xs text-mist leading-relaxed focus:outline-none focus:border-ember resize-none"
+              />
+            </div>
+          )}
         </div>
-
-        {/* Cell Mapping Strip */}
-        {activeMode && (
-          <div className="bg-pitch border border-steel rounded p-2.5 flex flex-wrap gap-1">
-            {activeMode.cells.map((cell) => (
-              <span
-                key={cell.cell_index}
-                className="px-1.5 py-0.5 rounded bg-ink border border-steel font-mono text-[10px] text-mist"
-              >
-                C{cell.cell_index} → K{cell.pixel_key}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {/* Expanded DMX Channel List */}
-        {activeMode && (
-          <div className="flex flex-col gap-1 max-h-[340px] overflow-y-auto pr-1">
-            {activeMode.channels.map((ch) => (
-              <div
-                key={ch.dmx_offset}
-                className="flex items-center justify-between gap-2 bg-pitch border border-steel/60 rounded px-2.5 py-1.5"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-mono text-xs text-ember w-9 shrink-0">
-                    CH{String(ch.channel_number).padStart(2, "0")}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="font-sans text-xs font-medium text-mist truncate">
-                      {ch.name}
-                    </div>
-                    <div className="font-mono text-[10px] text-fog truncate">
-                      {describeRole(ch.role)} | DEF {ch.default_value}
-                    </div>
-                  </div>
-                </div>
-
-                <span
-                  className={`font-mono text-[10px] px-1.5 py-0.5 rounded border shrink-0 ${
-                    ch.target.scope === "fixture"
-                      ? "bg-ink border-steel text-fog"
-                      : "bg-cobalt/20 border-cobalt text-mist"
-                  }`}
-                >
-                  {ch.target.scope === "fixture"
-                    ? "FIXTURE"
-                    : `CELL ${ch.target.cell_index}`}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
       </section>
     </div>
   );

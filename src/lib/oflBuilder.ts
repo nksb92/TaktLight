@@ -659,7 +659,7 @@ export function buildOflFixtureJson(
     $schema:
       "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
     name: draft.name.trim() || "Custom Fixture",
-    shortName: draft.shortName.trim() || "Custom",
+    shortName: draft.shortName.trim() || draft.name.trim() || "Custom",
     categories: [draft.category || "Color Changer"],
     meta: {
       authors: [draft.author.trim() || "Another German Engineer"],
