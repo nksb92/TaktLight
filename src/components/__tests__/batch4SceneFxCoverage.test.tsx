@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SceneAndFxManager } from "../SceneAndFxManager";
 import { useTaktStore } from "../../store/useTaktStore";
 import { seedTestFixturesInStore } from "../../test/testFixtures";
@@ -176,21 +176,25 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
     render(<SceneAndFxManager daslightUpper={false} hideUndoRedo={false} />);
 
     // Standalone header controls: Live BPM, Tap Tempo, Release All Scenes, Undo, Redo
-    fireEvent.change(screen.getByLabelText("Live BPM"), { target: { value: "128" } });
-    fireEvent.click(screen.getByRole("button", { name: "Tap Tempo" }));
-    fireEvent.click(screen.getByRole("button", { name: "Release All Scenes" }));
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Live BPM"), { target: { value: "128" } });
+      fireEvent.click(screen.getByRole("button", { name: "Tap Tempo" }));
+      fireEvent.click(screen.getByRole("button", { name: "Release All Scenes" }));
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    });
 
     // Standalone live cell preview rendered
     expect(screen.getByTestId("scene-live-cell-preview")).toBeInTheDocument();
 
     // Multi-select batch edit toolbar
     expect(screen.getByTestId("batch-scene-toolbar")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Batch Fade In"), { target: { value: "0.5" } });
-    fireEvent.change(screen.getByLabelText("Batch Fade Out"), { target: { value: "0.5" } });
-    fireEvent.change(screen.getByLabelText("Batch Priority"), { target: { value: "5" } });
-    fireEvent.click(screen.getByTestId("apply-batch-scene-btn"));
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Batch Fade In"), { target: { value: "0.5" } });
+      fireEvent.change(screen.getByLabelText("Batch Fade Out"), { target: { value: "0.5" } });
+      fireEvent.change(screen.getByLabelText("Batch Priority"), { target: { value: "5" } });
+      fireEvent.click(screen.getByTestId("apply-batch-scene-btn"));
+    });
 
     // Create Bank 2
     fireEvent.click(screen.getByTestId("open-add-bank-btn"));
@@ -254,7 +258,9 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
     fireEvent.blur(screen.getByLabelText("Rename bank Chorus"));
 
     fireEvent.contextMenu(screen.getByTestId("bank-header-Chorus"), { clientX: 50, clientY: 50 });
-    fireEvent.click(screen.getByTestId("delete-bank-Chorus"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("delete-bank-Chorus"));
+    });
 
     // Scene context menu: Rename, Momentary Flash, Duplicate, Delete
     const sceneTile = screen.getByTestId("scene-tile-scn_1");
@@ -262,13 +268,19 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
     fireEvent.click(screen.getByRole("button", { name: "Rename Scene" }));
 
     fireEvent.contextMenu(sceneTile, { clientX: 60, clientY: 60 });
-    fireEvent.click(screen.getByRole("button", { name: /Momentary Flash/i }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Momentary Flash/i }));
+    });
 
     fireEvent.contextMenu(sceneTile, { clientX: 60, clientY: 60 });
-    fireEvent.click(screen.getByRole("button", { name: "Duplicate Scene" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Duplicate Scene" }));
+    });
 
     fireEvent.contextMenu(screen.getByTestId("scene-tile-scn_2"), { clientX: 60, clientY: 60 });
-    fireEvent.click(screen.getByRole("button", { name: "Delete Scene" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete Scene" }));
+    });
   });
 
   it("covers Inspector Rail tabs (FX stack, Color stops, Sequence steps, Properties, Settings) and legacy bridge", async () => {
@@ -292,7 +304,9 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
     // Palette builder modal save callback
     fireEvent.click(screen.getByTestId("open-palette-builder-fx-btn"));
     expect(screen.getByTestId("color-palette-builder-modal")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("palette-builder-save-btn"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("palette-builder-save-btn"));
+    });
     await waitFor(() => {
       expect(screen.queryByTestId("color-palette-builder-modal")).not.toBeInTheDocument();
     });
@@ -302,22 +316,30 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     fireEvent.click(screen.getByTitle("Add FX Layer to Scene"));
-    fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
+    });
     await waitFor(() => {
       expect(screen.getByTestId("fx-stack-tab-1")).toBeInTheDocument();
     });
 
     // Change FX Target Channel on curve_fx
     const traitSel = screen.getByTestId("fx-target-trait-select");
-    fireEvent.change(traitSel, { target: { value: "dimmer" } });
+    await act(async () => {
+      fireEvent.change(traitSel, { target: { value: "dimmer" } });
+    });
 
     // Move FX Up / Down & Remove Active FX Layer
-    fireEvent.click(screen.getByTitle("Move FX Up"));
-    fireEvent.click(screen.getByTitle("Move FX Down"));
-    fireEvent.click(screen.getByTitle("Remove Active FX Layer"));
+    await act(async () => {
+      fireEvent.click(screen.getByTitle("Move FX Up"));
+      fireEvent.click(screen.getByTitle("Move FX Down"));
+      fireEvent.click(screen.getByTitle("Remove Active FX Layer"));
+    });
 
     // Remove remaining FX via X button -> back to picker -> click TIMELINE tile
-    fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
+    });
     await waitFor(() => {
       expect(screen.getByTestId("fx-picker-tile-timeline")).toBeInTheDocument();
     });
@@ -356,15 +378,19 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
     fireEvent.click(screen.getByTestId("toggle-flash-scn_2"));
 
     // Select Timeline scene on Properties tab to cover Dynamic duration readout
-    useTaktStore.setState({ selectedSceneId: "scn_tl" });
+    act(() => {
+      useTaktStore.setState({ selectedSceneId: "scn_tl" });
+    });
     await waitFor(() => {
       expect(screen.getByTestId("timeline-dynamic-duration-readout")).toBeInTheDocument();
     });
 
     // 4. Switch to Inspector Rail: Scene Settings & Triggers tab
     fireEvent.click(screen.getByTitle("Scene Settings & Triggers"));
-    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    });
 
     // Switch back to FX Rack tab & exercise sr-only bridge (Save FX Block, Save Scene)
     fireEvent.click(screen.getByTitle("FX Rack"));
@@ -372,20 +398,28 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
     fireEvent.change(screen.getByLabelText("FX Block Duration Beats"), { target: { value: "8" } });
     fireEvent.change(screen.getByLabelText("FX Generator Kind"), { target: { value: "step_chase" } });
     fireEvent.change(screen.getByLabelText("FX Merge Op"), { target: { value: "htp" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save FX Block" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save FX Block" }));
+    });
 
     fireEvent.change(screen.getByLabelText("Scene Name"), { target: { value: "Bridge Scene" } });
     fireEvent.change(screen.getByLabelText("Scene Bank"), { target: { value: "Bridge Bank" } });
     fireEvent.change(screen.getByLabelText("Scene Priority"), { target: { value: "4" } });
     fireEvent.change(screen.getByLabelText("Scene Fade In"), { target: { value: "0.2" } });
     fireEvent.change(screen.getByLabelText("Scene Fade Out"), { target: { value: "0.3" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Scene" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save Scene" }));
+    });
 
     // Trigger convertSceneToTimeline via fx-picker-tile-timeline
-    useTaktStore.setState({ selectedSceneId: "scn_1" });
+    act(() => {
+      useTaktStore.setState({ selectedSceneId: "scn_1" });
+    });
     const tlTile = screen.queryByTestId("fx-picker-tile-timeline");
     if (tlTile) {
-      fireEvent.click(tlTile);
+      await act(async () => {
+        fireEvent.click(tlTile);
+      });
     }
   });
 
@@ -517,7 +551,9 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
     expect(sceneTile.style.borderColor).toBe("rgb(59, 130, 246)");
 
     // Renaming Bank 1 preserves its color
-    await useTaktStore.getState().renameSceneBank("Bank 1", "Stage Left");
+    await act(async () => {
+      await useTaktStore.getState().renameSceneBank("Bank 1", "Stage Left");
+    });
     expect(useTaktStore.getState().bankColors["Stage Left"]).toBe("#3B82F6");
     expect(useTaktStore.getState().bankColors["Bank 1"]).toBeUndefined();
 

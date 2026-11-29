@@ -358,27 +358,35 @@ describe("Batch 4 Coverage — TimelineEditor", () => {
     const { rerender } = render(<TimelineEditor timelineId="tl_1" hideUndoRedo={false} />);
 
     // Execute queued RAF step (loop_timeline=true -> wraps)
-    for (const cb of rafCallbacks.splice(0)) cb(performance.now());
+    act(() => {
+      for (const cb of rafCallbacks.splice(0)) cb(performance.now());
+    });
 
     // Switch loop_timeline=false and re-run RAF step to hit releaseScene branch
-    useTaktStore.setState((s) => ({
-      showState: {
-        ...s.showState,
-        timelines: s.showState.timelines.map((t) =>
-          t.id === "tl_1" ? { ...t, loop_timeline: false } : t,
-        ),
-      },
-      timelinePlaying: true,
-      timelinePlayheadSec: 9.0,
-    }));
+    act(() => {
+      useTaktStore.setState((s) => ({
+        showState: {
+          ...s.showState,
+          timelines: s.showState.timelines.map((t) =>
+            t.id === "tl_1" ? { ...t, loop_timeline: false } : t,
+          ),
+        },
+        timelinePlaying: true,
+        timelinePlayheadSec: 9.0,
+      }));
+    });
     rerender(<TimelineEditor timelineId="tl_1" hideUndoRedo={false} />);
-    for (const cb of rafCallbacks.splice(0)) cb(performance.now());
+    act(() => {
+      for (const cb of rafCallbacks.splice(0)) cb(performance.now());
+    });
 
     // Stop playing & set playhead inside clip (2.0s)
-    useTaktStore.setState({
-      timelinePlaying: false,
-      timelinePlayheadSec: 2.0,
-      selectedTimelineClip: { trackId: "trk_fx_1", clipIndex: 0 },
+    act(() => {
+      useTaktStore.setState({
+        timelinePlaying: false,
+        timelinePlayheadSec: 2.0,
+        selectedTimelineClip: { trackId: "trk_fx_1", clipIndex: 0 },
+      });
     });
     rerender(<TimelineEditor timelineId="tl_1" hideUndoRedo={false} />);
 
@@ -394,22 +402,28 @@ describe("Batch 4 Coverage — TimelineEditor", () => {
     const splitBtn = screen.queryByTestId("timeline-split-clip-btn") ??
       screen.queryByRole("button", { name: /Split/i });
     if (splitBtn) {
-      fireEvent.click(splitBtn);
+      await act(async () => {
+        fireEvent.click(splitBtn);
+      });
     }
 
     // Keyboard shortcuts: Space, Home, Ctrl+D, Delete, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y
-    fireEvent.keyDown(window, { code: "Space", key: " " });
-    fireEvent.keyDown(window, { key: "Home" });
-    fireEvent.keyDown(window, { key: "d", ctrlKey: true });
-    fireEvent.keyDown(window, { key: "Delete" });
-    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
-    fireEvent.keyDown(window, { key: "z", ctrlKey: true, shiftKey: true });
-    fireEvent.keyDown(window, { key: "y", ctrlKey: true });
+    await act(async () => {
+      fireEvent.keyDown(window, { code: "Space", key: " " });
+      fireEvent.keyDown(window, { key: "Home" });
+      fireEvent.keyDown(window, { key: "d", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "Delete" });
+      fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "z", ctrlKey: true, shiftKey: true });
+      fireEvent.keyDown(window, { key: "y", ctrlKey: true });
+    });
 
     // Auto-Fill Kicks (run twice to hit both new track and update existing Kick Hits track)
     const kickBtn = screen.getByTestId("timeline-auto-place-kicks-btn");
     fireEvent.click(kickBtn);
-    fireEvent.click(screen.getByTestId("timeline-kicks-confirm-btn"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("timeline-kicks-confirm-btn"));
+    });
     await waitFor(() => {
       expect(
         useTaktStore
@@ -418,21 +432,31 @@ describe("Batch 4 Coverage — TimelineEditor", () => {
       ).toBe(true);
     });
     fireEvent.click(kickBtn);
-    fireEvent.click(screen.getByTestId("timeline-kicks-confirm-btn"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("timeline-kicks-confirm-btn"));
+    });
 
     // Track context menu: switch track type (music cancel -> music confirm -> effect -> untyped)
     const header = screen.getByTestId("track-header-trk_fx_1");
     fireEvent.contextMenu(header, { clientX: 30, clientY: 30 });
-    fireEvent.click(screen.getByRole("button", { name: "Set Type: Music Track" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set Type: Music Track" }));
+    });
 
     fireEvent.contextMenu(header, { clientX: 30, clientY: 30 });
-    fireEvent.click(screen.getByRole("button", { name: "Set Type: Music Track" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set Type: Music Track" }));
+    });
 
     fireEvent.contextMenu(header, { clientX: 30, clientY: 30 });
-    fireEvent.click(screen.getByRole("button", { name: "Set Type: Effect Track" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set Type: Effect Track" }));
+    });
 
     fireEvent.contextMenu(header, { clientX: 30, clientY: 30 });
-    fireEvent.click(screen.getByRole("button", { name: "Set Type: Untyped" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set Type: Untyped" }));
+    });
 
     // Drag/drop scene onto lane & new-track dropzone, plus nested timeline scene (notice banner)
     const lane2 = screen.getByTestId("track-lane-trk_untyped");
@@ -449,16 +473,22 @@ describe("Batch 4 Coverage — TimelineEditor", () => {
     if (dismissBtn) fireEvent.click(dismissBtn);
 
     fireEvent.dragOver(lane2, { dataTransfer: makeDt("scn_blank") });
-    fireEvent.drop(lane2, { dataTransfer: makeDt("scn_blank"), clientX: 100 });
+    await act(async () => {
+      fireEvent.drop(lane2, { dataTransfer: makeDt("scn_blank"), clientX: 100 });
+    });
 
     const newZone = screen.getByTestId("timeline-new-track-dropzone");
     fireEvent.dragOver(newZone, { dataTransfer: makeDt("scn_fx") });
-    fireEvent.drop(newZone, { dataTransfer: makeDt("scn_fx"), clientX: 150 });
+    await act(async () => {
+      fireEvent.drop(newZone, { dataTransfer: makeDt("scn_fx"), clientX: 150 });
+    });
 
     // Delete a clip button
     const delClipBtns = screen.queryAllByRole("button", { name: /Delete Clip/i });
     if (delClipBtns.length > 0) {
-      fireEvent.click(delClipBtns[0]);
+      await act(async () => {
+        fireEvent.click(delClipBtns[0]);
+      });
     }
   });
 
@@ -638,17 +668,25 @@ describe("Batch 4 Coverage — TimelineEditor", () => {
     fireEvent.drop(newZone, { dataTransfer: fileDt, clientX: 100 });
 
     // Dispatch takt:scene-drop custom event
-    window.dispatchEvent(
-      new CustomEvent("takt:scene-drop", {
-        detail: { sceneId: "scn_fx", trackId: "trk_untyped", clientX: 200 },
-      }),
-    );
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent("takt:scene-drop", {
+          detail: { sceneId: "scn_fx", trackId: "trk_untyped", clientX: 200 },
+        }),
+      );
+    });
 
     // Split clip with no selection (auto-finds clip under playhead)
-    useTaktStore.setState({ selectedTimelineClip: null, timelinePlayheadSec: 1.5 });
+    act(() => {
+      useTaktStore.setState({ selectedTimelineClip: null, timelinePlayheadSec: 1.5 });
+    });
     const splitBtn = screen.queryByTestId("timeline-split-clip-btn") ??
       screen.queryByRole("button", { name: /Split/i });
-    if (splitBtn) fireEvent.click(splitBtn);
+    if (splitBtn) {
+      await act(async () => {
+        fireEvent.click(splitBtn);
+      });
+    }
   });
 
   it("colors timeline clips using their owner scene's bank color", () => {
@@ -691,18 +729,20 @@ describe("Batch 4 Coverage — TimelineEditor", () => {
 
     // Adjust a color/FX clip while playing
     const tl = useTaktStore.getState().showState.timelines[0]!;
-    await useTaktStore.getState().upsertTimeline({
-      ...tl,
-      tracks: tl.tracks.map((tr) =>
-        tr.id === "trk_fx_1"
-          ? {
-              ...tr,
-              clips: tr.clips.map((c, idx) =>
-                idx === 0 ? { ...c, duration_sec: 3.5 } : c,
-              ),
-            }
-          : tr,
-      ),
+    await act(async () => {
+      await useTaktStore.getState().upsertTimeline({
+        ...tl,
+        tracks: tl.tracks.map((tr) =>
+          tr.id === "trk_fx_1"
+            ? {
+                ...tr,
+                clips: tr.clips.map((c, idx) =>
+                  idx === 0 ? { ...c, duration_sec: 3.5 } : c,
+                ),
+              }
+            : tr,
+        ),
+      });
     });
 
     expect(startFromSpy).not.toHaveBeenCalled();

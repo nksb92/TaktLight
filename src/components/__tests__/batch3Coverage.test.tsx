@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { FixtureGrid2D } from "../FixtureGrid2D";
 import { PalettesAndControls } from "../PalettesAndControls";
 import { useTaktStore } from "../../store/useTaktStore";
@@ -253,7 +253,9 @@ describe("Batch 3 Coverage — FixtureGrid2D", () => {
     ptr(canvas, "pointerup");
 
     // 5. Inline transform inputs & buttons + sr-only order rule bridge
-    useTaktStore.getState().selectFixtureInstance(fx0.id);
+    act(() => {
+      useTaktStore.getState().selectFixtureInstance(fx0.id);
+    });
     await waitFor(() => {
       expect(screen.getByLabelText("Grid X")).toBeInTheDocument();
     });
@@ -288,35 +290,37 @@ describe("Batch 3 Coverage — FixtureGrid2D", () => {
     fireEvent.click(screen.getByRole("button", { name: "Redo" }));
 
     // 9. Switch shader to dimmer trait with rate_beats to exercise remaining shader render branches
-    await useTaktStore.getState().upsertFxBlock({
-      id: "blk_shader_2d",
-      name: "2D Dimmer",
-      target_group: "all",
-      duration_beats: 4,
-      duration_sec: null,
-      loop_block: true,
-      elements: [
-        {
-          kind: "spatial_shader_2d",
-          trait: "dimmer",
-          shader: "radial_wave",
-          op: "htp",
-          palette_ref: null,
-          inline_colors: undefined,
-          direction_deg: 0,
-          center_x: 0.5,
-          center_y: 0.5,
-          spatial_freq: 1.0,
-          speed_hz: null,
-          rate_beats: 2,
-          rate_cycles: 1,
-          phase_offset: 0,
-          color_width: 1,
-          gradient: 1,
-          grayscale: false,
-          transform: "",
-        },
-      ],
+    await act(async () => {
+      await useTaktStore.getState().upsertFxBlock({
+        id: "blk_shader_2d",
+        name: "2D Dimmer",
+        target_group: "all",
+        duration_beats: 4,
+        duration_sec: null,
+        loop_block: true,
+        elements: [
+          {
+            kind: "spatial_shader_2d",
+            trait: "dimmer",
+            shader: "radial_wave",
+            op: "htp",
+            palette_ref: null,
+            inline_colors: undefined,
+            direction_deg: 0,
+            center_x: 0.5,
+            center_y: 0.5,
+            spatial_freq: 1.0,
+            speed_hz: null,
+            rate_beats: 2,
+            rate_cycles: 1,
+            phase_offset: 0,
+            color_width: 1,
+            gradient: 1,
+            grayscale: false,
+            transform: "",
+          },
+        ],
+      });
     });
     fireEvent.click(screen.getByTestId("toggle-2d-shader-gizmo"));
   });

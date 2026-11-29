@@ -171,10 +171,12 @@ describe("Batch 1 Component Coverage (>= 95%)", () => {
     fireEvent.click(screen.getByTestId("toggle-network-output-btn"));
 
     // Active interface null + online -> LIVE badge
-    useTaktStore.setState({
-      outputEnabled: true,
-      isOffline: false,
-      activeInterface: null,
+    act(() => {
+      useTaktStore.setState({
+        outputEnabled: true,
+        isOffline: false,
+        activeInterface: null,
+      });
     });
     rerender(<TopStatusBar />);
     expect(screen.getByText("LIVE")).toBeInTheDocument();
@@ -496,7 +498,9 @@ describe("Batch 1 Component Coverage (>= 95%)", () => {
     }
 
     // Switch to Seconds mode and edit
-    useTaktStore.setState({ timelineTimeUnit: "seconds" });
+    act(() => {
+      useTaktStore.setState({ timelineTimeUnit: "seconds" });
+    });
     rerender(<TimelineRightInspector timelineId={tl.id} />);
     fireEvent.change(screen.getByLabelText("Selected Clip Start Sec"), {
       target: { value: "2.5" },

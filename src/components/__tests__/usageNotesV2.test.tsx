@@ -54,7 +54,8 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
     expect(useTaktStore.getState().showState.patch).toHaveLength(1);
 
     // Attempt Open Project while dirty -> Unsaved Changes guard prompts "Save & Open"
-    fireEvent.click(screen.getByTestId("topbar-open-project-btn"));
+    fireEvent.click(screen.getByTestId("menu-file-btn"));
+    fireEvent.click(screen.getByTestId("menu-file-open"));
     expect(screen.getByRole("button", { name: "Save & Open" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 

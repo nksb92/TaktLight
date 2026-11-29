@@ -109,30 +109,38 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
     expect(screen.getByTestId("fx-submenu-header-chaser_fx")).toBeInTheDocument();
 
     // Duplicate scene -> immediately deep-clones block IDs for independence
-    const dup = await useTaktStore.getState().duplicateScene("sc_stacked");
+    let dup: Awaited<ReturnType<ReturnType<typeof useTaktStore.getState>["duplicateScene"]>> = null;
+    await act(async () => {
+      dup = await useTaktStore.getState().duplicateScene("sc_stacked");
+    });
     expect(dup).not.toBeNull();
     expect(dup!.block_refs[0]).not.toBe("blk_stacked");
 
     // Make Unique isolates a manually shared block ID
-    await useTaktStore.getState().upsertScene({
-      id: "sc_shared",
-      name: "Shared Block Scene",
-      bank: "Bank 1",
-      target_group: null,
-      priority: 10,
-      fade_in_sec: 0,
-      fade_out_sec: 0,
-      block_refs: ["blk_stacked"],
+    let uniqueBlk: Awaited<ReturnType<ReturnType<typeof useTaktStore.getState>["makeFxBlockUniqueForScene"]>> = null;
+    await act(async () => {
+      await useTaktStore.getState().upsertScene({
+        id: "sc_shared",
+        name: "Shared Block Scene",
+        bank: "Bank 1",
+        target_group: null,
+        priority: 10,
+        fade_in_sec: 0,
+        fade_out_sec: 0,
+        block_refs: ["blk_stacked"],
+      });
+      uniqueBlk = await useTaktStore
+        .getState()
+        .makeFxBlockUniqueForScene("sc_shared", "blk_stacked");
     });
-    const uniqueBlk = await useTaktStore
-      .getState()
-      .makeFxBlockUniqueForScene("sc_shared", "blk_stacked");
     expect(uniqueBlk).not.toBeNull();
     expect(uniqueBlk!.id).not.toBe("blk_stacked");
 
     // Trigger scene then delete its referenced group while playing -> zero crash, valid finite DMX
-    await useTaktStore.getState().triggerScene("sc_stacked", 0);
-    await useTaktStore.getState().deleteGroup("grp_temp");
+    await act(async () => {
+      await useTaktStore.getState().triggerScene("sc_stacked", 0);
+      await useTaktStore.getState().deleteGroup("grp_temp");
+    });
     const u1 = useTaktStore.getState().dmxByUniverse[1];
     expect(u1.every((v) => Number.isFinite(v) && v >= 0 && v <= 255)).toBe(true);
   });
@@ -145,8 +153,8 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId("fx-picker-tile-color_fx"));
       await Promise.resolve();
+      await useTaktStore.getState().triggerScene("sc_new_1", 0);
     });
-    await useTaktStore.getState().triggerScene("sc_new_1", 0);
     expect(useTaktStore.getState().dmxByUniverse[1].every((v) => v === 0)).toBe(true);
 
     // Extreme BPM and Grand Master inputs are clamped cleanly
@@ -165,7 +173,9 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
     fireEvent.change(gmInput, { target: { value: "-20" } });
     fireEvent.blur(gmInput);
     expect(useTaktStore.getState().grandMaster).toBeGreaterThanOrEqual(0);
-    await useTaktStore.getState().setGrandMaster(1);
+    await act(async () => {
+      await useTaktStore.getState().setGrandMaster(1);
+    });
 
     // 1-cell custom RGB Par fixture
     const draft = createDefaultBuilderDraft();
@@ -174,75 +184,77 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
     draft.isMatrix = false;
     draft.colorMode = "rgb";
     draft.modeName = "5ch Par";
-    const saved = await useTaktStore
-      .getState()
-      .saveUserFixture("Single Cell Par", buildOflFixtureJson(draft));
-    expect(saved.ok).toBe(true);
-    if (saved.ok) {
+    await act(async () => {
+      const saved = await useTaktStore
+        .getState()
+        .saveUserFixture("Single Cell Par", buildOflFixtureJson(draft));
+      expect(saved.ok).toBe(true);
+      if (saved.ok) {
+        await useTaktStore
+          .getState()
+          .patchFixtures(saved.detail.summary.id, "5ch Par", "Par 1", 1, 1, 1);
+      }
+
+      // Split 16-segment RLCV4 across U1.490 -> U2
       await useTaktStore
         .getState()
-        .patchFixtures(saved.detail.summary.id, "5ch Par", "Par 1", 1, 1, 1);
-    }
-
-    // Split 16-segment RLCV4 across U1.490 -> U2
-    await useTaktStore
-      .getState()
-      .patchFixtures(
-        TEST_TUBE_16SEG_ID,
-        "66ch Pixel Mode",
-        "Split RLCV4",
-        1,
-        1,
-        490,
-      );
-    await useTaktStore.getState().upsertFxBlock({
-      id: "blk_split_all",
-      name: "Split Chase",
-      target_group: "all",
-      duration_beats: 4,
-      loop_block: true,
-      elements: [
-        {
-          kind: "static_trait",
-          trait: "color",
-          op: "ltp",
-          palette_ref: null,
-          hex_start: "#FF0000",
-          hex_end: "#FF0000",
-          value_start: 0,
-          value_end: 0,
-          order: null,
-        },
-        {
-          kind: "step_chase",
-          trait: "dimmer",
-          op: "ltp",
-          step_beats: null,
-          speed_hz: null,
-          rate_cycles: 1,
-          one_way: true,
-          pixels_on: 99,
-          active_ratio: null,
-          fade: 0,
-          amplitude: 1,
-          palette_ref: null,
-          order: "linear",
-        },
-      ],
+        .patchFixtures(
+          TEST_TUBE_16SEG_ID,
+          "66ch Pixel Mode",
+          "Split RLCV4",
+          1,
+          1,
+          490,
+        );
+      await useTaktStore.getState().upsertFxBlock({
+        id: "blk_split_all",
+        name: "Split Chase",
+        target_group: "all",
+        duration_beats: 4,
+        loop_block: true,
+        elements: [
+          {
+            kind: "static_trait",
+            trait: "color",
+            op: "ltp",
+            palette_ref: null,
+            hex_start: "#FF0000",
+            hex_end: "#FF0000",
+            value_start: 0,
+            value_end: 0,
+            order: null,
+          },
+          {
+            kind: "step_chase",
+            trait: "dimmer",
+            op: "ltp",
+            step_beats: null,
+            speed_hz: null,
+            rate_cycles: 1,
+            one_way: true,
+            pixels_on: 99,
+            active_ratio: null,
+            fade: 0,
+            amplitude: 1,
+            palette_ref: null,
+            order: "linear",
+          },
+        ],
+      });
+      await useTaktStore.getState().upsertScene({
+        id: "sc_split_all",
+        name: "Split All",
+        bank: "Bank 1",
+        target_group: null,
+        priority: 10,
+        fade_in_sec: 0,
+        fade_out_sec: 0,
+        duration_value: 4,
+        duration_unit: "beats",
+        block_refs: ["blk_split_all"],
+      });
+      await useTaktStore.getState().triggerScene("sc_split_all", 0);
     });
-    await useTaktStore.getState().upsertScene({
-      id: "sc_split_all",
-      name: "Split All",
-      bank: "Bank 1",
-      target_group: null,
-      priority: 10,
-      fade_in_sec: 0,
-      fade_out_sec: 0,
-      duration_value: 4,
-      duration_unit: "beats",
-      block_refs: ["blk_split_all"],
-    });
-    await useTaktStore.getState().triggerScene("sc_split_all", 0);
     // Both U1 tail (ch 490..512) and U2 head (ch 1..43) receive non-zero DMX
     const u1 = useTaktStore.getState().dmxByUniverse[1];
     const u2 = useTaktStore.getState().dmxByUniverse[2];
@@ -386,24 +398,27 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
 
   it("Area 5: FixtureBuilder preserves added modes during Visual Builder edits and handles broken Raw JSON gracefully", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /New Builder Draft/i }));
-    // Clear NEW DRAFT context banner & starts with 0 modes (no automatically created mode)
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /New Builder Draft/i }));
+      await Promise.resolve();
+    });
+    // Clear New Fixture context banner & starts with 1 valid default mode
     expect(screen.getByTestId("fixture-builder-context-banner")).toHaveTextContent(
-      /NEW DRAFT/i,
+      /New Fixture/i,
     );
-    expect(screen.getByText(/Modes \(0\)/)).toBeInTheDocument();
+    expect(screen.getByTestId("fixture-tab-modes")).toHaveTextContent(/3\. DMX Modes \(1\)/);
 
-    // Add 1st and 2nd modes via Add Mode button -> Mode 2 also includes Pixel Matrix toggle
+    // Switch to DMX Modes tab & add a 2nd mode -> Mode 2 also includes Pixel Matrix toggle
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("add-mode-btn"));
       await Promise.resolve();
     });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("add-mode-btn"));
-      await Promise.resolve();
-    });
-    expect(screen.getByText(/Modes \(2\)/)).toBeInTheDocument();
+    expect(screen.getByTestId("fixture-tab-modes")).toHaveTextContent(/3\. DMX Modes \(2\)/);
     expect(screen.getByTestId("mode-ch-toggle-matrix")).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -416,36 +431,43 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
       });
       await Promise.resolve();
     });
-    expect(screen.getByText(/Mode 2 \(18ch\)/)).toBeInTheDocument();
+    expect(screen.getByTestId("fixture-mode-select")).toHaveTextContent(/Mode 2 \(18ch\)/);
     expect(screen.queryByText("SCHEMA INVALID")).not.toBeInTheDocument();
 
-    // Edit Fixture Name in Visual Builder -> 2nd mode MUST be preserved (not wiped!)
+    // Edit Fixture Name in Basics tab -> 2nd mode MUST be preserved (not wiped!)
+    fireEvent.click(screen.getByTestId("fixture-tab-basics"));
     await act(async () => {
       fireEvent.change(screen.getByLabelText("Fixture Name"), {
         target: { value: "Multi Mode Preserved" },
       });
       await Promise.resolve();
     });
-    expect(screen.getByText(/Modes \(2\)/)).toBeInTheDocument();
+    expect(screen.getByTestId("fixture-tab-modes")).toHaveTextContent(/3\. DMX Modes \(2\)/);
 
-    // Mode 2 includes Strobe by default; unchecking Hardware Strobe in Visual Builder
+    // Mode 2 includes Strobe by default; unchecking Hardware Strobe in Channels tab
     // must prune dangling 'Strobe' ref from Mode 2 and stay SCHEMA VALID
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     expect(screen.getByTestId("mode-ch-toggle-Strobe")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
+    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
     await act(async () => {
-      fireEvent.click(screen.getByLabelText("Hardware Strobe"));
+      fireEvent.click(screen.getByLabelText(/Hardware Strobe/i));
       await Promise.resolve();
     });
     expect(screen.queryByText("SCHEMA INVALID")).not.toBeInTheDocument();
-    expect(screen.getByText(/Modes \(2\)/)).toBeInTheDocument();
+    expect(screen.getByTestId("fixture-tab-modes")).toHaveTextContent(/3\. DMX Modes \(2\)/);
 
-    // Switch to Raw JSON Editor, break syntax, click Add Mode -> graceful error message, zero crash
-    fireEvent.click(screen.getByRole("button", { name: /Raw JSON Editor/i }));
-    fireEvent.change(screen.getByLabelText("Raw OFL JSON Editor"), {
-      target: { value: "{ broken json" },
+    // Switch to Raw JSON Editor, break syntax, switch to Modes tab & click Add Mode -> graceful error message, zero crash
+    fireEvent.click(screen.getByTestId("fixture-tab-raw"));
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Raw OFL JSON Editor"), {
+        target: { value: "{ broken json" },
+      });
+      await Promise.resolve();
     });
+    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     fireEvent.click(screen.getByTestId("add-mode-btn"));
     expect(screen.getByText(/Cannot add mode/i)).toBeInTheDocument();
   });
