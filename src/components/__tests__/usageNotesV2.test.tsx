@@ -131,8 +131,9 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
     headerBrand.dispatchEvent(nonInputEvt);
     expect(nonInputEvt.defaultPrevented).toBe(true);
 
-    // Switch to Studio so text input (Group Name) is mounted
+    // Switch to Studio and open 2D selection panel so text input (Group Name) is mounted
     fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByTestId("grid-toggle-selection-panels"));
     const groupInput = screen.getByLabelText("Quick Selection Group Name");
     const inputEvt = new MouseEvent("contextmenu", {
       bubbles: true,
@@ -300,7 +301,8 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
     });
 
     expect(screen.getByTestId("timeline-toolbar-row-1")).toBeInTheDocument();
-    expect(screen.getByTestId("timeline-toolbar-row-2")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("timeline-tools-popover-btn"));
+    expect(screen.getByTestId("timeline-tools-popover")).toBeInTheDocument();
 
     // Ruler has cursor-pointer while playhead pill handle has cursor-ew-resize
     const ruler = screen.getByTestId("timeline-ruler");
@@ -358,6 +360,7 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
       );
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByTestId("grid-toggle-selection-panels"));
 
     // 1/4 selects indices [0, 4]
     fireEvent.click(screen.getByTestId("pattern-filter-1/4"));
@@ -568,7 +571,8 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
       await Promise.resolve();
     });
 
-    // Disable Beats and Kicks -> only Snares remain active
+    // Open Tools popover and disable Beats and Kicks -> only Snares remain active
+    fireEvent.click(screen.getByTestId("timeline-tools-popover-btn"));
     fireEvent.click(screen.getByTestId("timeline-toggle-beats"));
     fireEvent.click(screen.getByTestId("timeline-toggle-kicks"));
 
