@@ -97,22 +97,15 @@ export function MissingFixtureModal() {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
     >
       <div className="w-full max-w-2xl rounded-panel border border-steel bg-slate-dark p-4 shadow-2xl flex flex-col gap-3 max-h-[85vh]">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-ember shrink-0" />
-            <h2 className="font-sans text-sm font-semibold text-frost">
-              Missing Fixture Profiles ({missingFixtures.length})
-            </h2>
-          </div>
-          <span className="font-mono text-[10px] text-fog uppercase">
-            Action Required
-          </span>
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-ember shrink-0" />
+          <h2 className="font-sans text-sm font-semibold text-frost">
+            Missing Fixtures ({missingFixtures.length})
+          </h2>
         </div>
 
-        <p className="text-xs text-mist leading-relaxed">
-          This project references fixture profiles or modes that are not in your
-          local OFL library. Import the missing OFL JSON file, remap to an
-          installed profile, or remove the unresolved fixtures.
+        <p className="text-xs text-fog">
+          Import an OFL file, remap to an installed profile, or remove.
         </p>
 
         {statusMessage && (
@@ -148,11 +141,7 @@ export function MissingFixtureModal() {
                       {item.profile}
                     </span>
                     <span className="font-mono text-[11px] text-fog">
-                      Mode: {item.mode} &middot;{" "}
-                      {item.reason === "missing_mode"
-                        ? "Mode not found in profile"
-                        : "Profile not found"}{" "}
-                      &middot; Affects {item.fixture_names.join(", ")}
+                      {item.fixture_names.join(", ")} &middot; {item.mode}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
