@@ -822,20 +822,36 @@ export function FixtureBuilder() {
                 </label>
 
                 {draft.includeMasterDimmer && (
-                  <label className="flex items-center gap-1.5 cursor-pointer text-fog">
-                    <input
-                      type="checkbox"
-                      checked={draft.dimmer16Bit}
+                  <>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-fog">
+                      <input
+                        type="checkbox"
+                        checked={draft.dimmer16Bit}
+                        onChange={(e) =>
+                          updateDraft((d) => ({
+                            ...d,
+                            dimmer16Bit: e.target.checked,
+                          }))
+                        }
+                        className="accent-ember"
+                      />
+                      <span>16 Bit Fine</span>
+                    </label>
+                    <select
+                      aria-label="Dimmer Position"
+                      value={draft.dimmerPosition ?? "start"}
                       onChange={(e) =>
                         updateDraft((d) => ({
                           ...d,
-                          dimmer16Bit: e.target.checked,
+                          dimmerPosition: e.target.value as "start" | "end",
                         }))
                       }
-                      className="accent-ember"
-                    />
-                    <span>16 Bit Fine</span>
-                  </label>
+                      className="rounded border border-steel bg-ink px-1.5 py-0.5 font-mono text-[11px] text-mist"
+                    >
+                      <option value="start">Start (Dim + RGB)</option>
+                      <option value="end">End (RGB + Dim)</option>
+                    </select>
+                  </>
                 )}
 
                 <label className="flex items-center gap-1.5 cursor-pointer">

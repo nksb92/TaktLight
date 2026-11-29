@@ -266,10 +266,31 @@
       "Another German Engineer"
     ],
     "createDate": "2026-11-22",
-    "lastModifyDate": "2026-11-23"
+    "lastModifyDate": "2026-11-29"
   },
   "modes": [
     {
+      "name": "1 Segment (RGB + Dimmer)",
+      "shortName": "4ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg1_1"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "1 Segment (Dimmer + RGB)",
+      "shortName": "4ch-dr",
       "channels": [
         "Master Dimmer",
         {
@@ -284,11 +305,49 @@
             "Blue $pixelKey"
           ]
         }
-      ],
-      "name": "1 Segment",
-      "shortName": "4ch"
+      ]
     },
     {
+      "name": "1 Segment (RGB Only)",
+      "shortName": "3ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg1_1"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2 Segments (RGB + Dimmer)",
+      "shortName": "7ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg2_1",
+            "Seg2_2"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "2 Segments (Dimmer + RGB)",
+      "shortName": "7ch-dr",
       "channels": [
         "Master Dimmer",
         {
@@ -304,11 +363,51 @@
             "Blue $pixelKey"
           ]
         }
-      ],
-      "name": "2 Segments",
-      "shortName": "7ch"
+      ]
     },
     {
+      "name": "2 Segments (RGB Only)",
+      "shortName": "6ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg2_1",
+            "Seg2_2"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3 Segments (RGB + Dimmer)",
+      "shortName": "10ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg3_1",
+            "Seg3_2",
+            "Seg3_3"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "3 Segments (Dimmer + RGB)",
+      "shortName": "10ch-dr",
       "channels": [
         "Master Dimmer",
         {
@@ -325,11 +424,53 @@
             "Blue $pixelKey"
           ]
         }
-      ],
-      "name": "3 Segments",
-      "shortName": "10ch"
+      ]
     },
     {
+      "name": "3 Segments (RGB Only)",
+      "shortName": "9ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg3_1",
+            "Seg3_2",
+            "Seg3_3"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4 Segments (RGB + Dimmer)",
+      "shortName": "13ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg4_1",
+            "Seg4_2",
+            "Seg4_3",
+            "Seg4_4"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "4 Segments (Dimmer + RGB)",
+      "shortName": "13ch-dr",
       "channels": [
         "Master Dimmer",
         {
@@ -347,11 +488,56 @@
             "Blue $pixelKey"
           ]
         }
-      ],
-      "name": "4 Segments",
-      "shortName": "13ch"
+      ]
     },
     {
+      "name": "4 Segments (RGB Only)",
+      "shortName": "12ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg4_1",
+            "Seg4_2",
+            "Seg4_3",
+            "Seg4_4"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6 Segments (RGB + Dimmer)",
+      "shortName": "19ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg6_1",
+            "Seg6_2",
+            "Seg6_3",
+            "Seg6_4",
+            "Seg6_5",
+            "Seg6_6"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "6 Segments (Dimmer + RGB)",
+      "shortName": "19ch-dr",
       "channels": [
         "Master Dimmer",
         {
@@ -371,11 +557,60 @@
             "Blue $pixelKey"
           ]
         }
-      ],
-      "name": "6 Segments",
-      "shortName": "19ch"
+      ]
     },
     {
+      "name": "6 Segments (RGB Only)",
+      "shortName": "18ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg6_1",
+            "Seg6_2",
+            "Seg6_3",
+            "Seg6_4",
+            "Seg6_5",
+            "Seg6_6"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "8 Segments (RGB + Dimmer)",
+      "shortName": "25ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg8_1",
+            "Seg8_2",
+            "Seg8_3",
+            "Seg8_4",
+            "Seg8_5",
+            "Seg8_6",
+            "Seg8_7",
+            "Seg8_8"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "8 Segments (Dimmer + RGB)",
+      "shortName": "25ch-dr",
       "channels": [
         "Master Dimmer",
         {
@@ -397,11 +632,66 @@
             "Blue $pixelKey"
           ]
         }
-      ],
-      "name": "8 Segments",
-      "shortName": "25ch"
+      ]
     },
     {
+      "name": "8 Segments (RGB Only)",
+      "shortName": "24ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg8_1",
+            "Seg8_2",
+            "Seg8_3",
+            "Seg8_4",
+            "Seg8_5",
+            "Seg8_6",
+            "Seg8_7",
+            "Seg8_8"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "12 Segments (RGB + Dimmer)",
+      "shortName": "37ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg12_1",
+            "Seg12_2",
+            "Seg12_3",
+            "Seg12_4",
+            "Seg12_5",
+            "Seg12_6",
+            "Seg12_7",
+            "Seg12_8",
+            "Seg12_9",
+            "Seg12_10",
+            "Seg12_11",
+            "Seg12_12"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "12 Segments (Dimmer + RGB)",
+      "shortName": "37ch-dr",
       "channels": [
         "Master Dimmer",
         {
@@ -427,11 +717,57 @@
             "Blue $pixelKey"
           ]
         }
-      ],
-      "name": "12 Segments",
-      "shortName": "37ch"
+      ]
     },
     {
+      "name": "12 Segments (RGB Only)",
+      "shortName": "36ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg12_1",
+            "Seg12_2",
+            "Seg12_3",
+            "Seg12_4",
+            "Seg12_5",
+            "Seg12_6",
+            "Seg12_7",
+            "Seg12_8",
+            "Seg12_9",
+            "Seg12_10",
+            "Seg12_11",
+            "Seg12_12"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "24 Segments (RGB + Dimmer)",
+      "shortName": "73ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": "eachPixelABC",
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "24 Segments (Dimmer + RGB)",
+      "shortName": "73ch-dr",
       "channels": [
         "Master Dimmer",
         {
@@ -444,9 +780,23 @@
             "Blue $pixelKey"
           ]
         }
-      ],
-      "name": "24 Segments",
-      "shortName": "73ch"
+      ]
+    },
+    {
+      "name": "24 Segments (RGB Only)",
+      "shortName": "72ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": "eachPixelABC",
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
     }
   ],
   "name": "RLCV3",

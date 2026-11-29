@@ -251,6 +251,42 @@ impl FixtureLibrary {
         Ok(detail)
     }
 
+    /// Registers an embedded or imported OFL profile under a specific profile ID.
+    /// If the ID is under `user/`, persists the JSON to `<root_dir>/user/<file>`.
+    pub fn import_fixture_with_id(
+        &mut self,
+        profile_id: &str,
+        raw_json: &str,
+    ) -> Result<FixtureDetail, SaveFixtureError> {
+        let trimmed_id = profile_id.trim();
+        if trimmed_id.is_empty() {
+            return Err(SaveFixtureError::InvalidSlug);
+        }
+        let (def, modes) =
+            validate_and_parse_ofl(raw_json).map_err(SaveFixtureError::Validation)?;
+
+        let formatted_json = raw_json.to_string();
+        if let Some(root) = &self.root_dir {
+            if let Some(raw_file) = trimmed_id.strip_prefix("user/") {
+                if let Some(slug) = sanitize_fixture_slug(raw_file) {
+                    let user_dir = root.join("user");
+                    fs::create_dir_all(&user_dir)?;
+                    fs::write(user_dir.join(format!("{slug}.json")), &formatted_json)?;
+                }
+            }
+        }
+
+        let detail = build_detail(
+            trimmed_id.to_string(),
+            FixtureOrigin::UserLocal,
+            formatted_json,
+            def,
+            modes,
+        );
+        self.entries.insert(trimmed_id.to_string(), detail.clone());
+        Ok(detail)
+    }
+
     pub fn delete_user_fixture(&mut self, id: &str) -> Result<(), String> {
         let Some(existing) = self.entries.get(id) else {
             return Err(format!("fixture '{id}' not found"));
@@ -423,7 +459,7 @@ mod tests {
         assert_eq!(rlcv3.summary.name, "RLCV3");
         assert_eq!(rlcv3.summary.origin, FixtureOrigin::Standard);
         assert_eq!(rlcv3.summary.pixel_count, 24);
-        assert_eq!(rlcv3.expanded_modes.len(), 8);
+        assert_eq!(rlcv3.expanded_modes.len(), 24);
     }
 
     #[test]

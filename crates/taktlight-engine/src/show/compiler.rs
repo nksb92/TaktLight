@@ -29,17 +29,14 @@ pub fn compile_render_plan(
     let mut compiled_cells = Vec::new();
     let mut fixture_cell_ranges: HashMap<String, (usize, u16)> = HashMap::new();
 
-    for (fx_idx, inst) in show.patch.iter().enumerate() {
-        let detail = library.get_entry(&inst.profile).ok_or_else(|| {
-            ShowError::ProfileOrModeNotFound(inst.profile.clone(), inst.mode.clone())
-        })?;
-        let expanded_mode = detail
-            .expanded_modes
-            .iter()
-            .find(|m| m.name == inst.mode)
-            .ok_or_else(|| {
-                ShowError::ProfileOrModeNotFound(inst.profile.clone(), inst.mode.clone())
-            })?;
+    for inst in &show.patch {
+        let Some(detail) = library.get_entry(&inst.profile) else {
+            continue;
+        };
+        let Some(expanded_mode) = detail.expanded_modes.iter().find(|m| m.name == inst.mode) else {
+            continue;
+        };
+        let fx_idx = compiled_fixtures.len();
 
         let cell_start = compiled_cells.len();
         let cell_count = expanded_mode.cells.len() as u16;

@@ -152,22 +152,15 @@ export function MissingAudioModal() {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
     >
       <div className="w-full max-w-2xl rounded-panel border border-steel bg-slate-dark p-4 shadow-2xl flex flex-col gap-3 max-h-[85vh]">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-ember shrink-0" />
-            <h2 className="font-sans text-sm font-semibold text-frost">
-              Missing Timeline Audio Files ({remainingCount} missing)
-            </h2>
-          </div>
-          <span className="font-mono text-[10px] text-fog uppercase">
-            Relink Required
-          </span>
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-ember shrink-0" />
+          <h2 className="font-sans text-sm font-semibold text-frost">
+            Missing Audio ({remainingCount} missing)
+          </h2>
         </div>
 
-        <p className="text-xs text-mist leading-relaxed">
-          One or more music files referenced by timelines in this project could
-          not be found at their saved paths. Select a folder to relink matching
-          files automatically, or set individual file paths below.
+        <p className="text-xs text-fog">
+          Relink by folder or select individual files below.
         </p>
 
         {/* Folder Relink Bar */}
