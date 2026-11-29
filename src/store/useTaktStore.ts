@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import { reportError } from "../lib/errorReporting";
+import { formatErrorMessage, reportError } from "../lib/errorReporting";
 import {
   type DecodedAudioAsset,
   decodeAudioBytes,
@@ -362,6 +362,14 @@ export interface EngineSnapshotDto {
   last_network_error?: string | null;
 }
 
+export interface MissingFixtureItem {
+  profile: string;
+  mode: string;
+  fixture_ids: string[];
+  fixture_names: string[];
+  reason: "missing_profile" | "missing_mode" | string;
+}
+
 export interface ShowSnapshotDto {
   revision: number;
   show: ShowStateDto;
@@ -372,6 +380,7 @@ export interface ShowSnapshotDto {
   toast: string | null;
   cross_protocol_warning: boolean;
   has_autosave_recovery?: boolean;
+  missing_fixtures?: MissingFixtureItem[];
 }
 
 export interface TelemetrySummary {
@@ -659,6 +668,8 @@ function createInitialState() {
     gizmoAutoFit: true,
     missingAudioFiles: [] as MissingAudioFileEntry[],
     missingAudioModalOpen: false,
+    missingFixtures: [] as MissingFixtureItem[],
+    missingFixtureModalOpen: false,
 
     studioOutputMode: "live" as StudioOutputMode,
     studioSubMode: "builder" as StudioSubMode,
@@ -2103,6 +2114,20 @@ export interface TaktStoreState {
   ) => Promise<void>;
   missingAudioFiles: MissingAudioFileEntry[];
   missingAudioModalOpen: boolean;
+  missingFixtures: MissingFixtureItem[];
+  missingFixtureModalOpen: boolean;
+  dismissMissingFixtureModal: () => void;
+  importMissingFixtureJson: (
+    profileId: string,
+    rawJson: string,
+  ) => Promise<{ ok: boolean; message: string }>;
+  remapMissingFixture: (
+    oldProfile: string,
+    oldMode: string,
+    newProfile: string,
+    newMode: string,
+  ) => Promise<{ ok: boolean; message: string }>;
+  removeMissingFixtureInstances: (fixtureIds: string[]) => Promise<void>;
   checkShowAudioFiles: () => Promise<MissingAudioFileEntry[]>;
   pickNativeAudioFile: (title?: string) => Promise<string | null>;
   pickNativeAudioFolder: (title?: string) => Promise<string | null>;
@@ -2593,6 +2618,13 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       const nextRev = snapshot.revision;
       const markClean = Boolean(options?.markClean);
       const nextSavedRev = markClean ? nextRev : state.savedRevision;
+      const nextMissingFixtures = snapshot.missing_fixtures ?? [];
+      const shouldOpenMissingModal =
+        nextMissingFixtures.length > 0
+          ? options?.replaceBanks
+            ? true
+            : state.missingFixtureModalOpen
+          : false;
       return {
         showState: snapshot.show,
         universes: nextUniverses,
@@ -2607,6 +2639,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
           snapshot.has_autosave_recovery !== undefined
             ? snapshot.has_autosave_recovery
             : state.hasAutosaveRecovery,
+        missingFixtures: nextMissingFixtures,
+        missingFixtureModalOpen: shouldOpenMissingModal,
         projectLoadNonce: options?.replaceBanks
           ? state.projectLoadNonce + 1
           : state.projectLoadNonce,
@@ -2620,6 +2654,9 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         isDirty: nextRev !== nextSavedRev,
       };
     });
+    if (options?.replaceBanks && isTauriEnvironment()) {
+      void get().loadFixtures();
+    }
     const profiles = snapshot.show.patch.map((f) => f.profile);
     if (profiles.length > 0) {
       void get().ensureFixtureDetailsLoaded(profiles);
@@ -2697,11 +2734,18 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         await get().closeProject();
         return true;
       case "open_project": {
-        const res = await get().openProjectFromFile();
-        if (res === "unsupported" && typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("takt:open-file-fallback"));
+        try {
+          const res = await get().openProjectFromFile();
+          if (res === "unsupported" && typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("takt:open-file-fallback"));
+          }
+          return res === "opened";
+        } catch (err) {
+          reportError("Failed to open project", err, {
+            notify: (msg) => set({ patchToast: msg }),
+          });
+          return false;
         }
-        return res === "opened";
       }
       case "open_recent":
         if (action.path) {
@@ -2773,9 +2817,9 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         await get().checkShowAudioFiles();
         return true;
       } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : `Failed to open "${path}"`;
-        set({ patchToast: msg });
+        reportError(`Failed to open "${pathDisplayName(path)}"`, err, {
+          notify: (msg) => set({ patchToast: msg }),
+        });
         return false;
       }
     }
@@ -4347,6 +4391,145 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
 
   dismissMissingAudioModal: () => {
     set({ missingAudioModalOpen: false });
+  },
+
+  dismissMissingFixtureModal: () => {
+    set({ missingFixtureModalOpen: false });
+  },
+
+  importMissingFixtureJson: async (profileId, rawJson) => {
+    if (isTauriEnvironment()) {
+      try {
+        const snapshot = await invoke<ShowSnapshotDto>(
+          "import_missing_fixture_json_command",
+          { profileId, rawJson },
+        );
+        get().applyShowSnapshot(snapshot);
+        await get().loadFixtures();
+        return {
+          ok: true,
+          message: snapshot.toast ?? `Imported fixture profile "${profileId}".`,
+        };
+      } catch (err) {
+        const msg = formatErrorMessage(err);
+        set({ patchToast: `Failed to import fixture: ${msg}` });
+        return { ok: false, message: msg };
+      }
+    }
+    const validation = validateAndExpandOflLocally(rawJson);
+    if (!validation.valid) {
+      const msg =
+        validation.issues.map((i) => i.message).join("; ") ||
+        "Invalid OFL fixture JSON";
+      return { ok: false, message: msg };
+    }
+    const parsed = JSON.parse(rawJson) as {
+      name?: string;
+      shortName?: string;
+      categories?: string[];
+    };
+    const detail: FixtureDetail = {
+      summary: {
+        id: profileId,
+        name: parsed.name || profileId,
+        short_name: parsed.shortName || parsed.name || profileId,
+        origin: "user_local",
+        categories: parsed.categories ?? [],
+        pixel_count: validation.pixel_count,
+        modes: validation.expanded_modes.map((m) => ({
+          name: m.name,
+          short_name: m.short_name,
+          channel_count: m.channel_count,
+          cell_count: m.cells.length,
+        })),
+      },
+      raw_json: rawJson,
+      expanded_modes: validation.expanded_modes,
+    };
+    set((state) => {
+      const nextCache = { ...state.fixtureDetailsCache, [profileId]: detail };
+      const nextSummaries = [
+        ...state.fixtureSummaries.filter((s) => s.id !== profileId),
+        detail.summary,
+      ];
+      const nextMissing = state.missingFixtures.filter(
+        (m) => m.profile !== profileId,
+      );
+      return {
+        fixtureDetailsCache: nextCache,
+        fixtureSummaries: nextSummaries,
+        compiledCells: compileCellsLocally(state.showState.patch, nextCache),
+        missingFixtures: nextMissing,
+        missingFixtureModalOpen:
+          nextMissing.length > 0 ? state.missingFixtureModalOpen : false,
+        patchToast: `Imported fixture profile ${detail.summary.name}`,
+      };
+    });
+    return { ok: true, message: `Imported fixture profile "${detail.summary.name}".` };
+  },
+
+  remapMissingFixture: async (oldProfile, oldMode, newProfile, newMode) => {
+    if (isTauriEnvironment()) {
+      try {
+        const snapshot = await invoke<ShowSnapshotDto>(
+          "remap_missing_fixture_command",
+          { oldProfile, oldMode, newProfile, newMode },
+        );
+        get().applyShowSnapshot(snapshot);
+        return {
+          ok: true,
+          message:
+            snapshot.toast ?? `Remapped "${oldProfile}" to "${newProfile}".`,
+        };
+      } catch (err) {
+        const msg = formatErrorMessage(err);
+        set({ patchToast: `Failed to remap fixture: ${msg}` });
+        return { ok: false, message: msg };
+      }
+    }
+    const state = get();
+    const detail = state.fixtureDetailsCache[newProfile];
+    const mode = detail?.expanded_modes.find((m) => m.name === newMode);
+    if (!detail || !mode) {
+      return {
+        ok: false,
+        message: `Target profile "${newProfile}" or mode "${newMode}" not found.`,
+      };
+    }
+    const nextShow = structuredClone(state.showState);
+    let count = 0;
+    for (const fx of nextShow.patch) {
+      if (fx.profile === oldProfile && fx.mode === oldMode) {
+        fx.profile = newProfile;
+        fx.mode = newMode;
+        fx.channel_count = mode.channel_count;
+        count += 1;
+      }
+    }
+    const nextMissing = state.missingFixtures.filter(
+      (m) => !(m.profile === oldProfile && m.mode === oldMode),
+    );
+    set({
+      showState: nextShow,
+      compiledCells: compileCellsLocally(
+        nextShow.patch,
+        state.fixtureDetailsCache,
+      ),
+      missingFixtures: nextMissing,
+      missingFixtureModalOpen:
+        nextMissing.length > 0 ? state.missingFixtureModalOpen : false,
+      patchToast: `Remapped ${count} fixture(s) to ${newProfile} (${newMode})`,
+    });
+    return {
+      ok: true,
+      message: `Remapped ${count} fixture(s) to ${newProfile} (${newMode}).`,
+    };
+  },
+
+  removeMissingFixtureInstances: async (fixtureIds) => {
+    for (const id of fixtureIds) {
+      await get().unpatchFixture(id);
+    }
   },
 
   upsertColorPalette: async (palette) => {

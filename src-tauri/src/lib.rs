@@ -87,6 +87,15 @@ pub struct FixtureValidationResult {
     pub pixel_count: u16,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct MissingFixtureDto {
+    pub profile: String,
+    pub mode: String,
+    pub fixture_ids: Vec<String>,
+    pub fixture_names: Vec<String>,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ShowSnapshotDto {
     pub revision: u64,
@@ -98,6 +107,7 @@ pub struct ShowSnapshotDto {
     pub toast: Option<String>,
     pub cross_protocol_warning: bool,
     pub has_autosave_recovery: bool,
+    pub missing_fixtures: Vec<MissingFixtureDto>,
 }
 
 const NIC_CACHE_TTL: Duration = Duration::from_secs(5);
@@ -666,12 +676,63 @@ impl AppState {
         })
     }
 
+    fn collect_missing_fixtures(&self, show: &ShowState) -> Vec<MissingFixtureDto> {
+        let lib = self.fixture_library.read();
+        let mut grouped: std::collections::BTreeMap<(String, String), MissingFixtureDto> =
+            std::collections::BTreeMap::new();
+        for fx in &show.patch {
+            let reason = match lib.get_entry(&fx.profile) {
+                None => Some("missing_profile"),
+                Some(detail) => {
+                    if detail.expanded_modes.iter().any(|m| m.name == fx.mode) {
+                        None
+                    } else {
+                        Some("missing_mode")
+                    }
+                }
+            };
+            if let Some(reason_str) = reason {
+                let entry = grouped
+                    .entry((fx.profile.clone(), fx.mode.clone()))
+                    .or_insert_with(|| MissingFixtureDto {
+                        profile: fx.profile.clone(),
+                        mode: fx.mode.clone(),
+                        fixture_ids: Vec::new(),
+                        fixture_names: Vec::new(),
+                        reason: reason_str.to_string(),
+                    });
+                entry.fixture_ids.push(fx.id.clone());
+                entry.fixture_names.push(fx.name.clone());
+            }
+        }
+        grouped.into_values().collect()
+    }
+
+    pub fn export_show_xml_with_embedded(&self) -> Result<String, String> {
+        let mut show = self.show_state.read().clone();
+        {
+            let lib = self.fixture_library.read();
+            show.embedded_fixtures.clear();
+            for fx in &show.patch {
+                if show.embedded_fixtures.contains_key(&fx.profile) {
+                    continue;
+                }
+                if let Some(detail) = lib.get_entry(&fx.profile) {
+                    show.embedded_fixtures
+                        .insert(fx.profile.clone(), detail.raw_json.clone());
+                }
+            }
+        }
+        serialize_show_xml(&show).map_err(|e| e.to_string())
+    }
+
     fn build_show_snapshot(
         &self,
         toast: Option<String>,
         cross_protocol_warning: bool,
     ) -> ShowSnapshotDto {
         let show = self.show_state.read().clone();
+        let missing_fixtures = self.collect_missing_fixtures(&show);
         let history = self.undo_history.lock();
         let plan = self.plan.load();
         ShowSnapshotDto {
@@ -684,6 +745,7 @@ impl AppState {
             toast,
             cross_protocol_warning,
             has_autosave_recovery: self.has_autosave_recovery(),
+            missing_fixtures,
         }
     }
 
@@ -946,28 +1008,119 @@ impl AppState {
 
     pub fn import_show_xml(&self, xml_str: &str) -> Result<ShowSnapshotDto, String> {
         let mut parsed = deserialize_show_xml(xml_str).map_err(|e| e.to_string())?;
+        // Auto-install any embedded OFL profiles that are not already in the library
+        if !parsed.embedded_fixtures.is_empty() {
+            let mut lib = self.fixture_library.write();
+            for (profile_id, raw_json) in &parsed.embedded_fixtures {
+                if lib.get_entry(profile_id).is_none() {
+                    if let Err(err) = lib.import_fixture_with_id(profile_id, raw_json) {
+                        logging::log_warn(&format!(
+                            "Failed to restore embedded fixture '{profile_id}': {err}"
+                        ));
+                    }
+                }
+            }
+        }
+        let mut missing_count: usize = 0;
         {
             let lib = self.fixture_library.read();
             for fx in &mut parsed.patch {
-                let detail = lib.get_entry(&fx.profile).ok_or_else(|| {
-                    format!("fixture profile '{}' not found in OFL library", fx.profile)
-                })?;
-                let mode = detail
-                    .expanded_modes
-                    .iter()
-                    .find(|m| m.name == fx.mode)
-                    .ok_or_else(|| {
-                        format!("mode '{}' not found in profile '{}'", fx.mode, fx.profile)
-                    })?;
-                fx.channel_count = mode.channel_count as u16;
+                if let Some(detail) = lib.get_entry(&fx.profile) {
+                    if let Some(mode) = detail.expanded_modes.iter().find(|m| m.name == fx.mode) {
+                        fx.channel_count = mode.channel_count as u16;
+                        continue;
+                    }
+                }
+                if fx.channel_count == 0 {
+                    fx.channel_count = 1;
+                }
+                missing_count += 1;
             }
         }
         validate_patch_no_collisions(&parsed.patch).map_err(|e| e.to_string())?;
         let before = Box::new(self.show_state.read().clone());
         let after = Box::new(parsed);
+        let toast = if missing_count > 0 {
+            format!(
+                "Imported show with {missing_count} fixture(s) missing OFL profiles"
+            )
+        } else {
+            "Imported .takt.xml show".to_string()
+        };
         self.execute_show_command(
             ShowCommand::ReplaceShowState { before, after },
-            Some("Imported .takt.xml show".to_string()),
+            Some(toast),
+            false,
+        )
+    }
+
+    pub fn import_missing_fixture_json(
+        &self,
+        profile_id: &str,
+        raw_json: &str,
+    ) -> Result<ShowSnapshotDto, String> {
+        let detail = {
+            let mut lib = self.fixture_library.write();
+            lib.import_fixture_with_id(profile_id, raw_json)
+                .map_err(|e| e.to_string())?
+        };
+        let mut show = self.show_state.write();
+        for fx in &mut show.patch {
+            if fx.profile == detail.summary.id {
+                if let Some(mode) = detail.expanded_modes.iter().find(|m| m.name == fx.mode) {
+                    fx.channel_count = mode.channel_count as u16;
+                }
+            }
+        }
+        let lib = self.fixture_library.read();
+        let rev = self.undo_history.lock().revision();
+        let compiled = compile_render_plan(rev, &show, &lib).map_err(|e| e.to_string())?;
+        self.plan.store(Arc::new(compiled));
+        drop(lib);
+        drop(show);
+        Ok(self.build_show_snapshot(
+            Some(format!("Imported missing fixture profile {}", detail.summary.name)),
+            false,
+        ))
+    }
+
+    pub fn remap_missing_fixture(
+        &self,
+        old_profile: &str,
+        old_mode: &str,
+        new_profile: &str,
+        new_mode: &str,
+    ) -> Result<ShowSnapshotDto, String> {
+        let new_channel_count = {
+            let lib = self.fixture_library.read();
+            let detail = lib
+                .get_entry(new_profile)
+                .ok_or_else(|| format!("profile '{new_profile}' not found"))?;
+            let mode = detail
+                .expanded_modes
+                .iter()
+                .find(|m| m.name == new_mode)
+                .ok_or_else(|| format!("mode '{new_mode}' not found in '{new_profile}'"))?;
+            mode.channel_count as u16
+        };
+        let before = Box::new(self.show_state.read().clone());
+        let mut after = before.clone();
+        let mut remapped = 0usize;
+        for fx in &mut after.patch {
+            if fx.profile == old_profile && fx.mode == old_mode {
+                fx.profile = new_profile.to_string();
+                fx.mode = new_mode.to_string();
+                fx.channel_count = new_channel_count;
+                remapped += 1;
+            }
+        }
+        if remapped == 0 {
+            return Err("No patched fixtures matched the missing profile and mode".to_string());
+        }
+        validate_patch_no_collisions(&after.patch).map_err(|e| e.to_string())?;
+        self.execute_show_command(
+            ShowCommand::ReplaceShowState { before, after },
+            Some(format!("Remapped {remapped} fixture(s) to {new_profile} ({new_mode})")),
             false,
         )
     }
@@ -1740,8 +1893,27 @@ fn redo_command(state: State<'_, AppState>) -> Result<ShowSnapshotDto, String> {
 
 #[tauri::command]
 fn export_show_xml_command(state: State<'_, AppState>) -> Result<String, String> {
-    let show = state.show_state.read();
-    serialize_show_xml(&show).map_err(|e| e.to_string())
+    state.export_show_xml_with_embedded()
+}
+
+#[tauri::command]
+fn import_missing_fixture_json_command(
+    state: State<'_, AppState>,
+    profile_id: String,
+    raw_json: String,
+) -> Result<ShowSnapshotDto, String> {
+    state.import_missing_fixture_json(&profile_id, &raw_json)
+}
+
+#[tauri::command]
+fn remap_missing_fixture_command(
+    state: State<'_, AppState>,
+    old_profile: String,
+    old_mode: String,
+    new_profile: String,
+    new_mode: String,
+) -> Result<ShowSnapshotDto, String> {
+    state.remap_missing_fixture(&old_profile, &old_mode, &new_profile, &new_mode)
 }
 
 #[tauri::command]
@@ -1824,10 +1996,7 @@ async fn save_project_file_command(
         }
     };
 
-    let xml = {
-        let show = state.show_state.read();
-        serialize_show_xml(&show).map_err(|e| e.to_string())?
-    };
+    let xml = state.export_show_xml_with_embedded()?;
     std::fs::write(&target_path, xml)
         .map_err(|e| format!("Failed to write project file '{}': {e}", target_path.display()))?;
     *state.current_project_path.lock() = Some(target_path.clone());
@@ -1860,10 +2029,7 @@ async fn save_project_as_command(
         return Ok(false);
     };
 
-    let xml = {
-        let show = state.show_state.read();
-        serialize_show_xml(&show).map_err(|e| e.to_string())?
-    };
+    let xml = state.export_show_xml_with_embedded()?;
     std::fs::write(&target_path, xml)
         .map_err(|e| format!("Failed to write project file '{}': {e}", target_path.display()))?;
     *state.current_project_path.lock() = Some(target_path.clone());
@@ -2366,6 +2532,8 @@ pub fn run() {
             redo_command,
             export_show_xml_command,
             import_show_xml_command,
+            import_missing_fixture_json_command,
+            remap_missing_fixture_command,
             open_project_file_command,
             open_project_path_command,
             new_project_command,
@@ -3245,5 +3413,63 @@ mod tests {
         assert!(state.audio_clock.latest_snapshot().is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn embedded_fixtures_roundtrip_and_missing_fixture_recovery() {
+        let custom_json = r#"{
+          "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+          "name": "Portable RGB Bar",
+          "shortName": "PortBar",
+          "categories": ["Color Changer"],
+          "meta": { "authors": ["AGE"], "createDate": "2026-11-29", "lastModifyDate": "2026-11-29" },
+          "availableChannels": {
+            "Red": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Red" } },
+            "Green": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Green" } },
+            "Blue": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Blue" } }
+          },
+          "modes": [
+            { "name": "3ch RGB", "shortName": "3ch", "channels": ["Red", "Green", "Blue"] }
+          ]
+        }"#;
+
+        // 1. Export show with embedded custom fixture -> fresh AppState auto-restores it
+        let src = AppState::new_with_fixtures_dir(false, None);
+        let saved = src.save_fixture("portable_bar", custom_json).unwrap();
+        assert_eq!(saved.summary.id, "user/portable_bar.json");
+        src.patch_fixtures("user/portable_bar.json", "3ch RGB", "Bar", 1, 1, 1, true)
+            .unwrap();
+        let exported_xml = src.export_show_xml_with_embedded().unwrap();
+        assert!(exported_xml.contains("<EmbeddedFixtures>"));
+        assert!(exported_xml.contains("user/portable_bar.json"));
+
+        let dst = AppState::new_with_fixtures_dir(false, None);
+        assert!(dst.fixture_library.read().get_entry("user/portable_bar.json").is_none());
+        let imported = dst.import_show_xml(&exported_xml).unwrap();
+        assert!(imported.missing_fixtures.is_empty());
+        assert!(dst.fixture_library.read().get_entry("user/portable_bar.json").is_some());
+        assert_eq!(imported.compiled_cells.len(), 1);
+
+        // 2. Legacy XML without <EmbeddedFixtures> loads cleanly and reports missing_fixtures
+        let legacy_xml = serialize_show_xml(&src.show_state.read()).unwrap();
+        assert!(!legacy_xml.contains("<EmbeddedFixtures>"));
+        let dst2 = AppState::new_with_fixtures_dir(false, None);
+        let snap_missing = dst2.import_show_xml(&legacy_xml).unwrap();
+        assert_eq!(snap_missing.missing_fixtures.len(), 1);
+        assert_eq!(snap_missing.missing_fixtures[0].profile, "user/portable_bar.json");
+        assert_eq!(snap_missing.missing_fixtures[0].reason, "missing_profile");
+
+        // 3. Recovery via remap to standard/rlcv3.json clears missing_fixtures and compiles cells
+        let remapped = dst2
+            .remap_missing_fixture(
+                "user/portable_bar.json",
+                "3ch RGB",
+                "standard/rlcv3.json",
+                "1 Segment (RGB Only)",
+            )
+            .unwrap();
+        assert!(remapped.missing_fixtures.is_empty());
+        assert_eq!(remapped.show.patch[0].profile, "standard/rlcv3.json");
+        assert_eq!(remapped.compiled_cells.len(), 1);
     }
 }

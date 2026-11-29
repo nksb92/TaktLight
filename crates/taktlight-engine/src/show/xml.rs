@@ -465,6 +465,8 @@ pub struct ShowState {
     pub key_bindings: BTreeMap<String, String>,
     #[serde(default)]
     pub group_mixer_strips: BTreeMap<String, GroupMixerStripDef>,
+    #[serde(default)]
+    pub embedded_fixtures: BTreeMap<String, String>,
 }
 
 impl Default for ShowState {
@@ -485,6 +487,7 @@ impl Default for ShowState {
             bank_colors: BTreeMap::new(),
             key_bindings: BTreeMap::new(),
             group_mixer_strips: BTreeMap::new(),
+            embedded_fixtures: BTreeMap::new(),
         }
     }
 }
@@ -521,6 +524,28 @@ struct TaktLightShowXml {
     key_bindings: KeyBindingsXml,
     #[serde(rename = "GroupMixerStrips", default, skip_serializing_if = "GroupMixerStripsXml::is_empty")]
     group_mixer_strips: GroupMixerStripsXml,
+    #[serde(rename = "EmbeddedFixtures", default, skip_serializing_if = "EmbeddedFixturesXml::is_empty")]
+    embedded_fixtures: EmbeddedFixturesXml,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct EmbeddedFixturesXml {
+    #[serde(rename = "Profile", default)]
+    entries: Vec<EmbeddedFixtureXml>,
+}
+
+impl EmbeddedFixturesXml {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct EmbeddedFixtureXml {
+    #[serde(rename = "@id")]
+    id: String,
+    #[serde(rename = "$text", default)]
+    raw_json: String,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -1972,6 +1997,17 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                 })
                 .collect(),
         },
+        embedded_fixtures: EmbeddedFixturesXml {
+            entries: show
+                .embedded_fixtures
+                .iter()
+                .filter(|(k, v)| !k.trim().is_empty() && !v.trim().is_empty())
+                .map(|(id, raw_json)| EmbeddedFixtureXml {
+                    id: id.clone(),
+                    raw_json: raw_json.clone(),
+                })
+                .collect(),
+        },
     };
 
     let mut buffer = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -2315,6 +2351,15 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
         }
     }
 
+    let mut embedded_fixtures = BTreeMap::new();
+    for entry in parsed.embedded_fixtures.entries {
+        let id = entry.id.trim();
+        let raw_json = entry.raw_json.trim();
+        if !id.is_empty() && !raw_json.is_empty() {
+            embedded_fixtures.insert(id.to_string(), raw_json.to_string());
+        }
+    }
+
     Ok(ShowState {
         version: if read_only_newer {
             raw_version
@@ -2342,6 +2387,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
         bank_colors,
         key_bindings,
         group_mixer_strips,
+        embedded_fixtures,
     })
 }
 
