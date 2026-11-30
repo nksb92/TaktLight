@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { type ChangeEvent, memo, useEffect, useRef, useState } from "react";
 import pkg from "../../package.json";
+import { SPEED_MULTIPLIER_PRESETS } from "../lib/liveControlLogic";
 import {
   AdapterSelection,
   isTauriEnvironment,
@@ -115,6 +116,11 @@ export function TopStatusBar() {
   const recentProjects = useTaktStore((s) => s.recentProjects);
   const studioLayout = useTaktStore((s) => s.studioLayout);
   const liveBpm = useTaktStore((s) => s.liveBpm);
+  const tapSyncMode = useTaktStore((s) => s.tapSyncMode);
+  const beatIndex = useTaktStore((s) => s.beatIndex);
+  const beatPhase = useTaktStore((s) => s.beatPhase);
+  const speedMultiplier = useTaktStore((s) => s.speedMultiplier);
+  const speedFrozen = useTaktStore((s) => s.speedFrozen);
   const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
   const canUndo = useTaktStore((s) => s.canUndo);
   const canRedo = useTaktStore((s) => s.canRedo);
@@ -127,6 +133,9 @@ export function TopStatusBar() {
   const setAutosaveEnabled = useTaktStore((s) => s.setAutosaveEnabled);
   const setLiveBpm = useTaktStore((s) => s.setLiveBpm);
   const tapTempo = useTaktStore((s) => s.tapTempo);
+  const setTapSyncMode = useTaktStore((s) => s.setTapSyncMode);
+  const setSpeedMultiplier = useTaktStore((s) => s.setSpeedMultiplier);
+  const setSpeedFrozen = useTaktStore((s) => s.setSpeedFrozen);
   const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
   const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
   const captureLiveSnapshotToScene = useTaktStore(
@@ -617,8 +626,19 @@ export function TopStatusBar() {
           onOpenMonitor={() => setActiveTab("monitor")}
         />
 
-        {/* Merged Live Tempo, Stop All, Tools & Map, Undo/Redo */}
+        {/* Merged Live Tempo, Sync Tap, Speed Master, Stop All */}
         <div className="flex items-center gap-1 bg-ink border border-steel rounded-md px-1.5 py-0.5">
+          <span
+            data-testid="topbar-beat-led"
+            title={`Beat ${(((beatIndex % 4) + 4) % 4) + 1} / 4`}
+            className={`w-2 h-2 rounded-full transition-colors ${
+              beatPhase < 0.25
+                ? ((beatIndex % 4) + 4) % 4 === 0
+                  ? "bg-ember shadow-[0_0_6px_#FF5500]"
+                  : "bg-cobalt"
+                : "bg-steel/70"
+            }`}
+          />
           <input
             aria-label="Live BPM"
             type="number"
@@ -637,12 +657,64 @@ export function TopStatusBar() {
           />
           <button
             type="button"
-            onClick={() => void tapTempo()}
-            title="Tap Tempo"
-            className="px-1.5 py-0.5 rounded border border-cobalt/70 bg-cobalt/20 hover:bg-cobalt/35 font-mono text-[10px] font-medium text-frost transition-colors"
+            data-testid="topbar-tap-mode-toggle"
+            title="Switch between Tempo Tap (detect BPM) and Sync Tap (align phase only)"
+            onClick={() =>
+              void setTapSyncMode(
+                tapSyncMode === "tempo_tap" ? "sync_tap" : "tempo_tap",
+              )
+            }
+            className={`px-1 py-0.5 rounded border font-mono text-[9px] uppercase transition-colors ${
+              tapSyncMode === "sync_tap"
+                ? "border-ember/80 bg-ember/20 text-ember"
+                : "border-steel bg-pitch text-fog hover:text-mist"
+            }`}
           >
-            Tap Tempo
+            {tapSyncMode === "sync_tap" ? "SYNC" : "BPM"}
           </button>
+          <button
+            type="button"
+            data-testid="topbar-tap-btn"
+            onClick={() => void tapTempo()}
+            title={
+              tapSyncMode === "sync_tap"
+                ? "Sync Tap (align beat phase without changing BPM)"
+                : "Tap Tempo"
+            }
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium text-frost transition-colors ${
+              tapSyncMode === "sync_tap"
+                ? "border-ember/70 bg-ember/20 hover:bg-ember/35"
+                : "border-cobalt/70 bg-cobalt/20 hover:bg-cobalt/35"
+            }`}
+          >
+            {tapSyncMode === "sync_tap" ? "Sync Tap" : "Tap Tempo"}
+          </button>
+          <select
+            aria-label="Busking Speed Multiplier"
+            data-testid="topbar-speed-multiplier"
+            value={speedFrozen ? "freeze" : String(speedMultiplier)}
+            onChange={(e) => {
+              if (e.target.value === "freeze") {
+                void setSpeedFrozen(true);
+              } else {
+                const parsed = Number(e.target.value);
+                if (!Number.isNaN(parsed)) {
+                  void setSpeedMultiplier(parsed);
+                }
+              }
+            }}
+            title="Global FX Speed Master Multiplier"
+            className="bg-pitch border border-steel/70 rounded px-1 py-0.5 font-mono text-[10px] text-frost cursor-pointer"
+          >
+            {SPEED_MULTIPLIER_PRESETS.map((m) => (
+              <option key={m} value={String(m)} className="bg-slate-dark">
+                {m}x
+              </option>
+            ))}
+            <option value="freeze" className="bg-slate-dark">
+              FRZ
+            </option>
+          </select>
           <button
             type="button"
             aria-label="Release All Scenes"

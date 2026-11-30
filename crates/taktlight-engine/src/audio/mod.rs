@@ -1,3 +1,5 @@
+pub mod live;
+
 use std::collections::HashMap;
 use std::f32::consts::PI;
 
@@ -179,12 +181,12 @@ pub fn compute_sha256_hex(bytes: &[u8]) -> String {
 }
 
 #[derive(Clone, Copy)]
-struct Complex {
-    re: f32,
-    im: f32,
+pub(crate) struct Complex {
+    pub(crate) re: f32,
+    pub(crate) im: f32,
 }
 
-fn fft_in_place(buf: &mut [Complex; FFT_SIZE]) {
+pub(crate) fn fft_in_place(buf: &mut [Complex; FFT_SIZE]) {
     let mut j = 0usize;
     for i in 1..FFT_SIZE {
         let mut bit = FFT_SIZE >> 1;
@@ -235,7 +237,7 @@ fn fft_in_place(buf: &mut [Complex; FFT_SIZE]) {
     }
 }
 
-fn build_hann_window() -> [f32; FFT_SIZE] {
+pub(crate) fn build_hann_window() -> [f32; FFT_SIZE] {
     let mut win = [0.0f32; FFT_SIZE];
     for (n, slot) in win.iter_mut().enumerate() {
         *slot = 0.5 * (1.0 - (2.0 * PI * (n as f32) / (FFT_SIZE as f32)).cos());

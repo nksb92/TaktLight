@@ -1,0 +1,124 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { App } from "../../App";
+import { useTaktStore } from "../../store/useTaktStore";
+
+describe("Drop 2 Live Control UI", () => {
+  beforeEach(() => {
+    useTaktStore.setState({
+      activeTab: "live",
+      liveBpm: 128,
+      tapSyncMode: "tempo_tap",
+      speedMultiplier: 1,
+      speedFrozen: false,
+      flashStrobeActive: false,
+      blackout: false,
+      midiLearnTarget: null,
+    });
+  });
+
+  it("switches between Tempo Tap and Sync Tap without altering BPM in Sync Tap mode", async () => {
+    render(<App />);
+
+    const syncModeBtn = screen.getByTestId("live-mode-sync-tap");
+    await act(async () => {
+      fireEvent.click(syncModeBtn);
+    });
+    expect(useTaktStore.getState().tapSyncMode).toBe("sync_tap");
+    expect(screen.getByTestId("topbar-tap-btn").textContent).toBe("Sync Tap");
+
+    const tapPad = screen.getByTestId("live-tap-pad");
+    await act(async () => {
+      fireEvent.click(tapPad);
+    });
+    expect(useTaktStore.getState().liveBpm).toBe(128);
+  });
+
+  it("applies Busking Speed Master multipliers and Freeze", async () => {
+    render(<App />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("live-speed-2x"));
+    });
+    expect(useTaktStore.getState().speedMultiplier).toBe(2);
+    expect(useTaktStore.getState().speedFrozen).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("live-speed-freeze"));
+    });
+    expect(useTaktStore.getState().speedFrozen).toBe(true);
+
+    await act(async () => {
+      fireEvent.change(screen.getByTestId("topbar-speed-multiplier"), {
+        target: { value: "0.5" },
+      });
+    });
+    expect(useTaktStore.getState().speedMultiplier).toBe(0.5);
+    expect(useTaktStore.getState().speedFrozen).toBe(false);
+  });
+
+  it("supports MIDI Learn workflow, simulated CC binding, and binding deletion", async () => {
+    render(<App />);
+
+    const learnBtn = screen.getByTestId("midi-learn-toggle-btn");
+    await act(async () => {
+      fireEvent.click(learnBtn);
+    });
+    expect(screen.getByTestId("midi-learn-banner")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("midi-sim-cc-btn"));
+    });
+    const bindings = useTaktStore.getState().showState.midi_mappings ?? [];
+    expect(bindings.length).toBeGreaterThanOrEqual(1);
+    expect(useTaktStore.getState().midiLearnTarget).toBeNull();
+
+    const deleteBtn = screen.getByLabelText(
+      `Delete MIDI binding ${bindings[0].id}`,
+    );
+    await act(async () => {
+      fireEvent.click(deleteBtn);
+    });
+    expect(
+      (useTaktStore.getState().showState.midi_mappings ?? []).some(
+        (b) => b.id === bindings[0].id,
+      ),
+    ).toBe(false);
+  });
+
+  it("switches Live Audio-Reactive and External Sync sub-tabs and toggles settings", async () => {
+    render(<App />);
+
+    // Live Audio-Reactive sub-tab
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("live-subtab-audio"));
+    });
+    expect(screen.getByTestId("live-audio-panel")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("live-audio-enable-btn"));
+      fireEvent.click(screen.getByTestId("live-audio-beat-sync-toggle"));
+      fireEvent.click(screen.getByTestId("live-audio-kick-flash-toggle"));
+    });
+    const audioCfg = useTaktStore.getState().liveAudioConfig;
+    expect(audioCfg.enabled).toBe(true);
+    expect(audioCfg.beat_sync_enabled).toBe(true);
+    expect(audioCfg.kick_flash_enabled).toBe(true);
+
+    // External Sync sub-tab
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("live-subtab-sync"));
+    });
+    expect(screen.getByTestId("live-sync-panel")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("sync-source-ableton_link"));
+    });
+    expect(useTaktStore.getState().externalSync.source).toBe("ableton_link");
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("sync-source-art_time_code"));
+    });
+    expect(useTaktStore.getState().externalSync.source).toBe("art_time_code");
+  });
+});

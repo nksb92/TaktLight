@@ -89,8 +89,13 @@ impl Engine {
 
         // Stages 1 to 4: Timeline + Scenes + Layer Stack -> Trait-Space Mixer -> Hardware Quantizer
         let has_identified = runtime.identified_fixture_id.is_some();
+        let has_live_override = runtime.flash_strobe_active
+            || (runtime.audio_reactive.enabled
+                && runtime.audio_reactive.kick_flash_enabled
+                && runtime.audio_reactive.kick_pulse > 0.01);
         if !plan.fixtures.is_empty()
             && (has_identified
+                || has_live_override
                 || (runtime.active_timeline_id.is_some() && !plan.timelines.is_empty())
                 || !runtime.active_scenes.is_empty()
                 || !plan.static_layers.is_empty()

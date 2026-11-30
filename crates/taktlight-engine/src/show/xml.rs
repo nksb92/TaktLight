@@ -10,13 +10,14 @@ use quick_xml::se::Serializer;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::midi::{MidiBindingDef, MidiMessageKind, MidiTarget, MIDI_CHANNEL_OMNI};
 use crate::state::plan::{ArtNetOutputMode, ProtocolKind, SacnOutputMode, UniverseConfig};
 
 use super::patch::{validate_patch_no_collisions, FixtureCalibration, FixtureInstance, WhiteMode};
 use super::spatial::{GridPos, OrderRule};
 use super::ShowError;
 
-pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.1";
+pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.2";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColorPaletteDef {
@@ -528,6 +529,8 @@ pub struct ShowState {
     pub group_mixer_strips: BTreeMap<String, GroupMixerStripDef>,
     #[serde(default)]
     pub embedded_fixtures: BTreeMap<String, String>,
+    #[serde(default)]
+    pub midi_mappings: Vec<MidiBindingDef>,
 }
 
 impl Default for ShowState {
@@ -549,6 +552,7 @@ impl Default for ShowState {
             key_bindings: BTreeMap::new(),
             group_mixer_strips: BTreeMap::new(),
             embedded_fixtures: BTreeMap::new(),
+            midi_mappings: Vec::new(),
         }
     }
 }
@@ -587,6 +591,52 @@ struct TaktLightShowXml {
     group_mixer_strips: GroupMixerStripsXml,
     #[serde(rename = "EmbeddedFixtures", default, skip_serializing_if = "EmbeddedFixturesXml::is_empty")]
     embedded_fixtures: EmbeddedFixturesXml,
+    #[serde(rename = "MidiMappings", default, skip_serializing_if = "MidiMappingsXml::is_empty")]
+    midi_mappings: MidiMappingsXml,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct MidiMappingsXml {
+    #[serde(rename = "Binding", default)]
+    entries: Vec<MidiBindingXml>,
+}
+
+impl MidiMappingsXml {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct MidiBindingXml {
+    #[serde(rename = "@id")]
+    id: String,
+    #[serde(rename = "@channel", default = "default_xml_midi_channel")]
+    channel: u8,
+    #[serde(rename = "@kind")]
+    kind: String,
+    #[serde(rename = "@number")]
+    number: u8,
+    #[serde(rename = "@target_type")]
+    target_type: String,
+    #[serde(rename = "@target_ref", default, skip_serializing_if = "Option::is_none")]
+    target_ref: Option<String>,
+    #[serde(rename = "@multiplier", default, skip_serializing_if = "Option::is_none")]
+    multiplier: Option<f32>,
+    #[serde(rename = "@feedback", default = "default_true")]
+    feedback_enabled: bool,
+    #[serde(rename = "@feedback_on", default = "default_xml_feedback_on")]
+    feedback_on_value: u8,
+    #[serde(rename = "@feedback_off", default)]
+    feedback_off_value: u8,
+}
+
+fn default_xml_midi_channel() -> u8 {
+    MIDI_CHANNEL_OMNI
+}
+
+fn default_xml_feedback_on() -> u8 {
+    127
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -2202,6 +2252,47 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                 })
                 .collect(),
         },
+        midi_mappings: MidiMappingsXml {
+            entries: show
+                .midi_mappings
+                .iter()
+                .map(|b| {
+                    let kind = match b.kind {
+                        MidiMessageKind::Note => "note",
+                        MidiMessageKind::ControlChange => "control_change",
+                    }
+                    .to_string();
+                    let (target_type, target_ref, multiplier) = match &b.target {
+                        MidiTarget::GrandMaster => ("grand_master", None, None),
+                        MidiTarget::Blackout => ("blackout", None, None),
+                        MidiTarget::TapTempo => ("tap_tempo", None, None),
+                        MidiTarget::FlashStrobe => ("flash_strobe", None, None),
+                        MidiTarget::SpeedMultiplier { multiplier } => {
+                            ("speed_multiplier", None, Some(*multiplier))
+                        }
+                        MidiTarget::SpeedFreeze => ("speed_freeze", None, None),
+                        MidiTarget::GroupDimmer { group_id } => {
+                            ("group_dimmer", Some(group_id.clone()), None)
+                        }
+                        MidiTarget::SceneTrigger { scene_id } => {
+                            ("scene_trigger", Some(scene_id.clone()), None)
+                        }
+                    };
+                    MidiBindingXml {
+                        id: b.id.clone(),
+                        channel: b.channel,
+                        kind,
+                        number: b.number & 0x7F,
+                        target_type: target_type.to_string(),
+                        target_ref,
+                        multiplier,
+                        feedback_enabled: b.feedback_enabled,
+                        feedback_on_value: b.feedback_on_value & 0x7F,
+                        feedback_off_value: b.feedback_off_value & 0x7F,
+                    }
+                })
+                .collect(),
+        },
     };
 
     let mut buffer = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -2624,6 +2715,51 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
         }
     }
 
+    let mut midi_mappings = Vec::new();
+    for entry in parsed.midi_mappings.entries {
+        let kind = match entry.kind.trim().to_ascii_lowercase().as_str() {
+            "control_change" | "cc" => MidiMessageKind::ControlChange,
+            _ => MidiMessageKind::Note,
+        };
+        let target = match entry.target_type.trim().to_ascii_lowercase().as_str() {
+            "grand_master" => Some(MidiTarget::GrandMaster),
+            "blackout" => Some(MidiTarget::Blackout),
+            "tap_tempo" => Some(MidiTarget::TapTempo),
+            "flash_strobe" => Some(MidiTarget::FlashStrobe),
+            "speed_multiplier" => Some(MidiTarget::SpeedMultiplier {
+                multiplier: entry.multiplier.unwrap_or(1.0).clamp(0.0, 8.0),
+            }),
+            "speed_freeze" => Some(MidiTarget::SpeedFreeze),
+            "group_dimmer" => entry
+                .target_ref
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|group_id| MidiTarget::GroupDimmer { group_id }),
+            "scene_trigger" => entry
+                .target_ref
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|scene_id| MidiTarget::SceneTrigger { scene_id }),
+            _ => None,
+        };
+        if let Some(target) = target {
+            midi_mappings.push(MidiBindingDef {
+                id: if entry.id.trim().is_empty() {
+                    format!("midi_{}", midi_mappings.len() + 1)
+                } else {
+                    entry.id.trim().to_string()
+                },
+                channel: entry.channel,
+                kind,
+                number: entry.number & 0x7F,
+                target,
+                feedback_enabled: entry.feedback_enabled,
+                feedback_on_value: entry.feedback_on_value & 0x7F,
+                feedback_off_value: entry.feedback_off_value & 0x7F,
+            });
+        }
+    }
+
     Ok(ShowState {
         version: if read_only_newer {
             raw_version
@@ -2652,6 +2788,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
         key_bindings,
         group_mixer_strips,
         embedded_fixtures,
+        midi_mappings,
     })
 }
 
@@ -3091,7 +3228,7 @@ mod tests {
     #[test]
     fn round_trips_v1_1_clip_automation_loop_regions_and_markers() {
         let mut show = deserialize_show_xml(ARCHITECTURE_REFERENCE_XML).expect("parse v1.0");
-        assert_eq!(show.version, "1.1");
+        assert_eq!(show.version, CURRENT_SHOW_SCHEMA_VERSION);
         assert!(!show.read_only_newer_version);
 
         let tl = &mut show.timelines[0];
@@ -3153,8 +3290,8 @@ mod tests {
             },
         ];
 
-        let xml_out = serialize_show_xml(&show).expect("serialize v1.1");
-        assert!(xml_out.contains("version=\"1.1\""));
+        let xml_out = serialize_show_xml(&show).expect("serialize v1.2");
+        assert!(xml_out.contains(&format!("version=\"{}\"", CURRENT_SHOW_SCHEMA_VERSION)));
         assert!(xml_out.contains("loop_region_enabled=\"true\""));
         assert!(xml_out.contains("<Markers>"));
         assert!(xml_out.contains("<AutomationCurve"));
@@ -3169,5 +3306,49 @@ mod tests {
             parsed.timelines[0].tracks[0].clips[0].automation_curves,
             show.timelines[0].tracks[0].clips[0].automation_curves
         );
+    }
+
+    #[test]
+    fn round_trips_v1_2_midi_mappings() {
+        let mut show = deserialize_show_xml(ARCHITECTURE_REFERENCE_XML).expect("parse v1.0");
+        show.midi_mappings = vec![
+            MidiBindingDef {
+                id: "m_gm".into(),
+                channel: 0,
+                kind: MidiMessageKind::ControlChange,
+                number: 7,
+                target: MidiTarget::GrandMaster,
+                feedback_enabled: true,
+                feedback_on_value: 127,
+                feedback_off_value: 0,
+            },
+            MidiBindingDef {
+                id: "m_scene".into(),
+                channel: MIDI_CHANNEL_OMNI,
+                kind: MidiMessageKind::Note,
+                number: 36,
+                target: MidiTarget::SceneTrigger {
+                    scene_id: "sc_intro".into(),
+                },
+                feedback_enabled: false,
+                feedback_on_value: 64,
+                feedback_off_value: 2,
+            },
+            MidiBindingDef {
+                id: "m_spd".into(),
+                channel: 1,
+                kind: MidiMessageKind::Note,
+                number: 42,
+                target: MidiTarget::SpeedMultiplier { multiplier: 2.0 },
+                feedback_enabled: true,
+                feedback_on_value: 127,
+                feedback_off_value: 0,
+            },
+        ];
+
+        let xml_out = serialize_show_xml(&show).expect("serialize v1.2");
+        assert!(xml_out.contains("<MidiMappings>"));
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize v1.2");
+        assert_eq!(parsed.midi_mappings, show.midi_mappings);
     }
 }

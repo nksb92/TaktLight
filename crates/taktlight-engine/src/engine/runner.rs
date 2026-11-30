@@ -17,7 +17,8 @@ use crate::frame::binary::{
 };
 use crate::protocol::artnet::{
     build_artdmx_packet, build_artpoll_packet, build_artsync_packet, next_artnet_sequence,
-    parse_artpoll_reply, NodeDiscoveryTracker, TrackedArtNetNode, ARTNET_PORT,
+    parse_artpoll_reply, parse_arttimecode_packet, ArtTimeCodePacket, NodeDiscoveryTracker,
+    TrackedArtNetNode, ARTNET_PORT,
 };
 use crate::protocol::nic::{
     enumerate_ipv4_interfaces, resolve_adapter, AdapterSelection, NetworkInterfaceInfo,
@@ -110,6 +111,8 @@ pub struct EngineTelemetrySnapshot {
     pub active_interface: Option<NetworkInterfaceInfo>,
     pub discovered_nodes: Vec<TrackedArtNetNode>,
     pub last_network_error: Option<String>,
+    pub last_arttimecode: Option<ArtTimeCodePacket>,
+    pub last_arttimecode_sec: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -136,6 +139,7 @@ pub struct TickTransmitter {
     last_artpoll_sec: Option<f64>,
     last_sacn_discovery_sec: Option<f64>,
     discovery_tracker: NodeDiscoveryTracker,
+    last_arttimecode: Option<(ArtTimeCodePacket, f64)>,
 }
 
 fn universe_has_active_output(
@@ -169,11 +173,16 @@ impl TickTransmitter {
             last_artpoll_sec: None,
             last_sacn_discovery_sec: None,
             discovery_tracker: NodeDiscoveryTracker::new(),
+            last_arttimecode: None,
         }
     }
 
     pub fn discovered_nodes(&self) -> Vec<TrackedArtNetNode> {
         self.discovery_tracker.nodes()
+    }
+
+    pub fn latest_arttimecode(&self) -> Option<(ArtTimeCodePacket, f64)> {
+        self.last_arttimecode
     }
 
     pub fn pending_termination_count(&self) -> usize {
@@ -212,6 +221,8 @@ impl TickTransmitter {
         for (_addr, buf) in sink.poll_artnet_replies() {
             if let Ok(node) = parse_artpoll_reply(&buf) {
                 self.discovery_tracker.record_reply(node, t_sec);
+            } else if let Ok(tc) = parse_arttimecode_packet(&buf) {
+                self.last_arttimecode = Some((tc, t_sec));
             }
         }
         self.discovery_tracker.refresh_status(t_sec);
@@ -285,6 +296,8 @@ impl TickTransmitter {
         for (_addr, buf) in sink.poll_artnet_replies() {
             if let Ok(node) = parse_artpoll_reply(&buf) {
                 self.discovery_tracker.record_reply(node, frame.t_sec);
+            } else if let Ok(tc) = parse_arttimecode_packet(&buf) {
+                self.last_arttimecode = Some((tc, frame.t_sec));
             }
         }
         self.discovery_tracker.refresh_status(frame.t_sec);
@@ -783,6 +796,10 @@ pub fn run_realtime_loop_with_sink(
             guard.discovery_available = sink.discovery_available();
             guard.active_interface = sink.active_interface().cloned();
             guard.discovered_nodes = transmitter.discovered_nodes();
+            if let Some((tc, rx_t)) = transmitter.latest_arttimecode() {
+                guard.last_arttimecode = Some(tc);
+                guard.last_arttimecode_sec = Some(rx_t);
+            }
             if guard.last_network_error != last_network_error {
                 guard.last_network_error = last_network_error.clone();
             }

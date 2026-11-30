@@ -1,5 +1,7 @@
+mod live_io;
 mod logging;
 
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -12,6 +14,11 @@ use tauri::ipc::{Channel, InvokeResponseBody, Response as IpcResponse};
 use tauri::{Manager, RunEvent, State};
 use tokio::sync::watch;
 
+use live_io::{load_local_live_io_config, save_local_live_io_config, LocalLiveIoConfig};
+use taktlight_engine::audio::live::{
+    list_audio_input_devices, AudioInputDeviceInfo, LiveAudioCapture, LiveAudioConfig,
+    LiveAudioMetrics,
+};
 use taktlight_engine::audio::{
     analyze_streaming_chunks, analyze_wav_bytes_streaming, compute_sha256_hex,
     generate_synthetic_drum_track_chunks, AudioAnalysisCache, AudioAnalysisResult,
@@ -21,7 +28,12 @@ use taktlight_engine::engine::runner::{
     spawn_engine_loop, EngineConfig, EngineRunnerHandle, EngineTelemetrySnapshot,
 };
 use taktlight_engine::frame::flow::FrameCreditGate;
-use taktlight_engine::fx::scene::ActiveSceneInstance;
+use taktlight_engine::fx::scene::{ActiveSceneInstance, TapSyncMode};
+use taktlight_engine::midi::{
+    format_midi_event_label, list_midi_ports, match_midi_bindings, MidiAction, MidiBindingDef,
+    MidiDeviceManager, MidiDeviceStatus, MidiEvent, MidiFeedbackSnapshot, MidiMessageKind,
+    MidiTarget,
+};
 use taktlight_engine::mixer::traits::SmartControlLayer;
 use taktlight_engine::ofl::expander::ExpandedFixtureMode;
 use taktlight_engine::ofl::library::{
@@ -43,7 +55,9 @@ use taktlight_engine::show::xml::{
     FixtureGroupDef, FxBlockDef, GroupMixerStripDef, SceneDef, ShowState, TimelineDef,
 };
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
-use taktlight_engine::state::runtime::RuntimeControl;
+use taktlight_engine::state::runtime::{AudioReactiveRuntime, RuntimeControl};
+use taktlight_engine::sync::link::AbletonLinkService;
+use taktlight_engine::sync::{ExternalSyncSource, ExternalSyncStatus, MidiClockTracker};
 use taktlight_engine::telemetry::jitter::JitterStats;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -61,6 +75,13 @@ pub struct EngineSnapshotDto {
     pub live_layers: Vec<SmartControlLayer>,
     pub active_scenes: Vec<ActiveSceneInstance>,
     pub live_bpm: f32,
+    pub tap_sync_mode: TapSyncMode,
+    pub beat_phase: f64,
+    pub beat_index: i64,
+    pub speed_multiplier: f32,
+    pub speed_frozen: bool,
+    pub flash_strobe_active: bool,
+    pub group_dimmer_overrides: BTreeMap<String, f32>,
     pub active_timeline_id: Option<String>,
     pub timeline_playing: bool,
     pub timeline_playhead_sec: f64,
@@ -77,6 +98,10 @@ pub struct EngineSnapshotDto {
     pub jitter_samples_us: Vec<f32>,
     pub identified_fixture_id: Option<String>,
     pub last_network_error: Option<String>,
+    pub midi_status: MidiDeviceStatus,
+    pub live_audio_config: LiveAudioConfig,
+    pub live_audio_metrics: LiveAudioMetrics,
+    pub external_sync: ExternalSyncStatus,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -115,7 +140,8 @@ const NIC_CACHE_TTL: Duration = Duration::from_secs(5);
 pub struct AppState {
     pub plan: Arc<ArcSwap<RenderPlan>>,
     pub runtime: Arc<ArcSwap<RuntimeControl>>,
-    runtime_write_lock: Mutex<()>,
+    runtime_write_lock: Arc<Mutex<()>>,
+    pub midi_bindings_cache: Arc<ArcSwap<Vec<MidiBindingDef>>>,
     pub credit_gate: FrameCreditGate,
     pub frame_rx: watch::Receiver<Vec<u8>>,
     pub telemetry: Arc<RwLock<EngineTelemetrySnapshot>>,
@@ -138,6 +164,15 @@ pub struct AppState {
     pub current_project_path: Mutex<Option<PathBuf>>,
     pub recent_projects: Mutex<Vec<String>>,
     pub recent_projects_file: Mutex<Option<PathBuf>>,
+    pub live_io_config_file: Mutex<Option<PathBuf>>,
+    pub live_io_config: Mutex<LocalLiveIoConfig>,
+    pub midi_manager: Arc<Mutex<MidiDeviceManager>>,
+    pub midi_learn_target: Arc<Mutex<Option<MidiTarget>>>,
+    pub midi_last_message: Arc<Mutex<Option<String>>>,
+    pub live_audio_capture: Mutex<LiveAudioCapture>,
+    pub external_sync_source: Arc<RwLock<ExternalSyncSource>>,
+    pub midi_clock_tracker: Arc<Mutex<MidiClockTracker>>,
+    pub ableton_link: Mutex<AbletonLinkService>,
     next_fixture_seq: AtomicU64,
 }
 
@@ -282,11 +317,21 @@ impl AppState {
             .as_deref()
             .map(load_recent_projects_from_file)
             .unwrap_or_default();
+        let live_io_config_file = recent_projects_file
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(|dir| dir.join("live_io_config.json"));
+        let initial_live_io = live_io_config_file
+            .as_deref()
+            .map(load_local_live_io_config)
+            .unwrap_or_default();
+        let initial_sync_source = initial_live_io.external_sync_source;
 
         Self {
             plan,
             runtime,
-            runtime_write_lock: Mutex::new(()),
+            runtime_write_lock: Arc::new(Mutex::new(())),
+            midi_bindings_cache: Arc::new(ArcSwap::from_pointee(Vec::new())),
             credit_gate,
             frame_rx,
             telemetry,
@@ -309,6 +354,15 @@ impl AppState {
             current_project_path: Mutex::new(None),
             recent_projects: Mutex::new(initial_recent),
             recent_projects_file: Mutex::new(recent_projects_file),
+            live_io_config_file: Mutex::new(live_io_config_file),
+            live_io_config: Mutex::new(initial_live_io),
+            midi_manager: Arc::new(Mutex::new(MidiDeviceManager::new())),
+            midi_learn_target: Arc::new(Mutex::new(None)),
+            midi_last_message: Arc::new(Mutex::new(None)),
+            live_audio_capture: Mutex::new(LiveAudioCapture::new()),
+            external_sync_source: Arc::new(RwLock::new(initial_sync_source)),
+            midi_clock_tracker: Arc::new(Mutex::new(MidiClockTracker::new())),
+            ableton_link: Mutex::new(AbletonLinkService::new()),
             next_fixture_seq: AtomicU64::new(1),
         }
     }
@@ -608,6 +662,11 @@ impl AppState {
             .cloned()
             .collect();
 
+        let midi_status = self.midi_status_snapshot(false);
+        let live_audio_config = self.live_audio_capture.lock().config();
+        let live_audio_metrics = self.live_audio_capture.lock().metrics();
+        let external_sync = self.external_sync_status_snapshot(t_now, &tel);
+
         EngineSnapshotDto {
             grand_master: rt.grand_master,
             blackout: rt.blackout,
@@ -615,6 +674,13 @@ impl AppState {
             live_layers: rt.live_layers.clone(),
             active_scenes,
             live_bpm: rt.beat_clock.bpm,
+            tap_sync_mode: rt.tap_sync_mode,
+            beat_phase: rt.beat_clock.beat_phase_at(t_now),
+            beat_index: rt.beat_clock.beat_index_at(t_now),
+            speed_multiplier: rt.beat_clock.speed_multiplier,
+            speed_frozen: rt.beat_clock.frozen,
+            flash_strobe_active: rt.flash_strobe_active,
+            group_dimmer_overrides: rt.group_dimmer_overrides.clone(),
             active_timeline_id: rt.active_timeline_id.clone(),
             timeline_playing: rt.timeline_playing,
             timeline_playhead_sec: rt
@@ -633,6 +699,10 @@ impl AppState {
             jitter_samples_us: tel.jitter_samples_us.clone(),
             identified_fixture_id: rt.identified_fixture_id.clone(),
             last_network_error: tel.last_network_error.clone(),
+            midi_status,
+            live_audio_config,
+            live_audio_metrics,
+            external_sync,
         }
     }
 
@@ -1494,9 +1564,539 @@ impl AppState {
     pub fn tap_tempo(&self, t_sec: Option<f64>) -> EngineSnapshotDto {
         let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
         self.update_runtime(|rt| {
-            rt.tap_tempo(t_now);
+            rt.trigger_tap(t_now);
         });
         self.snapshot()
+    }
+
+    pub fn set_tap_sync_mode(&self, mode: TapSyncMode) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_tap_sync_mode(mode));
+        self.snapshot()
+    }
+
+    pub fn sync_tap(&self, t_sec: Option<f64>) -> EngineSnapshotDto {
+        let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
+        self.update_runtime(|rt| {
+            rt.sync_tap(t_now);
+        });
+        self.snapshot()
+    }
+
+    pub fn set_speed_multiplier(&self, multiplier: f32, t_sec: Option<f64>) -> EngineSnapshotDto {
+        let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
+        self.update_runtime(|rt| rt.set_speed_multiplier(multiplier, t_now));
+        self.refresh_midi_feedback();
+        self.snapshot()
+    }
+
+    pub fn set_speed_frozen(&self, frozen: bool, t_sec: Option<f64>) -> EngineSnapshotDto {
+        let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
+        self.update_runtime(|rt| rt.set_speed_frozen(frozen, t_now));
+        self.refresh_midi_feedback();
+        self.snapshot()
+    }
+
+    pub fn set_flash_strobe(&self, active: bool) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_flash_strobe(active));
+        self.refresh_midi_feedback();
+        self.snapshot()
+    }
+
+    pub fn set_group_dimmer_override(
+        &self,
+        group_id: String,
+        value: Option<f32>,
+    ) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_group_dimmer_override(group_id, value));
+        self.refresh_midi_feedback();
+        self.snapshot()
+    }
+
+    fn persist_local_live_io_config(&self) {
+        if let Some(ref path) = *self.live_io_config_file.lock() {
+            let cfg = self.live_io_config.lock().clone();
+            save_local_live_io_config(path, &cfg);
+        }
+    }
+
+    pub fn midi_status_snapshot(&self, enumerate_ports: bool) -> MidiDeviceStatus {
+        let (input_ports, output_ports) = if enumerate_ports {
+            list_midi_ports()
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let mgr = self.midi_manager.lock();
+        let learn = self.midi_learn_target.lock();
+        let learn_target = learn.as_ref().map(|t| format!("{t:?}"));
+        let last_message = self.midi_last_message.lock().clone();
+        MidiDeviceStatus {
+            input_ports,
+            output_ports,
+            connected_input: mgr.connected_input().map(str::to_string),
+            connected_output: mgr.connected_output().map(str::to_string),
+            learn_active: learn.is_some(),
+            learn_target,
+            last_message,
+            last_error: mgr.last_error().map(str::to_string),
+        }
+    }
+
+    pub fn external_sync_status_snapshot(
+        &self,
+        t_now: f64,
+        tel: &EngineTelemetrySnapshot,
+    ) -> ExternalSyncStatus {
+        let source = *self.external_sync_source.read();
+        let link_state = self.ableton_link.lock().state();
+        let midi_clk = self.midi_clock_tracker.lock();
+        let midi_locked = midi_clk.is_locked(t_now);
+        let tc_locked = tel
+            .last_arttimecode_sec
+            .map(|rx_t| (t_now - rx_t) <= 1.0)
+            .unwrap_or(false);
+        let (locked, external_bpm) = match source {
+            ExternalSyncSource::Internal => (false, None),
+            ExternalSyncSource::MidiClock => (midi_locked, midi_clk.estimated_bpm),
+            ExternalSyncSource::ArtTimeCode => (tc_locked, None),
+            ExternalSyncSource::AbletonLink => (
+                link_state.enabled && link_state.peer_count > 0,
+                link_state.enabled.then_some(link_state.bpm),
+            ),
+        };
+        ExternalSyncStatus {
+            source,
+            locked,
+            external_bpm,
+            link_peers: link_state.peer_count,
+            link_quantum: link_state.quantum,
+            midi_clock_running: midi_clk.running,
+            timecode_smpte: tel.last_arttimecode.map(|tc| tc.format_smpte()),
+            timecode_sec: tel.last_arttimecode.map(|tc| tc.to_seconds()),
+            last_error: link_state.last_error,
+        }
+    }
+
+    pub fn refresh_midi_feedback(&self) {
+        let rt = self.runtime.load();
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        let active_scene_ids = rt
+            .active_scenes
+            .iter()
+            .filter(|s| s.release_t_sec.is_none() && !s.is_finished(t_now))
+            .map(|s| s.scene_id.clone())
+            .collect();
+        let group_dimmers: HashMap<String, f32> = rt
+            .group_dimmer_overrides
+            .iter()
+            .map(|(k, &v)| (k.clone(), v))
+            .collect();
+        let snap = MidiFeedbackSnapshot {
+            active_scene_ids,
+            blackout: rt.blackout,
+            flash_strobe: rt.flash_strobe_active,
+            speed_frozen: rt.beat_clock.frozen,
+            speed_multiplier: rt.beat_clock.speed_multiplier,
+            grand_master: rt.grand_master,
+            group_dimmers,
+        };
+        let bindings = self.midi_bindings_cache.load();
+        self.midi_manager.lock().send_feedback(&bindings, &snap);
+    }
+
+    pub fn sync_midi_bindings_cache(&self) {
+        let bindings = self.show_state.read().midi_mappings.clone();
+        self.midi_bindings_cache.store(Arc::new(bindings));
+    }
+
+    pub fn set_midi_learn_target(&self, target: Option<MidiTarget>) -> EngineSnapshotDto {
+        *self.midi_learn_target.lock() = target;
+        self.snapshot()
+    }
+
+    pub fn upsert_midi_binding(
+        &self,
+        binding: MidiBindingDef,
+    ) -> Result<ShowSnapshotDto, String> {
+        let before = self.show_state.read().clone();
+        let mut after = before.clone();
+        if let Some(existing) = after.midi_mappings.iter_mut().find(|b| b.id == binding.id) {
+            *existing = binding;
+        } else {
+            after.midi_mappings.push(binding);
+        }
+        let res = self.execute_show_command(
+            ShowCommand::ReplaceShowState {
+                before: Box::new(before),
+                after: Box::new(after),
+            },
+            Some("Updated MIDI binding".to_string()),
+            false,
+        );
+        self.sync_midi_bindings_cache();
+        self.refresh_midi_feedback();
+        res
+    }
+
+    pub fn delete_midi_binding(&self, binding_id: &str) -> Result<ShowSnapshotDto, String> {
+        let before = self.show_state.read().clone();
+        let mut after = before.clone();
+        after.midi_mappings.retain(|b| b.id != binding_id);
+        let res = self.execute_show_command(
+            ShowCommand::ReplaceShowState {
+                before: Box::new(before),
+                after: Box::new(after),
+            },
+            Some("Removed MIDI binding".to_string()),
+            false,
+        );
+        self.sync_midi_bindings_cache();
+        res
+    }
+
+    pub fn process_midi_event(&self, event: MidiEvent, t_sec: Option<f64>) -> EngineSnapshotDto {
+        let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
+        *self.midi_last_message.lock() = Some(format_midi_event_label(event));
+
+        // 1. Check MIDI Learn capture first
+        let learned = {
+            let mut learn = self.midi_learn_target.lock();
+            if let Some(target) = learn.as_ref() {
+                let captured = match event {
+                    MidiEvent::NoteOn { channel, note, .. } => {
+                        Some((channel, MidiMessageKind::Note, note, target.clone()))
+                    }
+                    MidiEvent::ControlChange {
+                        channel,
+                        controller,
+                        ..
+                    } => Some((
+                        channel,
+                        MidiMessageKind::ControlChange,
+                        controller,
+                        target.clone(),
+                    )),
+                    _ => None,
+                };
+                if captured.is_some() {
+                    *learn = None;
+                }
+                captured
+            } else {
+                None
+            }
+        };
+
+        if let Some((channel, kind, number, target)) = learned {
+            let binding = MidiBindingDef {
+                id: format!("midi_{}_{:?}_{}", channel, kind, number).to_lowercase(),
+                channel,
+                kind,
+                number,
+                target,
+                feedback_enabled: true,
+                feedback_on_value: 127,
+                feedback_off_value: 0,
+            };
+            let _ = self.upsert_midi_binding(binding);
+            return self.snapshot();
+        }
+
+        // 2. MIDI Clock messages (when ExternalSyncSource::MidiClock is active)
+        match event {
+            MidiEvent::ClockStart => {
+                self.midi_clock_tracker.lock().on_start();
+                return self.snapshot();
+            }
+            MidiEvent::ClockContinue => {
+                self.midi_clock_tracker.lock().on_continue();
+                return self.snapshot();
+            }
+            MidiEvent::ClockStop => {
+                self.midi_clock_tracker.lock().on_stop();
+                return self.snapshot();
+            }
+            MidiEvent::ClockTick => {
+                let maybe_sync = self.midi_clock_tracker.lock().on_clock_tick(t_now);
+                if *self.external_sync_source.read() == ExternalSyncSource::MidiClock {
+                    if let Some((bpm, phase)) = maybe_sync {
+                        self.update_runtime(|rt| {
+                            rt.beat_clock.set_external_clock(bpm, phase, t_now);
+                        });
+                    }
+                }
+                return self.snapshot();
+            }
+            _ => {}
+        }
+
+        // 3. Match controller bindings and dispatch actions
+        let bindings = self.show_state.read().midi_mappings.clone();
+        let actions = match_midi_bindings(&bindings, event);
+        self.apply_midi_actions(&actions, t_now);
+        self.refresh_midi_feedback();
+        self.snapshot()
+    }
+
+    fn apply_midi_actions(&self, actions: &[MidiAction], t_now: f64) {
+        if actions.is_empty() {
+            return;
+        }
+        let plan = self.plan.load();
+        self.update_runtime(|rt| {
+            for action in actions {
+                match action {
+                    MidiAction::SetGrandMaster { value } => rt.set_grand_master(*value),
+                    MidiAction::ToggleBlackout => rt.set_blackout(!rt.blackout),
+                    MidiAction::SetBlackout { active } => rt.set_blackout(*active),
+                    MidiAction::TriggerTap => {
+                        rt.trigger_tap(t_now);
+                    }
+                    MidiAction::SetFlashStrobe { active } => rt.set_flash_strobe(*active),
+                    MidiAction::SetSpeedMultiplier { multiplier } => {
+                        rt.set_speed_multiplier(*multiplier, t_now);
+                    }
+                    MidiAction::ToggleSpeedFreeze => {
+                        let next = !rt.beat_clock.frozen;
+                        rt.set_speed_frozen(next, t_now);
+                    }
+                    MidiAction::SetGroupDimmer { group_id, value } => {
+                        rt.set_group_dimmer_override(group_id.clone(), Some(*value));
+                    }
+                    MidiAction::ToggleScene { scene_id } => {
+                        let is_active = rt
+                            .active_scenes
+                            .iter()
+                            .any(|s| s.scene_id == *scene_id && s.release_t_sec.is_none());
+                        if is_active {
+                            rt.release_scene(scene_id, t_now);
+                        } else if let Some(scene) = plan.scenes.iter().find(|s| s.id == *scene_id) {
+                            rt.trigger_scene(scene, t_now);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    pub fn connect_midi_input(&self, port_name: Option<String>) -> Result<EngineSnapshotDto, String> {
+        let mut mgr = self.midi_manager.lock();
+        let Some(name) = port_name.filter(|s| !s.trim().is_empty()) else {
+            mgr.disconnect_input();
+            drop(mgr);
+            self.live_io_config.lock().midi_input_port = None;
+            self.persist_local_live_io_config();
+            return Ok(self.snapshot());
+        };
+
+        let runtime = Arc::clone(&self.runtime);
+        let runtime_lock = Arc::clone(&self.runtime_write_lock);
+        let plan = Arc::clone(&self.plan);
+        let bindings_cache = Arc::clone(&self.midi_bindings_cache);
+        let last_msg = Arc::clone(&self.midi_last_message);
+        let sync_source = Arc::clone(&self.external_sync_source);
+        let clk_tracker = Arc::clone(&self.midi_clock_tracker);
+        let app_epoch = self.app_epoch;
+
+        let callback = Arc::new(move |ev: MidiEvent| {
+            let t_now = app_epoch.elapsed().as_secs_f64();
+            *last_msg.lock() = Some(format_midi_event_label(ev));
+
+            match ev {
+                MidiEvent::ClockStart => {
+                    clk_tracker.lock().on_start();
+                    return;
+                }
+                MidiEvent::ClockContinue => {
+                    clk_tracker.lock().on_continue();
+                    return;
+                }
+                MidiEvent::ClockStop => {
+                    clk_tracker.lock().on_stop();
+                    return;
+                }
+                MidiEvent::ClockTick => {
+                    if let Some((bpm, phase)) = clk_tracker.lock().on_clock_tick(t_now) {
+                        if *sync_source.read() == ExternalSyncSource::MidiClock {
+                            let _g = runtime_lock.lock();
+                            let mut next = (**runtime.load()).clone();
+                            next.beat_clock.set_external_clock(bpm, phase, t_now);
+                            runtime.store(Arc::new(next));
+                        }
+                    }
+                    return;
+                }
+                _ => {}
+            }
+
+            let bindings = bindings_cache.load();
+            let actions = match_midi_bindings(&bindings, ev);
+            if actions.is_empty() {
+                return;
+            }
+            let cur_plan = plan.load();
+            let _g = runtime_lock.lock();
+            let mut next = (**runtime.load()).clone();
+            for action in &actions {
+                match action {
+                    MidiAction::SetGrandMaster { value } => next.set_grand_master(*value),
+                    MidiAction::ToggleBlackout => next.set_blackout(!next.blackout),
+                    MidiAction::SetBlackout { active } => next.set_blackout(*active),
+                    MidiAction::TriggerTap => {
+                        next.trigger_tap(t_now);
+                    }
+                    MidiAction::SetFlashStrobe { active } => next.set_flash_strobe(*active),
+                    MidiAction::SetSpeedMultiplier { multiplier } => {
+                        next.set_speed_multiplier(*multiplier, t_now);
+                    }
+                    MidiAction::ToggleSpeedFreeze => {
+                        let frozen = !next.beat_clock.frozen;
+                        next.set_speed_frozen(frozen, t_now);
+                    }
+                    MidiAction::SetGroupDimmer { group_id, value } => {
+                        next.set_group_dimmer_override(group_id.clone(), Some(*value));
+                    }
+                    MidiAction::ToggleScene { scene_id } => {
+                        let is_active = next
+                            .active_scenes
+                            .iter()
+                            .any(|s| s.scene_id == *scene_id && s.release_t_sec.is_none());
+                        if is_active {
+                            next.release_scene(scene_id, t_now);
+                        } else if let Some(scene) = cur_plan.scenes.iter().find(|s| s.id == *scene_id) {
+                            next.trigger_scene(scene, t_now);
+                        }
+                    }
+                }
+            }
+            runtime.store(Arc::new(next));
+        });
+
+        let connected = mgr.connect_input(&name, callback)?;
+        drop(mgr);
+        self.live_io_config.lock().midi_input_port = Some(connected);
+        self.persist_local_live_io_config();
+        Ok(self.snapshot())
+    }
+
+    pub fn connect_midi_output(&self, port_name: Option<String>) -> Result<EngineSnapshotDto, String> {
+        let mut mgr = self.midi_manager.lock();
+        let Some(name) = port_name.filter(|s| !s.trim().is_empty()) else {
+            mgr.disconnect_output();
+            drop(mgr);
+            self.live_io_config.lock().midi_output_port = None;
+            self.persist_local_live_io_config();
+            return Ok(self.snapshot());
+        };
+        let connected = mgr.connect_output(&name)?;
+        drop(mgr);
+        self.live_io_config.lock().midi_output_port = Some(connected);
+        self.persist_local_live_io_config();
+        self.refresh_midi_feedback();
+        Ok(self.snapshot())
+    }
+
+    pub fn configure_live_audio(&self, cfg: LiveAudioConfig) -> Result<EngineSnapshotDto, String> {
+        {
+            let mut io_cfg = self.live_io_config.lock();
+            io_cfg.audio_device_name = cfg.device_name.clone();
+            io_cfg.audio_loopback = cfg.loopback;
+        }
+        self.persist_local_live_io_config();
+
+        let mut cap = self.live_audio_capture.lock();
+        if !cfg.enabled {
+            cap.stop();
+            cap.update_config_only(cfg.clone());
+            drop(cap);
+            self.update_runtime(|rt| rt.set_audio_reactive_runtime(AudioReactiveRuntime::default()));
+            return Ok(self.snapshot());
+        }
+
+        let prev_cfg = cap.config();
+        let needs_restart = cap.active_device().is_none()
+            || prev_cfg.device_name != cfg.device_name
+            || prev_cfg.loopback != cfg.loopback;
+
+        if !needs_restart {
+            cap.update_config_only(cfg.clone());
+            drop(cap);
+            self.update_runtime(|rt| {
+                rt.audio_reactive.enabled = cfg.enabled;
+                rt.audio_reactive.beat_sync_enabled = cfg.beat_sync_enabled;
+                rt.audio_reactive.kick_flash_enabled = cfg.kick_flash_enabled;
+                rt.audio_reactive.dimmer_mod_depth = cfg.dimmer_mod_depth.clamp(0.0, 1.0);
+                rt.audio_reactive.fx_speed_mod_depth = cfg.fx_speed_mod_depth.clamp(0.0, 1.0);
+            });
+            return Ok(self.snapshot());
+        }
+
+        let runtime = Arc::clone(&self.runtime);
+        let runtime_lock = Arc::clone(&self.runtime_write_lock);
+        let app_epoch = self.app_epoch;
+        let cfg_for_cb = cfg.clone();
+        let cb = Arc::new(move |m: LiveAudioMetrics| {
+            let t_now = app_epoch.elapsed().as_secs_f64();
+            let _g = runtime_lock.lock();
+            let mut next = (**runtime.load()).clone();
+            next.audio_reactive = AudioReactiveRuntime {
+                enabled: cfg_for_cb.enabled,
+                beat_sync_enabled: cfg_for_cb.beat_sync_enabled,
+                kick_flash_enabled: cfg_for_cb.kick_flash_enabled,
+                dimmer_mod_depth: cfg_for_cb.dimmer_mod_depth.clamp(0.0, 1.0),
+                fx_speed_mod_depth: cfg_for_cb.fx_speed_mod_depth.clamp(0.0, 1.0),
+                rms_level: m.rms_level,
+                bass_energy: m.bass_energy,
+                high_energy: m.high_energy,
+                kick_pulse: m.kick_pulse,
+                snare_pulse: m.snare_pulse,
+            };
+            if cfg_for_cb.beat_sync_enabled && m.kick_triggered {
+                if let Some(est_bpm) = m.estimated_bpm {
+                    next.beat_clock.set_external_clock(est_bpm, 0.0, t_now);
+                } else {
+                    next.beat_clock.sync_phase_at(t_now);
+                }
+            }
+            runtime.store(Arc::new(next));
+        });
+
+        cap.start(cfg, cb)?;
+        drop(cap);
+        Ok(self.snapshot())
+    }
+
+    pub fn set_external_sync_source(
+        &self,
+        source: ExternalSyncSource,
+    ) -> Result<EngineSnapshotDto, String> {
+        *self.external_sync_source.write() = source;
+        self.live_io_config.lock().external_sync_source = source;
+        self.persist_local_live_io_config();
+
+        if source == ExternalSyncSource::AbletonLink {
+            let initial_bpm = self.runtime.load().beat_clock.bpm;
+            let runtime = Arc::clone(&self.runtime);
+            let runtime_lock = Arc::clone(&self.runtime_write_lock);
+            let sync_source = Arc::clone(&self.external_sync_source);
+            let app_epoch = self.app_epoch;
+            self.ableton_link.lock().start(
+                initial_bpm,
+                Arc::new(move |bpm, phase| {
+                    if *sync_source.read() != ExternalSyncSource::AbletonLink {
+                        return;
+                    }
+                    let t_now = app_epoch.elapsed().as_secs_f64();
+                    let _g = runtime_lock.lock();
+                    let mut next = (**runtime.load()).clone();
+                    next.beat_clock.set_external_clock(bpm, phase, t_now);
+                    runtime.store(Arc::new(next));
+                }),
+            )?;
+        } else {
+            self.ableton_link.lock().stop();
+        }
+
+        Ok(self.snapshot())
     }
 
     pub fn upsert_timeline(
@@ -2177,6 +2777,126 @@ fn tap_tempo_command(state: State<'_, AppState>, t_sec: Option<f64>) -> EngineSn
 }
 
 #[tauri::command]
+fn set_tap_sync_mode_command(
+    state: State<'_, AppState>,
+    mode: TapSyncMode,
+) -> EngineSnapshotDto {
+    state.set_tap_sync_mode(mode)
+}
+
+#[tauri::command]
+fn sync_tap_command(state: State<'_, AppState>, t_sec: Option<f64>) -> EngineSnapshotDto {
+    state.sync_tap(t_sec)
+}
+
+#[tauri::command]
+fn set_speed_multiplier_command(
+    state: State<'_, AppState>,
+    multiplier: f32,
+    t_sec: Option<f64>,
+) -> EngineSnapshotDto {
+    state.set_speed_multiplier(multiplier, t_sec)
+}
+
+#[tauri::command]
+fn set_speed_frozen_command(
+    state: State<'_, AppState>,
+    frozen: bool,
+    t_sec: Option<f64>,
+) -> EngineSnapshotDto {
+    state.set_speed_frozen(frozen, t_sec)
+}
+
+#[tauri::command]
+fn set_flash_strobe_command(state: State<'_, AppState>, active: bool) -> EngineSnapshotDto {
+    state.set_flash_strobe(active)
+}
+
+#[tauri::command]
+fn set_group_dimmer_override_command(
+    state: State<'_, AppState>,
+    group_id: String,
+    value: Option<f32>,
+) -> EngineSnapshotDto {
+    state.set_group_dimmer_override(group_id, value)
+}
+
+#[tauri::command]
+fn list_midi_ports_command(state: State<'_, AppState>) -> MidiDeviceStatus {
+    state.midi_status_snapshot(true)
+}
+
+#[tauri::command]
+fn connect_midi_input_command(
+    state: State<'_, AppState>,
+    port_name: Option<String>,
+) -> Result<EngineSnapshotDto, String> {
+    state.connect_midi_input(port_name)
+}
+
+#[tauri::command]
+fn connect_midi_output_command(
+    state: State<'_, AppState>,
+    port_name: Option<String>,
+) -> Result<EngineSnapshotDto, String> {
+    state.connect_midi_output(port_name)
+}
+
+#[tauri::command]
+fn set_midi_learn_target_command(
+    state: State<'_, AppState>,
+    target: Option<MidiTarget>,
+) -> EngineSnapshotDto {
+    state.set_midi_learn_target(target)
+}
+
+#[tauri::command]
+fn upsert_midi_binding_command(
+    state: State<'_, AppState>,
+    binding: MidiBindingDef,
+) -> Result<ShowSnapshotDto, String> {
+    state.upsert_midi_binding(binding)
+}
+
+#[tauri::command]
+fn delete_midi_binding_command(
+    state: State<'_, AppState>,
+    binding_id: String,
+) -> Result<ShowSnapshotDto, String> {
+    state.delete_midi_binding(&binding_id)
+}
+
+#[tauri::command]
+fn simulate_midi_event_command(
+    state: State<'_, AppState>,
+    event: MidiEvent,
+    t_sec: Option<f64>,
+) -> EngineSnapshotDto {
+    state.process_midi_event(event, t_sec)
+}
+
+#[tauri::command]
+fn list_audio_input_devices_command() -> Vec<AudioInputDeviceInfo> {
+    list_audio_input_devices()
+}
+
+#[tauri::command]
+fn configure_live_audio_command(
+    state: State<'_, AppState>,
+    config: LiveAudioConfig,
+) -> Result<EngineSnapshotDto, String> {
+    state.configure_live_audio(config)
+}
+
+#[tauri::command]
+fn set_external_sync_source_command(
+    state: State<'_, AppState>,
+    source: ExternalSyncSource,
+) -> Result<EngineSnapshotDto, String> {
+    state.set_external_sync_source(source)
+}
+
+#[tauri::command]
 fn upsert_timeline_command(
     state: State<'_, AppState>,
     timeline: TimelineDef,
@@ -2557,6 +3277,22 @@ pub fn run() {
             release_all_scenes_command,
             set_live_bpm_command,
             tap_tempo_command,
+            set_tap_sync_mode_command,
+            sync_tap_command,
+            set_speed_multiplier_command,
+            set_speed_frozen_command,
+            set_flash_strobe_command,
+            set_group_dimmer_override_command,
+            list_midi_ports_command,
+            connect_midi_input_command,
+            connect_midi_output_command,
+            set_midi_learn_target_command,
+            upsert_midi_binding_command,
+            delete_midi_binding_command,
+            simulate_midi_event_command,
+            list_audio_input_devices_command,
+            configure_live_audio_command,
+            set_external_sync_source_command,
             upsert_timeline_command,
             delete_timeline_command,
             set_timeline_transport_command,
@@ -3473,5 +4209,62 @@ mod tests {
         assert!(remapped.missing_fixtures.is_empty());
         assert_eq!(remapped.show.patch[0].profile, "standard/rlcv3.json");
         assert_eq!(remapped.compiled_cells.len(), 1);
+    }
+
+    #[test]
+    fn drop2_live_control_sync_tap_speed_master_midi_learn_and_sync_clock() {
+        let state = AppState::new_with_fixtures_dir(false, None);
+        let initial_rev = state.plan.load().revision;
+
+        // 1. Switchable Sync Tap preserves BPM while re-zeroing beat phase
+        state.set_live_bpm(128.0, Some(0.0));
+        let mode_snap = state.set_tap_sync_mode(TapSyncMode::SyncTap);
+        assert_eq!(mode_snap.tap_sync_mode, TapSyncMode::SyncTap);
+        let synced = state.tap_tempo(Some(0.6));
+        assert!((synced.live_bpm - 128.0).abs() < 1e-4);
+
+        // 2. Speed Master multipliers and Freeze do not recompile RenderPlan
+        let s2x = state.set_speed_multiplier(2.0, Some(1.0));
+        assert!((s2x.speed_multiplier - 2.0).abs() < 1e-6);
+        assert!(!s2x.speed_frozen);
+        let sfrz = state.set_speed_frozen(true, Some(1.5));
+        assert!(sfrz.speed_frozen);
+        assert_eq!(state.plan.load().revision, initial_rev);
+
+        // 3. MIDI Learn captures incoming CC and binds to Grand Master, then dispatches live
+        state.set_midi_learn_target(Some(MidiTarget::GrandMaster));
+        let learned_snap = state.process_midi_event(
+            MidiEvent::ControlChange {
+                channel: 0,
+                controller: 7,
+                value: 100,
+            },
+            Some(2.0),
+        );
+        assert!(!learned_snap.midi_status.learn_active);
+        assert_eq!(state.show_state.read().midi_mappings.len(), 1);
+
+        let driven = state.process_midi_event(
+            MidiEvent::ControlChange {
+                channel: 0,
+                controller: 7,
+                value: 64,
+            },
+            Some(2.1),
+        );
+        assert!((driven.grand_master - (64.0 / 127.0)).abs() < 1e-3);
+
+        // 4. External MIDI Clock locks BPM from 24 PPQN pulses
+        state
+            .set_external_sync_source(ExternalSyncSource::MidiClock)
+            .unwrap();
+        state.process_midi_event(MidiEvent::ClockStart, Some(10.0));
+        let dt = 1.0 / 56.0; // 140 BPM = 140/60 * 24 = 56 pulses/sec
+        let mut last = state.snapshot();
+        for i in 0..26 {
+            last = state.process_midi_event(MidiEvent::ClockTick, Some(10.0 + (i as f64) * dt));
+        }
+        assert!((last.live_bpm - 140.0).abs() < 1.0);
+        assert_eq!(last.external_sync.source, ExternalSyncSource::MidiClock);
     }
 }

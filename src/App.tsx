@@ -5,6 +5,7 @@ import { BottomNavBar } from "./components/BottomNavBar";
 import { DmxMonitor } from "./components/DmxMonitor";
 import { FixtureBuilder } from "./components/FixtureBuilder";
 import { JitterHistogram } from "./components/JitterHistogram";
+import { LiveControlView } from "./components/LiveControlView";
 import { MissingAudioModal } from "./components/MissingAudioModal";
 import { MissingFixtureModal } from "./components/MissingFixtureModal";
 import { PatchView } from "./components/PatchView";
@@ -200,6 +201,7 @@ export function App() {
         )}
         {activeTab === "patch" && <PatchView />}
         {isStudio && <StudioWorkspace />}
+        {activeTab === "live" && <LiveControlView />}
         {activeTab === "fixtures" && <FixtureBuilder />}
       </main>
       <BottomNavBar />

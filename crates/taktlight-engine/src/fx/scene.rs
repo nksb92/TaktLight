@@ -26,11 +26,29 @@ use super::evaluators::{
     Shader2DKind, Waveform1D,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TapSyncMode {
+    #[default]
+    TempoTap,
+    SyncTap,
+}
+
+pub const SPEED_MULTIPLIER_PRESETS: [f32; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
+
+fn default_speed_multiplier() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct BeatClockAnchor {
     pub bpm: f32,
     pub t_anchor_sec: f64,
     pub beat_anchor: f64,
+    #[serde(default = "default_speed_multiplier")]
+    pub speed_multiplier: f32,
+    #[serde(default)]
+    pub frozen: bool,
 }
 
 impl Default for BeatClockAnchor {
@@ -45,15 +63,89 @@ impl BeatClockAnchor {
             bpm: bpm.clamp(20.0, 300.0),
             t_anchor_sec: 0.0,
             beat_anchor: 0.0,
+            speed_multiplier: 1.0,
+            frozen: false,
+        }
+    }
+
+    pub fn effective_bpm(&self) -> f64 {
+        if self.frozen {
+            0.0
+        } else {
+            (self.bpm as f64) * (self.speed_multiplier.clamp(0.0, 8.0) as f64)
         }
     }
 
     pub fn beat_at(&self, t_sec: f64) -> f64 {
-        self.beat_anchor + (t_sec - self.t_anchor_sec) * ((self.bpm as f64) / 60.0)
+        self.beat_anchor + (t_sec - self.t_anchor_sec) * (self.effective_bpm() / 60.0)
+    }
+
+    /// Fractional beat phase in `[0.0, 1.0)` for UI downbeat / beat-phase feedback.
+    pub fn beat_phase_at(&self, t_sec: f64) -> f64 {
+        self.beat_at(t_sec).rem_euclid(1.0)
+    }
+
+    /// Integer beat counter (floor of `beat_at`) for 4-beat bar indicator.
+    pub fn beat_index_at(&self, t_sec: f64) -> i64 {
+        self.beat_at(t_sec).floor() as i64
     }
 
     pub fn set_bpm_phase_continuous(&mut self, new_bpm: f32, t_now_sec: f64) {
+        if new_bpm.is_nan() {
+            return;
+        }
         self.beat_anchor = self.beat_at(t_now_sec);
+        self.t_anchor_sec = t_now_sec;
+        self.bpm = new_bpm.clamp(20.0, 300.0);
+    }
+
+    /// Updates the busking speed multiplier without phase jump or `RenderPlan` recompilation.
+    pub fn set_speed_multiplier_phase_continuous(&mut self, new_multiplier: f32, t_now_sec: f64) {
+        if new_multiplier.is_nan() {
+            return;
+        }
+        self.beat_anchor = self.beat_at(t_now_sec);
+        self.t_anchor_sec = t_now_sec;
+        self.speed_multiplier = new_multiplier.clamp(0.0, 8.0);
+        if self.speed_multiplier > 0.0 {
+            self.frozen = false;
+        }
+    }
+
+    /// Freezes or resumes BPM-synced FX clock cleanly while preserving the current phase.
+    pub fn set_frozen_phase_continuous(&mut self, frozen: bool, t_now_sec: f64) {
+        if self.frozen == frozen {
+            return;
+        }
+        self.beat_anchor = self.beat_at(t_now_sec);
+        self.t_anchor_sec = t_now_sec;
+        self.frozen = frozen;
+    }
+
+    /// Sync Tap: snaps the fractional beat phase to `0.0` at `t_now_sec` (nearest whole beat
+    /// boundary) without altering `bpm`.
+    pub fn sync_phase_at(&mut self, t_now_sec: f64) {
+        let cur_beat = self.beat_at(t_now_sec);
+        self.beat_anchor = cur_beat.round();
+        self.t_anchor_sec = t_now_sec;
+    }
+
+    /// Aligns both BPM and fractional beat phase `[0, 1)` from an external clock source
+    /// (e.g. Ableton Link or MIDI Clock).
+    pub fn set_external_clock(&mut self, new_bpm: f32, beat_phase: f64, t_now_sec: f64) {
+        if new_bpm.is_nan() || beat_phase.is_nan() {
+            return;
+        }
+        let cur_beat = self.beat_at(t_now_sec);
+        let target_frac = beat_phase.rem_euclid(1.0);
+        let base_whole = cur_beat.floor();
+        let mut candidate = base_whole + target_frac;
+        if (candidate - cur_beat) < -0.5 {
+            candidate += 1.0;
+        } else if (candidate - cur_beat) > 0.5 {
+            candidate -= 1.0;
+        }
+        self.beat_anchor = candidate;
         self.t_anchor_sec = t_now_sec;
         self.bpm = new_bpm.clamp(20.0, 300.0);
     }
@@ -1369,6 +1461,89 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
         &mut fixture_states,
         &mut cell_states,
     );
+
+    // Live Group Dimmer Overrides (MIDI / Busking faders): scale group fixtures/cells in-place
+    if !runtime.group_dimmer_overrides.is_empty() {
+        for (group_id, &scale) in &runtime.group_dimmer_overrides {
+            let clamped = scale.clamp(0.0, 1.0);
+            let (cells, fixtures) = resolve_target_cells_and_fixtures(
+                group_id,
+                None,
+                &plan.fixtures,
+                &fixture_index_by_id,
+                &cell_to_fixture,
+                &plan.groups,
+                cell_count,
+            );
+            for fx_idx in fixtures {
+                if let Some(fs) = fixture_states.get_mut(fx_idx) {
+                    if fs.master_dimmer_touched {
+                        fs.master_dimmer = (fs.master_dimmer * clamped).clamp(0.0, 1.0);
+                    }
+                }
+            }
+            for (cell_idx, _w) in cells {
+                if let Some(cs) = cell_states.get_mut(cell_idx) {
+                    if cs.dimmer_touched {
+                        cs.dimmer = (cs.dimmer * clamped).clamp(0.0, 1.0);
+                    }
+                }
+            }
+        }
+    }
+
+    // Live Audio-Reactive modulation (dimmer level modulation + kick-triggered flash)
+    if runtime.audio_reactive.enabled {
+        let depth = runtime.audio_reactive.dimmer_mod_depth.clamp(0.0, 1.0);
+        if depth > 1e-4 {
+            let env = runtime.audio_reactive.rms_level.clamp(0.0, 1.0);
+            let scale = (1.0 - depth) + depth * env;
+            for fs in &mut fixture_states {
+                if fs.master_dimmer_touched {
+                    fs.master_dimmer = (fs.master_dimmer * scale).clamp(0.0, 1.0);
+                }
+            }
+            for cs in &mut cell_states {
+                if cs.dimmer_touched {
+                    cs.dimmer = (cs.dimmer * scale).clamp(0.0, 1.0);
+                }
+            }
+        }
+
+        if runtime.audio_reactive.kick_flash_enabled && runtime.audio_reactive.kick_pulse > 0.01 {
+            let pulse = runtime.audio_reactive.kick_pulse.clamp(0.0, 1.0);
+            for fs in &mut fixture_states {
+                fs.master_dimmer = fs.master_dimmer.max(pulse);
+                fs.master_dimmer_touched = true;
+                fs.shutter = ShutterState::Open;
+                fs.shutter_touched = true;
+            }
+            for cs in &mut cell_states {
+                cs.dimmer = cs.dimmer.max(pulse);
+                cs.dimmer_touched = true;
+                for c in &mut cs.color {
+                    *c = (*c + pulse * (1.0 - *c)).clamp(0.0, 1.0);
+                }
+                cs.color_touched = true;
+            }
+        }
+    }
+
+    // Live Busking Flash / Strobe button override (HTP full white strobe)
+    if runtime.flash_strobe_active {
+        for fs in &mut fixture_states {
+            fs.master_dimmer = 1.0;
+            fs.master_dimmer_touched = true;
+            fs.shutter = ShutterState::StrobeHz(12.0);
+            fs.shutter_touched = true;
+        }
+        for cs in &mut cell_states {
+            cs.dimmer = 1.0;
+            cs.dimmer_touched = true;
+            cs.color = [1.0, 1.0, 1.0];
+            cs.color_touched = true;
+        }
+    }
 
     for fx_state in &mut fixture_states {
         fx_state.finalize_fixture_state(runtime.grand_master, runtime.blackout);

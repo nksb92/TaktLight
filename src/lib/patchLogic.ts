@@ -1,4 +1,5 @@
 import type { UniverseConfig } from "../store/useTaktStore";
+import type { MidiBindingDef } from "./liveControlLogic";
 import type {
   ColorPaletteDef,
   DimmerPaletteDef,
@@ -91,6 +92,7 @@ export interface ShowStateDto {
   bank_colors?: Record<string, string>;
   key_bindings?: Record<string, string>;
   group_mixer_strips?: Record<string, GroupMixerStripDto>;
+  midi_mappings?: MidiBindingDef[];
 }
 
 export interface UniverseSegment {

@@ -3,9 +3,23 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::fx::scene::{ActiveSceneInstance, BeatClockAnchor};
+use crate::fx::scene::{ActiveSceneInstance, BeatClockAnchor, TapSyncMode};
 use crate::mixer::traits::SmartControlLayer;
 use crate::show::xml::SceneDef;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+pub struct AudioReactiveRuntime {
+    pub enabled: bool,
+    pub beat_sync_enabled: bool,
+    pub kick_flash_enabled: bool,
+    pub dimmer_mod_depth: f32,
+    pub fx_speed_mod_depth: f32,
+    pub rms_level: f32,
+    pub bass_energy: f32,
+    pub high_energy: f32,
+    pub kick_pulse: f32,
+    pub snare_pulse: f32,
+}
 
 #[derive(Debug, Error)]
 pub enum StateError {
@@ -24,6 +38,14 @@ pub struct RuntimeControl {
     pub live_layers: Vec<SmartControlLayer>,
     #[serde(default)]
     pub beat_clock: BeatClockAnchor,
+    #[serde(default)]
+    pub tap_sync_mode: TapSyncMode,
+    #[serde(default)]
+    pub flash_strobe_active: bool,
+    #[serde(default)]
+    pub group_dimmer_overrides: BTreeMap<String, f32>,
+    #[serde(default)]
+    pub audio_reactive: AudioReactiveRuntime,
     #[serde(default)]
     pub active_scenes: Vec<ActiveSceneInstance>,
     #[serde(default)]
@@ -52,6 +74,10 @@ impl Default for RuntimeControl {
             parked_channels: BTreeMap::new(),
             live_layers: Vec::new(),
             beat_clock: BeatClockAnchor::new(120.0),
+            tap_sync_mode: TapSyncMode::TempoTap,
+            flash_strobe_active: false,
+            group_dimmer_overrides: BTreeMap::new(),
+            audio_reactive: AudioReactiveRuntime::default(),
             active_scenes: Vec::new(),
             tap_history_sec: Vec::new(),
             next_scene_trigger_order: 1,
@@ -185,6 +211,62 @@ impl RuntimeControl {
         }
     }
 
+    pub fn set_tap_sync_mode(&mut self, mode: TapSyncMode) {
+        if self.tap_sync_mode != mode {
+            self.tap_sync_mode = mode;
+            self.tap_history_sec.clear();
+        }
+    }
+
+    /// Sync Tap: aligns beat phase to `0.0` at `tap_t_sec` without modifying `bpm`.
+    pub fn sync_tap(&mut self, tap_t_sec: f64) -> f32 {
+        self.beat_clock.sync_phase_at(tap_t_sec);
+        self.beat_clock.bpm
+    }
+
+    /// Dispatches a tap event according to the active `tap_sync_mode`.
+    pub fn trigger_tap(&mut self, tap_t_sec: f64) -> f32 {
+        match self.tap_sync_mode {
+            TapSyncMode::TempoTap => self.tap_tempo(tap_t_sec),
+            TapSyncMode::SyncTap => self.sync_tap(tap_t_sec),
+        }
+    }
+
+    pub fn set_speed_multiplier(&mut self, multiplier: f32, t_now_sec: f64) {
+        self.beat_clock
+            .set_speed_multiplier_phase_continuous(multiplier, t_now_sec);
+    }
+
+    pub fn set_speed_frozen(&mut self, frozen: bool, t_now_sec: f64) {
+        self.beat_clock
+            .set_frozen_phase_continuous(frozen, t_now_sec);
+    }
+
+    pub fn set_flash_strobe(&mut self, active: bool) {
+        self.flash_strobe_active = active;
+    }
+
+    pub fn set_group_dimmer_override(&mut self, group_id: String, value: Option<f32>) {
+        let trimmed = group_id.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        match value {
+            Some(v) if !v.is_nan() => {
+                self.group_dimmer_overrides
+                    .insert(trimmed.to_string(), v.clamp(0.0, 1.0));
+            }
+            None => {
+                self.group_dimmer_overrides.remove(trimmed);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn set_audio_reactive_runtime(&mut self, reactive: AudioReactiveRuntime) {
+        self.audio_reactive = reactive;
+    }
+
     pub fn tap_tempo(&mut self, tap_t_sec: f64) -> f32 {
         if let Some(&last) = self.tap_history_sec.last() {
             if (tap_t_sec - last).abs() > 3.0 || tap_t_sec < last {
@@ -300,5 +382,44 @@ mod tests {
         assert_eq!(rt.grand_master, 0.0);
         rt.set_grand_master(0.45);
         assert!((rt.grand_master - 0.45).abs() < 1e-6);
+    }
+
+    #[test]
+    fn sync_tap_aligns_phase_without_altering_bpm() {
+        let mut rt = RuntimeControl::new();
+        rt.set_live_bpm(128.0, 0.0);
+        rt.set_tap_sync_mode(TapSyncMode::SyncTap);
+
+        // At 128 BPM, 0.6s is 1.28 beats (fractional phase = 0.28)
+        let phase_before = rt.beat_clock.beat_phase_at(0.6);
+        assert!((phase_before - 0.28).abs() < 1e-3);
+
+        let returned_bpm = rt.trigger_tap(0.6);
+        assert!((returned_bpm - 128.0).abs() < 1e-6);
+        assert!((rt.beat_clock.bpm - 128.0).abs() < 1e-6);
+        // Phase at tap instant is immediately re-zeroed to 0.0
+        assert!(rt.beat_clock.beat_phase_at(0.6).abs() < 1e-6);
+    }
+
+    #[test]
+    fn speed_multiplier_and_freeze_preserve_phase_continuity() {
+        let mut rt = RuntimeControl::new();
+        rt.set_live_bpm(120.0, 0.0);
+        // t = 1.0s at 120 BPM (1x) = 2.0 beats
+        assert!((rt.beat_clock.beat_at(1.0) - 2.0).abs() < 1e-6);
+
+        // Switch to 2x at t = 1.0s
+        rt.set_speed_multiplier(2.0, 1.0);
+        assert!((rt.beat_clock.beat_at(1.0) - 2.0).abs() < 1e-6);
+        // 0.5s later at 2x = +2.0 beats -> 4.0 beats
+        assert!((rt.beat_clock.beat_at(1.5) - 4.0).abs() < 1e-6);
+
+        // Freeze at t = 1.5s
+        rt.set_speed_frozen(true, 1.5);
+        assert!((rt.beat_clock.beat_at(5.0) - 4.0).abs() < 1e-6);
+
+        // Unfreeze at t = 5.0s, resumes from 4.0 beats at 2x
+        rt.set_speed_frozen(false, 5.0);
+        assert!((rt.beat_clock.beat_at(5.25) - 5.0).abs() < 1e-6);
     }
 }

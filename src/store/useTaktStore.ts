@@ -57,6 +57,25 @@ import {
   type TrackType,
   type Waveform1D,
 } from "../lib/mixerLogic";
+import {
+  type AudioInputDeviceInfo,
+  computeSimBeatAt,
+  computeSimBeatPhase,
+  DEFAULT_EXTERNAL_SYNC_STATUS,
+  DEFAULT_LIVE_AUDIO_CONFIG,
+  DEFAULT_LIVE_AUDIO_METRICS,
+  DEFAULT_MIDI_STATUS,
+  type ExternalSyncSource,
+  type ExternalSyncStatus,
+  type LiveAudioConfig,
+  type LiveAudioMetrics,
+  type MidiBindingDef,
+  type MidiDeviceStatus,
+  type MidiEvent,
+  type MidiTarget,
+  syncSimBeatPhase,
+  type TapSyncMode,
+} from "../lib/liveControlLogic";
 import { computeTimelineContentDurationSec } from "../lib/timelineLogic";
 import {
   compactCellTargets,
@@ -266,6 +285,7 @@ export type WorkspaceTab =
   | "monitor"
   | "patch"
   | "studio"
+  | "live"
   | "grid"
   | "palettes"
   | "scenes"
@@ -353,6 +373,13 @@ export interface EngineSnapshotDto {
   live_layers: SmartControlLayer[];
   active_scenes: ActiveSceneInstance[];
   live_bpm: number;
+  tap_sync_mode?: TapSyncMode;
+  beat_phase?: number;
+  beat_index?: number;
+  speed_multiplier?: number;
+  speed_frozen?: boolean;
+  flash_strobe_active?: boolean;
+  group_dimmer_overrides?: Record<string, number>;
   active_timeline_id: string | null;
   timeline_playing: boolean;
   timeline_playhead_sec: number;
@@ -369,6 +396,10 @@ export interface EngineSnapshotDto {
   jitter_samples_us: number[];
   identified_fixture_id?: string | null;
   last_network_error?: string | null;
+  midi_status?: MidiDeviceStatus;
+  live_audio_config?: LiveAudioConfig;
+  live_audio_metrics?: LiveAudioMetrics;
+  external_sync?: ExternalSyncStatus;
 }
 
 export interface MissingFixtureItem {
@@ -632,6 +663,19 @@ function createInitialState() {
     liveLayers: [] as SmartControlLayer[],
     activeScenes: [] as ActiveSceneInstance[],
     liveBpm: 120,
+    tapSyncMode: "tempo_tap" as TapSyncMode,
+    beatPhase: 0,
+    beatIndex: 0,
+    speedMultiplier: 1,
+    speedFrozen: false,
+    flashStrobeActive: false,
+    groupDimmerOverrides: {} as Record<string, number>,
+    midiStatus: { ...DEFAULT_MIDI_STATUS } as MidiDeviceStatus,
+    midiLearnTarget: null as MidiTarget | null,
+    liveAudioConfig: { ...DEFAULT_LIVE_AUDIO_CONFIG } as LiveAudioConfig,
+    liveAudioMetrics: { ...DEFAULT_LIVE_AUDIO_METRICS } as LiveAudioMetrics,
+    audioInputDevices: [] as AudioInputDeviceInfo[],
+    externalSync: { ...DEFAULT_EXTERNAL_SYNC_STATUS } as ExternalSyncStatus,
     activeTimelineId: null as string | null,
     timelinePlaying: false,
     timelinePlayheadSec: 0,
@@ -2074,6 +2118,19 @@ export interface TaktStoreState {
   liveLayers: SmartControlLayer[];
   activeScenes: ActiveSceneInstance[];
   liveBpm: number;
+  tapSyncMode: TapSyncMode;
+  beatPhase: number;
+  beatIndex: number;
+  speedMultiplier: number;
+  speedFrozen: boolean;
+  flashStrobeActive: boolean;
+  groupDimmerOverrides: Record<string, number>;
+  midiStatus: MidiDeviceStatus;
+  midiLearnTarget: MidiTarget | null;
+  liveAudioConfig: LiveAudioConfig;
+  liveAudioMetrics: LiveAudioMetrics;
+  audioInputDevices: AudioInputDeviceInfo[];
+  externalSync: ExternalSyncStatus;
   activeTimelineId: string | null;
   timelinePlaying: boolean;
   timelinePlayheadSec: number;
@@ -2287,6 +2344,22 @@ export interface TaktStoreState {
   releaseAllScenes: (tSec?: number) => Promise<void>;
   setLiveBpm: (bpm: number, tSec?: number) => Promise<void>;
   tapTempo: (tSec?: number) => Promise<void>;
+  setTapSyncMode: (mode: TapSyncMode) => Promise<void>;
+  syncTap: (tSec?: number) => Promise<void>;
+  setSpeedMultiplier: (multiplier: number, tSec?: number) => Promise<void>;
+  setSpeedFrozen: (frozen: boolean, tSec?: number) => Promise<void>;
+  setFlashStrobe: (active: boolean) => Promise<void>;
+  setGroupDimmerOverride: (groupId: string, value: number | null) => Promise<void>;
+  refreshMidiPorts: () => Promise<void>;
+  connectMidiInput: (portName: string | null) => Promise<void>;
+  connectMidiOutput: (portName: string | null) => Promise<void>;
+  setMidiLearnTarget: (target: MidiTarget | null) => Promise<void>;
+  upsertMidiBinding: (binding: MidiBindingDef) => Promise<void>;
+  deleteMidiBinding: (bindingId: string) => Promise<void>;
+  simulateMidiEvent: (event: MidiEvent, tSec?: number) => Promise<void>;
+  refreshAudioInputDevices: () => Promise<void>;
+  configureLiveAudio: (config: Partial<LiveAudioConfig>) => Promise<void>;
+  setExternalSyncSource: (source: ExternalSyncSource) => Promise<void>;
   upsertTimeline: (timeline: TimelineDef, coalesceKey?: string) => Promise<void>;
   deleteTimeline: (id: string) => Promise<void>;
   setTimelineTransport: (
@@ -2608,6 +2681,32 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         liveLayers: snapshot.live_layers ?? state.liveLayers,
         activeScenes: snapshot.active_scenes ?? state.activeScenes,
         liveBpm: snapshot.live_bpm ?? state.liveBpm,
+        tapSyncMode: snapshot.tap_sync_mode ?? state.tapSyncMode,
+        beatPhase: snapshot.beat_phase ?? state.beatPhase,
+        beatIndex: snapshot.beat_index ?? state.beatIndex,
+        speedMultiplier: snapshot.speed_multiplier ?? state.speedMultiplier,
+        speedFrozen: snapshot.speed_frozen ?? state.speedFrozen,
+        flashStrobeActive:
+          snapshot.flash_strobe_active ?? state.flashStrobeActive,
+        groupDimmerOverrides:
+          snapshot.group_dimmer_overrides ?? state.groupDimmerOverrides,
+        midiStatus: snapshot.midi_status
+          ? {
+              ...state.midiStatus,
+              ...snapshot.midi_status,
+              input_ports:
+                snapshot.midi_status.input_ports.length > 0
+                  ? snapshot.midi_status.input_ports
+                  : state.midiStatus.input_ports,
+              output_ports:
+                snapshot.midi_status.output_ports.length > 0
+                  ? snapshot.midi_status.output_ports
+                  : state.midiStatus.output_ports,
+            }
+          : state.midiStatus,
+        liveAudioConfig: snapshot.live_audio_config ?? state.liveAudioConfig,
+        liveAudioMetrics: snapshot.live_audio_metrics ?? state.liveAudioMetrics,
+        externalSync: snapshot.external_sync ?? state.externalSync,
         activeTimelineId:
           snapshot.active_timeline_id !== undefined
             ? snapshot.active_timeline_id
@@ -5214,6 +5313,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       return;
     }
     const state = get();
+    if (state.tapSyncMode === "sync_tap") {
+      await get().syncTap(tSec);
+      return;
+    }
     const tNow = tSec ?? Date.now() / 1000;
     const prev = state._simTapHistory;
     const last = prev[prev.length - 1];
@@ -5230,6 +5333,410 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         await get().setLiveBpm((60 * intervals) / span, tNow);
       }
     }
+  },
+
+  setTapSyncMode: async (mode) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_tap_sync_mode_command",
+        { mode },
+        "Failed to switch tap sync mode",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set({ tapSyncMode: mode, _simTapHistory: [] });
+  },
+
+  syncTap: async (tSec) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "sync_tap_command",
+        { tSec: tSec ?? null },
+        "Sync tap failed",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const synced = syncSimBeatPhase(
+      {
+        ...state._simBeatClock,
+        speed_multiplier: state.speedMultiplier,
+        frozen: state.speedFrozen,
+      },
+      tNow,
+    );
+    const { beatPhase, beatIndex } = computeSimBeatPhase(synced, tNow);
+    set({
+      _simBeatClock: {
+        bpm: synced.bpm,
+        t_anchor_sec: synced.t_anchor_sec,
+        beat_anchor: synced.beat_anchor,
+      },
+      beatPhase,
+      beatIndex,
+    });
+  },
+
+  setSpeedMultiplier: async (multiplier, tSec) => {
+    const clamped = Number.isNaN(multiplier)
+      ? 1
+      : Math.max(0, Math.min(8, multiplier));
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_speed_multiplier_command",
+        { multiplier: clamped, tSec: tSec ?? null },
+        "Failed to set speed multiplier",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const curBeat = computeSimBeatAt(
+      {
+        ...state._simBeatClock,
+        speed_multiplier: state.speedMultiplier,
+        frozen: state.speedFrozen,
+      },
+      tNow,
+    );
+    set({
+      speedMultiplier: clamped,
+      speedFrozen: clamped > 0 ? false : state.speedFrozen,
+      _simBeatClock: {
+        bpm: state.liveBpm,
+        t_anchor_sec: tNow,
+        beat_anchor: curBeat,
+      },
+    });
+  },
+
+  setSpeedFrozen: async (frozen, tSec) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_speed_frozen_command",
+        { frozen, tSec: tSec ?? null },
+        "Failed to toggle speed freeze",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const curBeat = computeSimBeatAt(
+      {
+        ...state._simBeatClock,
+        speed_multiplier: state.speedMultiplier,
+        frozen: state.speedFrozen,
+      },
+      tNow,
+    );
+    set({
+      speedFrozen: frozen,
+      _simBeatClock: {
+        bpm: state.liveBpm,
+        t_anchor_sec: tNow,
+        beat_anchor: curBeat,
+      },
+    });
+  },
+
+  setFlashStrobe: async (active) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_flash_strobe_command",
+        { active },
+        "Failed to toggle flash strobe",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set({ flashStrobeActive: active });
+  },
+
+  setGroupDimmerOverride: async (groupId, value) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_group_dimmer_override_command",
+        { groupId, value },
+        "Failed to update group dimmer override",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const next = { ...state.groupDimmerOverrides };
+      if (value === null || Number.isNaN(value)) {
+        delete next[groupId];
+      } else {
+        next[groupId] = Math.max(0, Math.min(1, value));
+      }
+      return { groupDimmerOverrides: next };
+    });
+  },
+
+  refreshMidiPorts: async () => {
+    if (isTauriEnvironment()) {
+      const status = await invokeSafe<MidiDeviceStatus>(
+        "list_midi_ports_command",
+        undefined,
+        "Failed to list MIDI ports",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (status) set({ midiStatus: status });
+      return;
+    }
+    set((state) => ({
+      midiStatus: {
+        ...state.midiStatus,
+        input_ports:
+          state.midiStatus.input_ports.length > 0
+            ? state.midiStatus.input_ports
+            : [{ index: 0, name: "Virtual MIDI Controller (Sim)" }],
+        output_ports:
+          state.midiStatus.output_ports.length > 0
+            ? state.midiStatus.output_ports
+            : [{ index: 0, name: "Virtual MIDI Feedback (Sim)" }],
+      },
+    }));
+  },
+
+  connectMidiInput: async (portName) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "connect_midi_input_command",
+        { portName },
+        "Failed to connect MIDI input",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => ({
+      midiStatus: { ...state.midiStatus, connected_input: portName },
+    }));
+  },
+
+  connectMidiOutput: async (portName) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "connect_midi_output_command",
+        { portName },
+        "Failed to connect MIDI output",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => ({
+      midiStatus: { ...state.midiStatus, connected_output: portName },
+    }));
+  },
+
+  setMidiLearnTarget: async (target) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_midi_learn_target_command",
+        { target },
+        "Failed to toggle MIDI learn",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+    }
+    set((state) => ({
+      midiLearnTarget: target,
+      midiStatus: {
+        ...state.midiStatus,
+        learn_active: target !== null,
+        learn_target: target ? target.type : null,
+      },
+    }));
+  },
+
+  upsertMidiBinding: async (binding) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<ShowSnapshotDto>(
+        "upsert_midi_binding_command",
+        { binding },
+        "Failed to save MIDI binding",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyShowSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const existing = state.showState.midi_mappings ?? [];
+      const next = existing.some((b) => b.id === binding.id)
+        ? existing.map((b) => (b.id === binding.id ? binding : b))
+        : [...existing, binding];
+      return {
+        showState: { ...state.showState, midi_mappings: next },
+        isDirty: true,
+      };
+    });
+  },
+
+  deleteMidiBinding: async (bindingId) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<ShowSnapshotDto>(
+        "delete_midi_binding_command",
+        { bindingId },
+        "Failed to delete MIDI binding",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyShowSnapshot(snap);
+      return;
+    }
+    set((state) => ({
+      showState: {
+        ...state.showState,
+        midi_mappings: (state.showState.midi_mappings ?? []).filter(
+          (b) => b.id !== bindingId,
+        ),
+      },
+      isDirty: true,
+    }));
+  },
+
+  simulateMidiEvent: async (event, tSec) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "simulate_midi_event_command",
+        { event, tSec: tSec ?? null },
+        "Failed to process MIDI event",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const learnTarget = state.midiLearnTarget;
+    if (
+      learnTarget &&
+      (event.kind === "note_on" || event.kind === "control_change")
+    ) {
+      const kind = event.kind === "control_change" ? "control_change" : "note";
+      const number =
+        event.kind === "control_change" ? event.controller : event.note;
+      const binding: MidiBindingDef = {
+        id: `midi_${event.channel}_${kind}_${number}`,
+        channel: event.channel,
+        kind,
+        number,
+        target: learnTarget,
+        feedback_enabled: true,
+        feedback_on_value: 127,
+        feedback_off_value: 0,
+      };
+      await get().upsertMidiBinding(binding);
+      await get().setMidiLearnTarget(null);
+      set((s) => ({
+        midiStatus: {
+          ...s.midiStatus,
+          last_message: `Ch${event.channel + 1} ${kind === "control_change" ? "CC" : "Note"} ${number}`,
+        },
+      }));
+      return;
+    }
+    // Dispatch simulated MIDI bindings in browser mode
+    const bindings = state.showState.midi_mappings ?? [];
+    for (const b of bindings) {
+      if (event.kind === "note_on" && b.kind === "note" && b.number === event.note) {
+        if (b.channel !== 255 && b.channel !== event.channel) continue;
+        if (b.target.type === "blackout") await get().setBlackout(!get().blackout);
+        else if (b.target.type === "tap_tempo") await get().tapTempo(tSec);
+        else if (b.target.type === "flash_strobe") await get().setFlashStrobe(true);
+        else if (b.target.type === "speed_freeze")
+          await get().setSpeedFrozen(!get().speedFrozen, tSec);
+        else if (b.target.type === "speed_multiplier")
+          await get().setSpeedMultiplier(b.target.multiplier, tSec);
+        else if (b.target.type === "scene_trigger")
+          await get().triggerScene(b.target.scene_id, tSec);
+      } else if (
+        event.kind === "note_off" &&
+        b.kind === "note" &&
+        b.number === event.note &&
+        b.target.type === "flash_strobe"
+      ) {
+        await get().setFlashStrobe(false);
+      } else if (
+        event.kind === "control_change" &&
+        b.kind === "control_change" &&
+        b.number === event.controller
+      ) {
+        if (b.channel !== 255 && b.channel !== event.channel) continue;
+        const norm = event.value / 127;
+        if (b.target.type === "grand_master") await get().setGrandMaster(norm);
+        else if (b.target.type === "group_dimmer")
+          await get().setGroupDimmerOverride(b.target.group_id, norm);
+      }
+    }
+  },
+
+  refreshAudioInputDevices: async () => {
+    if (isTauriEnvironment()) {
+      const devices = await invokeSafe<AudioInputDeviceInfo[]>(
+        "list_audio_input_devices_command",
+        undefined,
+        "Failed to list audio input devices",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (devices) set({ audioInputDevices: devices });
+      return;
+    }
+    set({
+      audioInputDevices: [
+        { name: "Default Microphone (Sim)", is_loopback: false, is_default: true },
+        { name: "System Audio [WASAPI Loopback] (Sim)", is_loopback: true, is_default: false },
+      ],
+    });
+  },
+
+  configureLiveAudio: async (partialConfig) => {
+    const config: LiveAudioConfig = {
+      ...get().liveAudioConfig,
+      ...partialConfig,
+    };
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "configure_live_audio_command",
+        { config },
+        "Failed to configure live audio",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set({ liveAudioConfig: config });
+  },
+
+  setExternalSyncSource: async (source) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_external_sync_source_command",
+        { source },
+        "Failed to switch external sync source",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => ({
+      externalSync: {
+        ...state.externalSync,
+        source,
+        locked: false,
+      },
+    }));
   },
 
   selectFixtureInstance: (id) => set({ selectedFixtureInstanceId: id }),
