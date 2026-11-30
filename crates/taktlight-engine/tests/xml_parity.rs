@@ -116,4 +116,31 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
         .expect("compile live_control_demo.takt.xml");
     assert_eq!(plan.fixtures.len(), 4);
     assert_eq!(plan.cell_count, 16);
+
+    // Verify Beat Step Chase modulates dimmer on top of Tubes 100% and respects Color bank switches
+    use taktlight_engine::engine::evaluator::{ClockInput, Engine, QuantizerState};
+    use taktlight_engine::state::runtime::RuntimeControl;
+
+    let mut rt = RuntimeControl::new();
+    rt.set_live_bpm(120.0, 0.0);
+    let sc_dim = show.scenes.iter().find(|s| s.id == "sc_dim_full").unwrap();
+    let sc_warm = show.scenes.iter().find(|s| s.id == "sc_col_warm").unwrap();
+    let sc_ocean = show.scenes.iter().find(|s| s.id == "sc_col_ocean").unwrap();
+    let sc_chase = show.scenes.iter().find(|s| s.id == "sc_step_chase").unwrap();
+
+    rt.trigger_scene(sc_dim, 0.0);
+    rt.trigger_scene(sc_warm, 0.0);
+    rt.trigger_scene(sc_chase, 0.0);
+
+    let mut qs = QuantizerState::default();
+    let f1 = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
+    let f2 = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.5, frame_index: 2 }, &rt, &mut qs);
+    assert_ne!(f1.universes[0].dmx, f2.universes[0].dmx, "chase must animate over time");
+
+    // Switch color bank from Warm Tungsten to Ocean Ice while Beat Step Chase is running
+    rt.trigger_scene(sc_ocean, 1.5);
+    let f_ocean = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 2.5, frame_index: 3 }, &rt, &mut qs);
+    // Ocean Ice has strong blue on active cells
+    let max_blue = (0..16).map(|c| f_ocean.universes[0].dmx[c * 4 + 2]).max().unwrap_or(0);
+    assert!(max_blue > 200, "expected strong blue from Ocean Ice under chase, got {max_blue}");
 }

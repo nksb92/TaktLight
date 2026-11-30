@@ -67,18 +67,14 @@
     </FxBlock>
 
     <FxBlock id="blk_beat_pulse" name="4-Beat Sine Pulse" target_group="grp_all_tubes" duration_beats="4.0" loop="true">
-      <StaticTrait trait="dimmer" op="htp" palette_ref="dim_mid" />
-      <StaticTrait trait="color" op="ltp" palette_ref="pal_neon" order="mirror" />
-      <Curve1D trait="dimmer" op="add" waveform="sine" amplitude="0.35" offset="0.0" rate_beats="1.0" phase_spread_deg="180.0" duty="0.50" />
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.95" offset="0.05" rate_beats="2.0" phase_spread_deg="180.0" duty="0.50" />
     </FxBlock>
 
     <FxBlock id="blk_step_chase" name="Beat Step Chase" target_group="grp_all_tubes" duration_beats="4.0" loop="true">
-      <StaticTrait trait="color" op="ltp" palette_ref="pal_cyber" order="linear" />
-      <StepChase trait="dimmer" op="htp" step_beats="0.5" active_ratio="0.30" fade="0.15" amplitude="1.0" />
+      <StepChase trait="dimmer" op="ltp" step_beats="2.0" active_ratio="0.25" fade="0.15" amplitude="1.0" />
     </FxBlock>
 
     <FxBlock id="blk_plasma_2d" name="2D Plasma Wave" target_group="grp_all_tubes" duration_beats="8.0" loop="true">
-      <StaticTrait trait="dimmer" op="htp" palette_ref="dim_full" />
       <SpatialShader2D shader="plasma" trait="color" op="ltp" palette_ref="pal_ocean" speed_beats="4.0" scale="1.4" />
     </FxBlock>
   </FxLibrary>
