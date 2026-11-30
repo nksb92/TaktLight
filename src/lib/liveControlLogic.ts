@@ -62,6 +62,7 @@ export interface LiveAudioConfig {
   loopback: boolean;
   gain: number;
   sensitivity: number;
+  reaction_speed: number;
   beat_sync_enabled: boolean;
   kick_flash_enabled: boolean;
   dimmer_mod_depth: number;
@@ -115,6 +116,7 @@ export const DEFAULT_LIVE_AUDIO_CONFIG: LiveAudioConfig = {
   loopback: false,
   gain: 1.0,
   sensitivity: 0.55,
+  reaction_speed: 0.35,
   beat_sync_enabled: false,
   kick_flash_enabled: false,
   dimmer_mod_depth: 0,

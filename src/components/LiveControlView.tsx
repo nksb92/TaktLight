@@ -28,6 +28,7 @@ import {
   useTaktStore,
 } from "../store/useTaktStore";
 import { HelpTooltip } from "./HelpTooltip";
+import { LiveStagePreview2D } from "./LiveStagePreview2D";
 import { NumericSlider } from "./NumericSlider";
 
 export function LiveControlView() {
@@ -188,13 +189,14 @@ export function LiveControlView() {
       data-testid="live-control-view"
       className="flex-1 min-h-0 overflow-hidden bg-void p-2 flex flex-col gap-2.5 w-full"
     >
-      {/* Full-Viewport 2-Column Console: Live Scene Pads (Left) + Beat Sync, Group Dimmers & Hardware I/O (Right) */}
+      {/* Full-Viewport 2-Column Console: Live Scene Pads + 2D Stage Preview (Left) & Controls + Hardware I/O (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 w-full">
-        {/* Live Scene Pads — Primary Performance Grid (7 cols, full height) */}
-        <section
-          aria-label="Live Scene Pads"
-          className="lg:col-span-7 bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2.5 min-h-0 overflow-hidden"
-        >
+        {/* Left Column (7 cols): Live Scene Pads + Live 2D Stage Output Preview */}
+        <div className="lg:col-span-7 flex flex-col gap-2.5 min-h-0 overflow-hidden">
+          <section
+            aria-label="Live Scene Pads"
+            className="flex-1 bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2.5 min-h-0 overflow-hidden"
+          >
           <div className="flex items-center justify-between gap-2 border-b border-steel/60 pb-2">
             <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
               Live Scene Pads
@@ -268,7 +270,26 @@ export function LiveControlView() {
               ))
             )}
           </div>
-        </section>
+          </section>
+
+          {/* Compact Read-Only 2D Live Stage Output Visualizer */}
+          <section
+            aria-label="Live 2D Stage Preview"
+            className="h-64 shrink-0 bg-slate-dark border border-steel rounded-panel p-2.5 flex flex-col gap-1.5"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-mist">
+                Live 2D Stage Preview
+              </span>
+              <span className="font-mono text-[10px] text-fog">
+                {showState.patch.length} fixtures
+              </span>
+            </div>
+            <div className="flex-1 min-h-0">
+              <LiveStagePreview2D />
+            </div>
+          </section>
+        </div>
 
         {/* Right Busking & Hardware I/O Column (5 cols, full height) */}
         <div className="lg:col-span-5 flex flex-col gap-2.5 min-h-0 overflow-y-auto pr-0.5">
@@ -974,6 +995,32 @@ export function LiveControlView() {
                     precision={0}
                     onChange={(v) =>
                       void configureLiveAudio({ sensitivity: v })
+                    }
+                    className="flex-1 min-w-0"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <HelpTooltip
+                    testId="live-audio-reaction-speed-help"
+                    text="Controls how quickly audio reactions respond and recover. Lower values (15–35%) smooth out RMS loudness, BPM tracking, and cooldowns so songs don't jitter; higher values (70–100%) react instantaneously."
+                  >
+                    <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
+                      <span>Reaction</span>
+                      <HelpCircle className="w-3 h-3 text-fog" />
+                    </span>
+                  </HelpTooltip>
+                  <NumericSlider
+                    ariaLabel="Audio Reaction Speed"
+                    value={liveAudioConfig.reaction_speed}
+                    defaultValue={0.35}
+                    min={0.05}
+                    max={1}
+                    step={0.01}
+                    displayMultiplier={100}
+                    unit="%"
+                    precision={0}
+                    onChange={(v) =>
+                      void configureLiveAudio({ reaction_speed: v })
                     }
                     className="flex-1 min-w-0"
                   />
