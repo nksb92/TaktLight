@@ -107,7 +107,7 @@ flowchart LR
 
 1. **Two-Plane State Split (`ShowState` vs. `RuntimeControl`):**
    * **Authored Show State (`ShowState`):** Patch, palettes, groups, FX blocks, scenes, and timelines. Every authored IPC mutation (`patch_fixture`, `set_palette_color`, `move_clip`, ...) is a reversible `Command` with `apply()` and `revert()` pushed onto a bounded Undo stack (default 500 entries). Continuous gestures (fader drags, color picker scrubs, clip drags) pass a `coalesce_key` so consecutive updates merge into the top Undo entry in place until pointer release.
-   * **Ephemeral Runtime State (`RuntimeControl` / `LayerStates`):** Live performance and busking actions (Scene trigger/release timestamps, Grand Master fader, Blackout toggle, tap-tempo phase anchor, Timeline play/pause/seek, and session-only Channel Park overrides) bypass `ShowState` and Undo history. They update an `ArcSwap<RuntimeControl>` snapshot read directly by the 44 Hz thread, avoiding `RenderPlan` recompilation and `.takt.xml` dirty-marking during live operation.
+   * **Ephemeral Runtime State (`RuntimeControl` / `LayerStates`):** Live performance and busking actions (Scene trigger/release timestamps, Grand Master fader, Blackout toggle, tap/sync-tempo phase anchor, speed master multiplier/freeze, MIDI/group dimmer overrides, live audio-reactive metrics, Energy Auto-Pilot `palette_override` and `autopilot_dimmer_ceiling`, Timeline play/pause/seek, and session-only Channel Park overrides) bypass `ShowState` and Undo history. They update an `ArcSwap<RuntimeControl>` snapshot read directly by the 44 Hz thread, avoiding `RenderPlan` recompilation and `.takt.xml` dirty-marking during live operation.
 2. **Revision Reconciliation:** Each authored command returns `{ revision: u64, delta }`. If the frontend detects a revision gap, it requests a full state resync.
 3. **RenderPlan Compilation:** After every authored command, Rust compiles `ShowState` into an immutable `RenderPlan` and publishes it via `ArcSwap`:
    * Palettes, groups, and FX blocks are resolved to dense integer indices (no string lookups or hash maps in the 44 Hz loop).
@@ -524,6 +524,13 @@ When an audio file (`.wav`, `.mp3`, `.flac`) is loaded into a Phase 2 **Timeline
    * The first strong low-band onset seeds `grid_offset_sec` (the time of the first downbeat).
    * Both values remain user-editable (numeric entry, tap tempo, or dragging the grid), and songs with tempo changes are handled by adding further `<Tempo at_sec bpm>` entries manually.
 5. **Timeline UI Integration:** Renders transient markers and beat-grid lines in `PLUM` (`#8833AA`) on the audio track so dragging or resizing any `<Clip>` magnetically snaps to drum hits or beat-grid lines offline.
+
+### 6.1 Live Audio-Reactive Engine & Energy Auto-Pilot (Drop 2)
+
+In addition to offline Timeline analysis, TaktLight supports live real-time audio capture and automated live show control inside `taktlight-engine`:
+* **Live Capture & Dual-Band FFT (`audio/live.rs`):** Captures line-in, microphone, or Windows WASAPI loopback audio via `cpal`, computing smoothed RMS, bass/high band energies, spectral-flux kick/snare triggers and decay pulses, and live BPM estimation.
+* **4-Tier Music Energy Estimator (`audio/energy.rs`):** Computes a composite energy score (`RMS`, bass/high bands, and sliding-window kick/snare onset density), applies rolling adaptive auto-leveling (AGC) with a silence noise gate, and classifies audio into `Silence`, `Low`, `Medium`, or `High` using hysteresis deadbands and asymmetric attack/release dwell (`0.75 s` upward drops vs. `3.2 s` downward breakdowns).
+* **Energy Auto-Pilot & Runtime Palette Crossfade (`audio/autopilot.rs`, `fx/scene.rs`):** Reads named `<EnergyProfiles>` persisted in `.takt.xml` (`v1.2`), independently selects Effect Scenes and `<ColorPalette>` overrides via no-repeat shuffle bags on tier changes and beat-quantized rotation intervals, and crossfades color palettes directly inside Stage 2 (`RuntimeControl.palette_override`) without recompiling `RenderPlan`. Auto-Pilot runs in an isolated managed bank (`__autopilot__` by default) and yields cleanly (`paused_by_manual`) if the operator manually triggers a scene in that bank. See [ENERGY_AUTOPILOT_SPEC.md](./ENERGY_AUTOPILOT_SPEC.md) for the complete specification.
 
 ---
 

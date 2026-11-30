@@ -6,12 +6,12 @@ This document outlines the planned feature drops for TaktLight following the cor
 
 Features are grouped into focused, themed drops rather than mixed incremental patches. Each drop targets a single workflow domain, keeps `.takt.xml` schema migrations clean and versioned, and ships as a self-contained release.
 
-| Drop | Theme | Core Focus | Primary Architecture Touchpoints |
-| :--- | :--- | :--- | :--- |
-| **Drop 1** | **Timeline Pro** | Clip keyframe automation (speed + dimmer), loop regions, section markers | `RenderPlan` phase LUTs, `.takt.xml` clip curves, Timeline canvas |
-| **Drop 2** | **Live Control** | Switchable Tempo/Sync Tap, busking speed master, MIDI controllers, live audio input, external sync | `RuntimeControl` phase anchor, `midir`, live `cpal` input + FFT, sync clocks |
-| **Drop 3** | **Automation & Ecosystem** | Local HTTP/WebSocket API, MCP server wrapper, portable `.takt.zip` bundles | Local `127.0.0.1` API bridge, MCP stdio/HTTP server, archive packager |
-| **Drop 4** | **Moving Heads (M7)** | 16-bit Pan/Tilt, XY Pad, motion FX, per-fixture stage bounds, Art-Net RDM | 16-bit trait quantizer, `<StageBounds>` schema, RDM packet handler |
+| Drop | Theme | Status | Core Focus | Primary Architecture Touchpoints |
+| :--- | :--- | :--- | :--- | :--- |
+| **Drop 1** | **Timeline Pro** | Implemented | Clip keyframe automation (speed + dimmer), loop regions, section markers | `RenderPlan` phase LUTs, `.takt.xml` clip curves, Timeline canvas |
+| **Drop 2** | **Live Control & Energy Auto-Pilot** | Implemented | Switchable Tempo/Sync Tap, busking speed master, MIDI controllers, live audio input, 4-tier Energy Auto-Pilot, external sync | `RuntimeControl` phase anchor & `palette_override`, `midir`, live `cpal` input + FFT, `audio/energy.rs`, `audio/autopilot.rs`, sync clocks |
+| **Drop 3** | **Automation & Ecosystem** | Planned | Local HTTP/WebSocket API, MCP server wrapper, portable `.takt.zip` bundles | Local `127.0.0.1` API bridge, MCP stdio/HTTP server, archive packager |
+| **Drop 4** | **Moving Heads (M7)** | Planned | 16-bit Pan/Tilt, XY Pad, motion FX, per-fixture stage bounds, Art-Net RDM | 16-bit trait quantizer, `<StageBounds>` schema, RDM packet handler |
 
 ---
 
@@ -49,9 +49,10 @@ Focuses on hands-on live performance, tight beat alignment, and external hardwar
 * **Hardware Mapping (`midir`):** Connect standard USB-MIDI controllers (such as APC Mini, Launchpad, or nanoKONTROL) to control Group Dimmers, Grand Master, Scene triggers, Flash/Strobe, Blackout, and Tempo/Sync Tap.
 * **MIDI Learn & Feedback:** Click any bindable control to assign a CC/Note message, with optional outgoing MIDI LED feedback reflecting active scenes and bank states.
 
-### 4. Live Audio-Reactive Mode
+### 4. Live Audio-Reactive Mode & Energy Auto-Pilot
 * **Real-Time Audio Input:** Capture live line-in, microphone, or WASAPI loopback audio through `cpal` and feed it into the existing dual-band FFT / spectral-flux transient detector.
 * **Reactive Triggers & Modulation:** Drive live beat sync, kick-triggered flashes, or level-reactive dimmer and FX modulation without pre-analyzing a timeline file.
+* **Music Energy Measurement & Tier Auto-Pilot:** Classify live music into four energy states (`Silence`, `Low`, `Medium`, `High`) using a composite score (RMS + bass/high bands + onset density) with rolling adaptive auto-leveling (AGC) and asymmetric attack/release hysteresis. Automate live playback from named `.takt.xml` Energy Profiles with independent Effect Scene pools and Color Palette pools (runtime palette re-skinning with smooth crossfade), beat-quantized shuffle-bag randomization, optional per-tier live modifiers (speed, fade, kick-flash, dimmer ceiling), and soft manual busking override. See [ENERGY_AUTOPILOT_SPEC.md](./ENERGY_AUTOPILOT_SPEC.md).
 
 ### 5. External Clock & Timecode Sync
 * **External Tempo / Playhead Lock:** Support **Ableton Link**, **MIDI Clock**, and **Art-Net Timecode (`ArtTimeCode`)** so TaktLight can lock its BPM or timeline playhead to an external DAW or DJ rig.

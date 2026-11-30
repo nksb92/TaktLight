@@ -30,31 +30,38 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
   * **1D Curve Oscillators:** `Sine`, `Triangle`, `Saw`, `Square`, and `Pulse` generators with phase spread (`0° to 360°`).
   * **2D Spatial Matrix Shaders:** `Linear Sweep`, `Radial Wave`, `Plasma`, and `Pinwheel` effects sampled at each cell's $(X, Y)$ canvas position.
   * **Dual Timing Modes:** Driven by absolute time (`Hz` / `Seconds`) or musical tempo (`BPM` / `Beats`) with tap tempo.
-* **Scenes, Scene Sequences & Live Busking:**
+* **Scenes, Scene Sequences & Live Control Console:**
   * Bank-organized scenes with exclusive or stackable bank playback, per-scene fade in/out, and multi-step **Scene Sequences** with hold/crossfade transitions.
-  * **Live Busking Group Mixer Strips:** Per-group dimmer, hue shift, saturation, strobe, full/flash, and blackout overrides plus customizable keyboard bindings (`KeyBindings`).
-* **Multi-Track Timelines & Offline Transient Detection:**
+  * **Live Busking & Tempo Controls:** Per-group dimmer, hue shift, saturation, strobe, full/flash, and blackout overrides, customizable keyboard bindings (`KeyBindings`), switchable **Tempo Tap / Sync Tap** phase alignment, global **Speed Master** multipliers (`0.25x`–`4x`, `Freeze`), and momentary Flash/Strobe.
+  * **MIDI Controllers (`midir`):** USB-MIDI input/output binding with MIDI Learn, CC/Note support, and outgoing LED feedback for scenes, busking controls, and Energy Auto-Pilot actions.
+  * **Live Audio-Reactive & Energy Auto-Pilot (`cpal`):** Real-time line-in, microphone, or Windows WASAPI loopback capture feeding dual-band FFT kick/snare detection, live beat sync, kick flash, RMS dimmer/speed modulation, and **4-tier Music Energy Auto-Pilot** (`Silence`, `Low`, `Medium`, `High`) with rolling adaptive auto-leveling (AGC), named `.takt.xml` Mood Profiles, independent Effect Scene and Color Palette pools with smooth runtime palette crossfading, beat-quantized shuffle-bag randomization, and soft manual busking pause/resume.
+  * **External Sync:** Lock live BPM, beat phase, or timeline playhead to **Ableton Link**, **MIDI Clock (24 PPQN)**, or **Art-Net Timecode (`ArtTimeCode`)**.
+* **Multi-Track Timelines, Keyframe Automation & Offline Transient Detection:**
   * DAW-style multi-track Timeline synchronized to `.wav` (16/24-bit PCM, 32-bit float), `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aac`, and `.opus` audio via Web Audio API playback locked to the Rust engine's `InterpolatedAudioClock`.
-  * Drag-and-drop audio and scene/FX clips, automatic track creation, beat/seconds grids, time-stretch resizing, and missing-audio relinking with folder scan and SHA-256 verification.
+  * Drag-and-drop audio and scene/FX clips, automatic track creation, beat/seconds grids, time-stretch resizing, **per-clip Speed & Dimmer keyframe automation** (with precomputed cumulative phase LUTs), **A/B loop regions**, named **section markers**, and missing-audio relinking with folder scan and SHA-256 verification.
   * **Offline Spectral-Flux Transient Detection:** Streaming radix-2 FFT dual-band analyzer (`40–140 Hz` kick and `1.5–8 kHz` snare) with autocorrelation BPM estimation and kick auto-fill snapping.
 * **Reliability, Autosave & Diagnostics:**
   * Automatic `.autosave` snapshots triggered every 20 edits or 60 seconds with one-click crash recovery on startup.
   * Rolling production log file (`%APPDATA%\TaktLight\logs\taktlight.log`, 2 MiB rotation), Rust panic hook, React `ErrorBoundary`, and global frontend error reporting.
 * **Future Roadmap:**
-  * Moving-light expansion: 16-bit `Pan/Tilt` traits, XY Pad, Lissajous motion curves, and per-fixture physical stage bounds (`<StageBounds>`).
-  * Local API / MCP interface for external scripting and automation.
+  * Local HTTP/WebSocket API, MCP server wrapper, and portable `.takt.zip` bundles (Drop 3).
+  * Moving-light expansion: 16-bit `Pan/Tilt` traits, XY Pad, Lissajous motion curves, per-fixture `<StageBounds>`, and Art-Net RDM (Drop 4).
 
 ---
 
-## Architecture Documentation
+## Documentation & Repository Ground Rules
 
-See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for system architecture, OFL `.json` and `.takt.xml` schemas, and the 4-stage 44 Hz Rust pipeline.
+* [GEMINI.md](./GEMINI.md) — Engineering ground rules, real-time invariants, schema compatibility, AGE Design System constraints, and mandatory test commands.
+* [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — System architecture, OFL `.json` and `.takt.xml` schemas, and the 4-stage 44 Hz Rust pipeline.
+* [docs/FEATURES.md](./docs/FEATURES.md) — Complete inventory of implemented features across engine, Live Control, Energy Auto-Pilot, and Timeline.
+* [docs/ENERGY_AUTOPILOT_SPEC.md](./docs/ENERGY_AUTOPILOT_SPEC.md) — Technical specification for live music energy estimation, AGC, hysteresis, and automated scene/palette selection.
+* [docs/ROADMAP.md](./docs/ROADMAP.md) — Phased feature drops and implementation status.
 
 ---
 
 ## Tech Stack
 
-* **Backend / Real-Time Core:** Rust (`Tauri v2`, `tokio`, `socket2`, `spin_sleep`, `parking_lot`, `arc-swap`, `serde_json`, `jsonschema`, `quick-xml`, `sha2`, `if-addrs`, `rfd`)
+* **Backend / Real-Time Core:** Rust (`Tauri v2`, `tokio`, `socket2`, `spin_sleep`, `parking_lot`, `arc-swap`, `cpal`, `midir`, `rustfft`, `symphonia`, `rubato`, `serde_json`, `jsonschema`, `quick-xml`, `sha2`, `if-addrs`, `rfd`)
 * **Frontend / Studio UI:** React, TypeScript, Zustand, Tailwind CSS, HTML5 2D Canvas, Web Audio API
 * **Design System:** Another German Engineer (AGE) Design System V1.0 (`VOID #0A0F18`, `PITCH #0D1117`, `SLATE_DARK #111827`, `SLATE #1A2535`, `STEEL #4A5A6A`, `MIST #E8EEF6`, `FOG #8898A8`, `EMBER #FF5500`, `COBALT #2255AA`, `PLUM #8833AA`, `PINE #1E6B35`, `SIGNAL #CC0000`; `DM Sans` + `Fira Code`)
 
