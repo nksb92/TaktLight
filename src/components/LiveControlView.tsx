@@ -523,7 +523,7 @@ export function LiveControlView() {
           </section>
 
           {/* Hardware I/O & Sync Dock directly under Group Dimmers & Flash */}
-          <section className="bg-slate-dark border border-steel rounded-panel flex flex-col flex-1 min-h-0">
+          <section className="bg-slate-dark border border-steel rounded-panel flex flex-col shrink-0">
             <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-steel px-3 py-2 shrink-0">
           <div className="flex items-center gap-1.5" role="tablist">
             <button
@@ -591,15 +591,15 @@ export function LiveControlView() {
         {/* Sub-Tab 1: MIDI Controllers */}
         {ioTab === "midi" && (
           <div
-            className="p-3.5 flex flex-col gap-3"
+            className="p-3 flex flex-col gap-3"
             data-testid="live-midi-panel"
           >
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="flex flex-col gap-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="flex flex-col gap-1 min-w-0">
                 <label className="font-mono text-[10px] uppercase text-fog">
                   MIDI Input Port
                 </label>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <select
                     aria-label="MIDI Input Port"
                     data-testid="midi-input-select"
@@ -607,7 +607,7 @@ export function LiveControlView() {
                     onChange={(e) =>
                       void connectMidiInput(e.target.value || null)
                     }
-                    className="flex-1 bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
+                    className="flex-1 min-w-0 bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
                   >
                     <option value="">Disconnected</option>
                     {midiStatus.input_ports.map((p) => (
@@ -620,14 +620,14 @@ export function LiveControlView() {
                     type="button"
                     aria-label="Refresh MIDI Ports"
                     onClick={() => void refreshMidiPorts()}
-                    className="p-1.5 rounded border border-steel bg-ink text-mist hover:border-cobalt"
+                    className="p-1.5 shrink-0 rounded border border-steel bg-ink text-mist hover:border-cobalt"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1 min-w-0">
                 <label className="font-mono text-[10px] uppercase text-fog">
                   MIDI Output Port (LED Feedback)
                 </label>
@@ -638,7 +638,7 @@ export function LiveControlView() {
                   onChange={(e) =>
                     void connectMidiOutput(e.target.value || null)
                   }
-                  className="bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
+                  className="w-full min-w-0 bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
                 >
                   <option value="">Disconnected</option>
                   {midiStatus.output_ports.map((p) => (
@@ -650,11 +650,11 @@ export function LiveControlView() {
               </div>
 
               {/* MIDI Learn Quick Bar */}
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1 sm:col-span-2 min-w-0">
                 <label className="font-mono text-[10px] uppercase text-fog">
                   MIDI Learn Target
                 </label>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                   <select
                     aria-label="MIDI Learn Target"
                     data-testid="midi-learn-target-select"
@@ -854,11 +854,11 @@ export function LiveControlView() {
         {/* Sub-Tab 2: Live Audio-Reactive */}
         {ioTab === "audio" && (
           <div
-            className="p-3 grid grid-cols-1 2xl:grid-cols-2 gap-3 overflow-y-auto"
+            className="p-3 flex flex-col gap-3"
             data-testid="live-audio-panel"
           >
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Mic className="w-4 h-4 text-pine" />
                   <span className="font-mono text-xs font-semibold text-frost">
@@ -884,7 +884,7 @@ export function LiveControlView() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <select
                   aria-label="Audio Input Device"
                   data-testid="live-audio-device-select"
@@ -908,7 +908,7 @@ export function LiveControlView() {
                       loopback: mode === "loopback",
                     });
                   }}
-                  className="flex-1 bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
+                  className="flex-1 min-w-0 bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
                 >
                   <option value="">System Default Input</option>
                   {audioInputDevices.map((dev) => (
@@ -925,17 +925,20 @@ export function LiveControlView() {
                   type="button"
                   aria-label="Refresh Audio Devices"
                   onClick={() => void refreshAudioInputDevices()}
-                  className="p-1.5 rounded border border-steel bg-ink text-mist hover:border-pine"
+                  className="p-1.5 shrink-0 rounded border border-steel bg-ink text-mist hover:border-pine"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              <div className="flex flex-col gap-2 bg-pitch border border-steel/70 rounded p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-fog w-28">
-                    Input Gain
-                  </span>
+              <div className="flex flex-col gap-2 bg-pitch border border-steel/70 rounded p-2.5 min-w-0">
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <HelpTooltip text="Pre-analysis input gain multiplier (0.1x–4.0x). Boost quiet line-in or loopback signals before FFT transient detection.">
+                    <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
+                      <span>Input Gain</span>
+                      <HelpCircle className="w-3 h-3 text-fog" />
+                    </span>
+                  </HelpTooltip>
                   <NumericSlider
                     ariaLabel="Live Audio Gain"
                     value={liveAudioConfig.gain}
@@ -946,40 +949,34 @@ export function LiveControlView() {
                     unit="x"
                     precision={2}
                     onChange={(v) => void configureLiveAudio({ gain: v })}
-                    className="flex-1"
+                    className="flex-1 min-w-0"
                   />
                 </div>
-                <div className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <HelpTooltip
-                      testId="live-audio-sensitivity-help"
-                      text="Transient Sensitivity controls the kick/snare detection threshold. Lower values (20–40%) ignore quiet noise and fire only on hard hits; higher values (60–90%) trigger on softer beats."
-                    >
-                      <span className="font-mono text-xs text-fog w-28 inline-flex items-center gap-1 cursor-help">
-                        <span>Sensitivity</span>
-                        <HelpCircle className="w-3 h-3 text-fog" />
-                      </span>
-                    </HelpTooltip>
-                    <NumericSlider
-                      ariaLabel="Transient Sensitivity"
-                      value={liveAudioConfig.sensitivity}
-                      defaultValue={0.55}
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      displayMultiplier={100}
-                      unit="%"
-                      precision={0}
-                      onChange={(v) =>
-                        void configureLiveAudio({ sensitivity: v })
-                      }
-                      className="flex-1"
-                    />
-                  </div>
-                  <p className="font-sans text-[10px] text-fog leading-tight pl-0.5">
-                    Low = only hard kicks/snares · High = reacts to softer
-                    transients
-                  </p>
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <HelpTooltip
+                    testId="live-audio-sensitivity-help"
+                    text="Transient Sensitivity controls the kick/snare detection threshold. Lower values (20–40%) ignore quiet noise and fire only on hard hits; higher values (60–90%) trigger on softer beats."
+                  >
+                    <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
+                      <span>Sensitivity</span>
+                      <HelpCircle className="w-3 h-3 text-fog" />
+                    </span>
+                  </HelpTooltip>
+                  <NumericSlider
+                    ariaLabel="Transient Sensitivity"
+                    value={liveAudioConfig.sensitivity}
+                    defaultValue={0.55}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    displayMultiplier={100}
+                    unit="%"
+                    precision={0}
+                    onChange={(v) =>
+                      void configureLiveAudio({ sensitivity: v })
+                    }
+                    className="flex-1 min-w-0"
+                  />
                 </div>
               </div>
 
@@ -1028,122 +1025,112 @@ export function LiveControlView() {
               </div>
             </div>
 
-            {/* Reactive Routing Controls — Explicitly labeled with target outputs */}
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-ember" />
-                  <span className="font-mono text-xs font-semibold text-frost">
-                    Reactive Targets (What Audio Controls)
-                  </span>
-                </div>
+            {/* Reactive Routing Controls — Hover tooltips for target explanations */}
+            <div className="flex flex-col gap-2 min-w-0">
+              <div className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-ember" />
+                <span className="font-mono text-xs font-semibold text-frost">
+                  Reactive Targets
+                </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  data-testid="live-audio-beat-sync-toggle"
-                  aria-pressed={liveAudioConfig.beat_sync_enabled}
-                  onClick={() =>
-                    void configureLiveAudio({
-                      beat_sync_enabled: !liveAudioConfig.beat_sync_enabled,
-                    })
-                  }
-                  className={`p-2.5 rounded border text-left transition-colors flex flex-col gap-1 ${
-                    liveAudioConfig.beat_sync_enabled
-                      ? "bg-cobalt/25 border-cobalt text-frost"
-                      : "bg-ink border-steel text-fog hover:text-mist"
-                  }`}
-                >
-                  <span className="font-mono text-xs font-semibold">
-                    Live Beat Sync:{" "}
-                    {liveAudioConfig.beat_sync_enabled ? "ON" : "OFF"}
-                  </span>
-                  <span className="font-sans text-[10px] text-fog leading-tight">
-                    Locks global Live BPM &amp; beat phase to detected kicks
-                    (drives all BPM-synced scenes).
-                  </span>
-                </button>
+                <HelpTooltip text="Locks global Live BPM & beat phase to detected kicks, driving all BPM-synced scenes and FX.">
+                  <button
+                    type="button"
+                    data-testid="live-audio-beat-sync-toggle"
+                    aria-pressed={liveAudioConfig.beat_sync_enabled}
+                    onClick={() =>
+                      void configureLiveAudio({
+                        beat_sync_enabled: !liveAudioConfig.beat_sync_enabled,
+                      })
+                    }
+                    className={`w-full px-2.5 py-2 rounded border font-mono text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors ${
+                      liveAudioConfig.beat_sync_enabled
+                        ? "bg-cobalt/25 border-cobalt text-frost"
+                        : "bg-ink border-steel text-fog hover:text-mist"
+                    }`}
+                  >
+                    <span className="truncate">
+                      Live Beat Sync:{" "}
+                      {liveAudioConfig.beat_sync_enabled ? "ON" : "OFF"}
+                    </span>
+                    <HelpCircle className="w-3 h-3 shrink-0 opacity-70" />
+                  </button>
+                </HelpTooltip>
 
-                <button
-                  type="button"
-                  data-testid="live-audio-kick-flash-toggle"
-                  aria-pressed={liveAudioConfig.kick_flash_enabled}
-                  onClick={() =>
-                    void configureLiveAudio({
-                      kick_flash_enabled: !liveAudioConfig.kick_flash_enabled,
-                    })
-                  }
-                  className={`p-2.5 rounded border text-left transition-colors flex flex-col gap-1 ${
-                    liveAudioConfig.kick_flash_enabled
-                      ? "bg-ember/25 border-ember text-frost"
-                      : "bg-ink border-steel text-fog hover:text-mist"
-                  }`}
-                >
-                  <span className="font-mono text-xs font-semibold">
-                    Kick Flash:{" "}
-                    {liveAudioConfig.kick_flash_enabled ? "ON" : "OFF"}
-                  </span>
-                  <span className="font-sans text-[10px] text-fog leading-tight">
-                    Fires an HTP white brightness flash across all patched
-                    fixtures on each kick hit.
-                  </span>
-                </button>
+                <HelpTooltip text="Fires an HTP white brightness flash pulse across all patched fixtures on every detected kick hit.">
+                  <button
+                    type="button"
+                    data-testid="live-audio-kick-flash-toggle"
+                    aria-pressed={liveAudioConfig.kick_flash_enabled}
+                    onClick={() =>
+                      void configureLiveAudio({
+                        kick_flash_enabled: !liveAudioConfig.kick_flash_enabled,
+                      })
+                    }
+                    className={`w-full px-2.5 py-2 rounded border font-mono text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors ${
+                      liveAudioConfig.kick_flash_enabled
+                        ? "bg-ember/25 border-ember text-frost"
+                        : "bg-ink border-steel text-fog hover:text-mist"
+                    }`}
+                  >
+                    <span className="truncate">
+                      Kick Flash:{" "}
+                      {liveAudioConfig.kick_flash_enabled ? "ON" : "OFF"}
+                    </span>
+                    <HelpCircle className="w-3 h-3 shrink-0 opacity-70" />
+                  </button>
+                </HelpTooltip>
               </div>
 
-              <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-2.5">
-                <div className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs text-mist w-32">
-                      Dimmer Mod
+              <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-2 min-w-0">
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <HelpTooltip text="Scales the master brightness of all running scenes & layers in real time with the audio RMS loudness.">
+                    <span className="font-mono text-xs text-mist w-28 shrink-0 inline-flex items-center gap-1 cursor-help">
+                      <span>Dimmer Mod</span>
+                      <HelpCircle className="w-3 h-3 text-fog" />
                     </span>
-                    <NumericSlider
-                      ariaLabel="Audio Dimmer Modulation"
-                      value={liveAudioConfig.dimmer_mod_depth}
-                      defaultValue={0}
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      displayMultiplier={100}
-                      unit="%"
-                      precision={0}
-                      onChange={(v) =>
-                        void configureLiveAudio({ dimmer_mod_depth: v })
-                      }
-                      className="flex-1"
-                    />
-                  </div>
-                  <p className="font-sans text-[10px] text-fog leading-tight">
-                    Scales the brightness of all running scenes &amp; layers in
-                    real time with RMS loudness.
-                  </p>
+                  </HelpTooltip>
+                  <NumericSlider
+                    ariaLabel="Audio Dimmer Modulation"
+                    value={liveAudioConfig.dimmer_mod_depth}
+                    defaultValue={0}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    displayMultiplier={100}
+                    unit="%"
+                    precision={0}
+                    onChange={(v) =>
+                      void configureLiveAudio({ dimmer_mod_depth: v })
+                    }
+                    className="flex-1 min-w-0"
+                  />
                 </div>
 
-                <div className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs text-mist w-32">
-                      FX Speed Mod
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <HelpTooltip text="Accelerates BPM-synced scene FX playback dynamically during louder bass and drop passages.">
+                    <span className="font-mono text-xs text-mist w-28 shrink-0 inline-flex items-center gap-1 cursor-help">
+                      <span>FX Speed Mod</span>
+                      <HelpCircle className="w-3 h-3 text-fog" />
                     </span>
-                    <NumericSlider
-                      ariaLabel="Audio FX Speed Modulation"
-                      value={liveAudioConfig.fx_speed_mod_depth}
-                      defaultValue={0}
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      displayMultiplier={100}
-                      unit="%"
-                      precision={0}
-                      onChange={(v) =>
-                        void configureLiveAudio({ fx_speed_mod_depth: v })
-                      }
-                      className="flex-1"
-                    />
-                  </div>
-                  <p className="font-sans text-[10px] text-fog leading-tight">
-                    Accelerates BPM-synced scene FX dynamically during louder
-                    bass &amp; drop passages.
-                  </p>
+                  </HelpTooltip>
+                  <NumericSlider
+                    ariaLabel="Audio FX Speed Modulation"
+                    value={liveAudioConfig.fx_speed_mod_depth}
+                    defaultValue={0}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    displayMultiplier={100}
+                    unit="%"
+                    precision={0}
+                    onChange={(v) =>
+                      void configureLiveAudio({ fx_speed_mod_depth: v })
+                    }
+                    className="flex-1 min-w-0"
+                  />
                 </div>
               </div>
             </div>
@@ -1153,10 +1140,10 @@ export function LiveControlView() {
         {/* Sub-Tab 3: External Clock & Timecode Sync */}
         {ioTab === "sync" && (
           <div
-            className="p-3.5 flex flex-col gap-3"
+            className="p-3 flex flex-col gap-3"
             data-testid="live-sync-panel"
           >
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {(
                 [
                   "internal",
@@ -1166,35 +1153,38 @@ export function LiveControlView() {
                 ] as ExternalSyncSource[]
               ).map((src) => {
                 const active = externalSync.source === src;
+                const helpText =
+                  src === "internal"
+                    ? "Local Tap Tempo, Sync Tap, or manual BPM entry."
+                    : src === "ableton_link"
+                      ? "Pure-Rust UDP multicast LAN peer discovery & tempo/beat-phase sync (224.76.78.75:20808)."
+                      : src === "midi_clock"
+                        ? "Locks live BPM & beat phase to incoming 24 PPQN MIDI Clock messages on the connected MIDI Input port."
+                        : "Locks timeline playhead to incoming Art-Net Timecode (OpCode 0x9700) SMPTE packets on UDP 6454.";
                 return (
-                  <button
-                    key={src}
-                    type="button"
-                    data-testid={`sync-source-${src}`}
-                    aria-pressed={active}
-                    onClick={() => void setExternalSyncSource(src)}
-                    className={`p-2.5 rounded border font-mono text-xs font-semibold text-left transition-colors ${
-                      active
-                        ? "bg-cobalt/25 border-cobalt text-frost"
-                        : "bg-ink border-steel text-mist hover:border-cobalt/70"
-                    }`}
-                  >
-                    <div>{formatExternalSyncLabel(src)}</div>
-                    <div className="text-[10px] text-fog font-normal mt-0.5">
-                      {src === "internal"
-                        ? "Local Tap / Manual BPM"
-                        : src === "ableton_link"
-                          ? "UDP LAN Peer Clock"
-                          : src === "midi_clock"
-                            ? "24 PPQN via MIDI In"
-                            : "SMPTE via Art-Net 0x9700"}
-                    </div>
-                  </button>
+                  <HelpTooltip key={src} text={helpText}>
+                    <button
+                      type="button"
+                      data-testid={`sync-source-${src}`}
+                      aria-pressed={active}
+                      onClick={() => void setExternalSyncSource(src)}
+                      className={`w-full px-2.5 py-2 rounded border font-mono text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors ${
+                        active
+                          ? "bg-cobalt/25 border-cobalt text-frost"
+                          : "bg-ink border-steel text-mist hover:border-cobalt/70"
+                      }`}
+                    >
+                      <span className="truncate">
+                        {formatExternalSyncLabel(src)}
+                      </span>
+                      <HelpCircle className="w-3 h-3 shrink-0 opacity-70" />
+                    </button>
+                  </HelpTooltip>
                 );
               })}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono text-xs">
               <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1">
                 <span className="text-[10px] uppercase text-fog">
                   Sync Lock Status

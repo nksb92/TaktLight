@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TaktLightShow version="1.2" name="Live Control Demo Show" bpm="128.0">
+  <NetworkOutputs frame_rate_hz="44" adapter="auto" offline_fallback="true" artsync="true">
+    <Universe id="1" protocol="artnet" mode="broadcast" net="0" subnet="0" uni="0" />
+  </NetworkOutputs>
+
+  <Palettes>
+    <ColorPalette id="pal_cyber" name="Cyberpunk Dual" hex_start="#FF5500" hex_end="#2255AA" />
+    <ColorPalette id="pal_warm" name="Warm Tungsten" hex_start="#FFCC66" hex_end="#FF6600" />
+    <ColorPalette id="pal_ocean" name="Ocean Ice" hex_start="#0044FF" hex_end="#00EEFF" />
+    <ColorPalette id="pal_neon" name="Neon Magenta" hex_start="#FF0088" hex_end="#6600FF" />
+    <DimmerPalette id="dim_full" name="Full 100%" value_start="1.0" value_end="1.0" />
+    <DimmerPalette id="dim_mid" name="Stage 65%" value_start="0.65" value_end="0.65" />
+  </Palettes>
+
+  <Patch>
+    <FixtureInstance id="fx_tube_1" profile="standard/rlcv3.json" mode="4 Segments (RGB + Dimmer)" name="Tube Left Outer" universe="1" address="1">
+      <GridPos x="0.20" y="0.50" rotation="90.0" scale_x="0.55" scale_y="0.06" />
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1.0" />
+    </FixtureInstance>
+    <FixtureInstance id="fx_tube_2" profile="standard/rlcv3.json" mode="4 Segments (RGB + Dimmer)" name="Tube Left Inner" universe="1" address="17">
+      <GridPos x="0.40" y="0.50" rotation="90.0" scale_x="0.55" scale_y="0.06" />
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1.0" />
+    </FixtureInstance>
+    <FixtureInstance id="fx_tube_3" profile="standard/rlcv3.json" mode="4 Segments (RGB + Dimmer)" name="Tube Right Inner" universe="1" address="33">
+      <GridPos x="0.60" y="0.50" rotation="90.0" scale_x="0.55" scale_y="0.06" />
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1.0" />
+    </FixtureInstance>
+    <FixtureInstance id="fx_tube_4" profile="standard/rlcv3.json" mode="4 Segments (RGB + Dimmer)" name="Tube Right Outer" universe="1" address="49">
+      <GridPos x="0.80" y="0.50" rotation="90.0" scale_x="0.55" scale_y="0.06" />
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1.0" />
+    </FixtureInstance>
+  </Patch>
+
+  <Groups>
+    <Group id="grp_all_tubes" name="All Tubes" order="linear">
+      <Target ref="fx_tube_1" />
+      <Target ref="fx_tube_2" />
+      <Target ref="fx_tube_3" />
+      <Target ref="fx_tube_4" />
+    </Group>
+    <Group id="grp_left" name="Stage Left" order="linear">
+      <Target ref="fx_tube_1" />
+      <Target ref="fx_tube_2" />
+    </Group>
+    <Group id="grp_right" name="Stage Right" order="linear">
+      <Target ref="fx_tube_3" />
+      <Target ref="fx_tube_4" />
+    </Group>
+  </Groups>
+
+  <FxLibrary>
+    <FxBlock id="blk_dim_full" name="Master Full" target_group="grp_all_tubes" duration_beats="4.0" loop="true">
+      <StaticTrait trait="dimmer" op="htp" palette_ref="dim_full" />
+    </FxBlock>
+
+    <FxBlock id="blk_col_cyber" name="Cyberpunk Static" target_group="grp_all_tubes" duration_beats="4.0" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_cyber" order="mirror" />
+    </FxBlock>
+
+    <FxBlock id="blk_col_warm" name="Warm Static" target_group="grp_all_tubes" duration_beats="4.0" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_warm" order="linear" />
+    </FxBlock>
+
+    <FxBlock id="blk_col_ocean" name="Ocean Static" target_group="grp_all_tubes" duration_beats="4.0" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_ocean" order="center_out" />
+    </FxBlock>
+
+    <FxBlock id="blk_beat_pulse" name="4-Beat Sine Pulse" target_group="grp_all_tubes" duration_beats="4.0" loop="true">
+      <StaticTrait trait="dimmer" op="htp" palette_ref="dim_mid" />
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_neon" order="mirror" />
+      <Curve1D trait="dimmer" op="add" waveform="sine" amplitude="0.35" offset="0.0" rate_beats="1.0" phase_spread_deg="180.0" duty="0.50" />
+    </FxBlock>
+
+    <FxBlock id="blk_step_chase" name="Beat Step Chase" target_group="grp_all_tubes" duration_beats="4.0" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_cyber" order="linear" />
+      <StepChase trait="dimmer" op="htp" step_beats="0.5" active_ratio="0.30" fade="0.15" amplitude="1.0" />
+    </FxBlock>
+
+    <FxBlock id="blk_plasma_2d" name="2D Plasma Wave" target_group="grp_all_tubes" duration_beats="8.0" loop="true">
+      <StaticTrait trait="dimmer" op="htp" palette_ref="dim_full" />
+      <SpatialShader2D shader="plasma" trait="color" op="ltp" palette_ref="pal_ocean" speed_beats="4.0" scale="1.4" />
+    </FxBlock>
+  </FxLibrary>
+
+  <Scenes>
+    <Scene id="sc_dim_full" name="Tubes 100%" bank="Dimmer" priority="5" fade_in_sec="0.2" fade_out_sec="0.3">
+      <BlockRef ref="blk_dim_full" />
+    </Scene>
+    <Scene id="sc_col_cyber" name="Cyberpunk Dual" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4">
+      <BlockRef ref="blk_col_cyber" />
+    </Scene>
+    <Scene id="sc_col_warm" name="Warm Tungsten" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4">
+      <BlockRef ref="blk_col_warm" />
+    </Scene>
+    <Scene id="sc_col_ocean" name="Ocean Ice" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4">
+      <BlockRef ref="blk_col_ocean" />
+    </Scene>
+    <Scene id="sc_beat_pulse" name="Beat Sine Pulse" bank="Beat FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25">
+      <BlockRef ref="blk_beat_pulse" />
+    </Scene>
+    <Scene id="sc_step_chase" name="Beat Step Chase" bank="Beat FX" priority="20" fade_in_sec="0.1" fade_out_sec="0.2">
+      <BlockRef ref="blk_step_chase" />
+    </Scene>
+    <Scene id="sc_plasma_2d" name="2D Plasma Wave" bank="Beat FX" priority="20" fade_in_sec="0.3" fade_out_sec="0.5">
+      <BlockRef ref="blk_plasma_2d" />
+    </Scene>
+  </Scenes>
+
+  <BankColors>
+    <Bank name="Dimmer" color="#FF5500" />
+    <Bank name="Colors" color="#2255AA" />
+    <Bank name="Beat FX" color="#8833CC" />
+  </BankColors>
+
+  <MidiMappings>
+    <Binding id="midi_gm" channel="0" kind="control_change" number="7" target_type="grand_master" feedback="true" feedback_on="127" feedback_off="0" />
+    <Binding id="midi_grp_left" channel="0" kind="control_change" number="1" target_type="group_dimmer" target_ref="grp_left" feedback="true" feedback_on="127" feedback_off="0" />
+    <Binding id="midi_grp_right" channel="0" kind="control_change" number="2" target_type="group_dimmer" target_ref="grp_right" feedback="true" feedback_on="127" feedback_off="0" />
+    <Binding id="midi_sc_dim" channel="255" kind="note" number="36" target_type="scene_trigger" target_ref="sc_dim_full" feedback="true" feedback_on="127" feedback_off="0" />
+    <Binding id="midi_sc_pulse" channel="255" kind="note" number="37" target_type="scene_trigger" target_ref="sc_beat_pulse" feedback="true" feedback_on="127" feedback_off="0" />
+    <Binding id="midi_sc_chase" channel="255" kind="note" number="38" target_type="scene_trigger" target_ref="sc_step_chase" feedback="true" feedback_on="127" feedback_off="0" />
+    <Binding id="midi_sc_plasma" channel="255" kind="note" number="39" target_type="scene_trigger" target_ref="sc_plasma_2d" feedback="true" feedback_on="127" feedback_off="0" />
+    <Binding id="midi_tap" channel="255" kind="note" number="48" target_type="tap_tempo" feedback="false" feedback_on="127" feedback_off="0" />
+    <Binding id="midi_flash" channel="255" kind="note" number="49" target_type="flash_strobe" feedback="true" feedback_on="127" feedback_off="0" />
+    <Binding id="midi_blackout" channel="255" kind="note" number="50" target_type="blackout" feedback="true" feedback_on="127" feedback_off="0" />
+    <Binding id="midi_freeze" channel="255" kind="note" number="51" target_type="speed_freeze" feedback="true" feedback_on="127" feedback_off="0" />
+  </MidiMappings>
+</TaktLightShow>
