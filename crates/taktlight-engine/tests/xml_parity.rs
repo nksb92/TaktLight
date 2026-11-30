@@ -107,9 +107,9 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
     let demo_xml = include_str!("../../../examples/live_control_demo.takt.xml");
     let show = deserialize_show_xml(demo_xml).expect("parse examples/live_control_demo.takt.xml");
     assert_eq!(show.patch.len(), 4);
-    assert_eq!(show.groups.len(), 3);
-    assert_eq!(show.scenes.len(), 7);
-    assert_eq!(show.midi_mappings.len(), 11);
+    assert_eq!(show.groups.len(), 5);
+    assert_eq!(show.scenes.len(), 17);
+    assert_eq!(show.midi_mappings.len(), 15);
 
     let lib = taktlight_engine::ofl::library::FixtureLibrary::load(None);
     let plan = taktlight_engine::show::compiler::compile_render_plan(1, &show, &lib)
