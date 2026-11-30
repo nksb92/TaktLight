@@ -1138,6 +1138,26 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
     expect(screen.getByRole("button", { name: /^Cancel$/i })).toBeInTheDocument();
   });
 
+  it("warns before closing when live DMX output is active even if show is clean", async () => {
+    render(<App />);
+    await act(async () => {
+      useTaktStore.setState({ isDirty: false, outputEnabled: true });
+      await useTaktStore.getState().requestProjectAction({ type: "close_window" });
+    });
+    expect(
+      screen.getByRole("dialog", { name: "Live DMX Output Active" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Close Anyway/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Cancel$/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
+    expect(
+      screen.queryByRole("dialog", { name: "Live DMX Output Active" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("deletes custom control channels in FixtureBuilder (Item 4)", async () => {
     render(<App />);
     await act(async () => {
