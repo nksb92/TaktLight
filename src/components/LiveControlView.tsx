@@ -30,8 +30,6 @@ import {
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
 
-type LiveIoSubTab = "midi" | "audio" | "sync";
-
 export function LiveControlView() {
   const showState = useTaktStore((s) => s.showState);
   const liveBpm = useTaktStore((s) => s.liveBpm);
@@ -47,6 +45,8 @@ export function LiveControlView() {
   const liveAudioMetrics = useTaktStore((s) => s.liveAudioMetrics);
   const audioInputDevices = useTaktStore((s) => s.audioInputDevices);
   const externalSync = useTaktStore((s) => s.externalSync);
+  const ioTab = useTaktStore((s) => s.liveIoSubTab);
+  const setIoTab = useTaktStore((s) => s.setLiveIoSubTab);
 
   const setLiveBpm = useTaktStore((s) => s.setLiveBpm);
   const tapTempo = useTaktStore((s) => s.tapTempo);
@@ -73,7 +73,6 @@ export function LiveControlView() {
 
   const { barBeat, beatPhase, effectiveBpm } = useLiveBeatPhase();
 
-  const [ioTab, setIoTab] = useState<LiveIoSubTab>("midi");
   const [selectedLearnType, setSelectedLearnType] =
     useState<MidiTarget["type"]>("grand_master");
   const [selectedLearnRef, setSelectedLearnRef] = useState<string>("");
@@ -187,14 +186,14 @@ export function LiveControlView() {
   return (
     <div
       data-testid="live-control-view"
-      className="flex-1 overflow-auto bg-void p-3 flex flex-col gap-3"
+      className="flex-1 min-h-0 overflow-hidden bg-void p-2 flex flex-col gap-2.5 w-full"
     >
-      {/* Primary Performance Area: Spacious Live Scene Pads (Left) + Beat Sync & Group Dimmers (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1 min-h-0">
-        {/* Live Scene Pads — Primary Performance Grid (7 cols) */}
+      {/* Full-Viewport 2-Column Console: Live Scene Pads (Left) + Beat Sync, Group Dimmers & Hardware I/O (Right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 w-full">
+        {/* Live Scene Pads — Primary Performance Grid (7 cols, full height) */}
         <section
           aria-label="Live Scene Pads"
-          className="lg:col-span-7 bg-slate-dark border border-steel rounded-panel p-3.5 flex flex-col gap-3 min-h-[260px]"
+          className="lg:col-span-7 bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2.5 min-h-0 overflow-hidden"
         >
           <div className="flex items-center justify-between gap-2 border-b border-steel/60 pb-2">
             <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
@@ -227,7 +226,7 @@ export function LiveControlView() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2">
                     {scenes.map((scene) => {
                       const isActive = activeSceneIdSet.has(scene.id);
                       return (
@@ -271,12 +270,12 @@ export function LiveControlView() {
           </div>
         </section>
 
-        {/* Right Busking Column (5 cols): Beat Sync & Speed Master + Group Dimmers & Flash */}
-        <div className="lg:col-span-5 flex flex-col gap-3">
+        {/* Right Busking & Hardware I/O Column (5 cols, full height) */}
+        <div className="lg:col-span-5 flex flex-col gap-2.5 min-h-0 overflow-y-auto pr-0.5">
           {/* Beat Sync & Speed Master Card */}
           <section
             aria-label="Beat Sync and Speed Master"
-            className="bg-slate-dark border border-steel rounded-panel p-3.5 flex flex-col gap-3"
+            className="bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2.5 shrink-0"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -316,9 +315,9 @@ export function LiveControlView() {
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
-              <div className="flex flex-col gap-1">
-                <label className="font-mono text-[10px] uppercase text-fog">
+            <div className="flex items-end gap-2.5">
+              <div className="flex flex-col gap-1 shrink-0">
+                <label className="font-mono text-[10px] uppercase text-fog leading-none">
                   BPM {tapSyncMode === "sync_tap" ? "(Locked)" : ""}
                 </label>
                 <input
@@ -350,7 +349,7 @@ export function LiveControlView() {
                       e.currentTarget.blur();
                     }
                   }}
-                  className="w-24 bg-pitch border border-steel rounded px-2.5 py-1.5 font-mono text-lg font-bold text-frost text-center"
+                  className="w-24 h-11 bg-pitch border border-steel rounded-md px-2.5 font-mono text-lg font-bold text-frost text-center"
                 />
               </div>
 
@@ -358,13 +357,13 @@ export function LiveControlView() {
                 type="button"
                 data-testid="live-tap-pad"
                 onClick={() => void tapTempo()}
-                className={`flex-1 py-3 px-4 rounded-md border-2 font-mono text-sm font-bold tracking-wider uppercase transition-all active:scale-[0.98] ${
+                className={`flex-1 h-11 px-4 rounded-md border-2 font-mono text-sm font-bold tracking-wider uppercase transition-all active:scale-[0.98] flex items-center justify-center ${
                   tapSyncMode === "sync_tap"
                     ? "bg-ember/20 border-ember text-frost hover:bg-ember/35"
                     : "bg-cobalt/20 border-cobalt text-frost hover:bg-cobalt/35"
                 }`}
               >
-                {tapSyncMode === "sync_tap" ? "SYNC TAP (PHASE)" : "TAP TEMPO"}
+                {tapSyncMode === "sync_tap" ? "SYNC TAP (BEAT 1)" : "TAP TEMPO"}
               </button>
             </div>
 
@@ -454,7 +453,7 @@ export function LiveControlView() {
           {/* Group Dimmers & Live Flash Pad (no duplicate Blackout/Stop All) */}
           <section
             aria-label="Busking Overrides and Group Dimmers"
-            className="bg-slate-dark border border-steel rounded-panel p-3.5 flex flex-col gap-2.5 flex-1"
+            className="bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2 shrink-0"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -486,7 +485,7 @@ export function LiveControlView() {
               </button>
             </div>
 
-            <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto pr-1">
+            <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto pr-1">
               {showState.groups.length === 0 ? (
                 <p className="font-mono text-xs text-fog py-2">
                   No fixture groups defined yet. Create groups in Studio to
@@ -522,12 +521,10 @@ export function LiveControlView() {
               )}
             </div>
           </section>
-        </div>
-      </div>
 
-      {/* Bottom Dock: Compact Hardware I/O & Sync Configuration */}
-      <section className="bg-slate-dark border border-steel rounded-panel flex flex-col shrink-0">
-        <div className="flex items-center justify-between border-b border-steel px-3.5 py-2">
+          {/* Hardware I/O & Sync Dock directly under Group Dimmers & Flash */}
+          <section className="bg-slate-dark border border-steel rounded-panel flex flex-col flex-1 min-h-0">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-steel px-3 py-2 shrink-0">
           <div className="flex items-center gap-1.5" role="tablist">
             <button
               type="button"
@@ -857,7 +854,7 @@ export function LiveControlView() {
         {/* Sub-Tab 2: Live Audio-Reactive */}
         {ioTab === "audio" && (
           <div
-            className="p-3.5 grid grid-cols-1 md:grid-cols-2 gap-4"
+            className="p-3 grid grid-cols-1 2xl:grid-cols-2 gap-3 overflow-y-auto"
             data-testid="live-audio-panel"
           >
             <div className="flex flex-col gap-2.5">
@@ -1251,6 +1248,8 @@ export function LiveControlView() {
           </div>
         )}
       </section>
+        </div>
+      </div>
     </div>
   );
 }

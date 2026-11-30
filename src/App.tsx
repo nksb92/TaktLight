@@ -148,11 +148,12 @@ export function App() {
     activeTab === "palettes" ||
     activeTab === "scenes" ||
     activeTab === "timeline";
+  const isFullViewportWorkspace = isStudio || activeTab === "live";
 
   return (
     <div
       className={
-        isStudio
+        isFullViewportWorkspace
           ? "h-screen overflow-hidden bg-void text-mist font-sans flex flex-col"
           : "min-h-screen bg-void text-mist font-sans flex flex-col"
       }
@@ -188,7 +189,7 @@ export function App() {
       )}
       <main
         className={
-          isStudio
+          isFullViewportWorkspace
             ? "flex-1 min-h-0 p-1.5 flex flex-col gap-1.5 w-full"
             : "flex-1 p-4 flex flex-col gap-4 max-w-[1920px] w-full mx-auto"
         }

@@ -678,6 +678,7 @@ function createInitialState() {
     liveAudioMetrics: { ...DEFAULT_LIVE_AUDIO_METRICS } as LiveAudioMetrics,
     audioInputDevices: [] as AudioInputDeviceInfo[],
     externalSync: { ...DEFAULT_EXTERNAL_SYNC_STATUS } as ExternalSyncStatus,
+    liveIoSubTab: "midi" as "midi" | "audio" | "sync",
     activeTimelineId: null as string | null,
     timelinePlaying: false,
     timelinePlayheadSec: 0,
@@ -2135,6 +2136,7 @@ export interface TaktStoreState {
   liveAudioMetrics: LiveAudioMetrics;
   audioInputDevices: AudioInputDeviceInfo[];
   externalSync: ExternalSyncStatus;
+  liveIoSubTab: "midi" | "audio" | "sync";
   activeTimelineId: string | null;
   timelinePlaying: boolean;
   timelinePlayheadSec: number;
@@ -2364,6 +2366,7 @@ export interface TaktStoreState {
   refreshAudioInputDevices: () => Promise<void>;
   configureLiveAudio: (config: Partial<LiveAudioConfig>) => Promise<void>;
   setExternalSyncSource: (source: ExternalSyncSource) => Promise<void>;
+  setLiveIoSubTab: (tab: "midi" | "audio" | "sync") => void;
   upsertTimeline: (timeline: TimelineDef, coalesceKey?: string) => Promise<void>;
   deleteTimeline: (id: string) => Promise<void>;
   setTimelineTransport: (
@@ -5785,6 +5788,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       },
     }));
   },
+
+  setLiveIoSubTab: (tab) => set({ liveIoSubTab: tab }),
 
   selectFixtureInstance: (id) => set({ selectedFixtureInstanceId: id }),
 

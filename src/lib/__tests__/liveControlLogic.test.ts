@@ -26,6 +26,7 @@ describe("liveControlLogic", () => {
     expect(synced.bpm).toBe(128);
     const after = computeSimBeatPhase(synced, 0.6);
     expect(after.beatPhase).toBeCloseTo(0, 5);
+    expect(((after.beatIndex % 4) + 4) % 4).toBe(0); // Beat 1 downbeat
   });
 
   it("applies speed multipliers and freeze cleanly", () => {

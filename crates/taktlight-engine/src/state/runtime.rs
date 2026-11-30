@@ -397,8 +397,9 @@ mod tests {
         let returned_bpm = rt.trigger_tap(0.6);
         assert!((returned_bpm - 128.0).abs() < 1e-6);
         assert!((rt.beat_clock.bpm - 128.0).abs() < 1e-6);
-        // Phase at tap instant is immediately re-zeroed to 0.0
+        // Phase at tap instant is immediately re-zeroed to Beat 1 (downbeat, multiple of 4)
         assert!(rt.beat_clock.beat_phase_at(0.6).abs() < 1e-6);
+        assert_eq!(rt.beat_clock.beat_index_at(0.6).rem_euclid(4), 0);
     }
 
     #[test]

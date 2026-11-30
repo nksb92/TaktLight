@@ -225,9 +225,10 @@ export function computeSimBeatPhase(clock: SimBeatClock, tSec: number): {
 
 export function syncSimBeatPhase(clock: SimBeatClock, tNow: number): SimBeatClock {
   const cur = computeSimBeatAt(clock, tNow);
+  const nextDownbeat = (Math.floor(cur / 4) + 1) * 4;
   return {
     ...clock,
-    beat_anchor: Math.round(cur),
+    beat_anchor: Math.max(0, nextDownbeat),
     t_anchor_sec: tNow,
   };
 }

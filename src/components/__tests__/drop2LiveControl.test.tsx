@@ -14,6 +14,7 @@ describe("Drop 2 Live Control UI", () => {
       flashStrobeActive: false,
       blackout: false,
       midiLearnTarget: null,
+      liveIoSubTab: "midi",
     });
   });
 
@@ -145,5 +146,25 @@ describe("Drop 2 Live Control UI", () => {
     });
     expect(useTaktStore.getState().liveBpm).toBe(130);
     expect(input.value).toBe("130");
+  });
+
+  it("preserves selected Live I/O sub-tab (e.g. Live Audio-Reactive) when switching workspace tabs", async () => {
+    render(<App />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("live-subtab-audio"));
+    });
+    expect(screen.getByTestId("live-audio-panel")).toBeInTheDocument();
+
+    // Switch away to Patch and back to Live
+    await act(async () => {
+      useTaktStore.getState().setActiveTab("patch");
+    });
+    await act(async () => {
+      useTaktStore.getState().setActiveTab("live");
+    });
+
+    // Live Audio-Reactive sub-tab should still be active, not reset to MIDI
+    expect(screen.getByTestId("live-audio-panel")).toBeInTheDocument();
   });
 });

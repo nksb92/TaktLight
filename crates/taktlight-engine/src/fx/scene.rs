@@ -122,11 +122,12 @@ impl BeatClockAnchor {
         self.frozen = frozen;
     }
 
-    /// Sync Tap: snaps the fractional beat phase to `0.0` at `t_now_sec` (nearest whole beat
-    /// boundary) without altering `bpm`.
+    /// Sync Tap: resets the 4-beat bar phase to Beat 1 (`beat_anchor % 4 == 0`,
+    /// fractional phase `0.0`) at `t_now_sec` without altering `bpm`.
     pub fn sync_phase_at(&mut self, t_now_sec: f64) {
         let cur_beat = self.beat_at(t_now_sec);
-        self.beat_anchor = cur_beat.round();
+        let next_downbeat = ((cur_beat / 4.0).floor() + 1.0) * 4.0;
+        self.beat_anchor = next_downbeat.max(0.0);
         self.t_anchor_sec = t_now_sec;
     }
 
