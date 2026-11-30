@@ -30,6 +30,16 @@ pub enum StateError {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PaletteOverrideRuntime {
+    pub target_bank: Option<String>,
+    pub target_scene_id: Option<String>,
+    pub prev_palette_id: Option<String>,
+    pub active_palette_id: Option<String>,
+    pub fade_start_t_sec: f64,
+    pub fade_duration_sec: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuntimeControl {
     pub grand_master: f32,
     pub blackout: bool,
@@ -64,6 +74,12 @@ pub struct RuntimeControl {
     pub latency_offset_ms: f64,
     #[serde(default)]
     pub identified_fixture_id: Option<String>,
+    #[serde(default)]
+    pub palette_override: Option<PaletteOverrideRuntime>,
+    #[serde(default)]
+    pub autopilot_managed_bank: Option<String>,
+    #[serde(default)]
+    pub autopilot_dimmer_ceiling: Option<(String, f32)>,
 }
 
 impl Default for RuntimeControl {
@@ -87,6 +103,9 @@ impl Default for RuntimeControl {
             timeline_start_anchor_t_sec: 0.0,
             latency_offset_ms: 0.0,
             identified_fixture_id: None,
+            palette_override: None,
+            autopilot_managed_bank: None,
+            autopilot_dimmer_ceiling: None,
         }
     }
 }
@@ -147,10 +166,19 @@ impl RuntimeControl {
     }
 
     pub fn trigger_scene(&mut self, scene: &SceneDef, t_now_sec: f64) {
+        self.trigger_scene_in_bank_with_fade(scene, None, None, t_now_sec);
+    }
+
+    pub fn trigger_scene_in_bank_with_fade(
+        &mut self,
+        scene: &SceneDef,
+        bank_override: Option<&str>,
+        fade_override_sec: Option<f32>,
+        t_now_sec: f64,
+    ) {
         self.prune_finished_scenes(t_now_sec);
-        let norm_bank = scene
-            .bank
-            .as_deref()
+        let norm_bank = bank_override
+            .or(scene.bank.as_deref())
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
@@ -164,6 +192,9 @@ impl RuntimeControl {
                     let cur_alpha = active.alpha_at(t_now_sec);
                     active.release_start_alpha = cur_alpha;
                     active.release_t_sec = Some(t_now_sec);
+                    if let Some(f) = fade_override_sec {
+                        active.fade_out_sec = f.max(0.0);
+                    }
                 }
             }
         }
@@ -172,17 +203,42 @@ impl RuntimeControl {
         let order = self.next_scene_trigger_order.max(1);
         self.next_scene_trigger_order = order.saturating_add(1);
 
+        let fade_in = fade_override_sec.unwrap_or(scene.fade_in_sec).max(0.0);
+        let fade_out = fade_override_sec.unwrap_or(scene.fade_out_sec).max(0.0);
+
         self.active_scenes.push(ActiveSceneInstance {
             scene_id: scene.id.clone(),
             bank: norm_bank,
             trigger_t_sec: t_now_sec,
             trigger_beat: self.beat_clock.beat_at(t_now_sec),
             trigger_order: order,
-            fade_in_sec: scene.fade_in_sec.max(0.0),
-            fade_out_sec: scene.fade_out_sec.max(0.0),
+            fade_in_sec: fade_in,
+            fade_out_sec: fade_out,
             release_t_sec: None,
             release_start_alpha: 1.0,
         });
+    }
+
+    pub fn release_bank_scenes(
+        &mut self,
+        bank_name: &str,
+        fade_override_sec: Option<f32>,
+        t_now_sec: f64,
+    ) {
+        let target = bank_name.trim();
+        if target.is_empty() {
+            return;
+        }
+        for active in &mut self.active_scenes {
+            if active.bank.as_deref() == Some(target) && active.release_t_sec.is_none() {
+                active.release_start_alpha = active.alpha_at(t_now_sec);
+                active.release_t_sec = Some(t_now_sec);
+                if let Some(f) = fade_override_sec {
+                    active.fade_out_sec = f.max(0.0);
+                }
+            }
+        }
+        self.prune_finished_scenes(t_now_sec);
     }
 
     pub fn release_scene(&mut self, scene_id: &str, t_now_sec: f64) {

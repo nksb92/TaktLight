@@ -25,6 +25,10 @@ pub enum MidiTarget {
     SpeedFreeze,
     GroupDimmer { group_id: String },
     SceneTrigger { scene_id: String },
+    AutoPilotToggle,
+    AutoPilotLockTier,
+    AutoPilotNextScene,
+    AutoPilotNextColor,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -91,6 +95,10 @@ pub enum MidiAction {
     ToggleSpeedFreeze,
     SetGroupDimmer { group_id: String, value: f32 },
     ToggleScene { scene_id: String },
+    ToggleAutoPilot,
+    ToggleAutoPilotLockTier,
+    AutoPilotNextScene,
+    AutoPilotNextColor,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,6 +236,10 @@ pub fn match_midi_bindings(bindings: &[MidiBindingDef], event: MidiEvent) -> Vec
                     MidiTarget::SceneTrigger { scene_id } => actions.push(MidiAction::ToggleScene {
                         scene_id: scene_id.clone(),
                     }),
+                    MidiTarget::AutoPilotToggle => actions.push(MidiAction::ToggleAutoPilot),
+                    MidiTarget::AutoPilotLockTier => actions.push(MidiAction::ToggleAutoPilotLockTier),
+                    MidiTarget::AutoPilotNextScene => actions.push(MidiAction::AutoPilotNextScene),
+                    MidiTarget::AutoPilotNextColor => actions.push(MidiAction::AutoPilotNextColor),
                 }
             }
             MidiEvent::NoteOff { channel, note, .. } => {
@@ -288,6 +300,26 @@ pub fn match_midi_bindings(bindings: &[MidiBindingDef], event: MidiEvent) -> Vec
                             });
                         }
                     }
+                    MidiTarget::AutoPilotToggle => {
+                        if pressed {
+                            actions.push(MidiAction::ToggleAutoPilot);
+                        }
+                    }
+                    MidiTarget::AutoPilotLockTier => {
+                        if pressed {
+                            actions.push(MidiAction::ToggleAutoPilotLockTier);
+                        }
+                    }
+                    MidiTarget::AutoPilotNextScene => {
+                        if pressed {
+                            actions.push(MidiAction::AutoPilotNextScene);
+                        }
+                    }
+                    MidiTarget::AutoPilotNextColor => {
+                        if pressed {
+                            actions.push(MidiAction::AutoPilotNextColor);
+                        }
+                    }
                 }
             }
             MidiEvent::ClockTick
@@ -308,6 +340,8 @@ pub struct MidiFeedbackSnapshot {
     pub speed_multiplier: f32,
     pub grand_master: f32,
     pub group_dimmers: HashMap<String, f32>,
+    pub autopilot_enabled: bool,
+    pub autopilot_tier_locked: bool,
 }
 
 /// Computes outgoing MIDI LED / motorized fader feedback frames for all feedback-enabled bindings.
@@ -363,7 +397,23 @@ pub fn compute_midi_feedback_messages(
                 let level = snapshot.group_dimmers.get(group_id).copied().unwrap_or(1.0);
                 (level.clamp(0.0, 1.0) * 127.0).round() as u8
             }
-            MidiTarget::TapTempo => binding.feedback_off_value,
+            MidiTarget::TapTempo
+            | MidiTarget::AutoPilotNextScene
+            | MidiTarget::AutoPilotNextColor => binding.feedback_off_value,
+            MidiTarget::AutoPilotToggle => {
+                if snapshot.autopilot_enabled {
+                    binding.feedback_on_value
+                } else {
+                    binding.feedback_off_value
+                }
+            }
+            MidiTarget::AutoPilotLockTier => {
+                if snapshot.autopilot_tier_locked {
+                    binding.feedback_on_value
+                } else {
+                    binding.feedback_off_value
+                }
+            }
         };
         out.push(encode_midi_feedback(
             binding.channel,

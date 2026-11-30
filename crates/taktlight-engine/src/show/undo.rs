@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::audio::autopilot::EnergyProfileDef;
 use crate::state::plan::UniverseConfig;
 
 use super::patch::{
@@ -100,6 +101,13 @@ pub enum ShowCommand {
     },
     DeleteTimeline {
         removed: TimelineDef,
+    },
+    UpsertEnergyProfile {
+        before: Option<EnergyProfileDef>,
+        after: EnergyProfileDef,
+    },
+    DeleteEnergyProfile {
+        removed: EnergyProfileDef,
     },
     ReplaceShowState {
         before: Box<ShowState>,
@@ -340,6 +348,22 @@ impl ShowCommand {
                 state.timelines.retain(|t| t.id != removed.id);
                 Ok(())
             }
+            Self::UpsertEnergyProfile { after, .. } => {
+                if let Some(existing) = state
+                    .energy_profiles
+                    .iter_mut()
+                    .find(|p| p.id == after.id)
+                {
+                    *existing = after.clone();
+                } else {
+                    state.energy_profiles.push(after.clone());
+                }
+                Ok(())
+            }
+            Self::DeleteEnergyProfile { removed } => {
+                state.energy_profiles.retain(|p| p.id != removed.id);
+                Ok(())
+            }
             Self::RenameSceneBank {
                 old_name,
                 new_name,
@@ -352,6 +376,14 @@ impl ShowCommand {
                 }
                 if let Some(color) = state.bank_colors.remove(old_name) {
                     state.bank_colors.insert(new_name.clone(), color);
+                }
+                if let Some(tier) = state.bank_energy_tiers.remove(old_name) {
+                    state.bank_energy_tiers.insert(new_name.clone(), tier);
+                }
+                for b in &mut state.autopilot_color_banks {
+                    if b == old_name {
+                        *b = new_name.clone();
+                    }
                 }
                 Ok(())
             }
@@ -524,6 +556,14 @@ impl ShowCommand {
                 if let Some(color) = state.bank_colors.remove(new_name) {
                     state.bank_colors.insert(old_name.clone(), color);
                 }
+                if let Some(tier) = state.bank_energy_tiers.remove(new_name) {
+                    state.bank_energy_tiers.insert(old_name.clone(), tier);
+                }
+                for b in &mut state.autopilot_color_banks {
+                    if b == new_name {
+                        *b = old_name.clone();
+                    }
+                }
                 Ok(())
             }
             Self::UpsertTimeline { before, after, .. } => {
@@ -538,6 +578,24 @@ impl ShowCommand {
             }
             Self::DeleteTimeline { removed } => {
                 state.timelines.push(removed.clone());
+                Ok(())
+            }
+            Self::UpsertEnergyProfile { before, after } => {
+                if let Some(prev) = before {
+                    if let Some(existing) = state
+                        .energy_profiles
+                        .iter_mut()
+                        .find(|p| p.id == prev.id)
+                    {
+                        *existing = prev.clone();
+                    }
+                } else {
+                    state.energy_profiles.retain(|p| p.id != after.id);
+                }
+                Ok(())
+            }
+            Self::DeleteEnergyProfile { removed } => {
+                state.energy_profiles.push(removed.clone());
                 Ok(())
             }
             Self::ReplaceShowState { before, .. } => {

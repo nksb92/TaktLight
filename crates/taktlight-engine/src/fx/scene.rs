@@ -198,17 +198,46 @@ impl ActiveSceneInstance {
     }
 }
 
+#[derive(Clone, Copy)]
+struct ResolvedPaletteOverride<'a> {
+    prev: Option<&'a CompiledColorPalette>,
+    active: Option<&'a CompiledColorPalette>,
+    blend: f32,
+}
+
+fn blend_linear_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let k = t.clamp(0.0, 1.0);
+    [
+        a[0] + k * (b[0] - a[0]),
+        a[1] + k * (b[1] - a[1]),
+        a[2] + k * (b[2] - a[2]),
+    ]
+}
+
 fn sample_color_palette_linear(
     color_map: &HashMap<&str, &CompiledColorPalette>,
     palette_ref: Option<&str>,
     w: f32,
+    palette_override: Option<&ResolvedPaletteOverride<'_>>,
 ) -> [f32; 3] {
     let clamped = w.clamp(0.0, 1.0);
-    if let Some(pal) = palette_ref.and_then(|id| color_map.get(id).copied()) {
+    let base_rgb = if let Some(pal) = palette_ref.and_then(|id| color_map.get(id).copied()) {
         pal.sample_linear_rgb(clamped)
     } else {
         [clamped, clamped, clamped]
+    };
+    if let Some(ov) = palette_override {
+        let prev_rgb = ov
+            .prev
+            .map(|p| p.sample_linear_rgb(clamped))
+            .unwrap_or(base_rgb);
+        let next_rgb = ov
+            .active
+            .map(|p| p.sample_linear_rgb(clamped))
+            .unwrap_or(base_rgb);
+        return blend_linear_rgb(prev_rgb, next_rgb, ov.blend);
     }
+    base_rgb
 }
 
 fn sample_color_element_linear(
@@ -219,19 +248,32 @@ fn sample_color_element_linear(
     gradient: f32,
     grayscale: bool,
     cyclic: bool,
+    palette_override: Option<&ResolvedPaletteOverride<'_>>,
 ) -> [f32; 3] {
-    if !inline_colors.is_empty() {
-        return sample_hex_stops_linear(inline_colors, w, gradient, grayscale, cyclic);
-    }
-    if let Some(pal) = palette_ref.and_then(|id| color_map.get(id).copied()) {
-        return pal.sample_linear_rgb_ex(w, gradient, grayscale, cyclic);
-    }
-    let clamped = if cyclic {
-        w.rem_euclid(1.0)
+    let base_rgb = if !inline_colors.is_empty() {
+        sample_hex_stops_linear(inline_colors, w, gradient, grayscale, cyclic)
+    } else if let Some(pal) = palette_ref.and_then(|id| color_map.get(id).copied()) {
+        pal.sample_linear_rgb_ex(w, gradient, grayscale, cyclic)
     } else {
-        w.clamp(0.0, 1.0)
+        let clamped = if cyclic {
+            w.rem_euclid(1.0)
+        } else {
+            w.clamp(0.0, 1.0)
+        };
+        [clamped, clamped, clamped]
     };
-    [clamped, clamped, clamped]
+    if let Some(ov) = palette_override {
+        let prev_rgb = ov
+            .prev
+            .map(|p| p.sample_linear_rgb_ex(w, gradient, grayscale, cyclic))
+            .unwrap_or(base_rgb);
+        let next_rgb = ov
+            .active
+            .map(|p| p.sample_linear_rgb_ex(w, gradient, grayscale, cyclic))
+            .unwrap_or(base_rgb);
+        return blend_linear_rgb(prev_rgb, next_rgb, ov.blend);
+    }
+    base_rgb
 }
 
 fn apply_scalar_trait_to_cell(
@@ -383,6 +425,7 @@ fn fold_scene_sequence_into_states(
     cell_to_fixture: &[usize],
     color_map: &HashMap<&str, &CompiledColorPalette>,
     dimmer_map: &HashMap<&str, &CompiledDimmerPalette>,
+    palette_override: Option<&ResolvedPaletteOverride<'_>>,
     fixture_states: &mut [FixtureTraitState],
     cell_states: &mut [CellTraitState],
     depth: u8,
@@ -549,6 +592,7 @@ fn fold_scene_sequence_into_states(
                 cell_to_fixture,
                 color_map,
                 dimmer_map,
+                palette_override,
                 fixture_states,
                 cell_states,
                 depth + 1,
@@ -607,6 +651,7 @@ fn fold_fx_block_into_states(
     cell_to_fixture: &[usize],
     color_map: &HashMap<&str, &CompiledColorPalette>,
     dimmer_map: &HashMap<&str, &CompiledDimmerPalette>,
+    palette_override: Option<&ResolvedPaletteOverride<'_>>,
     fixture_states: &mut [FixtureTraitState],
     cell_states: &mut [CellTraitState],
     depth: u8,
@@ -688,8 +733,8 @@ fn fold_fx_block_into_states(
                         .or(inline_start);
                     for (cell_idx, u) in target_cells {
                         let w = v0 + u * (v1 - v0);
-                        let rgb = if palette_ref.is_some() {
-                            sample_color_palette_linear(color_map, palette_ref.as_deref(), w)
+                        let base_rgb = if palette_ref.is_some() {
+                            sample_color_palette_linear(color_map, palette_ref.as_deref(), w, None)
                         } else if let (Some(c0), Some(c1)) = (inline_start, inline_end) {
                             let lab0 = linear_rgb_to_oklab(c0);
                             let lab1 = linear_rgb_to_oklab(c1);
@@ -700,7 +745,21 @@ fn fold_fx_block_into_states(
                                 lab0[2] + t * (lab1[2] - lab0[2]),
                             ])
                         } else {
-                            sample_color_palette_linear(color_map, None, w)
+                            sample_color_palette_linear(color_map, None, w, None)
+                        };
+                        let rgb = if let Some(ov) = palette_override {
+                            let clamped = w.clamp(0.0, 1.0);
+                            let prev_rgb = ov
+                                .prev
+                                .map(|p| p.sample_linear_rgb(clamped))
+                                .unwrap_or(base_rgb);
+                            let next_rgb = ov
+                                .active
+                                .map(|p| p.sample_linear_rgb(clamped))
+                                .unwrap_or(base_rgb);
+                            blend_linear_rgb(prev_rgb, next_rgb, ov.blend)
+                        } else {
+                            base_rgb
                         };
                         let delta = CellTraitDelta {
                             dimmer: None,
@@ -821,6 +880,7 @@ fn fold_fx_block_into_states(
                                 *gradient,
                                 *grayscale,
                                 true,
+                                palette_override,
                             )
                         } else {
                             let w = evaluate_curve_1d_phase(
@@ -842,6 +902,7 @@ fn fold_fx_block_into_states(
                                 *gradient,
                                 *grayscale,
                                 false,
+                                palette_override,
                             )
                         };
                         let delta = CellTraitDelta {
@@ -956,8 +1017,12 @@ fn fold_fx_block_into_states(
                             *amplitude,
                         );
                         if trait_name == "color" {
-                            let rgb =
-                                sample_color_palette_linear(color_map, palette_ref.as_deref(), val);
+                            let rgb = sample_color_palette_linear(
+                                color_map,
+                                palette_ref.as_deref(),
+                                val,
+                                palette_override,
+                            );
                             let delta = CellTraitDelta {
                                 dimmer: None,
                                 color: Some((parsed_op, rgb)),
@@ -1056,6 +1121,7 @@ fn fold_fx_block_into_states(
                             *gradient,
                             *grayscale,
                             true,
+                            palette_override,
                         );
                         let delta = CellTraitDelta {
                             dimmer: None,
@@ -1117,6 +1183,7 @@ fn fold_fx_block_into_states(
                     cell_to_fixture,
                     color_map,
                     dimmer_map,
+                    palette_override,
                     fixture_states,
                     cell_states,
                     depth,
@@ -1349,6 +1416,7 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                             &cell_to_fixture,
                             &color_map,
                             &dimmer_map,
+                            None,
                             &mut fixture_states,
                             &mut cell_states,
                             0,
@@ -1385,6 +1453,7 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                             &cell_to_fixture,
                             &color_map,
                             &dimmer_map,
+                            None,
                             &mut fixture_states,
                             &mut cell_states,
                             0,
@@ -1423,6 +1492,61 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
     for (inst, def, alpha) in active_with_def {
         let t_local = (clock.t_sec - inst.trigger_t_sec).max(0.0);
         let b_local = (b_now - inst.trigger_beat).max(0.0) * audio_fx_speed_scale;
+
+        let resolved_palette_ov: Option<ResolvedPaletteOverride<'_>> =
+            runtime.palette_override.as_ref().and_then(|ov| {
+                let bank_match = ov
+                    .target_bank
+                    .as_deref()
+                    .is_some_and(|b| inst.bank.as_deref() == Some(b));
+                let scene_match = ov
+                    .target_scene_id
+                    .as_deref()
+                    .is_some_and(|sid| sid == inst.scene_id);
+                if !bank_match && !scene_match {
+                    return None;
+                }
+                let prev = ov
+                    .prev_palette_id
+                    .as_deref()
+                    .and_then(|id| color_map.get(id).copied());
+                let active = ov
+                    .active_palette_id
+                    .as_deref()
+                    .and_then(|id| color_map.get(id).copied());
+                if prev.is_none() && active.is_none() {
+                    return None;
+                }
+                let blend = if ov.fade_duration_sec <= 1e-4 {
+                    1.0
+                } else {
+                    ((clock.t_sec - ov.fade_start_t_sec) / (ov.fade_duration_sec as f64))
+                        .clamp(0.0, 1.0) as f32
+                };
+                Some(ResolvedPaletteOverride {
+                    prev,
+                    active,
+                    blend,
+                })
+            });
+
+        let is_autopilot_scene = runtime
+            .autopilot_managed_bank
+            .as_deref()
+            .is_some_and(|b| inst.bank.as_deref() == Some(b))
+            || resolved_palette_ov.is_some();
+
+        let scene_dimmer_ceiling = runtime
+            .autopilot_dimmer_ceiling
+            .as_ref()
+            .and_then(|(bank, cap)| {
+                if inst.bank.as_deref() == Some(bank.as_str()) {
+                    Some(cap.clamp(0.0, 1.0))
+                } else {
+                    None
+                }
+            });
+
         for block_ref in &def.block_refs {
             let Some(block) = block_map.get(block_ref.as_str()).copied() else {
                 continue;
@@ -1456,10 +1580,66 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                 &cell_to_fixture,
                 &color_map,
                 &dimmer_map,
+                resolved_palette_ov.as_ref(),
                 &mut fixture_states,
                 &mut cell_states,
                 0,
             );
+        }
+
+        // For Auto-Pilot managed scenes, bridge single-trait scenes seamlessly:
+        // 1) Dimmer-only scenes (e.g. Beat Step Chase) receive the active tier ColorPalette gradient.
+        // 2) Color-only scenes (e.g. 2D Plasma Wave) receive base dimmer so 1-click Auto-Pilot outputs light.
+        if is_autopilot_scene {
+            let total_cells = cell_states.len();
+            if let Some(ov) = resolved_palette_ov.as_ref() {
+                let denom = (total_cells.saturating_sub(1)).max(1) as f32;
+                for (cell_idx, cs) in cell_states.iter_mut().enumerate() {
+                    if cs.dimmer_touched && !cs.color_touched {
+                        let w = (cell_idx as f32) / denom;
+                        let prev_rgb = ov
+                            .prev
+                            .map(|p| p.sample_linear_rgb(w))
+                            .unwrap_or([1.0, 1.0, 1.0]);
+                        let next_rgb = ov
+                            .active
+                            .map(|p| p.sample_linear_rgb(w))
+                            .unwrap_or([1.0, 1.0, 1.0]);
+                        let rgb = blend_linear_rgb(prev_rgb, next_rgb, ov.blend);
+                        cs.color = rgb;
+                        cs.color_touched = true;
+                        if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
+                            fixture_states[fx_idx].any_cell_touched = true;
+                        }
+                    }
+                }
+            }
+            let base_dim = (alpha * scene_dimmer_ceiling.unwrap_or(1.0)).clamp(0.0, 1.0);
+            for (cell_idx, cs) in cell_states.iter_mut().enumerate() {
+                if cs.color_touched && !cs.dimmer_touched {
+                    cs.dimmer = cs.dimmer.max(base_dim);
+                    cs.dimmer_touched = true;
+                    if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
+                        fixture_states[fx_idx].any_cell_touched = true;
+                        fixture_states[fx_idx].any_cell_dimmer_touched = true;
+                    }
+                }
+            }
+        }
+
+        if let Some(cap) = scene_dimmer_ceiling {
+            if cap < 0.999 {
+                for fs in &mut fixture_states {
+                    if fs.master_dimmer_touched {
+                        fs.master_dimmer = fs.master_dimmer.min(cap);
+                    }
+                }
+                for cs in &mut cell_states {
+                    if cs.dimmer_touched {
+                        cs.dimmer = cs.dimmer.min(cap);
+                    }
+                }
+            }
         }
     }
 
@@ -1530,6 +1710,11 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
             for fs in &mut fixture_states {
                 if fs.master_dimmer_touched {
                     fs.master_dimmer = (fs.master_dimmer + pulse * 0.65).clamp(0.0, 1.0);
+                } else if fs.any_cell_dimmer_touched {
+                    // Active cell-level FX implies a 1.0 fixture master baseline;
+                    // preserve full Master Dimmer instead of pulling it down to pulse * 0.65.
+                    fs.master_dimmer = 1.0;
+                    fs.master_dimmer_touched = true;
                 } else {
                     fs.master_dimmer = (pulse * 0.65).clamp(0.0, 1.0);
                     fs.master_dimmer_touched = true;
@@ -2000,5 +2185,130 @@ mod tests {
         );
         assert!((c3[0].dimmer - 0.6).abs() < 1e-4);
         assert!((c3[8].dimmer - 0.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn runtime_palette_override_crossfades_managed_scene_without_affecting_overlays() {
+        use crate::ofl::library::FixtureLibrary;
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::patch::FixtureInstance;
+        use crate::show::xml::{ColorPaletteDef, FixtureGroupDef, ShowState};
+        use crate::state::runtime::PaletteOverrideRuntime;
+
+        let lib = FixtureLibrary::load_with_test_fixtures();
+        let mut show = ShowState::default();
+        show.color_palettes = vec![
+            ColorPaletteDef {
+                id: "pal_red".into(),
+                name: "Red".into(),
+                hex_start: "#FF0000".into(),
+                hex_end: "#FF0000".into(),
+                colors: vec!["#FF0000".into(), "#FF0000".into()],
+            },
+            ColorPaletteDef {
+                id: "pal_blue".into(),
+                name: "Blue".into(),
+                hex_start: "#0000FF".into(),
+                hex_end: "#0000FF".into(),
+                colors: vec!["#0000FF".into(), "#0000FF".into()],
+            },
+        ];
+        show.patch.push(FixtureInstance {
+            id: "fx_1".into(),
+            profile: "user/test_tube_8seg.json".into(),
+            mode: "34ch Pixel Mode".into(),
+            name: "Tube 1".into(),
+            universe: 1,
+            address: 1,
+            channel_count: 34,
+            grid_pos: crate::show::spatial::GridPos::default(),
+            calibration: crate::show::patch::FixtureCalibration::default(),
+        });
+        show.groups.push(FixtureGroupDef {
+            id: "grp_all".into(),
+            name: "All".into(),
+            order: crate::show::spatial::OrderRule::Linear,
+            targets: vec!["fx_1:0..7".into()],
+        });
+        show.fx_library.push(FxBlockDef {
+            id: "blk_col".into(),
+            name: "Color Block".into(),
+            target_group: Some("grp_all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![
+                FxElementDef::StaticTrait {
+                    trait_name: "dimmer".into(),
+                    op: "htp".into(),
+                    palette_ref: None,
+                    value_start: Some(1.0),
+                    value_end: Some(1.0),
+                    hex_start: None,
+                    hex_end: None,
+                    order: None,
+                },
+                FxElementDef::StaticTrait {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    palette_ref: Some("pal_red".into()),
+                    value_start: Some(0.0),
+                    value_end: Some(1.0),
+                    hex_start: None,
+                    hex_end: None,
+                    order: None,
+                },
+            ],
+        });
+        let mut sc = scene("sc_auto", Some("__autopilot__"), 10, 0.0, 0.0);
+        sc.target_group = Some("grp_all".into());
+        sc.block_refs = vec!["blk_col".into()];
+        show.scenes.push(sc.clone());
+
+        let plan = compile_render_plan(1, &show, &lib).expect("compile plan");
+        let mut rt = RuntimeControl::new();
+        rt.trigger_scene_in_bank_with_fade(&sc, Some("__autopilot__"), Some(0.0), 0.0);
+        rt.palette_override = Some(PaletteOverrideRuntime {
+            target_bank: Some("__autopilot__".into()),
+            target_scene_id: Some("sc_auto".into()),
+            prev_palette_id: Some("pal_red".into()),
+            active_palette_id: Some("pal_blue".into()),
+            fade_start_t_sec: 1.0,
+            fade_duration_sec: 1.0,
+        });
+
+        // Midpoint of crossfade (t = 1.5s): 50% Red + 50% Blue in linear RGB
+        let (_, c_mid) = evaluate_scenes_and_live_layers(
+            &plan,
+            &ClockInput { t_sec: 1.5, frame_index: 1 },
+            &rt,
+        );
+        assert!((c_mid[0].color[0] - 0.5).abs() < 0.05);
+        assert!((c_mid[0].color[2] - 0.5).abs() < 0.05);
+
+        // End of crossfade (t = 2.0s): pure Blue
+        let (_, c_end) = evaluate_scenes_and_live_layers(
+            &plan,
+            &ClockInput { t_sec: 2.0, frame_index: 2 },
+            &rt,
+        );
+        assert!(c_end[0].color[0] < 0.02);
+        assert!(c_end[0].color[2] > 0.98);
+
+        // Regression: Kick Flash on High tier must NOT pull fixture Master Dimmer down from 1.0
+        rt.audio_reactive.enabled = true;
+        rt.audio_reactive.kick_flash_enabled = true;
+        rt.audio_reactive.kick_pulse = 0.15;
+        let (fx_flash, c_flash) = evaluate_scenes_and_live_layers(
+            &plan,
+            &ClockInput { t_sec: 2.0, frame_index: 3 },
+            &rt,
+        );
+        assert!(
+            (fx_flash[0].master_dimmer - 1.0).abs() < 1e-4,
+            "Kick Flash must preserve full 1.0 fixture master_dimmer on active cell FX, got {}",
+            fx_flash[0].master_dimmer
+        );
+        assert!(c_flash[0].dimmer >= 0.99);
     }
 }

@@ -8,6 +8,7 @@ use arc_swap::ArcSwap;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::{Deserialize, Serialize};
 
+use super::energy::{EnergyEstimatorConfig, EnergyTier, MusicEnergyEstimator};
 use super::{build_hann_window, fft_in_place, Complex, FFT_SIZE};
 
 const LIVE_HOP_SAMPLES: usize = 256;
@@ -69,6 +70,20 @@ pub struct LiveAudioMetrics {
     pub kick_pulse: f32,
     pub snare_pulse: f32,
     pub estimated_bpm: Option<f32>,
+    #[serde(default)]
+    pub raw_energy: f32,
+    #[serde(default)]
+    pub normalized_energy: f32,
+    #[serde(default)]
+    pub onset_density: f32,
+    #[serde(default)]
+    pub energy_tier: EnergyTier,
+    #[serde(default)]
+    pub pulse_regularity: f32,
+    #[serde(default)]
+    pub spectral_brightness: f32,
+    #[serde(default)]
+    pub sub_sustain: f32,
 }
 
 /// Real-time dual-band FFT / spectral-flux transient detector and RMS envelope follower.
@@ -90,6 +105,7 @@ pub struct LiveAudioAnalyzer {
     bass_energy: f32,
     high_energy: f32,
     estimated_bpm: Option<f32>,
+    energy_estimator: MusicEnergyEstimator,
 }
 
 impl LiveAudioAnalyzer {
@@ -112,6 +128,7 @@ impl LiveAudioAnalyzer {
             bass_energy: 0.0,
             high_energy: 0.0,
             estimated_bpm: None,
+            energy_estimator: MusicEnergyEstimator::new(),
         }
     }
 
@@ -147,6 +164,7 @@ impl LiveAudioAnalyzer {
         now_sec: f64,
     ) -> LiveAudioMetrics {
         if mono_samples.is_empty() {
+            let last_e = self.energy_estimator.last_reading();
             return LiveAudioMetrics {
                 rms_level: self.rms_smooth,
                 peak_level: self.rms_smooth,
@@ -157,6 +175,13 @@ impl LiveAudioAnalyzer {
                 kick_pulse: self.kick_pulse,
                 snare_pulse: self.snare_pulse,
                 estimated_bpm: self.estimated_bpm,
+                raw_energy: last_e.raw_energy,
+                normalized_energy: last_e.normalized_energy,
+                onset_density: last_e.onset_density,
+                energy_tier: last_e.tier,
+                pulse_regularity: last_e.pulse_regularity,
+                spectral_brightness: last_e.spectral_brightness,
+                sub_sustain: last_e.sub_sustain,
             };
         }
 
@@ -221,16 +246,36 @@ impl LiveAudioAnalyzer {
             (self.snare_pulse * decay).clamp(0.0, 1.0)
         };
 
+        let rms_clamped = self.rms_smooth.clamp(0.0, 1.0);
+        let bass_clamped = self.bass_energy.clamp(0.0, 1.0);
+        let high_clamped = self.high_energy.clamp(0.0, 1.0);
+        let energy_reading = self.energy_estimator.update(
+            rms_clamped,
+            bass_clamped,
+            high_clamped,
+            kick_triggered,
+            snare_triggered,
+            now_sec,
+            EnergyEstimatorConfig::default(),
+        );
+
         LiveAudioMetrics {
-            rms_level: self.rms_smooth.clamp(0.0, 1.0),
+            rms_level: rms_clamped,
             peak_level: peak.clamp(0.0, 1.0),
-            bass_energy: self.bass_energy.clamp(0.0, 1.0),
-            high_energy: self.high_energy.clamp(0.0, 1.0),
+            bass_energy: bass_clamped,
+            high_energy: high_clamped,
             kick_triggered,
             snare_triggered,
             kick_pulse: self.kick_pulse,
             snare_pulse: self.snare_pulse,
             estimated_bpm: self.estimated_bpm,
+            raw_energy: energy_reading.raw_energy,
+            normalized_energy: energy_reading.normalized_energy,
+            onset_density: energy_reading.onset_density,
+            energy_tier: energy_reading.tier,
+            pulse_regularity: energy_reading.pulse_regularity,
+            spectral_brightness: energy_reading.spectral_brightness,
+            sub_sustain: energy_reading.sub_sustain,
         }
     }
 
@@ -278,8 +323,12 @@ impl LiveAudioAnalyzer {
 
         let low_bins = (low_hi - low_lo + 1) as f32;
         let high_bins = (high_hi - high_lo + 1) as f32;
-        self.bass_energy = (low_mag_sum / low_bins * 2.5).clamp(0.0, 1.0);
-        self.high_energy = (high_mag_sum / high_bins * 4.0).clamp(0.0, 1.0);
+        let bass_inst = (low_mag_sum / low_bins * 2.5).clamp(0.0, 1.0);
+        let high_inst = (high_mag_sum / high_bins * 8.0).clamp(0.0, 1.0);
+        let bass_alpha = if bass_inst > self.bass_energy { 0.45 } else { 0.12 };
+        let high_alpha = if high_inst > self.high_energy { 0.45 } else { 0.12 };
+        self.bass_energy = (self.bass_energy + bass_alpha * (bass_inst - self.bass_energy)).clamp(0.0, 1.0);
+        self.high_energy = (self.high_energy + high_alpha * (high_inst - self.high_energy)).clamp(0.0, 1.0);
 
         let low_mean = if self.low_flux_hist.is_empty() {
             0.0
