@@ -144,3 +144,91 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
     let max_blue = (0..16).map(|c| f_ocean.universes[0].dmx[c * 4 + 2]).max().unwrap_or(0);
     assert!(max_blue > 200, "expected strong blue from Ocean Ice under chase, got {max_blue}");
 }
+
+#[test]
+fn kick_flash_overlays_without_washing_out_fx_and_fx_speed_mod_accelerates_phase() {
+    use taktlight_engine::engine::evaluator::{ClockInput, Engine, QuantizerState};
+    use taktlight_engine::state::runtime::{AudioReactiveRuntime, RuntimeControl};
+
+    let demo_xml = include_str!("../../../examples/live_control_demo.takt.xml");
+    let show = deserialize_show_xml(demo_xml).expect("parse demo show");
+    let lib = taktlight_engine::ofl::library::FixtureLibrary::load(None);
+    let plan = taktlight_engine::show::compiler::compile_render_plan(1, &show, &lib)
+        .expect("compile demo show");
+
+    let sc_dim = show.scenes.iter().find(|s| s.id == "sc_dim_full").unwrap();
+    let sc_ocean = show.scenes.iter().find(|s| s.id == "sc_col_ocean").unwrap();
+    let sc_chase = show.scenes.iter().find(|s| s.id == "sc_step_chase").unwrap();
+
+    let mut rt = RuntimeControl::new();
+    rt.set_live_bpm(120.0, 0.0);
+    rt.trigger_scene(sc_dim, 0.0);
+    rt.trigger_scene(sc_ocean, 0.0);
+    rt.trigger_scene(sc_chase, 0.0);
+
+    let mut qs = QuantizerState::default();
+    let base_frame = Engine::evaluate_frame(
+        &plan,
+        &ClockInput { t_sec: 1.0, frame_index: 1 },
+        &rt,
+        &mut qs,
+    );
+
+    // Enable Kick Flash at full pulse: must preserve blue dominance over red (not flat 255/255/255 white)
+    rt.set_audio_reactive_runtime(AudioReactiveRuntime {
+        enabled: true,
+        kick_flash_enabled: true,
+        kick_pulse: 1.0,
+        ..Default::default()
+    });
+    let flash_frame = Engine::evaluate_frame(
+        &plan,
+        &ClockInput { t_sec: 1.0, frame_index: 2 },
+        &rt,
+        &mut qs,
+    );
+    let mut found_blue_dominant_cell = false;
+    let mut found_contrast_between_cells = false;
+    let mut min_dim = 255u8;
+    let mut max_dim = 0u8;
+    for c in 0..16 {
+        let r = flash_frame.universes[0].dmx[c * 4];
+        let b = flash_frame.universes[0].dmx[c * 4 + 2];
+        let d = flash_frame.universes[0].dmx[c * 4 + 3];
+        if b > r.saturating_add(40) {
+            found_blue_dominant_cell = true;
+        }
+        min_dim = min_dim.min(d);
+        max_dim = max_dim.max(d);
+    }
+    if max_dim > min_dim.saturating_add(40) {
+        found_contrast_between_cells = true;
+    }
+    assert!(
+        found_blue_dominant_cell,
+        "Kick Flash overlay should preserve Ocean Ice blue hue rather than overwriting to flat white"
+    );
+    assert!(
+        found_contrast_between_cells,
+        "Kick Flash overlay should preserve chase contrast (min_dim={min_dim}, max_dim={max_dim})"
+    );
+
+    // Enable fx_speed_mod_depth with high RMS/bass energy: chase phase must advance ahead of base_frame
+    rt.set_audio_reactive_runtime(AudioReactiveRuntime {
+        enabled: true,
+        fx_speed_mod_depth: 1.0,
+        rms_level: 1.0,
+        bass_energy: 1.0,
+        ..Default::default()
+    });
+    let mod_frame = Engine::evaluate_frame(
+        &plan,
+        &ClockInput { t_sec: 1.0, frame_index: 3 },
+        &rt,
+        &mut qs,
+    );
+    assert_ne!(
+        base_frame.universes[0].dmx, mod_frame.universes[0].dmx,
+        "fx_speed_mod_depth must modulate live FX phase"
+    );
+}

@@ -167,4 +167,42 @@ describe("Drop 2 Live Control UI", () => {
     // Live Audio-Reactive sub-tab should still be active, not reset to MIDI
     expect(screen.getByTestId("live-audio-panel")).toBeInTheDocument();
   });
+
+  it("renders LiveStagePreview2D and updates reaction_speed via slider", async () => {
+    render(<App />);
+    expect(screen.getByTestId("live-stage-preview-2d")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("live-subtab-audio"));
+    });
+    const reactionSlider = screen.getByRole("slider", {
+      name: "Audio Reaction Speed",
+    });
+    await act(async () => {
+      fireEvent.change(reactionSlider, { target: { value: "0.2" } });
+    });
+    expect(useTaktStore.getState().liveAudioConfig.reaction_speed).toBeCloseTo(
+      0.2,
+      2,
+    );
+  });
+
+  it("exposes visible Clear button on 2D Grid toolbar in compact Studio mode", async () => {
+    useTaktStore.setState({
+      activeTab: "studio",
+      selectedFixtureIds: ["fx_001"],
+      selectedFixtureInstanceId: "fx_001",
+    });
+    render(<App />);
+
+    const clearBtn = screen.getByTestId("grid-toolbar-clear-selection-btn");
+    expect(clearBtn).toBeVisible();
+    expect(clearBtn).not.toBeDisabled();
+
+    await act(async () => {
+      fireEvent.click(clearBtn);
+    });
+    expect(useTaktStore.getState().selectedFixtureIds).toEqual([]);
+    expect(useTaktStore.getState().selectedFixtureInstanceId).toBeNull();
+  });
 });
