@@ -9,12 +9,14 @@ import {
   Radio,
   RefreshCw,
   Sliders,
+  Sparkles,
   Trash2,
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   type ExternalSyncSource,
+  formatEnergyTierLabel,
   formatExternalSyncLabel,
   formatMidiBindingSummary,
   formatMidiTargetLabel,
@@ -27,6 +29,7 @@ import {
   isTauriEnvironment,
   useTaktStore,
 } from "../store/useTaktStore";
+import { EnergyAutoPilotPanel } from "./EnergyAutoPilotPanel";
 import { HelpTooltip } from "./HelpTooltip";
 import { LiveStagePreview2D } from "./LiveStagePreview2D";
 import { NumericSlider } from "./NumericSlider";
@@ -46,6 +49,7 @@ export function LiveControlView() {
   const liveAudioMetrics = useTaktStore((s) => s.liveAudioMetrics);
   const audioInputDevices = useTaktStore((s) => s.audioInputDevices);
   const externalSync = useTaktStore((s) => s.externalSync);
+  const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
   const ioTab = useTaktStore((s) => s.liveIoSubTab);
   const setIoTab = useTaktStore((s) => s.setLiveIoSubTab);
 
@@ -106,17 +110,27 @@ export function LiveControlView() {
     void refreshAudioInputDevices();
   }, [refreshMidiPorts, refreshAudioInputDevices]);
 
-  // Poll live audio meters & external sync status while capture or external sync is active in Tauri
+  // Poll live audio meters, Energy Auto-Pilot status & external sync status while active in Tauri
   useEffect(() => {
     if (!isTauriEnvironment()) return;
-    if (!liveAudioConfig.enabled && externalSync.source === "internal") return;
+    if (
+      !liveAudioConfig.enabled &&
+      !autopilotStatus.enabled &&
+      externalSync.source === "internal"
+    )
+      return;
     const timer = window.setInterval(() => {
       void invoke<EngineSnapshotDto>("get_engine_snapshot")
         .then((snap) => applyEngineSnapshot(snap))
         .catch(() => undefined);
     }, 66);
     return () => window.clearInterval(timer);
-  }, [liveAudioConfig.enabled, externalSync.source, applyEngineSnapshot]);
+  }, [
+    liveAudioConfig.enabled,
+    autopilotStatus.enabled,
+    externalSync.source,
+    applyEngineSnapshot,
+  ]);
 
   const sceneNames = useMemo(() => {
     const map: Record<string, string> = {};
@@ -181,6 +195,14 @@ export function LiveControlView() {
         const sid = selectedLearnRef || showState.scenes[0]?.id;
         return sid ? { type: "scene_trigger", scene_id: sid } : null;
       }
+      case "autopilot_toggle":
+        return { type: "autopilot_toggle" };
+      case "autopilot_lock_tier":
+        return { type: "autopilot_lock_tier" };
+      case "autopilot_next_scene":
+        return { type: "autopilot_next_scene" };
+      case "autopilot_next_color":
+        return { type: "autopilot_next_color" };
     }
   };
 
@@ -577,7 +599,30 @@ export function LiveControlView() {
             >
               <AudioLines className="w-3.5 h-3.5" />
               <span>
-                Live Audio-Reactive {liveAudioConfig.enabled ? "(ON)" : ""}
+                Live Audio {liveAudioConfig.enabled ? "(ON)" : ""}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={ioTab === "autopilot"}
+              data-testid="live-subtab-autopilot"
+              onClick={() => setIoTab("autopilot")}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded font-mono text-xs transition-colors ${
+                ioTab === "autopilot"
+                  ? "bg-ember/30 border border-ember text-frost font-semibold"
+                  : "text-fog hover:text-mist border border-transparent"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>
+                Energy Auto-Pilot{" "}
+                {autopilotStatus.enabled
+                  ? autopilotStatus.paused_by_manual
+                    ? "(PAUSED)"
+                    : `(${formatEnergyTierLabel(autopilotStatus.effective_tier).toUpperCase()})`
+                  : ""}
               </span>
             </button>
 
@@ -694,6 +739,10 @@ export function LiveControlView() {
                     <option value="speed_freeze">Speed Freeze</option>
                     <option value="group_dimmer">Group Dimmer</option>
                     <option value="scene_trigger">Scene Trigger</option>
+                    <option value="autopilot_toggle">Auto-Pilot Toggle</option>
+                    <option value="autopilot_lock_tier">Auto-Pilot Lock Tier</option>
+                    <option value="autopilot_next_scene">Auto-Pilot Next Scene</option>
+                    <option value="autopilot_next_color">Auto-Pilot Next Color</option>
                   </select>
 
                   {selectedLearnType === "group_dimmer" &&
@@ -1069,6 +1118,16 @@ export function LiveControlView() {
                       : "--"}
                   </span>
                 </div>
+                <div className="flex items-center justify-between pt-1 border-t border-steel/50">
+                  <span className="text-fog">Music Energy Tier</span>
+                  <span className="text-frost font-semibold uppercase">
+                    {formatEnergyTierLabel(
+                      liveAudioMetrics.energy_tier ??
+                        autopilotStatus.detected_tier,
+                    )}{" "}
+                    ({Math.round((liveAudioMetrics.normalized_energy ?? 0) * 100)}%)
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -1184,7 +1243,10 @@ export function LiveControlView() {
           </div>
         )}
 
-        {/* Sub-Tab 3: External Clock & Timecode Sync */}
+        {/* Sub-Tab 3: Energy Auto-Pilot */}
+        {ioTab === "autopilot" && <EnergyAutoPilotPanel />}
+
+        {/* Sub-Tab 4: External Clock & Timecode Sync */}
         {ioTab === "sync" && (
           <div
             className="p-3 flex flex-col gap-3"

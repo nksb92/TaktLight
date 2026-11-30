@@ -12,7 +12,267 @@ export type MidiTarget =
   | { type: "speed_multiplier"; multiplier: number }
   | { type: "speed_freeze" }
   | { type: "group_dimmer"; group_id: string }
-  | { type: "scene_trigger"; scene_id: string };
+  | { type: "scene_trigger"; scene_id: string }
+  | { type: "autopilot_toggle" }
+  | { type: "autopilot_lock_tier" }
+  | { type: "autopilot_next_scene" }
+  | { type: "autopilot_next_color" };
+
+export type EnergyTier = "silence" | "low" | "medium" | "high";
+export type BankAutoPilotRole = EnergyTier | "color";
+
+export const ENERGY_TIERS: readonly EnergyTier[] = [
+  "silence",
+  "low",
+  "medium",
+  "high",
+] as const;
+
+export const DEFAULT_AUTOPILOT_BANK = "__autopilot__";
+export const DEFAULT_AUTOPILOT_COLOR_BANK = "__autopilot_color__";
+
+export interface EnergyTierRuleDef {
+  scene_ids: string[];
+  palette_ids: string[];
+  keep_baked_scene_colors: boolean;
+  effect_rotate_beats: number;
+  color_rotate_beats: number;
+  speed_multiplier: number | null;
+  transition_fade_sec: number | null;
+  kick_flash_enabled: boolean | null;
+  kick_flash_divider?: number;
+  dimmer_ceiling: number | null;
+}
+
+export interface EnergyProfileDef {
+  id: string;
+  name: string;
+  target_bank: string;
+  silence_threshold: number;
+  low_to_med_threshold: number;
+  med_to_high_threshold: number;
+  hysteresis: number;
+  attack_sec: number;
+  release_sec: number;
+  agc_window_sec: number;
+  palette_fade_sec: number;
+  fallback_bpm: number;
+  style_adaptation?: number;
+  preserve_color_scene_ids: string[];
+  silence: EnergyTierRuleDef;
+  low: EnergyTierRuleDef;
+  medium: EnergyTierRuleDef;
+  high: EnergyTierRuleDef;
+}
+
+export type AutoPilotNextKind = "scene" | "color" | "both";
+
+export interface EnergyAutoPilotConfig {
+  enabled: boolean;
+  profile_id: string | null;
+  tier_locked: boolean;
+  forced_tier: EnergyTier | null;
+  resume_if_paused: boolean;
+}
+
+export interface EnergyAutoPilotStatus {
+  enabled: boolean;
+  paused_by_manual: boolean;
+  active_profile_id: string | null;
+  detected_tier: EnergyTier;
+  effective_tier: EnergyTier;
+  tier_locked: boolean;
+  forced_tier: EnergyTier | null;
+  current_scene_id: string | null;
+  current_color_scene_id?: string | null;
+  current_palette_id: string | null;
+  color_paused_by_manual?: boolean;
+  raw_energy: number;
+  normalized_energy: number;
+  onset_density: number;
+  agc_floor: number;
+  agc_ceiling: number;
+  pulse_regularity?: number;
+  spectral_brightness?: number;
+  sub_sustain?: number;
+  beats_until_next_effect: number | null;
+  beats_until_next_color: number | null;
+}
+
+export function createDefaultEnergyTierRule(
+  tier: EnergyTier,
+): EnergyTierRuleDef {
+  switch (tier) {
+    case "silence":
+      return {
+        scene_ids: [],
+        palette_ids: [],
+        keep_baked_scene_colors: false,
+        effect_rotate_beats: 0,
+        color_rotate_beats: 0,
+        speed_multiplier: null,
+        transition_fade_sec: 2.0,
+        kick_flash_enabled: false,
+        kick_flash_divider: 4,
+        dimmer_ceiling: 0.35,
+      };
+    case "low":
+      return {
+        scene_ids: [],
+        palette_ids: [],
+        keep_baked_scene_colors: false,
+        effect_rotate_beats: 32,
+        color_rotate_beats: 64,
+        speed_multiplier: null,
+        transition_fade_sec: 1.6,
+        kick_flash_enabled: false,
+        kick_flash_divider: 4,
+        dimmer_ceiling: null,
+      };
+    case "medium":
+      return {
+        scene_ids: [],
+        palette_ids: [],
+        keep_baked_scene_colors: false,
+        effect_rotate_beats: 16,
+        color_rotate_beats: 32,
+        speed_multiplier: null,
+        transition_fade_sec: 0.8,
+        kick_flash_enabled: null,
+        kick_flash_divider: 4,
+        dimmer_ceiling: null,
+      };
+    case "high":
+      return {
+        scene_ids: [],
+        palette_ids: [],
+        keep_baked_scene_colors: false,
+        effect_rotate_beats: 16,
+        color_rotate_beats: 32,
+        speed_multiplier: null,
+        transition_fade_sec: 0.25,
+        kick_flash_enabled: null,
+        kick_flash_divider: 8,
+        dimmer_ceiling: null,
+      };
+  }
+}
+
+export function createDefaultEnergyProfile(
+  id: string,
+  name: string,
+): EnergyProfileDef {
+  return {
+    id,
+    name,
+    target_bank: DEFAULT_AUTOPILOT_BANK,
+    silence_threshold: 0.06,
+    low_to_med_threshold: 0.26,
+    med_to_high_threshold: 0.7,
+    hysteresis: 0.05,
+    attack_sec: 0.55,
+    release_sec: 2.8,
+    agc_window_sec: 18.0,
+    palette_fade_sec: 0.8,
+    fallback_bpm: 120.0,
+    style_adaptation: 0.45,
+    preserve_color_scene_ids: [],
+    silence: createDefaultEnergyTierRule("silence"),
+    low: createDefaultEnergyTierRule("low"),
+    medium: createDefaultEnergyTierRule("medium"),
+    high: createDefaultEnergyTierRule("high"),
+  };
+}
+
+export function formatEnergyTierLabel(tier: EnergyTier): string {
+  switch (tier) {
+    case "silence":
+      return "Silence / Idle";
+    case "low":
+      return "Low";
+    case "medium":
+      return "Medium";
+    case "high":
+      return "High";
+  }
+}
+
+export function formatEnergyTierShortLabel(tier: EnergyTier): string {
+  switch (tier) {
+    case "silence":
+      return "Idle";
+    case "low":
+      return "Low";
+    case "medium":
+      return "Med";
+    case "high":
+      return "High";
+  }
+}
+
+/**
+ * Resolves the effective scene IDs for an energy tier from Studio bank tags
+ * (`bank_energy_tiers`), falling back to legacy per-tier `scene_ids` only when
+ * no Studio banks are tagged yet.
+ */
+export function resolveTierSceneIds(
+  scenes: ReadonlyArray<{ id: string; bank?: string | null }>,
+  bankEnergyTiers: Record<string, EnergyTier> | undefined,
+  profile: EnergyProfileDef | null,
+  tier: EnergyTier,
+): string[] {
+  const entries = Object.entries(bankEnergyTiers ?? {});
+  if (entries.length > 0) {
+    return scenes
+      .filter((sc) => {
+        const b = sc.bank?.trim();
+        return Boolean(b && bankEnergyTiers?.[b] === tier);
+      })
+      .map((sc) => sc.id);
+  }
+  return profile ? profile[tier].scene_ids : [];
+}
+
+export function resolveColorSceneIds(
+  scenes: ReadonlyArray<{ id: string; bank?: string | null }>,
+  autopilotColorBanks: ReadonlyArray<string> | undefined,
+): string[] {
+  const banks = (autopilotColorBanks ?? [])
+    .map((b) => b.trim())
+    .filter((b) => b.length > 0);
+  if (banks.length === 0) return [];
+  const bankSet = new Set(banks);
+  return scenes
+    .filter((sc) => {
+      const b = sc.bank?.trim();
+      return Boolean(b && bankSet.has(b));
+    })
+    .map((sc) => sc.id);
+}
+
+export const DEFAULT_AUTOPILOT_STATUS: EnergyAutoPilotStatus = {
+  enabled: false,
+  paused_by_manual: false,
+  active_profile_id: null,
+  detected_tier: "silence",
+  effective_tier: "silence",
+  tier_locked: false,
+  forced_tier: null,
+  current_scene_id: null,
+  current_color_scene_id: null,
+  current_palette_id: null,
+  color_paused_by_manual: false,
+  raw_energy: 0,
+  normalized_energy: 0,
+  onset_density: 0,
+  agc_floor: 0.04,
+  agc_ceiling: 0.45,
+  pulse_regularity: 0,
+  spectral_brightness: 0.5,
+  sub_sustain: 0,
+  beats_until_next_effect: null,
+  beats_until_next_color: null,
+};
 
 export interface MidiBindingDef {
   id: string;
@@ -79,6 +339,13 @@ export interface LiveAudioMetrics {
   kick_pulse: number;
   snare_pulse: number;
   estimated_bpm: number | null;
+  raw_energy?: number;
+  normalized_energy?: number;
+  onset_density?: number;
+  energy_tier?: EnergyTier;
+  pulse_regularity?: number;
+  spectral_brightness?: number;
+  sub_sustain?: number;
 }
 
 export type ExternalSyncSource =
@@ -133,6 +400,13 @@ export const DEFAULT_LIVE_AUDIO_METRICS: LiveAudioMetrics = {
   kick_pulse: 0,
   snare_pulse: 0,
   estimated_bpm: null,
+  raw_energy: 0,
+  normalized_energy: 0,
+  onset_density: 0,
+  energy_tier: "silence",
+  pulse_regularity: 0,
+  spectral_brightness: 0.5,
+  sub_sustain: 0,
 };
 
 export const DEFAULT_EXTERNAL_SYNC_STATUS: ExternalSyncStatus = {
@@ -169,6 +443,14 @@ export function formatMidiTargetLabel(
       return `Group Dimmer: ${groupNames?.[target.group_id] ?? target.group_id}`;
     case "scene_trigger":
       return `Scene: ${sceneNames?.[target.scene_id] ?? target.scene_id}`;
+    case "autopilot_toggle":
+      return "Auto-Pilot Toggle";
+    case "autopilot_lock_tier":
+      return "Auto-Pilot Lock Tier";
+    case "autopilot_next_scene":
+      return "Auto-Pilot Next Scene";
+    case "autopilot_next_color":
+      return "Auto-Pilot Next Color";
   }
 }
 

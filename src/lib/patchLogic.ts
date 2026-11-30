@@ -1,5 +1,9 @@
 import type { UniverseConfig } from "../store/useTaktStore";
-import type { MidiBindingDef } from "./liveControlLogic";
+import type {
+  EnergyProfileDef,
+  EnergyTier,
+  MidiBindingDef,
+} from "./liveControlLogic";
 import type {
   ColorPaletteDef,
   DimmerPaletteDef,
@@ -90,9 +94,12 @@ export interface ShowStateDto {
   scenes: SceneDef[];
   timelines: TimelineDef[];
   bank_colors?: Record<string, string>;
+  bank_energy_tiers?: Record<string, EnergyTier>;
+  autopilot_color_banks?: string[];
   key_bindings?: Record<string, string>;
   group_mixer_strips?: Record<string, GroupMixerStripDto>;
   midi_mappings?: MidiBindingDef[];
+  energy_profiles?: EnergyProfileDef[];
 }
 
 export interface UniverseSegment {
