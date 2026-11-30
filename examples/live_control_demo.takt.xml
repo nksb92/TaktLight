@@ -108,6 +108,24 @@
     <FxBlock id="blk_pinwheel" name="Fire Pinwheel" target_group="grp_all_tubes" duration_beats="8" loop="true">
       <SpatialShader2D trait="color" op="ltp" shader="pinwheel" palette_ref="pal_fire" spatial_freq="0.606" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.33" box_half_y="0.305"/>
     </FxBlock>
+    <FxBlock id="blk_hi_drop_wave" name="High: Drop Wave" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_fire" rate_beats="2" spatial_freq="0.85" color_width="1" gradient="1" direction_deg="90" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.65" offset="0.35" rate_beats="1" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0"/>
+    </FxBlock>
+    <FxBlock id="blk_hi_burst_chase" name="High: Center Burst" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="radial_wave" palette_ref="pal_neon" rate_beats="2" spatial_freq="1.1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <StaticTrait trait="dimmer" op="htp" value_start="0.25" value_end="0.25"/>
+      <StepChase trait="dimmer" op="htp" step_beats="1" one_way="false" active_ratio="0.55" fade="0.35" amplitude="1" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_hi_fast_pinwheel" name="High: Turbo Pinwheel" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="pinwheel" palette_ref="pal_fire" rate_beats="2" spatial_freq="1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="saw" amplitude="0.65" offset="0.35" rate_beats="1" phase_deg="0" phase_spread_deg="90" duty="0.5" color_width="1" gradient="1" angle_deg="0"/>
+    </FxBlock>
+    <FxBlock id="blk_hi_laser_sweep" name="High: Cross Sweep" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_acid" rate_beats="2" spatial_freq="1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <StaticTrait trait="dimmer" op="htp" value_start="0.25" value_end="0.25"/>
+      <StepChase trait="dimmer" op="htp" step_beats="1" one_way="true" active_ratio="0.55" fade="0.3" amplitude="1" order="linear"/>
+    </FxBlock>
   </FxLibrary>
   <Scenes>
     <Scene id="sc_dim_full" name="Tubes 100%" bank="Dimmer" priority="5" fade_in_sec="0.2" fade_out_sec="0.3" duration_value="4" duration_unit="beats">
@@ -161,8 +179,29 @@
     <Scene id="sc_pinwheel" name="Fire Pinwheel" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_pinwheel"/>
     </Scene>
+    <Scene id="sc_hi_drop_wave" name="High: Drop Wave" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_drop_wave"/>
+    </Scene>
+    <Scene id="sc_hi_burst_chase" name="High: Center Burst" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_burst_chase"/>
+    </Scene>
+    <Scene id="sc_hi_fast_pinwheel" name="High: Turbo Pinwheel" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_fast_pinwheel"/>
+    </Scene>
+    <Scene id="sc_hi_laser_sweep" name="High: Cross Sweep" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_laser_sweep"/>
+    </Scene>
   </Scenes>
   <Timelines/>
+  <BankEnergyTiers>
+    <BankEnergyTier bank="Color FX" tier="low"/>
+    <BankEnergyTier bank="Dimmer" tier="silence"/>
+    <BankEnergyTier bank="Dimmer FX" tier="medium"/>
+    <BankEnergyTier bank="High FX" tier="high"/>
+  </BankEnergyTiers>
+  <AutoPilotColorBanks>
+    <Bank name="Colors"/>
+  </AutoPilotColorBanks>
   <EmbeddedFixtures>
     <Profile id="standard/rlcv3.json">{
   "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
@@ -1010,4 +1049,12 @@
     <Binding id="midi_blackout" channel="255" kind="note" number="50" target_type="blackout" feedback="true" feedback_on="127" feedback_off="0"/>
     <Binding id="midi_freeze" channel="255" kind="note" number="51" target_type="speed_freeze" feedback="true" feedback_on="127" feedback_off="0"/>
   </MidiMappings>
+  <EnergyProfiles>
+    <Profile id="ep_default" name="Auto-Pilot" target_bank="__autopilot__" silence_threshold="0.06" low_to_med_threshold="0.26" med_to_high_threshold="0.7" hysteresis="0.05" attack_sec="0.55" release_sec="2.8" agc_window_sec="18" palette_fade_sec="0.8" fallback_bpm="128" style_adaptation="0.45">
+      <Tier name="silence" keep_baked_scene_colors="false" effect_rotate_beats="0" color_rotate_beats="0" transition_fade_sec="2" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.35"/>
+      <Tier name="low" keep_baked_scene_colors="false" effect_rotate_beats="32" color_rotate_beats="64" speed_multiplier="0.5" transition_fade_sec="1.6" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.65"/>
+      <Tier name="medium" keep_baked_scene_colors="false" effect_rotate_beats="32" color_rotate_beats="64" speed_multiplier="1" transition_fade_sec="0.8" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.9"/>
+      <Tier name="high" keep_baked_scene_colors="false" effect_rotate_beats="16" color_rotate_beats="32" speed_multiplier="1" transition_fade_sec="0.25" kick_flash_enabled="true" kick_flash_divider="8"/>
+    </Profile>
+  </EnergyProfiles>
 </TaktLightShow>

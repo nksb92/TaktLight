@@ -108,14 +108,14 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
     let show = deserialize_show_xml(demo_xml).expect("parse examples/live_control_demo.takt.xml");
     assert_eq!(show.patch.len(), 4);
     assert_eq!(show.groups.len(), 5);
-    assert_eq!(show.scenes.len(), 17);
+    assert_eq!(show.scenes.len(), 21);
     assert_eq!(show.midi_mappings.len(), 15);
 
     let lib = taktlight_engine::ofl::library::FixtureLibrary::load(None);
     let plan = taktlight_engine::show::compiler::compile_render_plan(1, &show, &lib)
         .expect("compile live_control_demo.takt.xml");
     assert_eq!(plan.fixtures.len(), 4);
-    assert_eq!(plan.cell_count, 16);
+    assert_eq!(plan.cell_count, 96);
 
     // Verify Beat Step Chase modulates dimmer on top of Tubes 100% and respects Color bank switches
     use taktlight_engine::engine::evaluator::{ClockInput, Engine, QuantizerState};
@@ -140,8 +140,12 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
     // Switch color bank from Warm Tungsten to Ocean Ice while Beat Step Chase is running
     rt.trigger_scene(sc_ocean, 1.5);
     let f_ocean = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 2.5, frame_index: 3 }, &rt, &mut qs);
-    // Ocean Ice has strong blue on active cells
-    let max_blue = (0..16).map(|c| f_ocean.universes[0].dmx[c * 4 + 2]).max().unwrap_or(0);
+    // Ocean Ice has strong blue on active cells across the 4 tubes (24 segments RGB + Master Dimmer per tube = 73ch)
+    let max_blue = (0..4)
+        .flat_map(|tube| (0..24).map(move |c| (tube, c)))
+        .map(|(tube, c)| f_ocean.universes[0].dmx[tube * 73 + c * 3 + 2])
+        .max()
+        .unwrap_or(0);
     assert!(max_blue > 200, "expected strong blue from Ocean Ice under chase, got {max_blue}");
 }
 
@@ -231,4 +235,135 @@ fn kick_flash_overlays_without_washing_out_fx_and_fx_speed_mod_accelerates_phase
         base_frame.universes[0].dmx, mod_frame.universes[0].dmx,
         "fx_speed_mod_depth must modulate live FX phase"
     );
+}
+
+#[test]
+fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_only_scenes() {
+    use taktlight_engine::audio::autopilot::DEFAULT_AUTOPILOT_BANK;
+    use taktlight_engine::engine::evaluator::{ClockInput, Engine, QuantizerState};
+    use taktlight_engine::state::runtime::{PaletteOverrideRuntime, RuntimeControl};
+
+    let demo_xml = include_str!("../../../examples/live_control_demo.takt.xml");
+    let show = deserialize_show_xml(demo_xml).expect("parse examples/live_control_demo.takt.xml");
+    assert_eq!(show.energy_profiles.len(), 1);
+    assert_eq!(show.energy_profiles[0].id, "ep_default");
+    assert_eq!(show.bank_energy_tiers.len(), 4);
+    assert_eq!(show.autopilot_color_banks, vec!["Colors".to_string()]);
+    let resolved = taktlight_engine::audio::autopilot::resolve_show_autopilot_profile(
+        &show.energy_profiles,
+        &show.scenes,
+        &show.fx_library,
+        &show.bank_energy_tiers,
+        &show.autopilot_color_banks,
+    );
+    assert_eq!(resolved.silence.scene_ids.len(), 2);
+    assert_eq!(resolved.low.scene_ids.len(), 4);
+    assert_eq!(resolved.medium.scene_ids.len(), 5);
+    assert_eq!(resolved.high.scene_ids.len(), 4);
+    assert_eq!(resolved.color_scene_ids.len(), 6);
+    assert_eq!(
+        resolved.color_scene_palettes.get("sc_col_fire").map(String::as_str),
+        Some("pal_fire")
+    );
+
+    let lib = taktlight_engine::ofl::library::FixtureLibrary::load(None);
+    let plan = taktlight_engine::show::compiler::compile_render_plan(1, &show, &lib)
+        .expect("compile demo show");
+
+    // 1. Dimmer-only scene (sc_step_chase) in Auto-Pilot with Fire palette override lights up with red/orange DMX
+    let sc_chase = show.scenes.iter().find(|s| s.id == "sc_step_chase").unwrap();
+    let mut rt = RuntimeControl::new();
+    rt.set_live_bpm(128.0, 0.0);
+    rt.autopilot_managed_bank = Some(DEFAULT_AUTOPILOT_BANK.into());
+    rt.trigger_scene_in_bank_with_fade(sc_chase, Some(DEFAULT_AUTOPILOT_BANK), Some(0.0), 0.0);
+    rt.palette_override = Some(PaletteOverrideRuntime {
+        target_bank: Some(DEFAULT_AUTOPILOT_BANK.into()),
+        target_scene_id: Some(sc_chase.id.clone()),
+        prev_palette_id: None,
+        active_palette_id: Some("pal_fire".into()),
+        fade_start_t_sec: 0.0,
+        fade_duration_sec: 0.0,
+    });
+    let mut qs = QuantizerState::default();
+    let f_chase = Engine::evaluate_frame(
+        &plan,
+        &ClockInput { t_sec: 0.5, frame_index: 1 },
+        &rt,
+        &mut qs,
+    );
+    assert!(
+        f_chase.universes[0].dmx.iter().any(|&v| v > 100),
+        "dimmer-only Auto-Pilot scene with palette override must emit visible DMX output"
+    );
+
+    // 2. Color-only scene (sc_plasma_2d) in Auto-Pilot without manual dimmer scene emits visible DMX output
+    let sc_plasma = show.scenes.iter().find(|s| s.id == "sc_plasma_2d").unwrap();
+    let mut rt2 = RuntimeControl::new();
+    rt2.set_live_bpm(128.0, 0.0);
+    rt2.autopilot_managed_bank = Some(DEFAULT_AUTOPILOT_BANK.into());
+    rt2.trigger_scene_in_bank_with_fade(sc_plasma, Some(DEFAULT_AUTOPILOT_BANK), Some(0.0), 0.0);
+    let f_plasma = Engine::evaluate_frame(
+        &plan,
+        &ClockInput { t_sec: 0.5, frame_index: 2 },
+        &rt2,
+        &mut qs,
+    );
+    assert!(
+        f_plasma.universes[0].dmx.iter().any(|&v| v > 50),
+        "color-only Auto-Pilot scene must supply base dimmer and emit visible DMX output"
+    );
+
+    // 3. All 4 dedicated High FX scenes produce bright, cohesive animated output with palette override
+    for sid in [
+        "sc_hi_drop_wave",
+        "sc_hi_burst_chase",
+        "sc_hi_fast_pinwheel",
+        "sc_hi_laser_sweep",
+    ] {
+        let sc = show.scenes.iter().find(|s| s.id == sid).expect("high scene exists");
+        let mut rth = RuntimeControl::new();
+        rth.set_live_bpm(128.0, 0.0);
+        rth.autopilot_managed_bank = Some(DEFAULT_AUTOPILOT_BANK.into());
+        rth.trigger_scene_in_bank_with_fade(sc, Some(DEFAULT_AUTOPILOT_BANK), Some(0.0), 0.0);
+        rth.palette_override = Some(PaletteOverrideRuntime {
+            target_bank: Some(DEFAULT_AUTOPILOT_BANK.into()),
+            target_scene_id: Some(sc.id.clone()),
+            prev_palette_id: None,
+            active_palette_id: Some("pal_fire".into()),
+            fade_start_t_sec: 0.0,
+            fade_duration_sec: 0.0,
+        });
+        let fa = Engine::evaluate_frame(
+            &plan,
+            &ClockInput { t_sec: 0.25, frame_index: 10 },
+            &rth,
+            &mut qs,
+        );
+        let fb = Engine::evaluate_frame(
+            &plan,
+            &ClockInput { t_sec: 0.50, frame_index: 11 },
+            &rth,
+            &mut qs,
+        );
+        assert_ne!(fa.universes[0].dmx, fb.universes[0].dmx, "{sid} must animate cleanly");
+        assert_eq!(fa.universes[0].dmx[72], 255, "{sid} must keep full fixture master dimmer");
+        let peak_rgb = [0.12_f64, 0.25, 0.37, 0.50]
+            .into_iter()
+            .enumerate()
+            .flat_map(|(k, t)| {
+                let f = Engine::evaluate_frame(
+                    &plan,
+                    &ClockInput { t_sec: t, frame_index: 20 + k as u64 },
+                    &rth,
+                    &mut qs,
+                );
+                (0..4).flat_map(move |tube| {
+                    let base = tube * 73;
+                    f.universes[0].dmx[base..base + 72].to_vec()
+                })
+            })
+            .max()
+            .unwrap_or(0);
+        assert!(peak_rgb > 180, "{sid} must hit bright peak output across cycle (got {peak_rgb})");
+    }
 }
