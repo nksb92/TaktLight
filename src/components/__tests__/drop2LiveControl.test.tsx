@@ -205,4 +205,40 @@ describe("Drop 2 Live Control UI", () => {
     expect(useTaktStore.getState().selectedFixtureIds).toEqual([]);
     expect(useTaktStore.getState().selectedFixtureInstanceId).toBeNull();
   });
+
+  it("coalesces continuous gizmo upsertFxBlock calls into a single undo step", async () => {
+    const baseBlock = {
+      id: "blk_gizmo_test",
+      name: "Gizmo Shader",
+      target_group: "all",
+      duration_beats: 4,
+      loop_block: true,
+      elements: [],
+    };
+    await act(async () => {
+      await useTaktStore.getState().upsertFxBlock(baseBlock);
+    });
+    const undoDepthBefore = useTaktStore.getState()._simUndo.length;
+
+    await act(async () => {
+      for (let i = 1; i <= 8; i++) {
+        await useTaktStore
+          .getState()
+          .upsertFxBlock(
+            { ...baseBlock, duration_beats: 4 + i },
+            "gizmo:blk_gizmo_test:shader_scale:1",
+          );
+      }
+    });
+
+    // All 8 drag updates coalesce into exactly 1 undo step
+    expect(useTaktStore.getState()._simUndo.length).toBe(undoDepthBefore + 1);
+    await act(async () => {
+      await useTaktStore.getState().undoShow();
+    });
+    const reverted = useTaktStore
+      .getState()
+      .showState.fx_library.find((b) => b.id === "blk_gizmo_test");
+    expect(reverted?.duration_beats).toBe(4);
+  });
 });

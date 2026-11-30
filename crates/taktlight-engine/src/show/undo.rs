@@ -76,6 +76,7 @@ pub enum ShowCommand {
     UpsertFxBlock {
         before: Option<FxBlockDef>,
         after: FxBlockDef,
+        coalesce_key: Option<String>,
     },
     DeleteFxBlock {
         removed: FxBlockDef,
@@ -111,6 +112,7 @@ impl ShowCommand {
         match self {
             Self::UpdateFixtureGridPos { coalesce_key, .. }
             | Self::UpdateFixtureCalibration { coalesce_key, .. }
+            | Self::UpsertFxBlock { coalesce_key, .. }
             | Self::UpsertTimeline { coalesce_key, .. } => coalesce_key.as_deref(),
             _ => None,
         }
@@ -155,6 +157,13 @@ impl ShowCommand {
                     ..
                 },
             ) if *id1 == id2 => {
+                *a1 = a2;
+                true
+            }
+            (
+                Self::UpsertFxBlock { after: a1, .. },
+                Self::UpsertFxBlock { after: a2, .. },
+            ) if a1.id == a2.id => {
                 *a1 = a2;
                 true
             }
@@ -474,7 +483,7 @@ impl ShowCommand {
                 state.dimmer_palettes.push(removed.clone());
                 Ok(())
             }
-            Self::UpsertFxBlock { before, after } => {
+            Self::UpsertFxBlock { before, after, .. } => {
                 if let Some(prev) = before {
                     if let Some(existing) = state.fx_library.iter_mut().find(|b| b.id == prev.id) {
                         *existing = prev.clone();
@@ -1053,6 +1062,7 @@ mod tests {
                 ShowCommand::UpsertFxBlock {
                     before: None,
                     after: blk.clone(),
+                    coalesce_key: None,
                 },
             )
             .unwrap();
@@ -1166,5 +1176,41 @@ mod tests {
         assert_eq!(show.name, "Imported Show");
         history.undo(&mut show).unwrap();
         assert_ne!(show.name, "Imported Show");
+    }
+
+    #[test]
+    fn coalesces_continuous_fx_block_gizmo_drags_into_single_undo_step() {
+        let mut show = ShowState::default();
+        let initial = FxBlockDef {
+            id: "blk_shader".into(),
+            name: "Shader".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: Vec::new(),
+        };
+        show.fx_library.push(initial.clone());
+        let mut history = UndoHistory::default();
+
+        for step in 1..=10 {
+            let mut next = initial.clone();
+            next.duration_beats = 4.0 + step as f32;
+            let before = show.fx_library.first().cloned();
+            history
+                .execute(
+                    &mut show,
+                    ShowCommand::UpsertFxBlock {
+                        before,
+                        after: next,
+                        coalesce_key: Some("gizmo:blk_shader:shader_scale:1".into()),
+                    },
+                )
+                .unwrap();
+        }
+        assert_eq!(show.fx_library[0].duration_beats, 14.0);
+        assert!(history.undo(&mut show).unwrap().is_some());
+        assert_eq!(show.fx_library[0].duration_beats, 4.0);
+        assert!(!history.can_undo());
     }
 }

@@ -1307,6 +1307,14 @@ impl AppState {
     }
 
     pub fn upsert_fx_block(&self, block: FxBlockDef) -> Result<ShowSnapshotDto, String> {
+        self.upsert_fx_block_with_coalesce(block, None)
+    }
+
+    pub fn upsert_fx_block_with_coalesce(
+        &self,
+        block: FxBlockDef,
+        coalesce_key: Option<String>,
+    ) -> Result<ShowSnapshotDto, String> {
         let before = self
             .show_state
             .read()
@@ -1319,6 +1327,7 @@ impl AppState {
             ShowCommand::UpsertFxBlock {
                 before,
                 after: block,
+                coalesce_key,
             },
             Some(format!("Saved FX block {label}")),
             false,
@@ -2714,8 +2723,9 @@ fn set_live_layers_command(
 fn upsert_fx_block_command(
     state: State<'_, AppState>,
     block: FxBlockDef,
+    coalesce_key: Option<String>,
 ) -> Result<ShowSnapshotDto, String> {
-    state.upsert_fx_block(block)
+    state.upsert_fx_block_with_coalesce(block, coalesce_key)
 }
 
 #[tauri::command]

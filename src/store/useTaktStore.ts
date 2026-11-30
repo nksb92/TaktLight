@@ -2341,7 +2341,7 @@ export interface TaktStoreState {
   upsertGroup: (group: FixtureGroupDef) => Promise<void>;
   deleteGroup: (id: string) => Promise<void>;
   setLiveLayers: (layers: SmartControlLayer[]) => Promise<void>;
-  upsertFxBlock: (block: FxBlockDef) => Promise<void>;
+  upsertFxBlock: (block: FxBlockDef, coalesceKey?: string) => Promise<void>;
   deleteFxBlock: (id: string) => Promise<void>;
   upsertScene: (scene: SceneDef) => Promise<void>;
   deleteScene: (id: string) => Promise<void>;
@@ -4990,11 +4990,11 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     }
   },
 
-  upsertFxBlock: async (block) => {
+  upsertFxBlock: async (block, coalesceKey) => {
     if (isTauriEnvironment()) {
       const snapshot = await invokeSafe<ShowSnapshotDto>(
         "upsert_fx_block_command",
-        { block },
+        { block, coalesceKey: coalesceKey ?? null },
         "Failed to save FX block",
         (msg) => set({ patchToast: msg }),
       );
@@ -5007,10 +5007,16 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     const nextBlocks = exists
       ? prevShow.fx_library.map((b) => (b.id === block.id ? block : b))
       : [...prevShow.fx_library, block];
+    const lastUndo = state._simUndo[state._simUndo.length - 1];
+    const shouldCoalesce =
+      Boolean(coalesceKey) && lastUndo?.coalesceKey === coalesceKey;
+    const nextUndo = shouldCoalesce
+      ? state._simUndo
+      : [...state._simUndo, { show: prevShow, coalesceKey: coalesceKey ?? null }];
     set({
       showState: { ...prevShow, fx_library: nextBlocks },
       patchToast: `Saved FX block ${block.name}`,
-      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _simUndo: nextUndo,
       _simRedo: [],
       showRevision: state.showRevision + 1,
       isDirty: true,
