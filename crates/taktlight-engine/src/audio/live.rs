@@ -22,6 +22,10 @@ pub struct AudioInputDeviceInfo {
     pub is_default: bool,
 }
 
+fn default_reaction_speed() -> f32 {
+    0.35
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LiveAudioConfig {
     pub enabled: bool,
@@ -29,6 +33,8 @@ pub struct LiveAudioConfig {
     pub loopback: bool,
     pub gain: f32,
     pub sensitivity: f32,
+    #[serde(default = "default_reaction_speed")]
+    pub reaction_speed: f32,
     pub beat_sync_enabled: bool,
     pub kick_flash_enabled: bool,
     pub dimmer_mod_depth: f32,
@@ -43,6 +49,7 @@ impl Default for LiveAudioConfig {
             loopback: false,
             gain: 1.0,
             sensitivity: 0.55,
+            reaction_speed: default_reaction_speed(),
             beat_sync_enabled: false,
             kick_flash_enabled: false,
             dimmer_mod_depth: 0.0,
@@ -126,6 +133,19 @@ impl LiveAudioAnalyzer {
         sensitivity: f32,
         now_sec: f64,
     ) -> LiveAudioMetrics {
+        self.process_samples_with_speed(mono_samples, gain, sensitivity, 0.35, now_sec)
+    }
+
+    /// Processes a chunk of mono float PCM samples with configurable `reaction_speed` (`0.05..=1.0`).
+    /// Lower `reaction_speed` produces slower RMS smoothing, longer transient cooldowns, and steadier BPM.
+    pub fn process_samples_with_speed(
+        &mut self,
+        mono_samples: &[f32],
+        gain: f32,
+        sensitivity: f32,
+        reaction_speed: f32,
+        now_sec: f64,
+    ) -> LiveAudioMetrics {
         if mono_samples.is_empty() {
             return LiveAudioMetrics {
                 rms_level: self.rms_smooth,
@@ -142,6 +162,7 @@ impl LiveAudioAnalyzer {
 
         let g = gain.clamp(0.05, 8.0);
         let sens = sensitivity.clamp(0.0, 1.0);
+        let speed = reaction_speed.clamp(0.05, 1.0);
         let mut sum_sq = 0.0f32;
         let mut peak = 0.0f32;
         let mut kick_triggered = false;
@@ -166,7 +187,7 @@ impl LiveAudioAnalyzer {
             if self.samples_since_hop >= LIVE_HOP_SAMPLES {
                 self.samples_since_hop = 0;
                 let hop_t = start_sec + ((i + 1) as f64) / sr;
-                let (k_hit, s_hit) = self.evaluate_fft_hop(sens, hop_t);
+                let (k_hit, s_hit) = self.evaluate_fft_hop(sens, speed, hop_t);
                 if k_hit {
                     kick_triggered = true;
                 }
@@ -177,11 +198,18 @@ impl LiveAudioAnalyzer {
         }
 
         let rms_raw = (sum_sq / (mono_samples.len() as f32)).sqrt().clamp(0.0, 1.0);
-        let alpha = if rms_raw > self.rms_smooth { 0.45 } else { 0.16 };
+        let attack_alpha = 0.08 + speed * 0.42;
+        let release_alpha = 0.03 + speed * 0.18;
+        let alpha = if rms_raw > self.rms_smooth {
+            attack_alpha
+        } else {
+            release_alpha
+        };
         self.rms_smooth = self.rms_smooth + alpha * (rms_raw - self.rms_smooth);
 
-        // Smooth exponential decay on kick/snare visual/flash pulses
-        let decay = (-chunk_dur as f32 * 8.5).exp().clamp(0.0, 1.0);
+        // Smooth exponential decay on kick/snare visual/flash pulses scaled by reaction_speed
+        let decay_rate = 3.0 + speed * 9.0; // 3.45/s (slow glow) .. 12/s (snappy)
+        let decay = (-chunk_dur as f32 * decay_rate).exp().clamp(0.0, 1.0);
         self.kick_pulse = if kick_triggered {
             1.0
         } else {
@@ -206,7 +234,12 @@ impl LiveAudioAnalyzer {
         }
     }
 
-    fn evaluate_fft_hop(&mut self, sensitivity: f32, hop_t_sec: f64) -> (bool, bool) {
+    fn evaluate_fft_hop(
+        &mut self,
+        sensitivity: f32,
+        reaction_speed: f32,
+        hop_t_sec: f64,
+    ) -> (bool, bool) {
         let mut buf = [Complex { re: 0.0, im: 0.0 }; FFT_SIZE];
         for n in 0..FFT_SIZE {
             let idx = (self.ring_pos + n) % FFT_SIZE;
@@ -259,15 +292,18 @@ impl LiveAudioAnalyzer {
             self.high_flux_hist.iter().sum::<f32>() / (self.high_flux_hist.len() as f32)
         };
 
-        // Higher sensitivity lowers the adaptive multiplier and floor
+        // Higher sensitivity lowers the adaptive multiplier and floor;
+        // lower reaction_speed increases refractory cooldown so double-kicks/fills don't chatter.
         let mult = 2.6 - sensitivity * 1.4; // 2.6 at sens=0.0 -> 1.2 at sens=1.0
         let low_floor = 0.12 - sensitivity * 0.09;
         let high_floor = 0.10 - sensitivity * 0.07;
+        let kick_cooldown = KICK_REFRACTORY_SEC + ((1.0 - reaction_speed) as f64) * 0.24;
+        let snare_cooldown = SNARE_REFRACTORY_SEC + ((1.0 - reaction_speed) as f64) * 0.20;
 
         let kick_hit = low_flux > (low_mean * mult).max(low_floor)
-            && (hop_t_sec - self.last_kick_sec) >= KICK_REFRACTORY_SEC;
+            && (hop_t_sec - self.last_kick_sec) >= kick_cooldown;
         let snare_hit = high_flux > (high_mean * mult).max(high_floor)
-            && (hop_t_sec - self.last_snare_sec) >= SNARE_REFRACTORY_SEC;
+            && (hop_t_sec - self.last_snare_sec) >= snare_cooldown;
 
         if self.low_flux_hist.len() >= FLUX_HISTORY_LEN {
             self.low_flux_hist.pop_front();
@@ -281,7 +317,7 @@ impl LiveAudioAnalyzer {
 
         if kick_hit {
             self.last_kick_sec = hop_t_sec;
-            self.record_kick_for_bpm(hop_t_sec);
+            self.record_kick_for_bpm(hop_t_sec, reaction_speed);
         }
         if snare_hit {
             self.last_snare_sec = hop_t_sec;
@@ -290,7 +326,7 @@ impl LiveAudioAnalyzer {
         (kick_hit, snare_hit)
     }
 
-    fn record_kick_for_bpm(&mut self, kick_t_sec: f64) {
+    fn record_kick_for_bpm(&mut self, kick_t_sec: f64, reaction_speed: f32) {
         if let Some(&prev) = self.kick_times_sec.back() {
             if (kick_t_sec - prev) > 2.5 || kick_t_sec < prev {
                 self.kick_times_sec.clear();
@@ -329,7 +365,14 @@ impl LiveAudioAnalyzer {
                 while folded > 180.0 {
                     folded *= 0.5;
                 }
-                self.estimated_bpm = Some(folded.clamp(40.0, 240.0));
+                let target_bpm = folded.clamp(40.0, 240.0);
+                self.estimated_bpm = Some(match self.estimated_bpm {
+                    Some(prev) => {
+                        let bpm_alpha = 0.08 + reaction_speed.clamp(0.05, 1.0) * 0.37;
+                        prev + bpm_alpha * (target_bpm - prev)
+                    }
+                    None => target_bpm,
+                });
             }
         }
     }
@@ -410,6 +453,10 @@ impl LiveAudioCapture {
 
     pub fn config(&self) -> LiveAudioConfig {
         (**self.config.load()).clone()
+    }
+
+    pub fn shared_config(&self) -> Arc<ArcSwap<LiveAudioConfig>> {
+        Arc::clone(&self.config)
     }
 
     pub fn metrics(&self) -> LiveAudioMetrics {
@@ -558,10 +605,11 @@ impl LiveAudioCapture {
                                             })
                                             .collect();
                                         let c = shared_cfg.load();
-                                        let m = analyzer.lock().process_samples(
+                                        let m = analyzer.lock().process_samples_with_speed(
                                             &mono,
                                             c.gain,
                                             c.sensitivity,
+                                            c.reaction_speed,
                                             epoch.elapsed().as_secs_f64(),
                                         );
                                         shared_metrics.store(Arc::new(m));
@@ -592,10 +640,11 @@ impl LiveAudioCapture {
                                             })
                                             .collect();
                                         let c = shared_cfg.load();
-                                        let m = analyzer.lock().process_samples(
+                                        let m = analyzer.lock().process_samples_with_speed(
                                             &mono,
                                             c.gain,
                                             c.sensitivity,
+                                            c.reaction_speed,
                                             epoch.elapsed().as_secs_f64(),
                                         );
                                         shared_metrics.store(Arc::new(m));
@@ -680,9 +729,13 @@ fn process_interleaved_f32(
         mono.push(sum / (frame.len() as f32));
     }
     let cfg = shared_cfg.load();
-    let metrics = analyzer
-        .lock()
-        .process_samples(&mono, cfg.gain, cfg.sensitivity, now_sec);
+    let metrics = analyzer.lock().process_samples_with_speed(
+        &mono,
+        cfg.gain,
+        cfg.sensitivity,
+        cfg.reaction_speed,
+        now_sec,
+    );
     shared_metrics.store(Arc::new(metrics));
     on_metrics(metrics);
 }
@@ -755,5 +808,50 @@ mod tests {
             }
         }
         assert!(snare_hits >= 1, "expected at least 1 snare transient");
+    }
+
+    #[test]
+    fn reaction_speed_controls_rms_smoothing_and_transient_cooldown() {
+        let sr = 44_100u32;
+        let mut slow = LiveAudioAnalyzer::new(sr);
+        let mut fast = LiveAudioAnalyzer::new(sr);
+
+        // Single loud burst chunk -> fast reaction speed rises higher immediately than slow
+        let burst = vec![0.8f32; 512];
+        let m_slow = slow.process_samples_with_speed(&burst, 1.0, 0.55, 0.1, 0.05);
+        let m_fast = fast.process_samples_with_speed(&burst, 1.0, 0.55, 1.0, 0.05);
+        assert!(
+            m_fast.rms_level > m_slow.rms_level + 0.15,
+            "fast RMS ({}) should react faster than slow RMS ({})",
+            m_fast.rms_level,
+            m_slow.rms_level
+        );
+
+        // Double-kick separated by 0.20s: fast (cooldown ~0.14s) triggers both;
+        // slow (cooldown ~0.36s) suppresses the rapid second hit.
+        let mut slow_k = LiveAudioAnalyzer::new(sr);
+        let mut fast_k = LiveAudioAnalyzer::new(sr);
+        let mut pcm = vec![0.0f32; sr as usize];
+        for &onset_sec in &[0.20f64, 0.40f64] {
+            let start = (onset_sec * sr as f64) as usize;
+            let len = (0.06 * sr as f64) as usize;
+            for i in 0..len {
+                let t = i as f32 / sr as f32;
+                pcm[start + i] += (2.0 * PI * 75.0 * t).sin() * (-t * 32.0).exp() * 0.95;
+            }
+        }
+        let mut slow_hits = 0usize;
+        let mut fast_hits = 0usize;
+        for (idx, chunk) in pcm.chunks(512).enumerate() {
+            let now_sec = ((idx + 1) * 512) as f64 / sr as f64;
+            if slow_k.process_samples_with_speed(chunk, 1.0, 0.75, 0.1, now_sec).kick_triggered {
+                slow_hits += 1;
+            }
+            if fast_k.process_samples_with_speed(chunk, 1.0, 0.75, 1.0, now_sec).kick_triggered {
+                fast_hits += 1;
+            }
+        }
+        assert_eq!(slow_hits, 1, "slow reaction should ignore rapid 0.20s double-kick");
+        assert!(fast_hits >= 2, "fast reaction should catch both hits, got {fast_hits}");
     }
 }

@@ -1523,21 +1523,38 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
             }
         }
 
+        // Kick Flash: additive overlay accent that preserves the active FX pattern and colors
+        // instead of washing out all cells to flat 100% white.
         if runtime.audio_reactive.kick_flash_enabled && runtime.audio_reactive.kick_pulse > 0.01 {
             let pulse = runtime.audio_reactive.kick_pulse.clamp(0.0, 1.0);
             for fs in &mut fixture_states {
-                fs.master_dimmer = fs.master_dimmer.max(pulse);
-                fs.master_dimmer_touched = true;
-                fs.shutter = ShutterState::Open;
-                fs.shutter_touched = true;
+                if fs.master_dimmer_touched {
+                    fs.master_dimmer = (fs.master_dimmer + pulse * 0.65).clamp(0.0, 1.0);
+                } else {
+                    fs.master_dimmer = (pulse * 0.65).clamp(0.0, 1.0);
+                    fs.master_dimmer_touched = true;
+                }
             }
             for cs in &mut cell_states {
-                cs.dimmer = cs.dimmer.max(pulse);
-                cs.dimmer_touched = true;
-                for c in &mut cs.color {
-                    *c = (*c + pulse * (1.0 - *c)).clamp(0.0, 1.0);
+                if cs.dimmer_touched || cs.color_touched {
+                    // Overlay boost on running FX: brighten active cells and add a subtle white punch
+                    // while preserving the underlying hue and chase contrast.
+                    let base_d = cs.dimmer.clamp(0.0, 1.0);
+                    cs.dimmer = (base_d + pulse * (0.25 + 0.75 * base_d)).clamp(0.0, 1.0);
+                    cs.dimmer_touched = true;
+                    let tint = pulse * 0.35;
+                    for c in &mut cs.color {
+                        *c = (*c + tint * (1.0 - *c)).clamp(0.0, 1.0);
+                    }
+                    cs.color_touched = true;
+                } else {
+                    // When no FX is running, pulse a clean white accent
+                    let accent = pulse * 0.75;
+                    cs.dimmer = accent;
+                    cs.dimmer_touched = true;
+                    cs.color = [1.0, 1.0, 1.0];
+                    cs.color_touched = true;
                 }
-                cs.color_touched = true;
             }
         }
     }

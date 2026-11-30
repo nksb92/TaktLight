@@ -2032,29 +2032,35 @@ impl AppState {
 
         let runtime = Arc::clone(&self.runtime);
         let runtime_lock = Arc::clone(&self.runtime_write_lock);
+        let shared_audio_cfg = cap.shared_config();
         let app_epoch = self.app_epoch;
-        let cfg_for_cb = cfg.clone();
         let cb = Arc::new(move |m: LiveAudioMetrics| {
             let t_now = app_epoch.elapsed().as_secs_f64();
+            let live_cfg = shared_audio_cfg.load();
             let _g = runtime_lock.lock();
             let mut next = (**runtime.load()).clone();
             next.audio_reactive = AudioReactiveRuntime {
-                enabled: cfg_for_cb.enabled,
-                beat_sync_enabled: cfg_for_cb.beat_sync_enabled,
-                kick_flash_enabled: cfg_for_cb.kick_flash_enabled,
-                dimmer_mod_depth: cfg_for_cb.dimmer_mod_depth.clamp(0.0, 1.0),
-                fx_speed_mod_depth: cfg_for_cb.fx_speed_mod_depth.clamp(0.0, 1.0),
+                enabled: live_cfg.enabled,
+                beat_sync_enabled: live_cfg.beat_sync_enabled,
+                kick_flash_enabled: live_cfg.kick_flash_enabled,
+                dimmer_mod_depth: live_cfg.dimmer_mod_depth.clamp(0.0, 1.0),
+                fx_speed_mod_depth: live_cfg.fx_speed_mod_depth.clamp(0.0, 1.0),
                 rms_level: m.rms_level,
                 bass_energy: m.bass_energy,
                 high_energy: m.high_energy,
                 kick_pulse: m.kick_pulse,
                 snare_pulse: m.snare_pulse,
             };
-            if cfg_for_cb.beat_sync_enabled && m.kick_triggered {
+            if live_cfg.beat_sync_enabled && m.kick_triggered {
                 if let Some(est_bpm) = m.estimated_bpm {
+                    // Gently align fractional beat phase to 0.0 on the current beat
+                    // (preserving 1-2-3-4 bar progression) with smoothed BPM.
                     next.beat_clock.set_external_clock(est_bpm, 0.0, t_now);
                 } else {
-                    next.beat_clock.sync_phase_at(t_now);
+                    // Before BPM lock, align fractional phase on the nearest beat without resetting bar to 1
+                    let cur = next.beat_clock.beat_at(t_now);
+                    next.beat_clock.beat_anchor = cur.round();
+                    next.beat_clock.t_anchor_sec = t_now;
                 }
             }
             runtime.store(Arc::new(next));
