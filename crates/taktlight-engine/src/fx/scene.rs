@@ -1407,9 +1407,21 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
     active_with_def.sort_by_key(|(inst, def, _)| (def.priority, inst.trigger_order));
 
     let b_now = runtime.beat_clock.beat_at(clock.t_sec);
+    let audio_fx_speed_scale = if runtime.audio_reactive.enabled
+        && runtime.audio_reactive.fx_speed_mod_depth > 1e-4
+    {
+        let energy = (runtime.audio_reactive.rms_level * 0.5
+            + runtime.audio_reactive.bass_energy * 0.5)
+            .clamp(0.0, 1.0);
+        1.0 + (runtime.audio_reactive.fx_speed_mod_depth.clamp(0.0, 1.0) as f64)
+            * (energy as f64)
+            * 1.5
+    } else {
+        1.0
+    };
     for (inst, def, alpha) in active_with_def {
         let t_local = (clock.t_sec - inst.trigger_t_sec).max(0.0);
-        let b_local = (b_now - inst.trigger_beat).max(0.0);
+        let b_local = (b_now - inst.trigger_beat).max(0.0) * audio_fx_speed_scale;
         for block_ref in &def.block_refs {
             let Some(block) = block_map.get(block_ref.as_str()).copied() else {
                 continue;

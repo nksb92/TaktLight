@@ -121,4 +121,29 @@ describe("Drop 2 Live Control UI", () => {
     });
     expect(useTaktStore.getState().externalSync.source).toBe("art_time_code");
   });
+
+  it("allows typing multi-digit BPM (e.g. 130) without clamping mid-entry to 20", async () => {
+    render(<App />);
+    const input = screen.getByTestId("live-bpm-input") as HTMLInputElement;
+
+    await act(async () => {
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: "1" } });
+    });
+    expect(input.value).toBe("1");
+    expect(useTaktStore.getState().liveBpm).toBe(128);
+
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "13" } });
+    });
+    expect(input.value).toBe("13");
+    expect(useTaktStore.getState().liveBpm).toBe(128);
+
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "130" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    expect(useTaktStore.getState().liveBpm).toBe(130);
+    expect(input.value).toBe("130");
+  });
 });

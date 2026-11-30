@@ -23,6 +23,7 @@ import {
 import { type ChangeEvent, memo, useEffect, useRef, useState } from "react";
 import pkg from "../../package.json";
 import { SPEED_MULTIPLIER_PRESETS } from "../lib/liveControlLogic";
+import { useLiveBeatPhase } from "../lib/useLiveBeatPhase";
 import {
   AdapterSelection,
   isTauriEnvironment,
@@ -117,10 +118,29 @@ export function TopStatusBar() {
   const studioLayout = useTaktStore((s) => s.studioLayout);
   const liveBpm = useTaktStore((s) => s.liveBpm);
   const tapSyncMode = useTaktStore((s) => s.tapSyncMode);
-  const beatIndex = useTaktStore((s) => s.beatIndex);
-  const beatPhase = useTaktStore((s) => s.beatPhase);
   const speedMultiplier = useTaktStore((s) => s.speedMultiplier);
   const speedFrozen = useTaktStore((s) => s.speedFrozen);
+  const { barBeat, beatPhase } = useLiveBeatPhase();
+  const [bpmDraft, setBpmDraft] = useState<string>(String(Math.round(liveBpm * 10) / 10));
+  const [bpmEditing, setBpmEditing] = useState(false);
+
+  useEffect(() => {
+    if (!bpmEditing) {
+      setBpmDraft(String(Math.round(liveBpm * 10) / 10));
+    }
+  }, [liveBpm, bpmEditing]);
+
+  const commitTopBpmDraft = () => {
+    const parsed = Number.parseFloat(bpmDraft.trim());
+    if (!Number.isNaN(parsed) && parsed > 0) {
+      const clamped = Math.max(20, Math.min(300, parsed));
+      void setLiveBpm(clamped);
+      setBpmDraft(String(Math.round(clamped * 10) / 10));
+    } else {
+      setBpmDraft(String(Math.round(liveBpm * 10) / 10));
+    }
+    setBpmEditing(false);
+  };
   const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
   const canUndo = useTaktStore((s) => s.canUndo);
   const canRedo = useTaktStore((s) => s.canRedo);
@@ -630,10 +650,10 @@ export function TopStatusBar() {
         <div className="flex items-center gap-1 bg-ink border border-steel rounded-md px-1.5 py-0.5">
           <span
             data-testid="topbar-beat-led"
-            title={`Beat ${(((beatIndex % 4) + 4) % 4) + 1} / 4`}
+            title={`Beat ${barBeat + 1} / 4`}
             className={`w-2 h-2 rounded-full transition-colors ${
               beatPhase < 0.25
-                ? ((beatIndex % 4) + 4) % 4 === 0
+                ? barBeat === 0
                   ? "bg-ember shadow-[0_0_6px_#FF5500]"
                   : "bg-cobalt"
                 : "bg-steel/70"
@@ -641,19 +661,34 @@ export function TopStatusBar() {
           />
           <input
             aria-label="Live BPM"
-            type="number"
-            min={20}
-            max={300}
-            step={1}
-            value={liveBpm}
+            type="text"
+            inputMode="decimal"
+            value={bpmDraft}
+            onFocus={(e) => {
+              setBpmEditing(true);
+              e.currentTarget.select();
+            }}
             onChange={(e) => {
-              const parsed = Number(e.target.value);
-              if (!Number.isNaN(parsed)) {
+              const raw = e.target.value;
+              setBpmDraft(raw);
+              const parsed = Number.parseFloat(raw.trim());
+              if (!Number.isNaN(parsed) && parsed >= 20 && parsed <= 300) {
                 void setLiveBpm(parsed);
               }
             }}
-            title="Live BPM"
-            className="w-11 bg-pitch border border-steel/70 rounded px-1 py-0.5 font-mono text-[11px] text-frost text-center"
+            onBlur={commitTopBpmDraft}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                commitTopBpmDraft();
+                e.currentTarget.blur();
+              } else if (e.key === "Escape") {
+                setBpmDraft(String(Math.round(liveBpm * 10) / 10));
+                setBpmEditing(false);
+                e.currentTarget.blur();
+              }
+            }}
+            title="Live BPM (20–300, press Enter to apply)"
+            className="w-12 bg-pitch border border-steel/70 rounded px-1 py-0.5 font-mono text-[11px] text-frost text-center"
           />
           <button
             type="button"

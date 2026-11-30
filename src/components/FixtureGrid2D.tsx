@@ -1774,6 +1774,22 @@ export function FixtureGrid2D({
               </div>
             </HelpTooltip>
 
+            <HelpTooltip text="Clear all selected fixtures, cells, and pattern selections on the 2D grid.">
+              <button
+                type="button"
+                data-testid="grid-toolbar-clear-selection-btn"
+                disabled={
+                  selectedFixtureIds.length === 0 &&
+                  selectedFixtureInstanceId === null &&
+                  selectedCellIndices.length === 0
+                }
+                onClick={() => clearSelections()}
+                className="px-1.5 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-mist hover:border-ember hover:text-frost disabled:opacity-40 transition-colors"
+              >
+                Clear
+              </button>
+            </HelpTooltip>
+
             <div className="flex items-center gap-0.5">
               <HelpTooltip
                 text={`Snap fixtures to ${Math.round(snapStep * 1000) / 10}% grid when dragging`}

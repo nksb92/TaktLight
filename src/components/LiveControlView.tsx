@@ -1,14 +1,14 @@
+import { invoke } from "@tauri-apps/api/core";
 import {
   Activity,
   AudioLines,
+  HelpCircle,
   Link2,
   Mic,
   Pause,
   Radio,
   RefreshCw,
-  ShieldAlert,
   Sliders,
-  Square,
   Trash2,
   Zap,
 } from "lucide-react";
@@ -21,7 +21,13 @@ import {
   type MidiTarget,
   SPEED_MULTIPLIER_PRESETS,
 } from "../lib/liveControlLogic";
-import { useTaktStore } from "../store/useTaktStore";
+import { useLiveBeatPhase } from "../lib/useLiveBeatPhase";
+import {
+  type EngineSnapshotDto,
+  isTauriEnvironment,
+  useTaktStore,
+} from "../store/useTaktStore";
+import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
 
 type LiveIoSubTab = "midi" | "audio" | "sync";
@@ -30,12 +36,9 @@ export function LiveControlView() {
   const showState = useTaktStore((s) => s.showState);
   const liveBpm = useTaktStore((s) => s.liveBpm);
   const tapSyncMode = useTaktStore((s) => s.tapSyncMode);
-  const beatIndex = useTaktStore((s) => s.beatIndex);
-  const beatPhase = useTaktStore((s) => s.beatPhase);
   const speedMultiplier = useTaktStore((s) => s.speedMultiplier);
   const speedFrozen = useTaktStore((s) => s.speedFrozen);
   const flashStrobeActive = useTaktStore((s) => s.flashStrobeActive);
-  const blackout = useTaktStore((s) => s.blackout);
   const activeScenes = useTaktStore((s) => s.activeScenes);
   const groupDimmerOverrides = useTaktStore((s) => s.groupDimmerOverrides);
   const midiStatus = useTaktStore((s) => s.midiStatus);
@@ -51,10 +54,8 @@ export function LiveControlView() {
   const setSpeedMultiplier = useTaktStore((s) => s.setSpeedMultiplier);
   const setSpeedFrozen = useTaktStore((s) => s.setSpeedFrozen);
   const setFlashStrobe = useTaktStore((s) => s.setFlashStrobe);
-  const setBlackout = useTaktStore((s) => s.setBlackout);
   const triggerScene = useTaktStore((s) => s.triggerScene);
   const releaseScene = useTaktStore((s) => s.releaseScene);
-  const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
   const setGroupDimmerOverride = useTaktStore((s) => s.setGroupDimmerOverride);
   const refreshMidiPorts = useTaktStore((s) => s.refreshMidiPorts);
   const connectMidiInput = useTaktStore((s) => s.connectMidiInput);
@@ -68,16 +69,54 @@ export function LiveControlView() {
   );
   const configureLiveAudio = useTaktStore((s) => s.configureLiveAudio);
   const setExternalSyncSource = useTaktStore((s) => s.setExternalSyncSource);
+  const applyEngineSnapshot = useTaktStore((s) => s.applyEngineSnapshot);
+
+  const { barBeat, beatPhase, effectiveBpm } = useLiveBeatPhase();
 
   const [ioTab, setIoTab] = useState<LiveIoSubTab>("midi");
   const [selectedLearnType, setSelectedLearnType] =
     useState<MidiTarget["type"]>("grand_master");
   const [selectedLearnRef, setSelectedLearnRef] = useState<string>("");
 
+  const [bpmDraft, setBpmDraft] = useState<string>(
+    String(Math.round(liveBpm * 10) / 10),
+  );
+  const [bpmEditing, setBpmEditing] = useState(false);
+
+  useEffect(() => {
+    if (!bpmEditing) {
+      setBpmDraft(String(Math.round(liveBpm * 10) / 10));
+    }
+  }, [liveBpm, bpmEditing]);
+
+  const commitBpmDraft = () => {
+    const parsed = Number.parseFloat(bpmDraft.trim());
+    if (!Number.isNaN(parsed) && parsed > 0) {
+      const clamped = Math.max(20, Math.min(300, parsed));
+      void setLiveBpm(clamped);
+      setBpmDraft(String(Math.round(clamped * 10) / 10));
+    } else {
+      setBpmDraft(String(Math.round(liveBpm * 10) / 10));
+    }
+    setBpmEditing(false);
+  };
+
   useEffect(() => {
     void refreshMidiPorts();
     void refreshAudioInputDevices();
   }, [refreshMidiPorts, refreshAudioInputDevices]);
+
+  // Poll live audio meters & external sync status while capture or external sync is active in Tauri
+  useEffect(() => {
+    if (!isTauriEnvironment()) return;
+    if (!liveAudioConfig.enabled && externalSync.source === "internal") return;
+    const timer = window.setInterval(() => {
+      void invoke<EngineSnapshotDto>("get_engine_snapshot")
+        .then((snap) => applyEngineSnapshot(snap))
+        .catch(() => undefined);
+    }, 66);
+    return () => window.clearInterval(timer);
+  }, [liveAudioConfig.enabled, externalSync.source, applyEngineSnapshot]);
 
   const sceneNames = useMemo(() => {
     const map: Record<string, string> = {};
@@ -99,9 +138,26 @@ export function LiveControlView() {
     return set;
   }, [activeScenes]);
 
+  const scenesByBank = useMemo(() => {
+    const order: string[] = [];
+    const grouped = new Map<string, typeof showState.scenes>();
+    for (const scene of showState.scenes) {
+      const bank = scene.bank?.trim() || "Overlay";
+      if (!grouped.has(bank)) {
+        grouped.set(bank, []);
+        order.push(bank);
+      }
+      grouped.get(bank)?.push(scene);
+    }
+    return order.map((bank) => ({
+      bank,
+      color: showState.bank_colors?.[bank] ?? "#3366CC",
+      scenes: grouped.get(bank) ?? [],
+    }));
+  }, [showState.scenes, showState.bank_colors]);
+
   const midiMappings = showState.midi_mappings ?? [];
-  const barBeat = ((beatIndex % 4) + 4) % 4;
-  const beatFlashActive = beatPhase < 0.22;
+  const beatPulse = beatPhase < 0.3;
 
   const buildSelectedLearnTarget = (): MidiTarget | null => {
     switch (selectedLearnType) {
@@ -131,320 +187,347 @@ export function LiveControlView() {
   return (
     <div
       data-testid="live-control-view"
-      className="flex-1 overflow-auto bg-void p-4 flex flex-col gap-4"
+      className="flex-1 overflow-auto bg-void p-3 flex flex-col gap-3"
     >
-      {/* Top Row: Live Performance Console (Daslight-style Busking Deck) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Beat Sync & Speed Master Card */}
-        <section
-          aria-label="Beat Sync and Speed Master"
-          className="lg:col-span-5 bg-slate-dark border border-steel rounded-panel p-4 flex flex-col gap-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Radio className="w-4 h-4 text-ember" />
-              <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
-                Beat Sync &amp; Speed Master
-              </h2>
-            </div>
-
-            <div className="flex items-center rounded border border-steel bg-ink p-0.5 font-mono text-[11px]">
-              <button
-                type="button"
-                data-testid="live-mode-tempo-tap"
-                aria-pressed={tapSyncMode === "tempo_tap"}
-                onClick={() => void setTapSyncMode("tempo_tap")}
-                className={`px-2 py-0.5 rounded transition-colors ${
-                  tapSyncMode === "tempo_tap"
-                    ? "bg-cobalt text-frost font-semibold"
-                    : "text-fog hover:text-mist"
-                }`}
-              >
-                Tempo Tap
-              </button>
-              <button
-                type="button"
-                data-testid="live-mode-sync-tap"
-                aria-pressed={tapSyncMode === "sync_tap"}
-                onClick={() => void setTapSyncMode("sync_tap")}
-                className={`px-2 py-0.5 rounded transition-colors ${
-                  tapSyncMode === "sync_tap"
-                    ? "bg-ember text-frost font-semibold"
-                    : "text-fog hover:text-mist"
-                }`}
-              >
-                Sync Tap
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="flex flex-col gap-1">
-              <label className="font-mono text-[10px] uppercase text-fog">
-                BPM {tapSyncMode === "sync_tap" ? "(Locked)" : ""}
-              </label>
-              <input
-                aria-label="Live Console BPM"
-                data-testid="live-bpm-input"
-                type="number"
-                min={20}
-                max={300}
-                step={0.5}
-                value={Number(liveBpm.toFixed(1))}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isNaN(val)) void setLiveBpm(val);
-                }}
-                className="w-24 bg-pitch border border-steel rounded px-2.5 py-1.5 font-mono text-lg font-bold text-frost text-center"
-              />
-            </div>
-
-            <button
-              type="button"
-              data-testid="live-tap-pad"
-              onClick={() => void tapTempo()}
-              className={`flex-1 py-3 px-4 rounded-md border-2 font-mono text-sm font-bold tracking-wider uppercase transition-all active:scale-[0.98] ${
-                tapSyncMode === "sync_tap"
-                  ? "bg-ember/20 border-ember text-frost hover:bg-ember/35"
-                  : "bg-cobalt/20 border-cobalt text-frost hover:bg-cobalt/35"
-              }`}
-            >
-              {tapSyncMode === "sync_tap" ? "SYNC TAP (PHASE)" : "TAP TEMPO"}
-            </button>
-          </div>
-
-          {/* 4-Beat Downbeat Phase Bar */}
-          <div
-            data-testid="live-beat-bar"
-            className="flex items-center justify-between gap-2 bg-pitch border border-steel/70 rounded px-3 py-1.5"
-          >
-            <span className="font-mono text-[10px] uppercase text-fog">
-              Beat Phase
-            </span>
-            <div className="flex items-center gap-2">
-              {[0, 1, 2, 3].map((idx) => {
-                const isCurrent = barBeat === idx;
-                const isDownbeat = idx === 0;
-                return (
-                  <span
-                    key={idx}
-                    className={`w-3.5 h-3.5 rounded-full border transition-all ${
-                      isCurrent && beatFlashActive
-                        ? isDownbeat
-                          ? "bg-ember border-frost shadow-[0_0_8px_#FF5500]"
-                          : "bg-cobalt border-frost"
-                        : isCurrent
-                          ? isDownbeat
-                            ? "bg-ember/60 border-ember"
-                            : "bg-cobalt/50 border-cobalt"
-                          : "bg-ink border-steel"
-                    }`}
-                  />
-                );
-              })}
-            </div>
-            <span className="font-mono text-[11px] text-mist">
-              {speedFrozen
-                ? "FROZEN"
-                : `${(liveBpm * speedMultiplier).toFixed(1)} eff`}
-            </span>
-          </div>
-
-          {/* Global Speed Master Multipliers */}
-          <div className="flex flex-col gap-1.5">
-            <span className="font-mono text-[10px] uppercase text-fog">
-              Busking Speed Master
-            </span>
-            <div className="grid grid-cols-6 gap-1.5">
-              {SPEED_MULTIPLIER_PRESETS.map((mult) => {
-                const active =
-                  !speedFrozen && Math.abs(speedMultiplier - mult) < 0.01;
-                return (
-                  <button
-                    key={mult}
-                    type="button"
-                    data-testid={`live-speed-${mult}x`}
-                    aria-pressed={active}
-                    onClick={() => void setSpeedMultiplier(mult)}
-                    className={`py-1.5 rounded border font-mono text-xs font-semibold transition-colors ${
-                      active
-                        ? "bg-ember border-frost text-frost"
-                        : "bg-ink border-steel text-mist hover:border-ember"
-                    }`}
-                  >
-                    {mult}x
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                data-testid="live-speed-freeze"
-                aria-pressed={speedFrozen}
-                onClick={() => void setSpeedFrozen(!speedFrozen)}
-                className={`py-1.5 rounded border font-mono text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
-                  speedFrozen
-                    ? "bg-cobalt border-frost text-frost"
-                    : "bg-ink border-steel text-mist hover:border-cobalt"
-                }`}
-              >
-                <Pause className="w-3 h-3" />
-                <span>FRZ</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Busking Overrides & Group Dimmer Faders */}
-        <section
-          aria-label="Busking Overrides and Group Dimmers"
-          className="lg:col-span-4 bg-slate-dark border border-steel rounded-panel p-4 flex flex-col gap-3"
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-cobalt" />
-              <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
-                Busking &amp; Group Dimmers
-              </h2>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              data-testid="live-flash-strobe-btn"
-              aria-pressed={flashStrobeActive}
-              onPointerDown={() => void setFlashStrobe(true)}
-              onPointerUp={() => void setFlashStrobe(false)}
-              onPointerLeave={() => {
-                if (flashStrobeActive) void setFlashStrobe(false);
-              }}
-              onClick={() => void setFlashStrobe(!flashStrobeActive)}
-              className={`py-2.5 px-2 rounded border font-mono text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                flashStrobeActive
-                  ? "bg-frost text-void border-ember"
-                  : "bg-ink border-steel text-mist hover:border-ember"
-              }`}
-            >
-              <Zap className="w-3.5 h-3.5" />
-              <span>FLASH</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="live-blackout-btn"
-              aria-pressed={blackout}
-              onClick={() => void setBlackout(!blackout)}
-              className={`py-2.5 px-2 rounded border font-mono text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                blackout
-                  ? "bg-signal border-frost text-frost"
-                  : "bg-ink border-steel text-mist hover:border-signal"
-              }`}
-            >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              <span>BLACKOUT</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="live-stop-all-btn"
-              onClick={() => void releaseAllScenes()}
-              className="py-2.5 px-2 rounded border border-steel bg-ink text-mist hover:border-signal font-mono text-xs font-semibold flex items-center justify-center gap-1.5"
-            >
-              <Square className="w-3.5 h-3.5 text-signal" />
-              <span>STOP ALL</span>
-            </button>
-          </div>
-
-          <div className="flex flex-col gap-2 max-h-44 overflow-y-auto pr-1">
-            {showState.groups.length === 0 ? (
-              <p className="font-mono text-xs text-fog py-2">
-                No fixture groups defined yet. Create groups in Studio to control
-                live group dimmers.
-              </p>
-            ) : (
-              showState.groups.map((grp) => {
-                const level = groupDimmerOverrides[grp.id] ?? 1.0;
-                return (
-                  <div
-                    key={grp.id}
-                    className="flex items-center justify-between gap-2 bg-pitch border border-steel/70 rounded px-2.5 py-1.5"
-                  >
-                    <span className="font-mono text-xs text-mist truncate max-w-[110px]">
-                      {grp.name}
-                    </span>
-                    <NumericSlider
-                      ariaLabel={`Group Dimmer ${grp.name}`}
-                      value={level}
-                      defaultValue={1}
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      displayMultiplier={100}
-                      unit="%"
-                      precision={0}
-                      onChange={(v) => void setGroupDimmerOverride(grp.id, v)}
-                      className="flex-1"
-                    />
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </section>
-
-        {/* Live Scene Trigger Pad Grid */}
+      {/* Primary Performance Area: Spacious Live Scene Pads (Left) + Beat Sync & Group Dimmers (Right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1 min-h-0">
+        {/* Live Scene Pads — Primary Performance Grid (7 cols) */}
         <section
           aria-label="Live Scene Pads"
-          className="lg:col-span-3 bg-slate-dark border border-steel rounded-panel p-4 flex flex-col gap-3"
+          className="lg:col-span-7 bg-slate-dark border border-steel rounded-panel p-3.5 flex flex-col gap-3 min-h-[260px]"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 border-b border-steel/60 pb-2">
             <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
               Live Scene Pads
             </h2>
-            <span className="font-mono text-[10px] text-fog">
-              {activeSceneIdSet.size} active
+            <span className="font-mono text-[11px] text-fog">
+              {activeSceneIdSet.size} / {showState.scenes.length} active
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
-            {showState.scenes.length === 0 ? (
-              <p className="col-span-2 font-mono text-xs text-fog">
-                No scenes in show.
+          <div className="flex-1 overflow-y-auto flex flex-col gap-3 pr-1">
+            {scenesByBank.length === 0 ? (
+              <p className="font-mono text-xs text-fog py-4">
+                No scenes in show. Create scenes in Studio to trigger them live
+                here.
               </p>
             ) : (
-              showState.scenes.map((scene) => {
-                const isActive = activeSceneIdSet.has(scene.id);
-                return (
-                  <button
-                    key={scene.id}
-                    type="button"
-                    data-testid={`live-scene-pad-${scene.id}`}
-                    aria-pressed={isActive}
-                    onClick={() => {
-                      if (isActive) void releaseScene(scene.id);
-                      else void triggerScene(scene.id);
-                    }}
-                    className={`p-2.5 rounded border text-left font-mono text-xs transition-all ${
-                      isActive
-                        ? "bg-ember/25 border-ember text-frost shadow-[0_0_8px_rgba(255,85,0,0.25)]"
-                        : "bg-ink border-steel text-mist hover:border-cobalt"
-                    }`}
-                  >
-                    <div className="font-semibold truncate">{scene.name}</div>
-                    <div className="text-[10px] text-fog truncate">
-                      {scene.bank ?? "Overlay"}
-                    </div>
-                  </button>
-                );
-              })
+              scenesByBank.map(({ bank, color, scenes }) => (
+                <div key={bank} className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2.5 h-2.5 rounded-sm shrink-0"
+                      style={{ backgroundColor: color }}
+                    />
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-mist">
+                      {bank}
+                    </span>
+                    <span className="font-mono text-[10px] text-fog">
+                      ({scenes.length})
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
+                    {scenes.map((scene) => {
+                      const isActive = activeSceneIdSet.has(scene.id);
+                      return (
+                        <button
+                          key={scene.id}
+                          type="button"
+                          data-testid={`live-scene-pad-${scene.id}`}
+                          aria-pressed={isActive}
+                          onClick={() => {
+                            if (isActive) void releaseScene(scene.id);
+                            else void triggerScene(scene.id);
+                          }}
+                          className={`min-h-[56px] px-3 py-2.5 rounded-md border text-left font-sans transition-all flex flex-col justify-between gap-1 ${
+                            isActive
+                              ? "bg-ember/25 border-ember text-frost shadow-[0_0_10px_rgba(255,85,0,0.3)]"
+                              : "bg-ink border-steel text-mist hover:border-cobalt hover:bg-ink/80"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-semibold leading-snug line-clamp-2">
+                              {scene.name}
+                            </span>
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                isActive
+                                  ? "bg-ember shadow-[0_0_6px_#FF5500]"
+                                  : "bg-steel/60"
+                              }`}
+                            />
+                          </div>
+                          <span className="font-mono text-[10px] text-fog">
+                            {isActive ? "ACTIVE" : bank}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
             )}
           </div>
         </section>
+
+        {/* Right Busking Column (5 cols): Beat Sync & Speed Master + Group Dimmers & Flash */}
+        <div className="lg:col-span-5 flex flex-col gap-3">
+          {/* Beat Sync & Speed Master Card */}
+          <section
+            aria-label="Beat Sync and Speed Master"
+            className="bg-slate-dark border border-steel rounded-panel p-3.5 flex flex-col gap-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Radio className="w-4 h-4 text-ember" />
+                <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
+                  Beat Sync &amp; Speed Master
+                </h2>
+              </div>
+
+              <div className="flex items-center rounded border border-steel bg-ink p-0.5 font-mono text-[11px]">
+                <button
+                  type="button"
+                  data-testid="live-mode-tempo-tap"
+                  aria-pressed={tapSyncMode === "tempo_tap"}
+                  onClick={() => void setTapSyncMode("tempo_tap")}
+                  className={`px-2 py-0.5 rounded transition-colors ${
+                    tapSyncMode === "tempo_tap"
+                      ? "bg-cobalt text-frost font-semibold"
+                      : "text-fog hover:text-mist"
+                  }`}
+                >
+                  Tempo Tap
+                </button>
+                <button
+                  type="button"
+                  data-testid="live-mode-sync-tap"
+                  aria-pressed={tapSyncMode === "sync_tap"}
+                  onClick={() => void setTapSyncMode("sync_tap")}
+                  className={`px-2 py-0.5 rounded transition-colors ${
+                    tapSyncMode === "sync_tap"
+                      ? "bg-ember text-frost font-semibold"
+                      : "text-fog hover:text-mist"
+                  }`}
+                >
+                  Sync Tap
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="flex flex-col gap-1">
+                <label className="font-mono text-[10px] uppercase text-fog">
+                  BPM {tapSyncMode === "sync_tap" ? "(Locked)" : ""}
+                </label>
+                <input
+                  aria-label="Live Console BPM"
+                  data-testid="live-bpm-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={bpmDraft}
+                  onFocus={(e) => {
+                    setBpmEditing(true);
+                    e.currentTarget.select();
+                  }}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setBpmDraft(raw);
+                    const parsed = Number.parseFloat(raw.trim());
+                    if (!Number.isNaN(parsed) && parsed >= 20 && parsed <= 300) {
+                      void setLiveBpm(parsed);
+                    }
+                  }}
+                  onBlur={commitBpmDraft}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      commitBpmDraft();
+                      e.currentTarget.blur();
+                    } else if (e.key === "Escape") {
+                      setBpmDraft(String(Math.round(liveBpm * 10) / 10));
+                      setBpmEditing(false);
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  className="w-24 bg-pitch border border-steel rounded px-2.5 py-1.5 font-mono text-lg font-bold text-frost text-center"
+                />
+              </div>
+
+              <button
+                type="button"
+                data-testid="live-tap-pad"
+                onClick={() => void tapTempo()}
+                className={`flex-1 py-3 px-4 rounded-md border-2 font-mono text-sm font-bold tracking-wider uppercase transition-all active:scale-[0.98] ${
+                  tapSyncMode === "sync_tap"
+                    ? "bg-ember/20 border-ember text-frost hover:bg-ember/35"
+                    : "bg-cobalt/20 border-cobalt text-frost hover:bg-cobalt/35"
+                }`}
+              >
+                {tapSyncMode === "sync_tap" ? "SYNC TAP (PHASE)" : "TAP TEMPO"}
+              </button>
+            </div>
+
+            {/* 4-Beat Sequential Downbeat Phase Bar */}
+            <div
+              data-testid="live-beat-bar"
+              className="flex items-center justify-between gap-2 bg-pitch border border-steel/70 rounded px-3 py-1.5"
+            >
+              <span className="font-mono text-[10px] uppercase text-fog">
+                Beat Phase
+              </span>
+              <div className="flex items-center gap-2">
+                {[0, 1, 2, 3].map((idx) => {
+                  const isCurrent = barBeat === idx;
+                  const isDownbeat = idx === 0;
+                  return (
+                    <span
+                      key={idx}
+                      data-testid={`live-beat-dot-${idx + 1}`}
+                      data-active={isCurrent ? "true" : "false"}
+                      className={`w-5 h-5 rounded-full border font-mono text-[10px] font-bold flex items-center justify-center transition-colors duration-75 ${
+                        isCurrent
+                          ? isDownbeat
+                            ? beatPulse
+                              ? "bg-ember border-frost text-void shadow-[0_0_8px_#FF5500]"
+                              : "bg-ember/75 border-ember text-frost"
+                            : beatPulse
+                              ? "bg-cobalt border-frost text-frost shadow-[0_0_6px_#3366CC]"
+                              : "bg-cobalt/70 border-cobalt text-frost"
+                          : "bg-ink border-steel text-fog"
+                      }`}
+                    >
+                      {idx + 1}
+                    </span>
+                  );
+                })}
+              </div>
+              <span className="font-mono text-[11px] text-mist">
+                {speedFrozen ? "FROZEN" : `${effectiveBpm.toFixed(1)} eff`}
+              </span>
+            </div>
+
+            {/* Global Speed Master Multipliers */}
+            <div className="flex flex-col gap-1.5">
+              <span className="font-mono text-[10px] uppercase text-fog">
+                Busking Speed Master
+              </span>
+              <div className="grid grid-cols-6 gap-1.5">
+                {SPEED_MULTIPLIER_PRESETS.map((mult) => {
+                  const active =
+                    !speedFrozen && Math.abs(speedMultiplier - mult) < 0.01;
+                  return (
+                    <button
+                      key={mult}
+                      type="button"
+                      data-testid={`live-speed-${mult}x`}
+                      aria-pressed={active}
+                      onClick={() => void setSpeedMultiplier(mult)}
+                      className={`py-1.5 rounded border font-mono text-xs font-semibold transition-colors ${
+                        active
+                          ? "bg-ember border-frost text-frost"
+                          : "bg-ink border-steel text-mist hover:border-ember"
+                      }`}
+                    >
+                      {mult}x
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  data-testid="live-speed-freeze"
+                  aria-pressed={speedFrozen}
+                  onClick={() => void setSpeedFrozen(!speedFrozen)}
+                  className={`py-1.5 rounded border font-mono text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
+                    speedFrozen
+                      ? "bg-cobalt border-frost text-frost"
+                      : "bg-ink border-steel text-mist hover:border-cobalt"
+                  }`}
+                >
+                  <Pause className="w-3 h-3" />
+                  <span>FRZ</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Group Dimmers & Live Flash Pad (no duplicate Blackout/Stop All) */}
+          <section
+            aria-label="Busking Overrides and Group Dimmers"
+            className="bg-slate-dark border border-steel rounded-panel p-3.5 flex flex-col gap-2.5 flex-1"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-cobalt" />
+                <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
+                  Group Dimmers &amp; Flash
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                data-testid="live-flash-strobe-btn"
+                aria-pressed={flashStrobeActive}
+                onPointerDown={() => void setFlashStrobe(true)}
+                onPointerUp={() => void setFlashStrobe(false)}
+                onPointerLeave={() => {
+                  if (flashStrobeActive) void setFlashStrobe(false);
+                }}
+                onClick={() => void setFlashStrobe(!flashStrobeActive)}
+                title="Hold or click for momentary full-white 12 Hz strobe override across all fixtures"
+                className={`py-1 px-3 rounded border font-mono text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                  flashStrobeActive
+                    ? "bg-frost text-void border-ember"
+                    : "bg-ink border-steel text-mist hover:border-ember"
+                }`}
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>FLASH / STROBE</span>
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto pr-1">
+              {showState.groups.length === 0 ? (
+                <p className="font-mono text-xs text-fog py-2">
+                  No fixture groups defined yet. Create groups in Studio to
+                  control live group dimmers.
+                </p>
+              ) : (
+                showState.groups.map((grp) => {
+                  const level = groupDimmerOverrides[grp.id] ?? 1.0;
+                  return (
+                    <div
+                      key={grp.id}
+                      className="flex items-center justify-between gap-2 bg-pitch border border-steel/70 rounded px-2.5 py-1.5"
+                    >
+                      <span className="font-mono text-xs text-mist truncate max-w-[120px]">
+                        {grp.name}
+                      </span>
+                      <NumericSlider
+                        ariaLabel={`Group Dimmer ${grp.name}`}
+                        value={level}
+                        defaultValue={1}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        displayMultiplier={100}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) => void setGroupDimmerOverride(grp.id, v)}
+                        className="flex-1"
+                      />
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        </div>
       </div>
 
-      {/* Bottom Dock: Hardware I/O & Sync Configuration (MIDI / Live Audio / External Sync) */}
-      <section className="bg-slate-dark border border-steel rounded-panel flex flex-col flex-1 min-h-[300px]">
-        <div className="flex items-center justify-between border-b border-steel px-4 py-2">
+      {/* Bottom Dock: Compact Hardware I/O & Sync Configuration */}
+      <section className="bg-slate-dark border border-steel rounded-panel flex flex-col shrink-0">
+        <div className="flex items-center justify-between border-b border-steel px-3.5 py-2">
           <div className="flex items-center gap-1.5" role="tablist">
             <button
               type="button"
@@ -452,7 +535,7 @@ export function LiveControlView() {
               aria-selected={ioTab === "midi"}
               data-testid="live-subtab-midi"
               onClick={() => setIoTab("midi")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-mono text-xs transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded font-mono text-xs transition-colors ${
                 ioTab === "midi"
                   ? "bg-plum/30 border border-plum text-frost font-semibold"
                   : "text-fog hover:text-mist border border-transparent"
@@ -468,7 +551,7 @@ export function LiveControlView() {
               aria-selected={ioTab === "audio"}
               data-testid="live-subtab-audio"
               onClick={() => setIoTab("audio")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-mono text-xs transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded font-mono text-xs transition-colors ${
                 ioTab === "audio"
                   ? "bg-pine/30 border border-pine text-frost font-semibold"
                   : "text-fog hover:text-mist border border-transparent"
@@ -486,7 +569,7 @@ export function LiveControlView() {
               aria-selected={ioTab === "sync"}
               data-testid="live-subtab-sync"
               onClick={() => setIoTab("sync")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-mono text-xs transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded font-mono text-xs transition-colors ${
                 ioTab === "sync"
                   ? "bg-cobalt/30 border border-cobalt text-frost font-semibold"
                   : "text-fog hover:text-mist border border-transparent"
@@ -503,14 +586,17 @@ export function LiveControlView() {
             {midiStatus.last_message && ioTab === "midi"
               ? `Last MIDI: ${midiStatus.last_message}`
               : externalSync.locked
-                ? `Sync Locked`
+                ? "Sync Locked"
                 : ""}
           </div>
         </div>
 
         {/* Sub-Tab 1: MIDI Controllers */}
         {ioTab === "midi" && (
-          <div className="p-4 flex flex-col gap-4" data-testid="live-midi-panel">
+          <div
+            className="p-3.5 flex flex-col gap-3"
+            data-testid="live-midi-panel"
+          >
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="flex flex-col gap-1">
                 <label className="font-mono text-[10px] uppercase text-fog">
@@ -700,20 +786,20 @@ export function LiveControlView() {
             )}
 
             {/* Bindings Table */}
-            <div className="border border-steel rounded overflow-hidden">
+            <div className="border border-steel rounded overflow-hidden max-h-40 overflow-y-auto">
               <table className="w-full text-left font-mono text-xs">
                 <thead className="bg-ink text-fog text-[10px] uppercase border-b border-steel">
                   <tr>
-                    <th className="px-3 py-2">Message</th>
-                    <th className="px-3 py-2">Target</th>
-                    <th className="px-3 py-2">LED Feedback</th>
-                    <th className="px-3 py-2 text-right">Actions</th>
+                    <th className="px-3 py-1.5">Message</th>
+                    <th className="px-3 py-1.5">Target</th>
+                    <th className="px-3 py-1.5">LED Feedback</th>
+                    <th className="px-3 py-1.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-steel/50">
                   {midiMappings.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="px-3 py-4 text-center text-fog">
+                      <td colSpan={4} className="px-3 py-3 text-center text-fog">
                         No MIDI bindings saved in this show. Use MIDI Learn above
                         to map faders or pads.
                       </td>
@@ -721,17 +807,17 @@ export function LiveControlView() {
                   ) : (
                     midiMappings.map((b) => (
                       <tr key={b.id} className="hover:bg-ink/60">
-                        <td className="px-3 py-2 text-frost">
+                        <td className="px-3 py-1.5 text-frost">
                           {formatMidiBindingSummary(b)}
                         </td>
-                        <td className="px-3 py-2 text-mist">
+                        <td className="px-3 py-1.5 text-mist">
                           {formatMidiTargetLabel(
                             b.target,
                             sceneNames,
                             groupNames,
                           )}
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-1.5">
                           <button
                             type="button"
                             onClick={() =>
@@ -749,7 +835,7 @@ export function LiveControlView() {
                             {b.feedback_enabled ? "ON" : "OFF"}
                           </button>
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-3 py-1.5 text-right">
                           <button
                             type="button"
                             aria-label={`Delete MIDI binding ${b.id}`}
@@ -771,10 +857,10 @@ export function LiveControlView() {
         {/* Sub-Tab 2: Live Audio-Reactive */}
         {ioTab === "audio" && (
           <div
-            className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4"
+            className="p-3.5 grid grid-cols-1 md:grid-cols-2 gap-4"
             data-testid="live-audio-panel"
           >
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Mic className="w-4 h-4 text-pine" />
@@ -814,7 +900,6 @@ export function LiveControlView() {
                     const val = e.target.value;
                     if (!val) {
                       void configureLiveAudio({
-                        ...liveAudioConfig,
                         device_name: null,
                         loopback: false,
                       });
@@ -822,7 +907,6 @@ export function LiveControlView() {
                     }
                     const [mode, ...rest] = val.split("::");
                     void configureLiveAudio({
-                      ...liveAudioConfig,
                       device_name: rest.join("::"),
                       loopback: mode === "loopback",
                     });
@@ -850,9 +934,9 @@ export function LiveControlView() {
                 </button>
               </div>
 
-              <div className="flex flex-col gap-2 bg-pitch border border-steel/70 rounded p-3">
+              <div className="flex flex-col gap-2 bg-pitch border border-steel/70 rounded p-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-fog w-24">
+                  <span className="font-mono text-xs text-fog w-28">
                     Input Gain
                   </span>
                   <NumericSlider
@@ -864,39 +948,46 @@ export function LiveControlView() {
                     step={0.05}
                     unit="x"
                     precision={2}
-                    onChange={(v) =>
-                      void configureLiveAudio({ ...liveAudioConfig, gain: v })
-                    }
+                    onChange={(v) => void configureLiveAudio({ gain: v })}
                     className="flex-1"
                   />
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-fog w-24">
-                    Sensitivity
-                  </span>
-                  <NumericSlider
-                    ariaLabel="Transient Sensitivity"
-                    value={liveAudioConfig.sensitivity}
-                    defaultValue={0.55}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    displayMultiplier={100}
-                    unit="%"
-                    precision={0}
-                    onChange={(v) =>
-                      void configureLiveAudio({
-                        ...liveAudioConfig,
-                        sensitivity: v,
-                      })
-                    }
-                    className="flex-1"
-                  />
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <HelpTooltip
+                      testId="live-audio-sensitivity-help"
+                      text="Transient Sensitivity controls the kick/snare detection threshold. Lower values (20–40%) ignore quiet noise and fire only on hard hits; higher values (60–90%) trigger on softer beats."
+                    >
+                      <span className="font-mono text-xs text-fog w-28 inline-flex items-center gap-1 cursor-help">
+                        <span>Sensitivity</span>
+                        <HelpCircle className="w-3 h-3 text-fog" />
+                      </span>
+                    </HelpTooltip>
+                    <NumericSlider
+                      ariaLabel="Transient Sensitivity"
+                      value={liveAudioConfig.sensitivity}
+                      defaultValue={0.55}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      displayMultiplier={100}
+                      unit="%"
+                      precision={0}
+                      onChange={(v) =>
+                        void configureLiveAudio({ sensitivity: v })
+                      }
+                      className="flex-1"
+                    />
+                  </div>
+                  <p className="font-sans text-[10px] text-fog leading-tight pl-0.5">
+                    Low = only hard kicks/snares · High = reacts to softer
+                    transients
+                  </p>
                 </div>
               </div>
 
               {/* Real-time Audio Meters */}
-              <div className="bg-pitch border border-steel/70 rounded p-3 flex flex-col gap-2 font-mono text-[11px]">
+              <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1.5 font-mono text-[11px]">
                 <div className="flex items-center justify-between">
                   <span className="text-fog">RMS Level</span>
                   <span className="text-mist">
@@ -911,7 +1002,7 @@ export function LiveControlView() {
                     }}
                   />
                 </div>
-                <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex items-center justify-between gap-2 pt-0.5">
                   <span
                     className={`px-2 py-0.5 rounded border ${
                       liveAudioMetrics.kick_pulse > 0.3
@@ -940,13 +1031,15 @@ export function LiveControlView() {
               </div>
             </div>
 
-            {/* Reactive Routing Controls */}
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-ember" />
-                <span className="font-mono text-xs font-semibold text-frost">
-                  Reactive Triggers &amp; Modulation
-                </span>
+            {/* Reactive Routing Controls — Explicitly labeled with target outputs */}
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-ember" />
+                  <span className="font-mono text-xs font-semibold text-frost">
+                    Reactive Targets (What Audio Controls)
+                  </span>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -959,14 +1052,20 @@ export function LiveControlView() {
                       beat_sync_enabled: !liveAudioConfig.beat_sync_enabled,
                     })
                   }
-                  className={`p-2.5 rounded border font-mono text-xs font-semibold transition-colors ${
+                  className={`p-2.5 rounded border text-left transition-colors flex flex-col gap-1 ${
                     liveAudioConfig.beat_sync_enabled
                       ? "bg-cobalt/25 border-cobalt text-frost"
                       : "bg-ink border-steel text-fog hover:text-mist"
                   }`}
                 >
-                  Live Beat Sync:{" "}
-                  {liveAudioConfig.beat_sync_enabled ? "ON" : "OFF"}
+                  <span className="font-mono text-xs font-semibold">
+                    Live Beat Sync:{" "}
+                    {liveAudioConfig.beat_sync_enabled ? "ON" : "OFF"}
+                  </span>
+                  <span className="font-sans text-[10px] text-fog leading-tight">
+                    Locks global Live BPM &amp; beat phase to detected kicks
+                    (drives all BPM-synced scenes).
+                  </span>
                 </button>
 
                 <button
@@ -978,62 +1077,76 @@ export function LiveControlView() {
                       kick_flash_enabled: !liveAudioConfig.kick_flash_enabled,
                     })
                   }
-                  className={`p-2.5 rounded border font-mono text-xs font-semibold transition-colors ${
+                  className={`p-2.5 rounded border text-left transition-colors flex flex-col gap-1 ${
                     liveAudioConfig.kick_flash_enabled
                       ? "bg-ember/25 border-ember text-frost"
                       : "bg-ink border-steel text-fog hover:text-mist"
                   }`}
                 >
-                  Kick Flash: {liveAudioConfig.kick_flash_enabled ? "ON" : "OFF"}
+                  <span className="font-mono text-xs font-semibold">
+                    Kick Flash:{" "}
+                    {liveAudioConfig.kick_flash_enabled ? "ON" : "OFF"}
+                  </span>
+                  <span className="font-sans text-[10px] text-fog leading-tight">
+                    Fires an HTP white brightness flash across all patched
+                    fixtures on each kick hit.
+                  </span>
                 </button>
               </div>
 
-              <div className="bg-pitch border border-steel/70 rounded p-3 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-fog w-32">
-                    Dimmer Modulation
-                  </span>
-                  <NumericSlider
-                    ariaLabel="Audio Dimmer Modulation"
-                    value={liveAudioConfig.dimmer_mod_depth}
-                    defaultValue={0}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    displayMultiplier={100}
-                    unit="%"
-                    precision={0}
-                    onChange={(v) =>
-                      void configureLiveAudio({
-                        ...liveAudioConfig,
-                        dimmer_mod_depth: v,
-                      })
-                    }
-                    className="flex-1"
-                  />
+              <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-2.5">
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs text-mist w-32">
+                      Dimmer Mod
+                    </span>
+                    <NumericSlider
+                      ariaLabel="Audio Dimmer Modulation"
+                      value={liveAudioConfig.dimmer_mod_depth}
+                      defaultValue={0}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      displayMultiplier={100}
+                      unit="%"
+                      precision={0}
+                      onChange={(v) =>
+                        void configureLiveAudio({ dimmer_mod_depth: v })
+                      }
+                      className="flex-1"
+                    />
+                  </div>
+                  <p className="font-sans text-[10px] text-fog leading-tight">
+                    Scales the brightness of all running scenes &amp; layers in
+                    real time with RMS loudness.
+                  </p>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-fog w-32">
-                    FX Speed Mod
-                  </span>
-                  <NumericSlider
-                    ariaLabel="Audio FX Speed Modulation"
-                    value={liveAudioConfig.fx_speed_mod_depth}
-                    defaultValue={0}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    displayMultiplier={100}
-                    unit="%"
-                    precision={0}
-                    onChange={(v) =>
-                      void configureLiveAudio({
-                        ...liveAudioConfig,
-                        fx_speed_mod_depth: v,
-                      })
-                    }
-                    className="flex-1"
-                  />
+
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs text-mist w-32">
+                      FX Speed Mod
+                    </span>
+                    <NumericSlider
+                      ariaLabel="Audio FX Speed Modulation"
+                      value={liveAudioConfig.fx_speed_mod_depth}
+                      defaultValue={0}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      displayMultiplier={100}
+                      unit="%"
+                      precision={0}
+                      onChange={(v) =>
+                        void configureLiveAudio({ fx_speed_mod_depth: v })
+                      }
+                      className="flex-1"
+                    />
+                  </div>
+                  <p className="font-sans text-[10px] text-fog leading-tight">
+                    Accelerates BPM-synced scene FX dynamically during louder
+                    bass &amp; drop passages.
+                  </p>
                 </div>
               </div>
             </div>
@@ -1042,7 +1155,10 @@ export function LiveControlView() {
 
         {/* Sub-Tab 3: External Clock & Timecode Sync */}
         {ioTab === "sync" && (
-          <div className="p-4 flex flex-col gap-4" data-testid="live-sync-panel">
+          <div
+            className="p-3.5 flex flex-col gap-3"
+            data-testid="live-sync-panel"
+          >
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
               {(
                 [
@@ -1060,7 +1176,7 @@ export function LiveControlView() {
                     data-testid={`sync-source-${src}`}
                     aria-pressed={active}
                     onClick={() => void setExternalSyncSource(src)}
-                    className={`p-3 rounded border font-mono text-xs font-semibold text-left transition-colors ${
+                    className={`p-2.5 rounded border font-mono text-xs font-semibold text-left transition-colors ${
                       active
                         ? "bg-cobalt/25 border-cobalt text-frost"
                         : "bg-ink border-steel text-mist hover:border-cobalt/70"
@@ -1082,7 +1198,7 @@ export function LiveControlView() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-xs">
-              <div className="bg-pitch border border-steel/70 rounded p-3 flex flex-col gap-1">
+              <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1">
                 <span className="text-[10px] uppercase text-fog">
                   Sync Lock Status
                 </span>
@@ -1104,7 +1220,7 @@ export function LiveControlView() {
                 </span>
               </div>
 
-              <div className="bg-pitch border border-steel/70 rounded p-3 flex flex-col gap-1">
+              <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1">
                 <span className="text-[10px] uppercase text-fog">
                   Ableton Link / MIDI Clock
                 </span>
@@ -1120,7 +1236,7 @@ export function LiveControlView() {
                 </span>
               </div>
 
-              <div className="bg-pitch border border-steel/70 rounded p-3 flex flex-col gap-1">
+              <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1">
                 <span className="text-[10px] uppercase text-fog">
                   Art-Net Timecode (SMPTE)
                 </span>

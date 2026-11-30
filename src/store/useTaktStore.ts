@@ -666,6 +666,8 @@ function createInitialState() {
     tapSyncMode: "tempo_tap" as TapSyncMode,
     beatPhase: 0,
     beatIndex: 0,
+    beatAnchorValue: 0,
+    beatAnchorPerfMs: typeof performance !== "undefined" ? performance.now() : 0,
     speedMultiplier: 1,
     speedFrozen: false,
     flashStrobeActive: false,
@@ -2121,6 +2123,8 @@ export interface TaktStoreState {
   tapSyncMode: TapSyncMode;
   beatPhase: number;
   beatIndex: number;
+  beatAnchorValue: number;
+  beatAnchorPerfMs: number;
   speedMultiplier: number;
   speedFrozen: boolean;
   flashStrobeActive: boolean;
@@ -2684,6 +2688,15 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         tapSyncMode: snapshot.tap_sync_mode ?? state.tapSyncMode,
         beatPhase: snapshot.beat_phase ?? state.beatPhase,
         beatIndex: snapshot.beat_index ?? state.beatIndex,
+        ...(snapshot.beat_index !== undefined && snapshot.beat_phase !== undefined
+          ? {
+              beatAnchorValue: snapshot.beat_index + snapshot.beat_phase,
+              beatAnchorPerfMs:
+                typeof performance !== "undefined"
+                  ? performance.now()
+                  : Date.now(),
+            }
+          : {}),
         speedMultiplier: snapshot.speed_multiplier ?? state.speedMultiplier,
         speedFrozen: snapshot.speed_frozen ?? state.speedFrozen,
         flashStrobeActive:
@@ -5294,9 +5307,19 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       t_anchor_sec: tNow,
       beat_anchor: computeBeatAt(state._simBeatClock, tNow),
     };
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const curEff = state.speedFrozen
+      ? 0
+      : state.liveBpm * Math.max(0, state.speedMultiplier);
+    const curBeatPerf =
+      state.beatAnchorValue +
+      Math.max(0, (nowPerf - state.beatAnchorPerfMs) / 1000) * (curEff / 60);
     set({
       liveBpm: clampedBpm,
       _simBeatClock: nextAnchor,
+      beatAnchorValue: curBeatPerf,
+      beatAnchorPerfMs: nowPerf,
     });
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
   },
@@ -5371,6 +5394,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       tNow,
     );
     const { beatPhase, beatIndex } = computeSimBeatPhase(synced, tNow);
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
     set({
       _simBeatClock: {
         bpm: synced.bpm,
@@ -5379,6 +5404,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       },
       beatPhase,
       beatIndex,
+      beatAnchorValue: synced.beat_anchor,
+      beatAnchorPerfMs: nowPerf,
     });
   },
 
@@ -5406,6 +5433,14 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       },
       tNow,
     );
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const curEff = state.speedFrozen
+      ? 0
+      : state.liveBpm * Math.max(0, state.speedMultiplier);
+    const curBeatPerf =
+      state.beatAnchorValue +
+      Math.max(0, (nowPerf - state.beatAnchorPerfMs) / 1000) * (curEff / 60);
     set({
       speedMultiplier: clamped,
       speedFrozen: clamped > 0 ? false : state.speedFrozen,
@@ -5414,6 +5449,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         t_anchor_sec: tNow,
         beat_anchor: curBeat,
       },
+      beatAnchorValue: curBeatPerf,
+      beatAnchorPerfMs: nowPerf,
     });
   },
 
@@ -5438,6 +5475,14 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       },
       tNow,
     );
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const curEff = state.speedFrozen
+      ? 0
+      : state.liveBpm * Math.max(0, state.speedMultiplier);
+    const curBeatPerf =
+      state.beatAnchorValue +
+      Math.max(0, (nowPerf - state.beatAnchorPerfMs) / 1000) * (curEff / 60);
     set({
       speedFrozen: frozen,
       _simBeatClock: {
@@ -5445,6 +5490,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         t_anchor_sec: tNow,
         beat_anchor: curBeat,
       },
+      beatAnchorValue: curBeatPerf,
+      beatAnchorPerfMs: nowPerf,
     });
   },
 
