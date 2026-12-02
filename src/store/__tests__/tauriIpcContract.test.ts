@@ -68,11 +68,14 @@ describe("Tauri IPC Contract — useTaktStore ↔ src-tauri/src/lib.rs", () => {
           case "tap_tempo_command":
           case "set_timeline_transport_command":
           case "set_latency_offset_ms_command":
+          case "configure_live_audio_command":
+          case "configure_energy_autopilot_command":
           case "get_engine_snapshot":
             return baseEngineSnap;
           case "patch_fixtures_command":
           case "import_show_xml_command":
           case "rename_scene_bank_command":
+          case "set_bank_autopilot_role_command":
           case "resolve_split_fixtures_command":
           case "undo_command":
           case "redo_command":
@@ -137,6 +140,27 @@ describe("Tauri IPC Contract — useTaktStore ↔ src-tauri/src/lib.rs", () => {
     await store.resolveSplitFixtures();
     await store.undoShow();
     await store.redoShow();
+    await store.setBankAutoPilotRole("Bank 1", "high");
+    await store.configureLiveAudio({
+      enabled: true,
+      device_name: null,
+      loopback: true,
+      gain: 1,
+      auto_gain: true,
+      sensitivity: 0.55,
+      reaction_speed: 0.35,
+      beat_sync_enabled: true,
+      kick_flash_enabled: false,
+      dimmer_mod_depth: 0,
+      fx_speed_mod_depth: 0,
+    });
+    await store.configureEnergyAutoPilot({
+      enabled: true,
+      profile_id: null,
+      tier_locked: false,
+      forced_tier: null,
+      resume_if_paused: true,
+    });
     const xml = await store.exportShowXml();
     expect(xml).toContain("<TaktLightShow");
     await store.importShowXml(xml);
@@ -191,6 +215,24 @@ describe("Tauri IPC Contract — useTaktStore ↔ src-tauri/src/lib.rs", () => {
     expect(findCall("resolve_split_fixtures_command")).toBeDefined();
     expect(findCall("undo_command")).toBeDefined();
     expect(findCall("redo_command")).toBeDefined();
+    expect(findCall("set_bank_autopilot_role_command")?.args).toEqual({
+      bankName: "Bank 1",
+      role: "high",
+    });
+    expect(findCall("configure_live_audio_command")?.args).toMatchObject({
+      config: {
+        enabled: true,
+        loopback: true,
+        auto_gain: true,
+        beat_sync_enabled: true,
+      },
+    });
+    expect(findCall("configure_energy_autopilot_command")?.args).toMatchObject({
+      config: {
+        enabled: true,
+        forced_tier: null,
+      },
+    });
     expect(findCall("export_show_xml_command")).toBeDefined();
     expect(findCall("import_show_xml_command")?.args).toEqual({ xmlStr: xml });
     expect(findCall("delete_user_fixture")?.args).toEqual({ id: "user/custom.json" });

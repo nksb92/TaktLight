@@ -5,6 +5,7 @@ import {
   Download,
   Move,
   Redo2,
+  Sparkles,
   Sun,
   Trash2,
   Undo2,
@@ -12,12 +13,17 @@ import {
 } from "lucide-react";
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
+  FIXTURE_ROLES,
   type FixtureCalibration,
   type FixtureInstance,
+  type FixtureRole,
+  formatFixtureRoleLabel,
+  formatFixtureRoleShortBadge,
   getFixtureFootprint,
   getUniverseFreeStats,
   previewPlacement,
   resolveUniverseDisplayConfig,
+  suggestFixtureRole,
   type WhiteMode,
 } from "../lib/patchLogic";
 import { formatErrorMessage } from "../lib/errorReporting";
@@ -68,6 +74,10 @@ export function PatchView() {
   const unpatchFixture = useTaktStore((s) => s.unpatchFixture);
   const updateFixtureCalibration = useTaktStore(
     (s) => s.updateFixtureCalibration,
+  );
+  const updateFixtureRole = useTaktStore((s) => s.updateFixtureRole);
+  const autoDetectFixtureRoles = useTaktStore(
+    (s) => s.autoDetectFixtureRoles,
   );
   const setRolloverEnabled = useTaktStore((s) => s.setRolloverEnabled);
   const resolveSplitFixtures = useTaktStore((s) => s.resolveSplitFixtures);
@@ -535,6 +545,18 @@ export function PatchView() {
                 Cancel Move
               </button>
             </div>
+          )}
+          {showState.patch.length > 0 && (
+            <button
+              type="button"
+              data-testid="patch-auto-detect-roles-btn"
+              title="Auto-detect Auto-Pilot fixture categories (Wash, Pixel Bar, Blinder, Strobe) from OFL profiles"
+              onClick={() => void autoDetectFixtureRoles()}
+              className="px-2.5 py-1.5 rounded-md bg-ink border border-steel text-mist hover:border-ember font-mono text-xs flex items-center gap-1.5 transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-ember" />
+              <span>Auto-Detect Categories</span>
+            </button>
           )}
           <input
             ref={fileInputRef}
@@ -1175,6 +1197,15 @@ export function PatchView() {
                           <span className="font-mono text-[11px] text-fog">
                             {formatFootprintLabel(fx)}
                           </span>
+                          {fx.role && (
+                            <span
+                              data-testid={`fixture-role-badge-${fx.id}`}
+                              title={`Auto-Pilot category: ${formatFixtureRoleLabel(fx.role)}`}
+                              className="px-1.5 py-0.5 rounded border border-ember/60 bg-ember/15 font-mono text-[10px] font-semibold text-frost uppercase"
+                            >
+                              {formatFixtureRoleShortBadge(fx.role)}
+                            </span>
+                          )}
                           {fp.tail && (
                             <span
                               className={`px-1.5 py-0.5 rounded border font-mono text-[10px] ${
@@ -1274,7 +1305,100 @@ export function PatchView() {
               Select a fixture above.
             </p>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <div className="flex flex-col gap-3">
+              {/* Auto-Pilot Category / Behavioral Role */}
+              {(() => {
+                const summary = fixtureSummaries.find(
+                  (s) => s.id === selectedFixture.profile,
+                );
+                const detail = fixtureDetailsCache[selectedFixture.profile];
+                const expanded = detail?.expanded_modes.find(
+                  (m) => m.name === selectedFixture.mode,
+                );
+                const modeSummary = summary?.modes.find(
+                  (m) => m.name === selectedFixture.mode,
+                );
+                const cellCount =
+                  expanded?.cells.length ??
+                  modeSummary?.cell_count ??
+                  summary?.pixel_count ??
+                  1;
+                const hasShutter =
+                  expanded?.channels.some(
+                    (c) =>
+                      typeof c.role === "object" &&
+                      c.role !== null &&
+                      "ShutterStrobe" in c.role,
+                  ) ?? false;
+                const hasColor =
+                  expanded?.channels.some(
+                    (c) =>
+                      typeof c.role === "object" &&
+                      c.role !== null &&
+                      ("ColorIntensity" in c.role || "WheelSlot" in c.role),
+                  ) ?? false;
+                const suggested = suggestFixtureRole(
+                  detail?.summary.categories ?? summary?.categories ?? [],
+                  cellCount,
+                  hasShutter,
+                  hasColor,
+                );
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-pitch border border-steel/70 rounded px-2.5 py-2">
+                    <div className="flex items-center gap-1.5">
+                      <label
+                        htmlFor="fixture-autopilot-role"
+                        className="text-[11px] font-mono uppercase text-fog flex items-center gap-1"
+                      >
+                        <span>Auto-Pilot Category</span>
+                        <HelpTooltip
+                          testId="cal-help-autopilot-role"
+                          text="Optional behavioral category for Energy Auto-Pilot (Wash, Pixel Bar, Blinder, Strobe). Leave Unassigned to keep global behavior."
+                        />
+                      </label>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        id="fixture-autopilot-role"
+                        aria-label="Auto-Pilot Category"
+                        data-testid="fixture-role-select"
+                        value={selectedFixture.role ?? ""}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          void updateFixtureRole(
+                            selectedFixture.id,
+                            raw ? (raw as FixtureRole) : null,
+                          );
+                        }}
+                        className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                      >
+                        <option value="">Unassigned (Global)</option>
+                        {FIXTURE_ROLES.map((r) => (
+                          <option key={r} value={r}>
+                            {formatFixtureRoleLabel(r)}
+                          </option>
+                        ))}
+                      </select>
+                      {!selectedFixture.role && suggested && (
+                        <button
+                          type="button"
+                          data-testid="fixture-apply-suggested-role"
+                          onClick={() =>
+                            void updateFixtureRole(
+                              selectedFixture.id,
+                              suggested,
+                            )
+                          }
+                          className="px-2 py-1 rounded border border-ember/60 bg-ember/15 hover:bg-ember/25 text-[11px] font-mono text-frost transition-colors"
+                        >
+                          Use {formatFixtureRoleLabel(suggested)}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               <div className="flex flex-col gap-1">
                 <label
                   htmlFor="cal-gamma"
@@ -1421,6 +1545,7 @@ export function PatchView() {
                   }
                   className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost focus:outline-none focus:border-ember"
                 />
+              </div>
               </div>
             </div>
           )}

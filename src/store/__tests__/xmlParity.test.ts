@@ -175,4 +175,74 @@ describe("JS ↔ Rust .takt.xml Parity & Validation", () => {
     expect(curves?.[0].keyframes[0].out_handle).toEqual([0.4, 0.0]);
     expect(curves?.[0].keyframes[1].in_handle).toEqual([0.6, 1.0]);
   });
+
+  it("round-trips <MidiMappings> in JS browser/simulation XML serializer and parser", async () => {
+    await useTaktStore.getState().loadFixtures();
+    await useTaktStore.getState().importShowXml(CANONICAL_RUST_XML);
+
+    await useTaktStore.getState().upsertMidiBinding({
+      id: "m_gm",
+      channel: 0,
+      kind: "control_change",
+      number: 7,
+      target: { type: "grand_master" },
+      feedback_enabled: true,
+      feedback_on_value: 127,
+      feedback_off_value: 0,
+    });
+    await useTaktStore.getState().upsertMidiBinding({
+      id: "m_scene",
+      channel: 255,
+      kind: "note",
+      number: 36,
+      target: { type: "scene_trigger", scene_id: "sc_1" },
+      feedback_enabled: true,
+      feedback_on_value: 120,
+      feedback_off_value: 2,
+    });
+    await useTaktStore.getState().upsertMidiBinding({
+      id: "m_spd",
+      channel: 1,
+      kind: "note",
+      number: 42,
+      target: { type: "speed_multiplier", multiplier: 2.0 },
+      feedback_enabled: false,
+      feedback_on_value: 127,
+      feedback_off_value: 0,
+    });
+
+    const xml = await useTaktStore.getState().exportShowXml();
+    expect(xml).toContain('version="1.2"');
+    expect(xml).toContain("<MidiMappings>");
+    expect(xml).toContain('target_type="scene_trigger"');
+    expect(xml).toContain('target_ref="sc_1"');
+
+    await useTaktStore.getState().importShowXml(xml);
+    const parsedMappings = useTaktStore.getState().showState.midi_mappings ?? [];
+    expect(parsedMappings).toHaveLength(3);
+    expect(parsedMappings[0]).toMatchObject({
+      id: "m_gm",
+      channel: 0,
+      kind: "control_change",
+      number: 7,
+      target: { type: "grand_master" },
+    });
+    expect(parsedMappings[1]).toMatchObject({
+      id: "m_scene",
+      channel: 255,
+      kind: "note",
+      number: 36,
+      target: { type: "scene_trigger", scene_id: "sc_1" },
+      feedback_on_value: 120,
+      feedback_off_value: 2,
+    });
+    expect(parsedMappings[2]).toMatchObject({
+      id: "m_spd",
+      channel: 1,
+      kind: "note",
+      number: 42,
+      target: { type: "speed_multiplier", multiplier: 2.0 },
+      feedback_enabled: false,
+    });
+  });
 });

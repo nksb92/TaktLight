@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Save,
   ShieldAlert,
+  Sparkles,
   Square,
   Undo2,
   Wrench,
@@ -22,7 +23,11 @@ import {
 } from "lucide-react";
 import { type ChangeEvent, memo, useEffect, useRef, useState } from "react";
 import pkg from "../../package.json";
-import { SPEED_MULTIPLIER_PRESETS } from "../lib/liveControlLogic";
+import {
+  type EnergyTier,
+  formatEnergyTierShortLabel,
+  SPEED_MULTIPLIER_PRESETS,
+} from "../lib/liveControlLogic";
 import { useLiveBeatPhase } from "../lib/useLiveBeatPhase";
 import {
   AdapterSelection,
@@ -144,8 +149,12 @@ export function TopStatusBar() {
   const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
   const canUndo = useTaktStore((s) => s.canUndo);
   const canRedo = useTaktStore((s) => s.canRedo);
+  const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
 
   const setActiveTab = useTaktStore((s) => s.setActiveTab);
+  const configureEnergyAutoPilot = useTaktStore(
+    (s) => s.configureEnergyAutoPilot,
+  );
   const setBlackout = useTaktStore((s) => s.setBlackout);
   const setGrandMaster = useTaktStore((s) => s.setGrandMaster);
   const setNetworkAdapter = useTaktStore((s) => s.setNetworkAdapter);
@@ -760,6 +769,52 @@ export function TopStatusBar() {
             <Square className="w-3 h-3 text-signal" />
           </button>
         </div>
+
+        {/* 1-Click Zero-Touch Energy Auto-Pilot Toggle */}
+        {(() => {
+          const tierBadgeClass: Record<EnergyTier, string> = {
+            silence: "bg-pitch border-steel text-mist",
+            low: "bg-cobalt/25 border-cobalt text-frost",
+            medium: "bg-plum/25 border-plum text-frost",
+            high: "bg-ember/25 border-ember text-frost",
+          };
+          const activeClass = autopilotStatus.paused_by_manual
+            ? "bg-plum/30 border-plum text-frost"
+            : tierBadgeClass[autopilotStatus.effective_tier];
+          return (
+            <HelpTooltip text="1-click zero-touch Energy Auto-Pilot: starts live audio capture, PLL beat sync, and automated scene & color lighting across all tiers.">
+              <button
+                type="button"
+                data-testid="topbar-autopilot-toggle"
+                aria-pressed={autopilotStatus.enabled}
+                onClick={() =>
+                  void configureEnergyAutoPilot({
+                    enabled: !autopilotStatus.enabled,
+                    resume_if_paused: true,
+                  })
+                }
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
+                  autopilotStatus.enabled
+                    ? activeClass
+                    : "bg-ink border-steel text-mist hover:border-ember"
+                }`}
+              >
+                <Sparkles
+                  className={`w-3 h-3 ${
+                    autopilotStatus.enabled ? "text-frost" : "text-ember"
+                  }`}
+                />
+                <span>
+                  {autopilotStatus.enabled
+                    ? autopilotStatus.paused_by_manual
+                      ? "AUTO · PAUSED"
+                      : `AUTO · ${formatEnergyTierShortLabel(autopilotStatus.effective_tier).toUpperCase()}`
+                    : "AUTO"}
+                </span>
+              </button>
+            </HelpTooltip>
+          );
+        })()}
 
         <details className="relative">
           <summary className="list-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded-md border border-steel bg-ink hover:border-cobalt font-mono text-[11px] text-mist">

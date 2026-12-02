@@ -8,7 +8,7 @@ import {
   Sparkles,
   Unlock,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createDefaultEnergyProfile,
   DEFAULT_AUTOPILOT_BANK,
@@ -17,10 +17,16 @@ import {
   type EnergyTier,
   type EnergyTierRuleDef,
   formatEnergyTierLabel,
+  PROCEDURAL_AUTOPILOT_SCENE_NAMES,
   resolveColorSceneIds,
   resolveTierSceneIds,
   SPEED_MULTIPLIER_PRESETS,
+  TEMPO_LOCK_CONFIDENCE,
 } from "../lib/liveControlLogic";
+import {
+  FIXTURE_ROLES,
+  formatFixtureRoleLabel,
+} from "../lib/patchLogic";
 import { useTaktStore } from "../store/useTaktStore";
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
@@ -51,15 +57,141 @@ const TIER_ACCENT: Record<
   },
 };
 
+interface DraftNumberInputProps {
+  value: number | null | undefined;
+  nullable?: boolean;
+  fallbackValue?: number;
+  min: number;
+  max: number;
+  step: number;
+  placeholder?: string;
+  displayScale?: number;
+  roundDisplay?: boolean;
+  resetKey: string;
+  testId?: string;
+  ariaLabel?: string;
+  onCommit: (next: number | null) => void;
+}
+
+function DraftNumberInput({
+  value,
+  nullable = false,
+  fallbackValue = 0,
+  min,
+  max,
+  step,
+  placeholder,
+  displayScale = 1,
+  roundDisplay = false,
+  resetKey,
+  testId,
+  ariaLabel,
+  onCommit,
+}: DraftNumberInputProps) {
+  const formatProp = (v: number | null | undefined): string => {
+    if (v == null || Number.isNaN(v)) return nullable ? "" : String(fallbackValue);
+    const scaled = v * displayScale;
+    return roundDisplay
+      ? String(Math.round(scaled))
+      : String(Math.round(scaled * 1000) / 1000);
+  };
+
+  const [draft, setDraft] = useState<string>(() => formatProp(value));
+  const focusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setDraft(formatProp(value));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, resetKey]);
+
+  const clampScaled = (rawNum: number): number => {
+    const clamped = Math.max(min, Math.min(max, rawNum));
+    return clamped / displayScale;
+  };
+
+  const handleChange = (raw: string) => {
+    setDraft(raw);
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      if (nullable) onCommit(null);
+      return;
+    }
+    if (trimmed.endsWith(".") || trimmed === "-") {
+      return;
+    }
+    const parsed = Number.parseFloat(trimmed);
+    if (Number.isFinite(parsed)) {
+      onCommit(clampScaled(parsed));
+    }
+  };
+
+  const finalize = () => {
+    focusedRef.current = false;
+    const trimmed = draft.trim();
+    if (trimmed === "") {
+      if (nullable) {
+        onCommit(null);
+        setDraft("");
+      } else {
+        const val = clampScaled(fallbackValue);
+        onCommit(val);
+        setDraft(formatProp(val));
+      }
+      return;
+    }
+    const parsed = Number.parseFloat(trimmed);
+    if (Number.isFinite(parsed)) {
+      const val = clampScaled(parsed);
+      onCommit(val);
+      setDraft(formatProp(val));
+    } else {
+      setDraft(formatProp(value));
+    }
+  };
+
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      data-testid={testId}
+      value={draft}
+      onFocus={() => {
+        focusedRef.current = true;
+      }}
+      onChange={(e) => handleChange(e.target.value)}
+      onBlur={finalize}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          finalize();
+          (e.target as HTMLInputElement).blur();
+        } else if (e.key === "Escape") {
+          focusedRef.current = false;
+          setDraft(formatProp(value));
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+      className="bg-ink border border-steel rounded px-2 py-1 text-mist"
+    />
+  );
+}
+
 export function EnergyAutoPilotPanel() {
   const showState = useTaktStore((s) => s.showState);
   const bankEnergyTiers = useTaktStore((s) => s.bankEnergyTiers);
   const autopilotColorBanks = useTaktStore((s) => s.autopilotColorBanks);
   const liveAudioConfig = useTaktStore((s) => s.liveAudioConfig);
   const liveAudioMetrics = useTaktStore((s) => s.liveAudioMetrics);
+  const externalSync = useTaktStore((s) => s.externalSync);
   const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
 
   const upsertEnergyProfile = useTaktStore((s) => s.upsertEnergyProfile);
+  const configureLiveAudio = useTaktStore((s) => s.configureLiveAudio);
   const configureEnergyAutoPilot = useTaktStore(
     (s) => s.configureEnergyAutoPilot,
   );
@@ -76,13 +208,22 @@ export function EnergyAutoPilotPanel() {
   );
 
   const sceneNameMap = useMemo(() => {
-    const map: Record<string, string> = {};
+    const map: Record<string, string> = {
+      ...PROCEDURAL_AUTOPILOT_SCENE_NAMES,
+    };
     for (const sc of showState.scenes) map[sc.id] = sc.name;
     return map;
   }, [showState.scenes]);
 
   const paletteNameMap = useMemo(() => {
-    const map: Record<string, string> = {};
+    const map: Record<string, string> = {
+      __auto_pal_warm: "Warm Ember Glow",
+      __auto_pal_ocean: "Deep Ocean Drift",
+      __auto_pal_sunset: "Sunset Amber",
+      __auto_pal_cyber: "Cyberpunk Ember",
+      __auto_pal_synthwave: "Neon Synthwave",
+      __auto_pal_fire: "High Energy Fire",
+    };
     for (const pal of showState.color_palettes) map[pal.id] = pal.name;
     return map;
   }, [showState.color_palettes]);
@@ -133,17 +274,22 @@ export function EnergyAutoPilotPanel() {
     return map;
   }, [effectiveBankTiers]);
 
+  const getLatestProfile = (): EnergyProfileDef =>
+    useTaktStore.getState().showState.energy_profiles?.[0] ?? activeProfile;
+
   const updateProfile = (patch: Partial<EnergyProfileDef>) => {
-    void upsertEnergyProfile({ ...activeProfile, ...patch });
+    const latest = getLatestProfile();
+    void upsertEnergyProfile({ ...latest, ...patch });
   };
 
   const updateTierRule = (
     tier: EnergyTier,
     patch: Partial<EnergyTierRuleDef>,
   ) => {
+    const latest = getLatestProfile();
     void upsertEnergyProfile({
-      ...activeProfile,
-      [tier]: { ...activeProfile[tier], ...patch },
+      ...latest,
+      [tier]: { ...latest[tier], ...patch },
     });
   };
 
@@ -167,6 +313,11 @@ export function EnergyAutoPilotPanel() {
   const displayTier: EnergyTier = autopilotStatus.enabled
     ? autopilotStatus.effective_tier
     : (liveAudioMetrics.energy_tier ?? autopilotStatus.detected_tier);
+  const tempoConf = liveAudioMetrics.tempo_confidence ?? 0;
+  const tempoLocked =
+    liveAudioMetrics.estimated_bpm !== null &&
+    tempoConf >= TEMPO_LOCK_CONFIDENCE;
+  const tempoConfPct = Math.round(tempoConf * 100);
 
   const lowMedPct = Math.round(activeProfile.low_to_med_threshold * 100);
   const medHighPct = Math.round(activeProfile.med_to_high_threshold * 100);
@@ -235,6 +386,7 @@ export function EnergyAutoPilotPanel() {
               onClick={() =>
                 void configureEnergyAutoPilot({
                   tier_locked: !autopilotStatus.tier_locked,
+                  resume_if_paused: false,
                 })
               }
               className={`px-2.5 py-1.5 rounded border font-mono text-xs font-semibold flex items-center gap-1 transition-colors ${
@@ -328,6 +480,50 @@ export function EnergyAutoPilotPanel() {
                 (Enable Live Audio capture to analyze live input)
               </span>
             )}
+            {liveAudioConfig.enabled && (
+              <span
+                data-testid="autopilot-bpm-sync-badge"
+                title={
+                  tempoLocked
+                    ? `Audio tempo locked at ${liveAudioMetrics.estimated_bpm?.toFixed(1)} BPM (${tempoConfPct}% confidence)`
+                    : `Analyzing audio tempo (${tempoConfPct}% confidence, lock at ${Math.round(TEMPO_LOCK_CONFIDENCE * 100)}%)`
+                }
+                className={`px-2 py-0.5 rounded border text-[10px] font-semibold uppercase ${
+                  tempoLocked &&
+                  liveAudioConfig.beat_sync_enabled &&
+                  externalSync.source === "internal"
+                    ? "bg-pine/25 border-pine text-frost"
+                    : tempoLocked
+                      ? "bg-cobalt/25 border-cobalt text-frost"
+                      : "bg-ink border-steel text-fog"
+                }`}
+              >
+                {liveAudioMetrics.estimated_bpm
+                  ? `${liveAudioMetrics.estimated_bpm.toFixed(1)} BPM`
+                  : "-- BPM"}{" "}
+                {tempoLocked
+                  ? liveAudioConfig.beat_sync_enabled &&
+                    externalSync.source === "internal"
+                    ? `SYNC ${tempoConfPct}%`
+                    : `LOCK ${tempoConfPct}%`
+                  : "SEARCH"}
+              </span>
+            )}
+            {liveAudioConfig.enabled &&
+              !liveAudioConfig.beat_sync_enabled &&
+              externalSync.source === "internal" && (
+                <button
+                  type="button"
+                  data-testid="autopilot-enable-beat-sync-btn"
+                  onClick={() =>
+                    void configureLiveAudio({ beat_sync_enabled: true })
+                  }
+                  title="Audio Beat Sync is OFF — click to sync global Live BPM to incoming music"
+                  className="px-2 py-0.5 rounded border border-ember/70 bg-ember/15 text-frost hover:bg-ember/30 text-[10px] font-semibold uppercase"
+                >
+                  Beat Sync OFF
+                </button>
+              )}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-fog">
             <span>
@@ -383,18 +579,58 @@ export function EnergyAutoPilotPanel() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-fog">
-              Active Scene:{" "}
-              <span
-                data-testid="autopilot-current-scene"
-                className="text-frost font-semibold"
-              >
-                {autopilotStatus.current_scene_id
-                  ? (sceneNameMap[autopilotStatus.current_scene_id] ??
-                    autopilotStatus.current_scene_id)
-                  : "--"}
-              </span>
-            </span>
+            {(() => {
+              const roleScenes = autopilotStatus.active_role_scenes ?? {};
+              const activeRoleEntries = FIXTURE_ROLES.filter(
+                (r) => Boolean(roleScenes[r]),
+              ).map((r) => ({
+                role: r,
+                sceneId: roleScenes[r] as string,
+              }));
+              if (activeRoleEntries.length > 0) {
+                return (
+                  <div
+                    data-testid="autopilot-active-role-scenes"
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    <span className="text-fog">Active Roles:</span>
+                    {activeRoleEntries.map(({ role, sceneId }) => (
+                      <span
+                        key={role}
+                        data-testid={`autopilot-role-chip-${role}`}
+                        className="px-1.5 py-0.5 rounded bg-ink border border-steel/80 text-[10px] text-frost"
+                      >
+                        <strong className="text-ember">
+                          {formatFixtureRoleLabel(role)}:
+                        </strong>{" "}
+                        {sceneNameMap[sceneId] ?? sceneId}
+                      </span>
+                    ))}
+                    {autopilotStatus.current_scene_id && (
+                      <span className="px-1.5 py-0.5 rounded bg-ink border border-steel/80 text-[10px] text-frost">
+                        <strong className="text-mist">Global:</strong>{" "}
+                        {sceneNameMap[autopilotStatus.current_scene_id] ??
+                          autopilotStatus.current_scene_id}
+                      </span>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <span className="text-fog">
+                  Active Scene:{" "}
+                  <span
+                    data-testid="autopilot-current-scene"
+                    className="text-frost font-semibold"
+                  >
+                    {autopilotStatus.current_scene_id
+                      ? (sceneNameMap[autopilotStatus.current_scene_id] ??
+                        autopilotStatus.current_scene_id)
+                      : "--"}
+                  </span>
+                </span>
+              );
+            })()}
             <span className="text-fog">
               Active Color:{" "}
               <span
@@ -502,7 +738,7 @@ export function EnergyAutoPilotPanel() {
               <strong className="text-mist">
                 {currentTierBankNames.length > 0
                   ? currentTierBankNames.join(", ")
-                  : "None (tag in Studio)"}
+                  : "Auto-Fallback (or tag in Studio)"}
               </strong>
             </span>
           </div>
@@ -525,42 +761,40 @@ export function EnergyAutoPilotPanel() {
                   <span className="text-[10px] text-fog">
                     Effect Rotate (beats, 0=off)
                   </span>
-                  <input
-                    type="number"
+                  <DraftNumberInput
+                    value={currentRule.effect_rotate_beats}
+                    fallbackValue={0}
                     min={0}
                     max={256}
                     step={4}
-                    value={currentRule.effect_rotate_beats}
-                    onChange={(e) =>
+                    resetKey={editingTier}
+                    ariaLabel="Effect Rotate (beats, 0=off)"
+                    testId="autopilot-effect-rotate-input"
+                    onCommit={(v) =>
                       updateTierRule(editingTier, {
-                        effect_rotate_beats: Math.max(
-                          0,
-                          Number.parseFloat(e.target.value) || 0,
-                        ),
+                        effect_rotate_beats: v ?? 0,
                       })
                     }
-                    className="bg-ink border border-steel rounded px-2 py-1 text-mist"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
                   <span className="text-[10px] text-fog">
                     Color Rotate (beats, 0=off)
                   </span>
-                  <input
-                    type="number"
+                  <DraftNumberInput
+                    value={currentRule.color_rotate_beats}
+                    fallbackValue={0}
                     min={0}
                     max={256}
                     step={4}
-                    value={currentRule.color_rotate_beats}
-                    onChange={(e) =>
+                    resetKey={editingTier}
+                    ariaLabel="Color Rotate (beats, 0=off)"
+                    testId="autopilot-color-rotate-input"
+                    onCommit={(v) =>
                       updateTierRule(editingTier, {
-                        color_rotate_beats: Math.max(
-                          0,
-                          Number.parseFloat(e.target.value) || 0,
-                        ),
+                        color_rotate_beats: v ?? 0,
                       })
                     }
-                    className="bg-ink border border-steel rounded px-2 py-1 text-mist"
                   />
                 </label>
               </div>
@@ -569,8 +803,9 @@ export function EnergyAutoPilotPanel() {
                 <label className="flex flex-col gap-1">
                   <span className="text-[10px] text-fog">Speed Multiplier</span>
                   <select
+                    data-testid="autopilot-speed-multiplier-select"
                     value={
-                      currentRule.speed_multiplier === null
+                      currentRule.speed_multiplier == null
                         ? ""
                         : String(currentRule.speed_multiplier)
                     }
@@ -595,8 +830,9 @@ export function EnergyAutoPilotPanel() {
                 <label className="flex flex-col gap-1">
                   <span className="text-[10px] text-fog">Kick Flash</span>
                   <select
+                    data-testid="autopilot-kick-flash-select"
                     value={
-                      currentRule.kick_flash_enabled === null
+                      currentRule.kick_flash_enabled == null
                         ? ""
                         : !currentRule.kick_flash_enabled
                           ? "off"
@@ -649,22 +885,21 @@ export function EnergyAutoPilotPanel() {
                   <span className="text-[10px] text-fog">
                     Fade Override (s, blank=scene)
                   </span>
-                  <input
-                    type="number"
+                  <DraftNumberInput
+                    value={currentRule.transition_fade_sec}
+                    nullable
                     min={0}
                     max={10}
                     step={0.1}
                     placeholder="Inherit"
-                    value={currentRule.transition_fade_sec ?? ""}
-                    onChange={(e) =>
+                    resetKey={editingTier}
+                    ariaLabel="Fade Override (s, blank=scene)"
+                    testId="autopilot-fade-override-input"
+                    onCommit={(v) =>
                       updateTierRule(editingTier, {
-                        transition_fade_sec:
-                          e.target.value.trim() === ""
-                            ? null
-                            : Math.max(0, Number.parseFloat(e.target.value) || 0),
+                        transition_fade_sec: v,
                       })
                     }
-                    className="bg-ink border border-steel rounded px-2 py-1 text-mist"
                   />
                 </label>
 
@@ -672,32 +907,23 @@ export function EnergyAutoPilotPanel() {
                   <span className="text-[10px] text-fog">
                     Dimmer Ceiling (%, blank=100)
                   </span>
-                  <input
-                    type="number"
+                  <DraftNumberInput
+                    value={currentRule.dimmer_ceiling}
+                    nullable
                     min={0}
                     max={100}
                     step={5}
+                    displayScale={100}
+                    roundDisplay
                     placeholder="Inherit"
-                    value={
-                      currentRule.dimmer_ceiling === null
-                        ? ""
-                        : Math.round(currentRule.dimmer_ceiling * 100)
-                    }
-                    onChange={(e) =>
+                    resetKey={editingTier}
+                    ariaLabel="Dimmer Ceiling (%, blank=100)"
+                    testId="autopilot-dimmer-ceiling-input"
+                    onCommit={(v) =>
                       updateTierRule(editingTier, {
-                        dimmer_ceiling:
-                          e.target.value.trim() === ""
-                            ? null
-                            : Math.max(
-                                0,
-                                Math.min(
-                                  100,
-                                  Number.parseFloat(e.target.value) || 0,
-                                ),
-                              ) / 100,
+                        dimmer_ceiling: v,
                       })
                     }
-                    className="bg-ink border border-steel rounded px-2 py-1 text-mist"
                   />
                 </label>
               </div>

@@ -241,4 +241,54 @@ describe("Drop 2 Live Control UI", () => {
       .showState.fx_library.find((b) => b.id === "blk_gizmo_test");
     expect(reverted?.duration_beats).toBe(4);
   });
+
+  it("FLASH / STROBE acts strictly momentary and never latches ON after pointer release + click", async () => {
+    render(<App />);
+    const flashBtn = screen.getByTestId("live-flash-strobe-btn");
+
+    await act(async () => {
+      fireEvent.pointerDown(flashBtn, { button: 0, pointerId: 1, pointerType: "mouse" });
+    });
+    expect(useTaktStore.getState().flashStrobeActive).toBe(true);
+
+    await act(async () => {
+      fireEvent.pointerUp(flashBtn, { button: 0, pointerId: 1, pointerType: "mouse" });
+      fireEvent.click(flashBtn);
+    });
+    expect(useTaktStore.getState().flashStrobeActive).toBe(false);
+  });
+
+  it("Audio device selector distinguishes System Default Output [Loopback] from System Default Input", async () => {
+    useTaktStore.setState((s) => ({
+      liveAudioConfig: {
+        ...s.liveAudioConfig,
+        enabled: true,
+        device_name: null,
+        loopback: true,
+      },
+    }));
+    render(<App />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("live-subtab-audio"));
+    });
+    const select = screen.getByTestId(
+      "live-audio-device-select",
+    ) as HTMLSelectElement;
+    expect(select.value).toBe("loopback::");
+
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "input::" } });
+    });
+    expect(useTaktStore.getState().liveAudioConfig.loopback).toBe(false);
+    expect(useTaktStore.getState().liveAudioConfig.device_name).toBeNull();
+    expect(select.value).toBe("input::");
+
+    const phaseSlider = screen.getByRole("slider", {
+      name: "Audio Phase Lead",
+    });
+    await act(async () => {
+      fireEvent.change(phaseSlider, { target: { value: "35" } });
+    });
+    expect(useTaktStore.getState().liveAudioConfig.phase_offset_ms).toBe(35);
+  });
 });

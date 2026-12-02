@@ -96,12 +96,15 @@ import {
   FixtureCalibration,
   FixtureGroupDef,
   FixtureInstance,
+  type FixtureRole,
   getFixtureFootprint,
   GridPos,
   OrderRuleStr,
+  parseFixtureRole,
   previewPlacement,
   resolveUniverseDisplayConfig,
   ShowStateDto,
+  suggestFixtureRole,
   transformCellUv,
 } from "../lib/patchLogic";
 
@@ -1268,7 +1271,7 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
 
   const patchLines = show.patch
     .map(
-      (fx) => `    <FixtureInstance id="${esc(fx.id)}" profile="${esc(fx.profile)}" mode="${esc(fx.mode)}" name="${esc(fx.name)}" universe="${fx.universe}" address="${fx.address}" channel_count="${fx.channel_count}">
+      (fx) => `    <FixtureInstance id="${esc(fx.id)}" profile="${esc(fx.profile)}" mode="${esc(fx.mode)}" name="${esc(fx.name)}" universe="${fx.universe}" address="${fx.address}" channel_count="${fx.channel_count}"${fx.role ? ` role="${esc(fx.role)}"` : ""}>
       <GridPos x="${fx.grid_pos.x}" y="${fx.grid_pos.y}" rotation="${fx.grid_pos.rotation}" scale_x="${fx.grid_pos.scale_x}" scale_y="${fx.grid_pos.scale_y}" />
       <Calibration gamma="${fx.calibration.gamma}" min_dimmer_dmx="${fx.calibration.min_dimmer_dmx}" max_dimmer_dmx="${fx.calibration.max_dimmer_dmx}" white_mode="${fx.calibration.white_mode}" white_gain="${fx.calibration.white_gain}" />
     </FixtureInstance>`,
@@ -1514,8 +1517,113 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           .join("\n")}\n  </GroupMixerStrips>`
       : "";
 
+  const energyProfiles = show.energy_profiles ?? [];
+  const serializeTier = (tierName: string, r: EnergyProfileDef["low"]) => {
+    const attrs: string[] = [`name="${esc(tierName)}"`];
+    if (r.scene_ids.length > 0) {
+      attrs.push(`scene_ids="${esc(r.scene_ids.join(","))}"`);
+    }
+    if (r.palette_ids.length > 0) {
+      attrs.push(`palette_ids="${esc(r.palette_ids.join(","))}"`);
+    }
+    attrs.push(`keep_baked_scene_colors="${Boolean(r.keep_baked_scene_colors)}"`);
+    attrs.push(`effect_rotate_beats="${r.effect_rotate_beats}"`);
+    attrs.push(`color_rotate_beats="${r.color_rotate_beats}"`);
+    if (r.speed_multiplier != null) {
+      attrs.push(`speed_multiplier="${r.speed_multiplier}"`);
+    }
+    if (r.transition_fade_sec != null) {
+      attrs.push(`transition_fade_sec="${r.transition_fade_sec}"`);
+    }
+    if (r.kick_flash_enabled != null) {
+      attrs.push(`kick_flash_enabled="${r.kick_flash_enabled}"`);
+    }
+    if (r.kick_flash_divider != null) {
+      attrs.push(`kick_flash_divider="${r.kick_flash_divider}"`);
+    }
+    if (r.dimmer_ceiling != null) {
+      attrs.push(`dimmer_ceiling="${r.dimmer_ceiling}"`);
+    }
+    return `      <Tier ${attrs.join(" ")} />`;
+  };
+  const energyProfilesBlock =
+    energyProfiles.length > 0
+      ? `\n  <EnergyProfiles>\n${energyProfiles
+          .map((p) => {
+            const pAttrs: string[] = [
+              `id="${esc(p.id)}"`,
+              `name="${esc(p.name)}"`,
+              `target_bank="${esc(p.target_bank)}"`,
+              `silence_threshold="${p.silence_threshold}"`,
+              `low_to_med_threshold="${p.low_to_med_threshold}"`,
+              `med_to_high_threshold="${p.med_to_high_threshold}"`,
+              `hysteresis="${p.hysteresis}"`,
+              `attack_sec="${p.attack_sec}"`,
+              `release_sec="${p.release_sec}"`,
+              `agc_window_sec="${p.agc_window_sec}"`,
+              `palette_fade_sec="${p.palette_fade_sec}"`,
+              `fallback_bpm="${p.fallback_bpm}"`,
+            ];
+            if (p.style_adaptation != null) {
+              pAttrs.push(`style_adaptation="${p.style_adaptation}"`);
+            }
+            if (p.preserve_color_scene_ids.length > 0) {
+              pAttrs.push(
+                `preserve_color_scene_ids="${esc(p.preserve_color_scene_ids.join(","))}"`,
+              );
+            }
+            const tiersXml = [
+              serializeTier("silence", p.silence),
+              serializeTier("low", p.low),
+              serializeTier("medium", p.medium),
+              serializeTier("high", p.high),
+            ].join("\n");
+            return `    <Profile ${pAttrs.join(" ")}>\n${tiersXml}\n    </Profile>`;
+          })
+          .join("\n")}\n  </EnergyProfiles>`
+      : "";
+
+  const midiMappings = show.midi_mappings ?? [];
+  const midiMappingsBlock =
+    midiMappings.length > 0
+      ? `\n  <MidiMappings>\n${midiMappings
+          .map((b) => {
+            const attrs: string[] = [
+              `id="${esc(b.id)}"`,
+              `channel="${Math.max(0, Math.min(255, Math.round(b.channel)))}"`,
+              `kind="${esc(b.kind === "control_change" ? "control_change" : "note")}"`,
+              `number="${Math.max(0, Math.min(127, Math.round(b.number)))}"`,
+              `target_type="${esc(b.target.type)}"`,
+            ];
+            if (b.target.type === "group_dimmer") {
+              attrs.push(`target_ref="${esc(b.target.group_id)}"`);
+            } else if (b.target.type === "scene_trigger") {
+              attrs.push(`target_ref="${esc(b.target.scene_id)}"`);
+            } else if (b.target.type === "speed_multiplier") {
+              attrs.push(`multiplier="${b.target.multiplier}"`);
+            }
+            attrs.push(`feedback="${b.feedback_enabled ? "true" : "false"}"`);
+            attrs.push(
+              `feedback_on="${Math.max(0, Math.min(127, Math.round(b.feedback_on_value)))}"`,
+            );
+            attrs.push(
+              `feedback_off="${Math.max(0, Math.min(127, Math.round(b.feedback_off_value)))}"`,
+            );
+            return `    <Binding ${attrs.join(" ")} />`;
+          })
+          .join("\n")}\n  </MidiMappings>`
+      : "";
+
+  const outVersion =
+    energyProfiles.length > 0 ||
+    bankEnergyEntries.length > 0 ||
+    colorBankEntries.length > 0 ||
+    midiMappings.length > 0
+      ? "1.2"
+      : "1.1";
+
   return `<?xml version="1.0" encoding="UTF-8"?>
-<TaktLightShow version="1.1" name="${esc(show.name)}" bpm="${show.bpm}">
+<TaktLightShow version="${outVersion}" name="${esc(show.name)}" bpm="${show.bpm}">
   <NetworkOutputs frame_rate_hz="${show.network_outputs.frame_rate_hz}" adapter="${esc(show.network_outputs.adapter)}" offline_fallback="${show.network_outputs.offline_fallback}" artsync="${show.network_outputs.artsync}">
 ${uniLines}
   </NetworkOutputs>
@@ -1536,7 +1644,7 @@ ${sceneLines}
   </Scenes>
   <Timelines>
 ${timelineLines}
-  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}
+  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}
 </TaktLightShow>
 `;
 }
@@ -1606,6 +1714,7 @@ function parseShowXmlLocally(
       Number(el.getAttribute("channel_count")) || modeInfo?.channel_count || 1;
     const gpEl = el.querySelector("GridPos");
     const calEl = el.querySelector("Calibration");
+    const parsedRole = parseFixtureRole(el.getAttribute("role"));
     patch.push({
       id: el.getAttribute("id") ?? `fx_${patch.length + 1}`,
       profile,
@@ -1614,6 +1723,7 @@ function parseShowXmlLocally(
       universe: Number(el.getAttribute("universe") ?? 1),
       address: Number(el.getAttribute("address") ?? 1),
       channel_count: channelCount,
+      ...(parsedRole ? { role: parsedRole } : {}),
       grid_pos: {
         x: Number(gpEl?.getAttribute("x") ?? 0.5),
         y: Number(gpEl?.getAttribute("y") ?? 0.5),
@@ -2074,6 +2184,162 @@ function parseShowXmlLocally(
     };
   });
 
+  const splitCsvAttr = (raw: string | null): string[] =>
+    (raw ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  const optNumAttr = (el: Element, attr: string): number | null => {
+    const raw = el.getAttribute(attr);
+    if (raw === null || raw.trim() === "") return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  };
+  const energy_profiles: EnergyProfileDef[] = [];
+  root.querySelectorAll("EnergyProfiles > Profile").forEach((el) => {
+    const id = el.getAttribute("id")?.trim() || `ep_${energy_profiles.length + 1}`;
+    const name = el.getAttribute("name")?.trim() || `Profile ${energy_profiles.length + 1}`;
+    const prof = createDefaultEnergyProfile(id, name);
+    const targetBank = el.getAttribute("target_bank")?.trim();
+    if (targetBank) prof.target_bank = targetBank;
+    const silThresh = optNumAttr(el, "silence_threshold");
+    if (silThresh != null) prof.silence_threshold = silThresh;
+    const lowMed = optNumAttr(el, "low_to_med_threshold");
+    if (lowMed != null) prof.low_to_med_threshold = lowMed;
+    const medHigh = optNumAttr(el, "med_to_high_threshold");
+    if (medHigh != null) prof.med_to_high_threshold = medHigh;
+    const hyst = optNumAttr(el, "hysteresis");
+    if (hyst != null) prof.hysteresis = hyst;
+    const att = optNumAttr(el, "attack_sec");
+    if (att != null) prof.attack_sec = att;
+    const rel = optNumAttr(el, "release_sec");
+    if (rel != null) prof.release_sec = rel;
+    const agcWin = optNumAttr(el, "agc_window_sec");
+    if (agcWin != null) prof.agc_window_sec = agcWin;
+    const palFade = optNumAttr(el, "palette_fade_sec");
+    if (palFade != null) prof.palette_fade_sec = palFade;
+    const fbBpm = optNumAttr(el, "fallback_bpm");
+    if (fbBpm != null) prof.fallback_bpm = fbBpm;
+    const styleAdapt = optNumAttr(el, "style_adaptation");
+    if (styleAdapt != null) prof.style_adaptation = Math.max(0, Math.min(1, styleAdapt));
+    prof.preserve_color_scene_ids = splitCsvAttr(el.getAttribute("preserve_color_scene_ids"));
+    el.querySelectorAll(":scope > Tier").forEach((tEl) => {
+      const tName = (tEl.getAttribute("name") ?? "").trim().toLowerCase();
+      const tier: EnergyTier =
+        tName === "low" || tName === "medium" || tName === "high" || tName === "silence"
+          ? tName
+          : tName === "med"
+            ? "medium"
+            : "silence";
+      const kickRaw = tEl.getAttribute("kick_flash_enabled");
+      const kickFlash: boolean | null =
+        kickRaw === "true" ? true : kickRaw === "false" ? false : null;
+      const divNum = optNumAttr(tEl, "kick_flash_divider");
+      const rule = {
+        scene_ids: splitCsvAttr(tEl.getAttribute("scene_ids")),
+        palette_ids: splitCsvAttr(tEl.getAttribute("palette_ids")),
+        keep_baked_scene_colors: tEl.getAttribute("keep_baked_scene_colors") === "true",
+        effect_rotate_beats: Math.max(0, optNumAttr(tEl, "effect_rotate_beats") ?? 0),
+        color_rotate_beats: Math.max(0, optNumAttr(tEl, "color_rotate_beats") ?? 0),
+        speed_multiplier: optNumAttr(tEl, "speed_multiplier"),
+        transition_fade_sec: optNumAttr(tEl, "transition_fade_sec"),
+        kick_flash_enabled: kickFlash,
+        kick_flash_divider: divNum != null ? Math.max(1, Math.min(32, Math.round(divNum))) : 4,
+        dimmer_ceiling: optNumAttr(tEl, "dimmer_ceiling"),
+      };
+      prof[tier] = rule;
+    });
+    energy_profiles.push(prof);
+  });
+
+  const midi_mappings: MidiBindingDef[] = [];
+  doc
+    .querySelectorAll("MidiMappings > Binding, MidiMappings > MidiBinding")
+    .forEach((el) => {
+      const kindRaw = (el.getAttribute("kind") || "note").trim().toLowerCase();
+      const kind: MidiBindingDef["kind"] =
+        kindRaw === "control_change" || kindRaw === "cc"
+          ? "control_change"
+          : "note";
+      const targetType = (el.getAttribute("target_type") || "")
+        .trim()
+        .toLowerCase();
+      const targetRef = (el.getAttribute("target_ref") || "").trim();
+      const multRaw = Number.parseFloat(el.getAttribute("multiplier") || "");
+      let target: MidiTarget | null = null;
+      switch (targetType) {
+        case "grand_master":
+          target = { type: "grand_master" };
+          break;
+        case "blackout":
+          target = { type: "blackout" };
+          break;
+        case "tap_tempo":
+          target = { type: "tap_tempo" };
+          break;
+        case "flash_strobe":
+          target = { type: "flash_strobe" };
+          break;
+        case "speed_multiplier":
+          target = {
+            type: "speed_multiplier",
+            multiplier: Number.isFinite(multRaw)
+              ? Math.max(0, Math.min(8, multRaw))
+              : 1.0,
+          };
+          break;
+        case "speed_freeze":
+          target = { type: "speed_freeze" };
+          break;
+        case "group_dimmer":
+          if (targetRef) {
+            target = { type: "group_dimmer", group_id: targetRef };
+          }
+          break;
+        case "scene_trigger":
+          if (targetRef) {
+            target = { type: "scene_trigger", scene_id: targetRef };
+          }
+          break;
+        case "autopilot_toggle":
+          target = { type: "autopilot_toggle" };
+          break;
+        case "autopilot_lock_tier":
+          target = { type: "autopilot_lock_tier" };
+          break;
+        case "autopilot_next_scene":
+          target = { type: "autopilot_next_scene" };
+          break;
+        case "autopilot_next_color":
+          target = { type: "autopilot_next_color" };
+          break;
+      }
+      if (!target) return;
+      const chRaw = Number.parseInt(el.getAttribute("channel") || "", 10);
+      const channel = Number.isFinite(chRaw)
+        ? Math.max(0, Math.min(255, chRaw))
+        : 255;
+      const numRaw = Number.parseInt(el.getAttribute("number") || "", 10);
+      const number = Number.isFinite(numRaw) ? numRaw & 0x7f : 0;
+      const fbAttr = el.getAttribute("feedback");
+      const feedback_enabled = fbAttr === null ? true : fbAttr !== "false";
+      const fbOnRaw = Number.parseInt(el.getAttribute("feedback_on") || "", 10);
+      const feedback_on_value = Number.isFinite(fbOnRaw) ? fbOnRaw & 0x7f : 127;
+      const fbOffRaw = Number.parseInt(el.getAttribute("feedback_off") || "", 10);
+      const feedback_off_value = Number.isFinite(fbOffRaw) ? fbOffRaw & 0x7f : 0;
+      const rawId = (el.getAttribute("id") || "").trim();
+      midi_mappings.push({
+        id: rawId || `midi_${midi_mappings.length + 1}`,
+        channel,
+        kind,
+        number,
+        target,
+        feedback_enabled,
+        feedback_on_value,
+        feedback_off_value,
+      });
+    });
+
   return {
     version,
     name,
@@ -2099,6 +2365,8 @@ function parseShowXmlLocally(
     autopilot_color_banks,
     key_bindings,
     group_mixer_strips,
+    midi_mappings,
+    energy_profiles,
   };
 }
 
@@ -2351,6 +2619,11 @@ export interface TaktStoreState {
     calibration: FixtureCalibration,
     coalesceKey?: string,
   ) => Promise<void>;
+  updateFixtureRole: (
+    fixtureId: string,
+    role: FixtureRole | null,
+  ) => Promise<void>;
+  autoDetectFixtureRoles: (overwriteExisting?: boolean) => Promise<void>;
   setRolloverEnabled: (enabled: boolean) => Promise<void>;
   markUniverseReviewed: (universeId: number) => Promise<void>;
   undoShow: () => Promise<void>;
@@ -2567,6 +2840,8 @@ export type ProjectFileHandle = {
 };
 
 let savedProjectFileHandle: ProjectFileHandle | null = null;
+let energyProfileSaveSeq = 0;
+let flashStrobeRequestSeq = 0;
 
 const AUDIO_SEARCH_DIRS_STORAGE_KEY = "taktlight_audio_search_dirs";
 const MAX_AUDIO_SEARCH_DIRS = 12;
@@ -2751,6 +3026,9 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       parked[parkKey(p.universe, p.channel)] = p.value;
     }
 
+    const learnedCompleted =
+      get().midiLearnTarget !== null && snapshot.midi_status?.learn_active === false;
+
     set((state) => {
       const nextDmx: Record<number, Uint8Array> = {};
       for (const u of snapshot.universes) {
@@ -2783,6 +3061,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
           snapshot.flash_strobe_active ?? state.flashStrobeActive,
         groupDimmerOverrides:
           snapshot.group_dimmer_overrides ?? state.groupDimmerOverrides,
+        ...(learnedCompleted ? { midiLearnTarget: null } : {}),
         midiStatus: snapshot.midi_status
           ? {
               ...state.midiStatus,
@@ -2869,6 +3148,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         },
       };
     });
+
+    if (learnedCompleted) {
+      void get().loadShowSnapshot();
+    }
   },
 
   applyShowSnapshot: (snapshot, options) => {
@@ -4223,6 +4506,117 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       isDirty: true,
       canUndo: nextUndo.length > 0,
       canRedo: false,
+    });
+  },
+
+  updateFixtureRole: async (fixtureId, role) => {
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "update_fixture_role_command",
+        { fixtureId, role },
+        "Failed to update fixture category",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+
+    const state = get();
+    const existing = state.showState.patch.find((f) => f.id === fixtureId);
+    if (!existing || (existing.role ?? null) === role) return;
+    const prevShow = structuredClone(state.showState);
+    const nextPatch = prevShow.patch.map((f) => {
+      if (f.id !== fixtureId) return f;
+      if (role) return { ...f, role };
+      const { role: _omit, ...rest } = f;
+      return rest;
+    });
+    const nextShow: ShowStateDto = { ...prevShow, patch: nextPatch };
+    const nextUndo = [...state._simUndo, { show: prevShow, coalesceKey: null }];
+    set({
+      showState: nextShow,
+      _simUndo: nextUndo,
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: nextUndo.length > 0,
+      canRedo: false,
+      patchToast: role
+        ? `Set Auto-Pilot category to ${role}`
+        : "Cleared Auto-Pilot category (Global)",
+    });
+  },
+
+  autoDetectFixtureRoles: async (overwriteExisting) => {
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "auto_detect_fixture_roles_command",
+        { overwriteExisting: overwriteExisting ?? null },
+        "Failed to auto-detect fixture categories",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    const hasUnassigned = prevShow.patch.some((f) => !f.role);
+    const overwrite = overwriteExisting ?? !hasUnassigned;
+    let changed = 0;
+    const nextPatch = prevShow.patch.map((fx) => {
+      if (!overwrite && fx.role) return fx;
+      const summary = state.fixtureSummaries.find((s) => s.id === fx.profile);
+      const detail = state.fixtureDetailsCache[fx.profile];
+      const categories = detail?.summary.categories ?? summary?.categories ?? [];
+      const expanded = detail?.expanded_modes.find((m) => m.name === fx.mode);
+      const modeSummary = summary?.modes.find((m) => m.name === fx.mode);
+      const cellCount =
+        expanded?.cells.length ?? modeSummary?.cell_count ?? summary?.pixel_count ?? 1;
+      const hasShutter =
+        expanded?.channels.some(
+          (c) =>
+            typeof c.role === "object" &&
+            c.role !== null &&
+            "ShutterStrobe" in c.role,
+        ) ?? false;
+      const hasColor =
+        expanded?.channels.some(
+          (c) =>
+            typeof c.role === "object" &&
+            c.role !== null &&
+            ("ColorIntensity" in c.role || "WheelSlot" in c.role),
+        ) ?? false;
+      const suggested = suggestFixtureRole(
+        categories,
+        cellCount,
+        hasShutter,
+        hasColor,
+      );
+      if ((fx.role ?? null) === suggested) return fx;
+      changed += 1;
+      if (suggested) return { ...fx, role: suggested };
+      const { role: _omit, ...rest } = fx;
+      return rest;
+    });
+
+    if (changed === 0) {
+      set({
+        patchToast: "All fixture categories already match detected profiles",
+      });
+      return;
+    }
+    const nextShow: ShowStateDto = { ...prevShow, patch: nextPatch };
+    const nextUndo = [...state._simUndo, { show: prevShow, coalesceKey: null }];
+    set({
+      showState: nextShow,
+      _simUndo: nextUndo,
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: nextUndo.length > 0,
+      canRedo: false,
+      patchToast: `Auto-detected Auto-Pilot categories for ${changed} fixture(s)`,
     });
   },
 
@@ -5615,6 +6009,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   },
 
   setFlashStrobe: async (active) => {
+    const seq = ++flashStrobeRequestSeq;
+    set({ flashStrobeActive: active });
     if (isTauriEnvironment()) {
       const snap = await invokeSafe<EngineSnapshotDto>(
         "set_flash_strobe_command",
@@ -5622,10 +6018,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         "Failed to toggle flash strobe",
         (msg) => set({ patchToast: msg }),
       );
-      if (snap) get().applyEngineSnapshot(snap);
-      return;
+      if (snap && seq === flashStrobeRequestSeq) {
+        get().applyEngineSnapshot(snap);
+      }
     }
-    set({ flashStrobeActive: active });
   },
 
   setGroupDimmerOverride: async (groupId, value) => {
@@ -5709,6 +6105,14 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   },
 
   setMidiLearnTarget: async (target) => {
+    set((state) => ({
+      midiLearnTarget: target,
+      midiStatus: {
+        ...state.midiStatus,
+        learn_active: target !== null,
+        learn_target: target ? target.type : null,
+      },
+    }));
     if (isTauriEnvironment()) {
       const snap = await invokeSafe<EngineSnapshotDto>(
         "set_midi_learn_target_command",
@@ -5718,14 +6122,6 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       );
       if (snap) get().applyEngineSnapshot(snap);
     }
-    set((state) => ({
-      midiLearnTarget: target,
-      midiStatus: {
-        ...state.midiStatus,
-        learn_active: target !== null,
-        learn_target: target ? target.type : null,
-      },
-    }));
   },
 
   upsertMidiBinding: async (binding) => {
@@ -5886,6 +6282,21 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   },
 
   upsertEnergyProfile: async (profile) => {
+    const seq = ++energyProfileSaveSeq;
+    // Optimistically update local store immediately so rapid sequential edits never overwrite each other
+    set((state) => {
+      const existing = state.showState.energy_profiles ?? [];
+      const next = existing.some((p) => p.id === profile.id)
+        ? existing.map((p) => (p.id === profile.id ? profile : p))
+        : [...existing, profile];
+      return {
+        showState: { ...state.showState, energy_profiles: next },
+        isDirty: true,
+        patchToast: isTauriEnvironment()
+          ? state.patchToast
+          : `Saved Energy Profile '${profile.name}'`,
+      };
+    });
     if (isTauriEnvironment()) {
       const snap = await invokeSafe<ShowSnapshotDto>(
         "upsert_energy_profile_command",
@@ -5894,7 +6305,20 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         (msg) => set({ patchToast: msg }),
       );
       if (snap) {
-        get().applyShowSnapshot(snap);
+        if (seq === energyProfileSaveSeq) {
+          get().applyShowSnapshot(snap);
+        } else {
+          // A newer optimistic profile edit happened while this IPC call was in flight;
+          // apply revision/undo/plan metadata without overwriting the newer energy_profiles.
+          const latestProfiles = get().showState.energy_profiles;
+          get().applyShowSnapshot({
+            ...snap,
+            show: {
+              ...snap.show,
+              energy_profiles: latestProfiles,
+            },
+          });
+        }
         if (get().autopilotStatus.enabled) {
           const engSnap = await invokeSafe<EngineSnapshotDto>(
             "get_engine_snapshot",
@@ -5906,17 +6330,6 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       }
       return;
     }
-    set((state) => {
-      const existing = state.showState.energy_profiles ?? [];
-      const next = existing.some((p) => p.id === profile.id)
-        ? existing.map((p) => (p.id === profile.id ? profile : p))
-        : [...existing, profile];
-      return {
-        showState: { ...state.showState, energy_profiles: next },
-        isDirty: true,
-        patchToast: `Saved Energy Profile '${profile.name}'`,
-      };
-    });
   },
 
   deleteEnergyProfile: async (profileId) => {
@@ -5975,14 +6388,34 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       createDefaultEnergyProfile("ep_default", "Auto-Pilot");
     const effectiveTier =
       config.forced_tier ?? (config.tier_locked ? prev.effective_tier : prev.detected_tier);
-    const tierSceneIds = resolveTierSceneIds(
-      get().showState.scenes,
+    const allScenes = get().showState.scenes;
+    const explicitTierSceneIds = resolveTierSceneIds(
+      allScenes,
       get().showState.bank_energy_tiers,
       activeProfile,
       effectiveTier,
     );
+    const hasExplicitTags =
+      Object.keys(get().showState.bank_energy_tiers ?? {}).length > 0;
+    const usableSceneIds = allScenes
+      .filter((sc) => (sc.block_refs?.length ?? 0) > 0 || Boolean(sc.timeline_ref))
+      .map((sc) => sc.id);
+    const proceduralByTier: Record<EnergyTier, string[]> = {
+      silence: ["__auto_idle_warm"],
+      low: ["__auto_low_drift", "__auto_low_breathe"],
+      medium: ["__auto_med_wave", "__auto_med_chase", "__auto_med_sweep"],
+      high: ["__auto_high_chase", "__auto_high_radial", "__auto_high_pulse"],
+    };
+    const tierSceneIds =
+      explicitTierSceneIds.length > 0 || hasExplicitTags
+        ? explicitTierSceneIds
+        : usableSceneIds.length > 0
+          ? usableSceneIds
+          : get().showState.patch.length > 0
+            ? proceduralByTier[effectiveTier]
+            : [];
     const colorSceneIds = resolveColorSceneIds(
-      get().showState.scenes,
+      allScenes,
       get().showState.autopilot_color_banks,
     );
     let nextSceneId = prev.current_scene_id;
@@ -5995,7 +6428,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       } else if (tierSceneIds.length === 0) {
         nextSceneId = null;
       }
-      if (rule.keep_baked_scene_colors) {
+      if (effectiveTier === "silence" && !nextSceneId) {
+        nextColorSceneId = null;
+        nextPaletteId = null;
+      } else if (rule.keep_baked_scene_colors) {
         nextColorSceneId = null;
         nextPaletteId = null;
       } else if (colorSceneIds.length > 0) {
@@ -6008,6 +6444,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         if (!nextPaletteId || !rule.palette_ids.includes(nextPaletteId)) {
           nextPaletteId = rule.palette_ids[0];
         }
+      } else if (!hasExplicitTags && get().showState.patch.length > 0) {
+        nextColorSceneId = null;
+        const showPals = get().showState.color_palettes;
+        nextPaletteId = showPals[0]?.id ?? "__auto_pal_warm";
       } else {
         nextColorSceneId = null;
         nextPaletteId = null;
@@ -6017,7 +6457,16 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       nextColorSceneId = null;
       nextPaletteId = null;
     }
-    set({
+    const shouldAutoAudio = config.enabled && config.forced_tier === null;
+    set((state) => ({
+      liveAudioConfig: shouldAutoAudio
+        ? {
+            ...state.liveAudioConfig,
+            enabled: true,
+            auto_gain: true,
+            beat_sync_enabled: state.externalSync.source === "internal",
+          }
+        : state.liveAudioConfig,
       autopilotStatus: {
         ...prev,
         enabled: config.enabled,
@@ -6033,7 +6482,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         current_color_scene_id: nextColorSceneId,
         current_palette_id: nextPaletteId,
       },
-    });
+    }));
   },
 
   triggerAutoPilotNext: async (kind) => {
@@ -6795,7 +7244,19 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     const target = bankName.trim();
     if (!target) return;
     const clean = color?.trim() || null;
+    if (isTauriEnvironment()) {
+      void invoke<ShowSnapshotDto>("set_bank_color_command", {
+        bankName: target,
+        color: clean,
+      })
+        .then((snap) => {
+          if (snap) get().applyShowSnapshot(snap);
+        })
+        .catch(() => undefined);
+      return;
+    }
     set((state) => {
+      const prevShow = structuredClone(state.showState);
       const nextColors = { ...state.bankColors };
       if (!clean) {
         delete nextColors[target];
@@ -6805,19 +7266,17 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       return {
         bankColors: nextColors,
         showState: {
-          ...state.showState,
+          ...prevShow,
           bank_colors: nextColors,
         },
+        _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+        _simRedo: [],
         showRevision: state.showRevision + 1,
         isDirty: true,
+        canUndo: true,
+        canRedo: false,
       };
     });
-    if (isTauriEnvironment()) {
-      void invoke("set_bank_color_command", {
-        bankName: target,
-        color: clean,
-      }).catch(() => undefined);
-    }
   },
 
   setBankEnergyTier: (bankName, tier) => {
@@ -6827,7 +7286,19 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   setBankAutoPilotRole: (bankName, role) => {
     const target = bankName.trim();
     if (!target) return;
+    if (isTauriEnvironment()) {
+      void invoke<ShowSnapshotDto>("set_bank_autopilot_role_command", {
+        bankName: target,
+        role,
+      })
+        .then((snap) => {
+          if (snap) get().applyShowSnapshot(snap);
+        })
+        .catch(() => undefined);
+      return;
+    }
     set((state) => {
+      const prevShow = structuredClone(state.showState);
       const nextTiers = { ...state.bankEnergyTiers };
       delete nextTiers[target];
       const nextColorBanks = state.autopilotColorBanks.filter(
@@ -6842,24 +7313,18 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         bankEnergyTiers: nextTiers,
         autopilotColorBanks: nextColorBanks,
         showState: {
-          ...state.showState,
+          ...prevShow,
           bank_energy_tiers: nextTiers,
           autopilot_color_banks: nextColorBanks,
         },
+        _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+        _simRedo: [],
         showRevision: state.showRevision + 1,
         isDirty: true,
+        canUndo: true,
+        canRedo: false,
       };
     });
-    if (isTauriEnvironment()) {
-      void invoke<ShowSnapshotDto>("set_bank_autopilot_role_command", {
-        bankName: target,
-        role,
-      })
-        .then((snap) => {
-          if (snap) get().applyShowSnapshot(snap);
-        })
-        .catch(() => undefined);
-    }
   },
 
   releaseBankScenes: async (bankName, tSec) => {

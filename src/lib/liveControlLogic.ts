@@ -1,3 +1,5 @@
+import type { FixtureRole } from "./patchLogic";
+
 export type TapSyncMode = "tempo_tap" | "sync_tap";
 
 export const SPEED_MULTIPLIER_PRESETS = [0.25, 0.5, 1, 2, 4] as const;
@@ -97,7 +99,40 @@ export interface EnergyAutoPilotStatus {
   sub_sustain?: number;
   beats_until_next_effect: number | null;
   beats_until_next_color: number | null;
+  active_role_scenes?: Partial<Record<FixtureRole, string>>;
 }
+
+export const PROCEDURAL_AUTOPILOT_SCENE_NAMES: Record<string, string> = {
+  __auto_idle_warm: "Auto Idle Glow",
+  __auto_low_drift: "Auto Low Drift",
+  __auto_low_breathe: "Auto Low Breathe",
+  __auto_med_wave: "Auto Medium Wave",
+  __auto_med_chase: "Auto Medium Chase",
+  __auto_med_sweep: "Auto Medium Sweep",
+  __auto_high_chase: "Auto High Chase",
+  __auto_high_radial: "Auto High Radial",
+  __auto_high_pulse: "Auto High Pulse",
+  __auto_wash_idle_glow: "Wash Idle Glow",
+  __auto_wash_low_breathe: "Wash Smooth Breathe",
+  __auto_wash_low_drift: "Wash Slow Drift",
+  __auto_wash_med_swell: "Wash Warm Swell",
+  __auto_wash_med_glide: "Wash Color Glide",
+  __auto_wash_high_pulse: "Wash Beat Swell",
+  __auto_wash_high_drive: "Wash High Drive",
+  __auto_pixel_idle_drift: "Pixel Idle Drift",
+  __auto_pixel_low_drift: "Pixel Low Drift",
+  __auto_pixel_low_wave: "Pixel Low Wave",
+  __auto_pixel_med_chase: "Pixel Step Chase",
+  __auto_pixel_med_sweep: "Pixel Pinwheel Sweep",
+  __auto_pixel_med_wave: "Pixel Medium Wave",
+  __auto_pixel_high_chase: "Pixel Fast Bounce",
+  __auto_pixel_high_radial: "Pixel Radial Burst",
+  __auto_pixel_high_pulse: "Pixel High Pulse",
+  __auto_blinder_high_hit: "Blinder Bar Punch",
+  __auto_blinder_high_swell: "Blinder Drop Swell",
+  __auto_strobe_high_burst: "Strobe Beat Burst",
+  __auto_strobe_high_shutter: "Strobe Shutter Hit",
+};
 
 export function createDefaultEnergyTierRule(
   tier: EnergyTier,
@@ -321,24 +356,33 @@ export interface LiveAudioConfig {
   device_name: string | null;
   loopback: boolean;
   gain: number;
+  auto_gain?: boolean;
   sensitivity: number;
   reaction_speed: number;
   beat_sync_enabled: boolean;
   kick_flash_enabled: boolean;
   dimmer_mod_depth: number;
   fx_speed_mod_depth: number;
+  phase_offset_ms?: number;
 }
+
+export const TEMPO_LOCK_CONFIDENCE = 0.3;
 
 export interface LiveAudioMetrics {
   rms_level: number;
   peak_level: number;
   bass_energy: number;
+  mid_energy?: number;
   high_energy: number;
   kick_triggered: boolean;
   snare_triggered: boolean;
   kick_pulse: number;
   snare_pulse: number;
   estimated_bpm: number | null;
+  tempo_confidence?: number;
+  beat_phase?: number;
+  bar_beat_index?: number;
+  downbeat_confidence?: number;
   raw_energy?: number;
   normalized_energy?: number;
   onset_density?: number;
@@ -382,24 +426,31 @@ export const DEFAULT_LIVE_AUDIO_CONFIG: LiveAudioConfig = {
   device_name: null,
   loopback: false,
   gain: 1.0,
+  auto_gain: true,
   sensitivity: 0.55,
   reaction_speed: 0.35,
   beat_sync_enabled: false,
   kick_flash_enabled: false,
   dimmer_mod_depth: 0,
   fx_speed_mod_depth: 0,
+  phase_offset_ms: 0,
 };
 
 export const DEFAULT_LIVE_AUDIO_METRICS: LiveAudioMetrics = {
   rms_level: 0,
   peak_level: 0,
   bass_energy: 0,
+  mid_energy: 0,
   high_energy: 0,
   kick_triggered: false,
   snare_triggered: false,
   kick_pulse: 0,
   snare_pulse: 0,
   estimated_bpm: null,
+  tempo_confidence: 0,
+  beat_phase: 0,
+  bar_beat_index: 0,
+  downbeat_confidence: 0,
   raw_energy: 0,
   normalized_energy: 0,
   onset_density: 0,

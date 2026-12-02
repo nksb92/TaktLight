@@ -16,13 +16,13 @@ use tokio::sync::watch;
 
 use live_io::{load_local_live_io_config, save_local_live_io_config, LocalLiveIoConfig};
 use taktlight_engine::audio::autopilot::{
-    resolve_show_autopilot_profile, AutoPilotDecision, AutoPilotNextKind, EnergyAutoPilotConfig,
-    EnergyAutoPilotController, EnergyAutoPilotStatus, EnergyProfileDef,
+    resolve_show_autopilot_profile_with_roles, AutoPilotDecision, AutoPilotNextKind,
+    EnergyAutoPilotConfig, EnergyAutoPilotController, EnergyAutoPilotStatus, EnergyProfileDef,
 };
 use taktlight_engine::audio::energy::EnergyTier;
 use taktlight_engine::audio::live::{
     list_audio_input_devices, AudioInputDeviceInfo, LiveAudioCapture, LiveAudioConfig,
-    LiveAudioMetrics,
+    LiveAudioMetrics, TEMPO_LOCK_CONFIDENCE,
 };
 use taktlight_engine::audio::{
     analyze_streaming_chunks, analyze_wav_bytes_streaming, compute_sha256_hex,
@@ -40,7 +40,7 @@ use taktlight_engine::midi::{
     MidiTarget,
 };
 use taktlight_engine::mixer::traits::SmartControlLayer;
-use taktlight_engine::ofl::expander::ExpandedFixtureMode;
+use taktlight_engine::ofl::expander::{ChannelRole, ExpandedFixtureMode};
 use taktlight_engine::ofl::library::{
     validate_and_parse_ofl, FixtureDetail, FixtureLibrary, FixtureSummary, SaveFixtureError,
 };
@@ -51,7 +51,8 @@ use taktlight_engine::protocol::nic::{
 };
 use taktlight_engine::show::compiler::compile_render_plan;
 use taktlight_engine::show::patch::{
-    auto_patch_batch, find_placement, validate_patch_no_collisions, FixtureCalibration,
+    auto_patch_batch, find_placement, suggest_fixture_role, validate_patch_no_collisions,
+    FixtureCalibration, FixtureRole,
 };
 use taktlight_engine::show::spatial::GridPos;
 use taktlight_engine::show::undo::{AutosaveManager, ShowCommand, UndoHistory};
@@ -159,8 +160,8 @@ pub struct AppState {
     pub stream_generation: Arc<AtomicU64>,
     pub engine_handle: Mutex<Option<EngineRunnerHandle>>,
     pub fixture_library: RwLock<FixtureLibrary>,
-    pub show_state: RwLock<ShowState>,
-    pub undo_history: Mutex<UndoHistory>,
+    pub show_state: Arc<RwLock<ShowState>>,
+    pub undo_history: Arc<Mutex<UndoHistory>>,
     pub autosave_manager: Mutex<AutosaveManager>,
     pub autosave_enabled: AtomicBool,
     pub has_pending_recovery: AtomicBool,
@@ -183,18 +184,24 @@ pub struct AppState {
     pub external_sync_source: Arc<RwLock<ExternalSyncSource>>,
     pub midi_clock_tracker: Arc<Mutex<MidiClockTracker>>,
     pub ableton_link: Mutex<AbletonLinkService>,
+    autopilot_tick_stop: Arc<AtomicBool>,
+    autopilot_tick_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
     next_fixture_seq: AtomicU64,
 }
 
 const MAX_RECENT_PROJECTS: usize = 10;
 
-fn build_cached_energy_profiles(show: &ShowState) -> Vec<EnergyProfileDef> {
-    vec![resolve_show_autopilot_profile(
+fn build_cached_energy_profiles(show: &ShowState, cell_count: usize) -> Vec<EnergyProfileDef> {
+    let fixture_roles: Vec<Option<FixtureRole>> = show.patch.iter().map(|f| f.role).collect();
+    vec![resolve_show_autopilot_profile_with_roles(
         &show.energy_profiles,
         &show.scenes,
         &show.fx_library,
+        &show.color_palettes,
         &show.bank_energy_tiers,
         &show.autopilot_color_banks,
+        cell_count,
+        &fixture_roles,
     )]
 }
 
@@ -215,10 +222,10 @@ fn compute_autopilot_beat_pos(
     t_now: f64,
     fallback_bpm: f32,
 ) -> f64 {
-    if rt.beat_clock.frozen || rt.beat_clock.bpm <= 1.0 {
+    if rt.beat_clock.bpm <= 1.0 {
         t_now * (fallback_bpm.clamp(40.0, 240.0) as f64) / 60.0
     } else {
-        rt.beat_clock.beat_at(t_now)
+        rt.beat_clock.musical_beat_at(t_now)
     }
 }
 
@@ -228,6 +235,9 @@ fn apply_autopilot_decision(
     dec: &AutoPilotDecision,
     t_now: f64,
 ) {
+    if dec.noop {
+        return;
+    }
     if dec.release_managed_scene {
         rt.release_bank_scenes(&dec.managed_bank, dec.transition_fade_sec, t_now);
     }
@@ -237,33 +247,66 @@ fn apply_autopilot_decision(
     for manual_col_bank in &dec.release_manual_color_banks {
         rt.release_bank_scenes(manual_col_bank, Some(dec.palette_fade_sec), t_now);
     }
-    if let Some(ref sid) = dec.trigger_scene_id {
-        if let Some(scene) = plan.scenes.iter().find(|s| s.id == *sid) {
-            rt.trigger_scene_in_bank_with_fade(
-                scene,
-                Some(&dec.managed_bank),
-                dec.transition_fade_sec,
-                t_now,
-            );
-        }
-    }
     if let Some(ref cid) = dec.trigger_color_scene_id {
         if let Some(col_scene) = plan.scenes.iter().find(|s| s.id == *cid) {
-            rt.trigger_scene_in_bank_with_fade(
+            rt.trigger_scene_in_bank_with_fade_ex(
                 col_scene,
                 Some(&dec.color_bank),
                 Some(dec.palette_fade_sec),
+                true,
                 t_now,
             );
         }
     }
+    if let Some(ref sid) = dec.trigger_scene_id {
+        if let Some(scene) = plan.scenes.iter().find(|s| s.id == *sid) {
+            rt.trigger_scene_in_bank_with_fade_ex(
+                scene,
+                Some(&dec.managed_bank),
+                dec.transition_fade_sec,
+                true,
+                t_now,
+            );
+        }
+    }
+    for action in &dec.role_lane_actions {
+        if action.release_managed_scene {
+            rt.release_bank_scenes(&action.managed_bank, action.transition_fade_sec, t_now);
+            rt.autopilot_role_banks.retain(|b| b != &action.managed_bank);
+        }
+        if let Some(ref sid) = action.trigger_scene_id {
+            if let Some(scene) = plan.scenes.iter().find(|s| s.id == *sid) {
+                rt.trigger_scene_in_bank_with_fade_ex(
+                    scene,
+                    Some(&action.managed_bank),
+                    action.transition_fade_sec,
+                    true,
+                    t_now,
+                );
+                if !rt.autopilot_role_banks.iter().any(|b| b == &action.managed_bank) {
+                    rt.autopilot_role_banks.push(action.managed_bank.clone());
+                }
+            }
+        }
+    }
     if dec.palette_override_changed {
-        if dec.active_palette_id.is_none() && dec.prev_palette_id.is_none() {
+        if (dec.active_palette_id.is_none() && dec.prev_palette_id.is_none())
+            || (dec.restore_manual_modifiers && dec.active_palette_id.is_none())
+        {
             rt.palette_override = None;
         } else {
+            let preserved_scene_id = dec
+                .trigger_scene_id
+                .clone()
+                .or_else(|| dec.current_scene_id.clone())
+                .or_else(|| {
+                    rt.palette_override
+                        .as_ref()
+                        .and_then(|p| p.target_scene_id.clone())
+                });
             rt.palette_override = Some(PaletteOverrideRuntime {
                 target_bank: Some(dec.managed_bank.clone()),
-                target_scene_id: dec.trigger_scene_id.clone(),
+                target_scene_id: preserved_scene_id,
                 prev_palette_id: dec.prev_palette_id.clone(),
                 active_palette_id: dec.active_palette_id.clone(),
                 fade_start_t_sec: t_now,
@@ -274,10 +317,14 @@ fn apply_autopilot_decision(
     if let Some(mult) = dec.speed_multiplier {
         rt.set_speed_multiplier(mult, t_now);
     }
+    if let Some(frozen) = dec.speed_frozen {
+        rt.set_speed_frozen(frozen, t_now);
+    }
     if let Some(kf) = dec.kick_flash_enabled {
         rt.audio_reactive.kick_flash_enabled = kf;
     }
     rt.autopilot_managed_bank = if dec.restore_manual_modifiers {
+        rt.autopilot_role_banks.clear();
         None
     } else {
         Some(dec.managed_bank.clone())
@@ -374,8 +421,8 @@ impl AppState {
             let _ = std::fs::create_dir_all(dir.join("user"));
         }
         let fixture_library = RwLock::new(FixtureLibrary::load(fixtures_dir.as_deref()));
-        let show_state = RwLock::new(ShowState::default());
-        let undo_history = Mutex::new(UndoHistory::default());
+        let show_state = Arc::new(RwLock::new(ShowState::default()));
+        let undo_history = Arc::new(Mutex::new(UndoHistory::default()));
         let initial_plan = {
             let show = show_state.read();
             let lib = fixture_library.read();
@@ -395,23 +442,6 @@ impl AppState {
         let app_epoch = Instant::now();
         let audio_clock = Arc::new(InterpolatedAudioClock::new());
         let initial_interfaces = enumerate_ipv4_interfaces();
-
-        let engine_handle = if start_engine_thread {
-            let mut engine_cfg = EngineConfig::default();
-            engine_cfg.audio_clock = Some(Arc::clone(&audio_clock));
-            engine_cfg.app_epoch = Some(app_epoch);
-            Some(spawn_engine_loop(
-                engine_cfg,
-                Arc::clone(&plan),
-                Arc::clone(&runtime),
-                frame_tx,
-                Arc::clone(&telemetry),
-                AdapterSelection::Auto,
-                false,
-            ))
-        } else {
-            None
-        };
 
         let recent_projects_file = if start_engine_thread {
             resolve_default_recent_projects_file()
@@ -435,16 +465,110 @@ impl AppState {
             .map(load_local_live_io_config)
             .unwrap_or_default();
         let initial_sync_source = initial_live_io.external_sync_source;
+        let initial_midi_in = initial_live_io.midi_input_port.clone();
+        let initial_midi_out = initial_live_io.midi_output_port.clone();
+        let external_sync_source = Arc::new(RwLock::new(initial_sync_source));
 
-        Self {
+        let engine_handle = if start_engine_thread {
+            let mut engine_cfg = EngineConfig::default();
+            engine_cfg.audio_clock = Some(Arc::clone(&audio_clock));
+            engine_cfg.app_epoch = Some(app_epoch);
+            engine_cfg.external_sync_source = Some(Arc::clone(&external_sync_source));
+            Some(spawn_engine_loop(
+                engine_cfg,
+                Arc::clone(&plan),
+                Arc::clone(&runtime),
+                frame_tx,
+                Arc::clone(&telemetry),
+                AdapterSelection::Auto,
+                false,
+            ))
+        } else {
+            None
+        };
+        let initial_audio_capture = LiveAudioCapture::new();
+        initial_audio_capture.update_config_only(LiveAudioConfig {
+            device_name: initial_live_io.audio_device_name.clone(),
+            loopback: initial_live_io.audio_loopback,
+            auto_gain: initial_live_io.audio_auto_gain,
+            gain: initial_live_io.audio_gain.clamp(0.05, 8.0),
+            sensitivity: initial_live_io.audio_sensitivity.clamp(0.0, 1.0),
+            reaction_speed: initial_live_io.audio_reaction_speed.clamp(0.05, 1.0),
+            beat_sync_enabled: initial_live_io.audio_beat_sync_enabled,
+            phase_offset_ms: initial_live_io.audio_phase_offset_ms.clamp(-150.0, 150.0),
+            ..LiveAudioConfig::default()
+        });
+
+        let initial_profiles = {
+            let show = show_state.read();
+            build_cached_energy_profiles(&show, plan.load().cell_count as usize)
+        };
+
+        let autopilot_ctrl = Arc::new(Mutex::new(EnergyAutoPilotController::default()));
+        let energy_profiles_cache = Arc::new(ArcSwap::from_pointee(initial_profiles));
+        let runtime_write_lock = Arc::new(Mutex::new(()));
+        let autopilot_tick_stop = Arc::new(AtomicBool::new(false));
+        let autopilot_tick_handle = if start_engine_thread {
+            let stop = Arc::clone(&autopilot_tick_stop);
+            let ap_arc = Arc::clone(&autopilot_ctrl);
+            let prof_arc = Arc::clone(&energy_profiles_cache);
+            let plan_arc = Arc::clone(&plan);
+            let rt_arc = Arc::clone(&runtime);
+            let rt_lock = Arc::clone(&runtime_write_lock);
+            let epoch = app_epoch;
+            std::thread::Builder::new()
+                .name("taktlight-autopilot-tick".into())
+                .spawn(move || {
+                    while !stop.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(50));
+                        if stop.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        if !ap_arc.lock().is_enabled() {
+                            continue;
+                        }
+                        let t_now = epoch.elapsed().as_secs_f64();
+                        let cur_plan = plan_arc.load();
+                        let profiles = prof_arc.load();
+                        let valid_scenes: Vec<String> =
+                            cur_plan.scenes.iter().map(|s| s.id.clone()).collect();
+                        let valid_palettes: Vec<String> = cur_plan
+                            .color_palettes
+                            .iter()
+                            .map(|p| p.id.clone())
+                            .collect();
+                        let _g = rt_lock.lock();
+                        let cur_rt = rt_arc.load();
+                        let mut ap = ap_arc.lock();
+                        let active_prof =
+                            resolve_active_energy_profile(&profiles, ap.active_profile_id());
+                        let fb = active_prof.as_ref().map(|p| p.fallback_bpm).unwrap_or(120.0);
+                        let beat_pos = compute_autopilot_beat_pos(&cur_rt, t_now, fb);
+                        if let Some(dec) = ap.tick_beat_rotation_fallback(
+                            t_now,
+                            beat_pos,
+                            active_prof.as_ref(),
+                            &valid_scenes,
+                            &valid_palettes,
+                        ) {
+                            let mut next_rt = (**cur_rt).clone();
+                            apply_autopilot_decision(&mut next_rt, &cur_plan, &dec, t_now);
+                            rt_arc.store(Arc::new(next_rt));
+                        }
+                    }
+                })
+                .ok()
+        } else {
+            None
+        };
+
+        let state = Self {
             plan,
             runtime,
-            runtime_write_lock: Arc::new(Mutex::new(())),
+            runtime_write_lock,
             midi_bindings_cache: Arc::new(ArcSwap::from_pointee(Vec::new())),
-            energy_profiles_cache: Arc::new(ArcSwap::from_pointee(vec![
-                EnergyProfileDef::new_default("ep_default", "Auto-Pilot"),
-            ])),
-            autopilot: Arc::new(Mutex::new(EnergyAutoPilotController::default())),
+            energy_profiles_cache,
+            autopilot: autopilot_ctrl,
             credit_gate,
             frame_rx,
             telemetry,
@@ -472,12 +596,37 @@ impl AppState {
             midi_manager: Arc::new(Mutex::new(MidiDeviceManager::new())),
             midi_learn_target: Arc::new(Mutex::new(None)),
             midi_last_message: Arc::new(Mutex::new(None)),
-            live_audio_capture: Mutex::new(LiveAudioCapture::new()),
-            external_sync_source: Arc::new(RwLock::new(initial_sync_source)),
+            live_audio_capture: Mutex::new(initial_audio_capture),
+            external_sync_source,
             midi_clock_tracker: Arc::new(Mutex::new(MidiClockTracker::new())),
             ableton_link: Mutex::new(AbletonLinkService::new()),
+            autopilot_tick_stop,
+            autopilot_tick_handle: Mutex::new(autopilot_tick_handle),
             next_fixture_seq: AtomicU64::new(1),
+        };
+        state.sync_midi_bindings_cache();
+        if start_engine_thread {
+            if initial_sync_source == ExternalSyncSource::AbletonLink {
+                if let Err(err) = state.set_external_sync_source(ExternalSyncSource::AbletonLink) {
+                    logging::log_warn(&format!("Startup Ableton Link restore warning: {err}"));
+                }
+            }
+            if let Some(in_port) = initial_midi_in {
+                if let Err(err) = state.connect_midi_input(Some(in_port.clone())) {
+                    logging::log_warn(&format!(
+                        "Startup MIDI input '{in_port}' restore warning: {err}"
+                    ));
+                }
+            }
+            if let Some(out_port) = initial_midi_out {
+                if let Err(err) = state.connect_midi_output(Some(out_port.clone())) {
+                    logging::log_warn(&format!(
+                        "Startup MIDI output '{out_port}' restore warning: {err}"
+                    ));
+                }
+            }
         }
+        state
     }
 
     pub fn default_color_palettes() -> Vec<ColorPaletteDef> {
@@ -584,7 +733,10 @@ impl AppState {
         let lib = self.fixture_library.read();
         let rev = self.undo_history.lock().revision();
         if let Ok(compiled) = compile_render_plan(rev, &show, &lib) {
+            let cell_count = compiled.cell_count as usize;
             self.plan.store(Arc::new(compiled));
+            self.energy_profiles_cache
+                .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
         }
     }
 
@@ -619,6 +771,7 @@ impl AppState {
         }
         *self.current_project_path.lock() = None;
         self.next_fixture_seq.store(1, Ordering::Release);
+        self.autopilot.lock().reset_for_new_show();
         self.update_runtime(|rt| {
             rt.active_scenes.clear();
             rt.live_layers.clear();
@@ -628,11 +781,16 @@ impl AppState {
             rt.parked_channels.clear();
             rt.beat_clock.bpm = 120.0;
             rt.identified_fixture_id = None;
+            rt.palette_override = None;
+            rt.autopilot_managed_bank = None;
+            rt.autopilot_role_banks.clear();
+            rt.autopilot_dimmer_ceiling = None;
         });
         self.audio_clock.publish(None);
         self.autosave_manager.lock().reset_clean(Instant::now());
         self.has_pending_recovery.store(false, Ordering::Release);
         self.seed_default_studio_show();
+        self.sync_midi_bindings_cache();
         self.build_show_snapshot(Some("Started new project".to_string()), false)
     }
 
@@ -774,8 +932,8 @@ impl AppState {
         let live_audio_metrics = self.live_audio_capture.lock().metrics();
         let external_sync = self.external_sync_status_snapshot(t_now, &tel);
 
-        // Keep beat-quantized Auto-Pilot rotation ticking even when live audio capture is off
-        {
+        // Keep beat-quantized Auto-Pilot rotation ticking in headless tests where background ticker is off
+        if self.autopilot_tick_handle.lock().is_none() {
             let profiles = self.energy_profiles_cache.load();
             let valid_scenes: Vec<String> = plan.scenes.iter().map(|s| s.id.clone()).collect();
             let valid_palettes: Vec<String> =
@@ -811,7 +969,9 @@ impl AppState {
             let profiles = self.energy_profiles_cache.load();
             let ctrl = self.autopilot.lock();
             let active_prof = resolve_active_energy_profile(&profiles, ctrl.active_profile_id());
-            ctrl.status(active_prof.as_ref())
+            let fb = active_prof.as_ref().map(|p| p.fallback_bpm).unwrap_or(120.0);
+            let cur_beat = compute_autopilot_beat_pos(&rt, t_now, fb);
+            ctrl.status_at(active_prof.as_ref(), cur_beat)
         };
 
         EngineSnapshotDto {
@@ -830,9 +990,22 @@ impl AppState {
             group_dimmer_overrides: rt.group_dimmer_overrides.clone(),
             active_timeline_id: rt.active_timeline_id.clone(),
             timeline_playing: rt.timeline_playing,
-            timeline_playhead_sec: rt
-                .effective_timeline_playhead_sec(t_now)
-                .unwrap_or(rt.timeline_playhead_sec),
+            timeline_playhead_sec: if external_sync.source == ExternalSyncSource::ArtTimeCode {
+                match (tel.last_arttimecode, tel.last_arttimecode_sec) {
+                    (Some(tc), Some(rx_t)) if (-0.05..=1.0).contains(&(t_now - rx_t)) => {
+                        (tc.to_seconds()
+                            + (t_now - rx_t).max(0.0)
+                            + rt.latency_offset_ms / 1000.0)
+                            .max(0.0)
+                    }
+                    _ => rt
+                        .effective_timeline_playhead_sec(t_now)
+                        .unwrap_or(rt.timeline_playhead_sec),
+                }
+            } else {
+                rt.effective_timeline_playhead_sec(t_now)
+                    .unwrap_or(rt.timeline_playhead_sec)
+            },
             latency_offset_ms: rt.latency_offset_ms,
             universes: plan.universes.clone(),
             interfaces: self.cached_ipv4_interfaces(false),
@@ -980,9 +1153,10 @@ impl AppState {
             .map_err(|e| e.to_string())?;
         let lib = self.fixture_library.read();
         let compiled = compile_render_plan(revision, &show, &lib).map_err(|e| e.to_string())?;
+        let cell_count = compiled.cell_count as usize;
         self.plan.store(Arc::new(compiled));
         self.energy_profiles_cache
-            .store(Arc::new(build_cached_energy_profiles(&show)));
+            .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
         drop(lib);
         drop(history);
 
@@ -1206,12 +1380,14 @@ impl AppState {
         if let Some(revision) = history.undo(&mut show).map_err(|e| e.to_string())? {
             let lib = self.fixture_library.read();
             let compiled = compile_render_plan(revision, &show, &lib).map_err(|e| e.to_string())?;
+            let cell_count = compiled.cell_count as usize;
             self.plan.store(Arc::new(compiled));
             self.energy_profiles_cache
-                .store(Arc::new(build_cached_energy_profiles(&show)));
+                .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
         }
         drop(history);
         drop(show);
+        self.sync_midi_bindings_cache();
         self.sync_running_autopilot_with_profile();
         Ok(self.build_show_snapshot(Some("Undid last change".to_string()), false))
     }
@@ -1222,12 +1398,14 @@ impl AppState {
         if let Some(revision) = history.redo(&mut show).map_err(|e| e.to_string())? {
             let lib = self.fixture_library.read();
             let compiled = compile_render_plan(revision, &show, &lib).map_err(|e| e.to_string())?;
+            let cell_count = compiled.cell_count as usize;
             self.plan.store(Arc::new(compiled));
             self.energy_profiles_cache
-                .store(Arc::new(build_cached_energy_profiles(&show)));
+                .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
         }
         drop(history);
         drop(show);
+        self.sync_midi_bindings_cache();
         self.sync_running_autopilot_with_profile();
         Ok(self.build_show_snapshot(Some("Redid change".to_string()), false))
     }
@@ -1273,11 +1451,21 @@ impl AppState {
         } else {
             "Imported .takt.xml show".to_string()
         };
-        self.execute_show_command(
+        let res = self.execute_show_command(
             ShowCommand::ReplaceShowState { before, after },
             Some(toast),
             false,
-        )
+        )?;
+        self.autopilot.lock().reset_for_new_show();
+        self.sync_midi_bindings_cache();
+        self.update_runtime(|rt| {
+            rt.active_scenes.clear();
+            rt.palette_override = None;
+            rt.autopilot_managed_bank = None;
+            rt.autopilot_role_banks.clear();
+            rt.autopilot_dimmer_ceiling = None;
+        });
+        Ok(res)
     }
 
     pub fn import_missing_fixture_json(
@@ -1380,11 +1568,13 @@ impl AppState {
             .cloned()
             .ok_or_else(|| format!("color palette '{id}' not found"))?;
         let label = removed.name.clone();
-        self.execute_show_command(
+        let res = self.execute_show_command(
             ShowCommand::DeleteColorPalette { removed },
             Some(format!("Deleted color palette {label}")),
             false,
-        )
+        )?;
+        self.sync_running_autopilot_with_profile();
+        Ok(res)
     }
 
     pub fn upsert_dimmer_palette(
@@ -1516,14 +1706,16 @@ impl AppState {
             .find(|s| s.id == scene.id)
             .cloned();
         let label = scene.name.clone();
-        self.execute_show_command(
+        let res = self.execute_show_command(
             ShowCommand::UpsertScene {
                 before,
                 after: scene,
             },
             Some(format!("Saved scene {label}")),
             false,
-        )
+        )?;
+        self.sync_running_autopilot_with_profile();
+        Ok(res)
     }
 
     pub fn delete_scene(&self, id: &str) -> Result<ShowSnapshotDto, String> {
@@ -1536,11 +1728,16 @@ impl AppState {
             .cloned()
             .ok_or_else(|| format!("scene '{id}' not found"))?;
         let label = removed.name.clone();
-        self.execute_show_command(
+        let res = self.execute_show_command(
             ShowCommand::DeleteScene { removed },
             Some(format!("Deleted scene {label}")),
             false,
-        )
+        )?;
+        self.update_runtime(|rt| {
+            rt.active_scenes.retain(|s| s.scene_id != id);
+        });
+        self.sync_running_autopilot_with_profile();
+        Ok(res)
     }
 
     pub fn trigger_scene(
@@ -1558,13 +1755,17 @@ impl AppState {
             .ok_or_else(|| format!("scene '{scene_id}' not found"))?;
         let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
         let plan = self.plan.load();
-        let color_override_dec = {
-            let profiles = self.energy_profiles_cache.load();
-            let mut ap = self.autopilot.lock();
-            let active_prof = resolve_active_energy_profile(&profiles, ap.active_profile_id());
-            ap.notify_manual_scene_trigger_ex(&scene.id, scene.bank.as_deref(), active_prof.as_ref())
-        };
+        let profiles = self.energy_profiles_cache.load();
         self.update_runtime(|rt| {
+            let color_override_dec = {
+                let mut ap = self.autopilot.lock();
+                let active_prof = resolve_active_energy_profile(&profiles, ap.active_profile_id());
+                ap.notify_manual_scene_trigger_ex(
+                    &scene.id,
+                    scene.bank.as_deref(),
+                    active_prof.as_ref(),
+                )
+            };
             if let Some(ref dec) = color_override_dec {
                 apply_autopilot_decision(rt, &plan, dec, t_now);
             }
@@ -1587,6 +1788,12 @@ impl AppState {
         self.update_runtime(|rt| {
             rt.release_all_scenes(t_now);
             rt.prune_finished_scenes(t_now);
+            if self.autopilot.lock().pause_by_release_all() {
+                rt.palette_override = None;
+                rt.autopilot_managed_bank = None;
+                rt.autopilot_role_banks.clear();
+                rt.autopilot_dimmer_ceiling = None;
+            }
         });
         self.snapshot()
     }
@@ -1642,8 +1849,9 @@ impl AppState {
                     *b = to.to_string();
                 }
             }
+            let cell_count = self.plan.load().cell_count as usize;
             self.energy_profiles_cache
-                .store(Arc::new(build_cached_energy_profiles(&show)));
+                .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
             drop(show);
             self.sync_running_autopilot_with_profile();
             return Ok(self.build_show_snapshot(None, false));
@@ -1663,19 +1871,28 @@ impl AppState {
 
     pub fn set_bank_color(&self, bank_name: &str, color: Option<String>) -> ShowSnapshotDto {
         let target = bank_name.trim();
-        if !target.is_empty() {
-            let mut show = self.show_state.write();
-            match color.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
-                Some(clean) => {
-                    show.bank_colors
-                        .insert(target.to_string(), clean.to_string());
-                }
-                None => {
-                    show.bank_colors.remove(target);
-                }
-            }
+        if target.is_empty() {
+            return self.build_show_snapshot(None, false);
         }
-        self.build_show_snapshot(None, false)
+        let after = color
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(str::to_string);
+        let before = self.show_state.read().bank_colors.get(target).cloned();
+        if before == after {
+            return self.build_show_snapshot(None, false);
+        }
+        self.execute_show_command(
+            ShowCommand::SetBankColor {
+                bank_name: target.to_string(),
+                before,
+                after,
+            },
+            None,
+            false,
+        )
+        .unwrap_or_else(|_| self.build_show_snapshot(None, false))
     }
 
     pub fn set_bank_energy_tier(
@@ -1692,25 +1909,43 @@ impl AppState {
         role: Option<String>,
     ) -> ShowSnapshotDto {
         let target = bank_name.trim();
-        if !target.is_empty() {
-            let mut show = self.show_state.write();
-            show.bank_energy_tiers.remove(target);
-            show.autopilot_color_banks.retain(|b| b != target);
-            match role.as_deref().map(str::trim).map(str::to_ascii_lowercase).as_deref() {
-                Some("color") => {
-                    show.autopilot_color_banks.push(target.to_string());
-                }
-                Some("silence" | "low" | "medium" | "med" | "high") => {
-                    let parsed = EnergyTier::parse_lossy(role.as_deref().unwrap_or("silence"));
-                    show.bank_energy_tiers.insert(target.to_string(), parsed);
-                }
-                _ => {}
-            }
-            self.energy_profiles_cache
-                .store(Arc::new(build_cached_energy_profiles(&show)));
+        if target.is_empty() {
+            return self.build_show_snapshot(None, false);
         }
+        let (before_tier, before_is_color) = {
+            let show = self.show_state.read();
+            (
+                show.bank_energy_tiers.get(target).copied(),
+                show.autopilot_color_banks.iter().any(|b| b == target),
+            )
+        };
+        let (after_tier, after_is_color) =
+            match role.as_deref().map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+                Some("color") => (None, true),
+                Some("silence" | "low" | "medium" | "med" | "high") => (
+                    Some(EnergyTier::parse_lossy(role.as_deref().unwrap_or("silence"))),
+                    false,
+                ),
+                _ => (None, false),
+            };
+        if before_tier == after_tier && before_is_color == after_is_color {
+            return self.build_show_snapshot(None, false);
+        }
+        let snap = self
+            .execute_show_command(
+                ShowCommand::SetBankAutoPilotRole {
+                    bank_name: target.to_string(),
+                    before_tier,
+                    before_is_color,
+                    after_tier,
+                    after_is_color,
+                },
+                None,
+                false,
+            )
+            .unwrap_or_else(|_| self.build_show_snapshot(None, false));
         self.sync_running_autopilot_with_profile();
-        self.build_show_snapshot(None, false)
+        snap
     }
 
     pub fn set_key_binding(&self, target_id: &str, key: Option<String>) -> ShowSnapshotDto {
@@ -1809,14 +2044,20 @@ impl AppState {
 
     pub fn set_speed_multiplier(&self, multiplier: f32, t_sec: Option<f64>) -> EngineSnapshotDto {
         let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
-        self.update_runtime(|rt| rt.set_speed_multiplier(multiplier, t_now));
+        self.update_runtime(|rt| {
+            rt.set_speed_multiplier(multiplier, t_now);
+            self.autopilot.lock().notify_manual_speed_multiplier(multiplier);
+        });
         self.refresh_midi_feedback();
         self.snapshot()
     }
 
     pub fn set_speed_frozen(&self, frozen: bool, t_sec: Option<f64>) -> EngineSnapshotDto {
         let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
-        self.update_runtime(|rt| rt.set_speed_frozen(frozen, t_now));
+        self.update_runtime(|rt| {
+            rt.set_speed_frozen(frozen, t_now);
+            self.autopilot.lock().notify_manual_speed_frozen(frozen);
+        });
         self.refresh_midi_feedback();
         self.snapshot()
     }
@@ -1901,9 +2142,11 @@ impl AppState {
         }
     }
 
-    pub fn refresh_midi_feedback(&self) {
-        let rt = self.runtime.load();
-        let t_now = self.app_epoch.elapsed().as_secs_f64();
+    fn build_midi_feedback_snapshot(
+        rt: &RuntimeControl,
+        autopilot: &Mutex<EnergyAutoPilotController>,
+        t_now: f64,
+    ) -> MidiFeedbackSnapshot {
         let active_scene_ids = rt
             .active_scenes
             .iter()
@@ -1916,11 +2159,11 @@ impl AppState {
             .map(|(k, &v)| (k.clone(), v))
             .collect();
         let (autopilot_enabled, autopilot_tier_locked) = {
-            let ap = self.autopilot.lock();
+            let ap = autopilot.lock();
             let st = ap.status(None);
             (st.enabled, st.tier_locked)
         };
-        let snap = MidiFeedbackSnapshot {
+        MidiFeedbackSnapshot {
             active_scene_ids,
             blackout: rt.blackout,
             flash_strobe: rt.flash_strobe_active,
@@ -1930,7 +2173,13 @@ impl AppState {
             group_dimmers,
             autopilot_enabled,
             autopilot_tier_locked,
-        };
+        }
+    }
+
+    pub fn refresh_midi_feedback(&self) {
+        let rt = self.runtime.load();
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        let snap = Self::build_midi_feedback_snapshot(&rt, &self.autopilot, t_now);
         let bindings = self.midi_bindings_cache.load();
         self.midi_manager.lock().send_feedback(&bindings, &snap);
     }
@@ -1985,13 +2234,30 @@ impl AppState {
         res
     }
 
-    pub fn process_midi_event(&self, event: MidiEvent, t_sec: Option<f64>) -> EngineSnapshotDto {
-        let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
-        *self.midi_last_message.lock() = Some(format_midi_event_label(event));
+    #[allow(clippy::too_many_arguments)]
+    fn dispatch_midi_event_shared(
+        event: MidiEvent,
+        t_now: f64,
+        runtime: &Arc<ArcSwap<RuntimeControl>>,
+        runtime_lock: &Arc<Mutex<()>>,
+        plan: &Arc<ArcSwap<RenderPlan>>,
+        show_state: &Arc<RwLock<ShowState>>,
+        undo_history: &Arc<Mutex<UndoHistory>>,
+        bindings_cache: &Arc<ArcSwap<Vec<MidiBindingDef>>>,
+        profiles_cache: &Arc<ArcSwap<Vec<EnergyProfileDef>>>,
+        autopilot_ctrl: &Arc<Mutex<EnergyAutoPilotController>>,
+        midi_learn_target: &Arc<Mutex<Option<MidiTarget>>>,
+        last_msg: &Arc<Mutex<Option<String>>>,
+        sync_source: &Arc<RwLock<ExternalSyncSource>>,
+        clk_tracker: &Arc<Mutex<MidiClockTracker>>,
+        midi_manager: &Arc<Mutex<MidiDeviceManager>>,
+        nonblocking_feedback: bool,
+    ) {
+        *last_msg.lock() = Some(format_midi_event_label(event));
 
         // 1. Check MIDI Learn capture first
         let learned = {
-            let mut learn = self.midi_learn_target.lock();
+            let mut learn = midi_learn_target.lock();
             if let Some(target) = learn.as_ref() {
                 let captured = match event {
                     MidiEvent::NoteOn { channel, note, .. } => {
@@ -2029,246 +2295,76 @@ impl AppState {
                 feedback_on_value: 127,
                 feedback_off_value: 0,
             };
-            let _ = self.upsert_midi_binding(binding);
-            return self.snapshot();
+            {
+                let mut show = show_state.write();
+                let before = show.clone();
+                let mut after = before.clone();
+                if let Some(existing) = after.midi_mappings.iter_mut().find(|b| b.id == binding.id) {
+                    *existing = binding;
+                } else {
+                    after.midi_mappings.push(binding);
+                }
+                let mut history = undo_history.lock();
+                let _ = history.execute(
+                    &mut show,
+                    ShowCommand::ReplaceShowState {
+                        before: Box::new(before),
+                        after: Box::new(after),
+                    },
+                );
+                let updated = show.midi_mappings.clone();
+                bindings_cache.store(Arc::new(updated));
+            }
+            let rt = runtime.load();
+            let snap = Self::build_midi_feedback_snapshot(&rt, autopilot_ctrl, t_now);
+            let bindings = bindings_cache.load();
+            if nonblocking_feedback {
+                if let Some(mut mgr) = midi_manager.try_lock() {
+                    mgr.send_feedback(&bindings, &snap);
+                }
+            } else {
+                midi_manager.lock().send_feedback(&bindings, &snap);
+            }
+            return;
         }
 
         // 2. MIDI Clock messages (when ExternalSyncSource::MidiClock is active)
         match event {
             MidiEvent::ClockStart => {
-                self.midi_clock_tracker.lock().on_start();
-                return self.snapshot();
+                clk_tracker.lock().on_start();
+                return;
             }
             MidiEvent::ClockContinue => {
-                self.midi_clock_tracker.lock().on_continue();
-                return self.snapshot();
+                clk_tracker.lock().on_continue();
+                return;
             }
             MidiEvent::ClockStop => {
-                self.midi_clock_tracker.lock().on_stop();
-                return self.snapshot();
+                clk_tracker.lock().on_stop();
+                return;
             }
             MidiEvent::ClockTick => {
-                let maybe_sync = self.midi_clock_tracker.lock().on_clock_tick(t_now);
-                if *self.external_sync_source.read() == ExternalSyncSource::MidiClock {
+                let maybe_sync = clk_tracker.lock().on_clock_tick(t_now);
+                if *sync_source.read() == ExternalSyncSource::MidiClock {
                     if let Some((bpm, phase)) = maybe_sync {
-                        self.update_runtime(|rt| {
-                            rt.beat_clock.set_external_clock(bpm, phase, t_now);
-                        });
+                        let _g = runtime_lock.lock();
+                        let mut next = (**runtime.load()).clone();
+                        next.beat_clock.set_external_clock(bpm, phase, t_now);
+                        runtime.store(Arc::new(next));
                     }
                 }
-                return self.snapshot();
+                return;
             }
             _ => {}
         }
 
         // 3. Match controller bindings and dispatch actions
-        let bindings = self.show_state.read().midi_mappings.clone();
+        let bindings = bindings_cache.load();
         let actions = match_midi_bindings(&bindings, event);
-        self.apply_midi_actions(&actions, t_now);
-        self.refresh_midi_feedback();
-        self.snapshot()
-    }
-
-    fn apply_midi_actions(&self, actions: &[MidiAction], t_now: f64) {
         if actions.is_empty() {
             return;
         }
-        let plan = self.plan.load();
-        self.update_runtime(|rt| {
-            for action in actions {
-                match action {
-                    MidiAction::SetGrandMaster { value } => rt.set_grand_master(*value),
-                    MidiAction::ToggleBlackout => rt.set_blackout(!rt.blackout),
-                    MidiAction::SetBlackout { active } => rt.set_blackout(*active),
-                    MidiAction::TriggerTap => {
-                        rt.trigger_tap(t_now);
-                    }
-                    MidiAction::SetFlashStrobe { active } => rt.set_flash_strobe(*active),
-                    MidiAction::SetSpeedMultiplier { multiplier } => {
-                        rt.set_speed_multiplier(*multiplier, t_now);
-                    }
-                    MidiAction::ToggleSpeedFreeze => {
-                        let next = !rt.beat_clock.frozen;
-                        rt.set_speed_frozen(next, t_now);
-                    }
-                    MidiAction::SetGroupDimmer { group_id, value } => {
-                        rt.set_group_dimmer_override(group_id.clone(), Some(*value));
-                    }
-                    MidiAction::ToggleScene { scene_id } => {
-                        let is_active = rt
-                            .active_scenes
-                            .iter()
-                            .any(|s| s.scene_id == *scene_id && s.release_t_sec.is_none());
-                        if is_active {
-                            rt.release_scene(scene_id, t_now);
-                        } else if let Some(scene) = plan.scenes.iter().find(|s| s.id == *scene_id) {
-                            rt.trigger_scene(scene, t_now);
-                        }
-                    }
-                    MidiAction::ToggleAutoPilot => {
-                        let profiles = self.energy_profiles_cache.load();
-                        let mut ap = self.autopilot.lock();
-                        let active_prof =
-                            resolve_active_energy_profile(&profiles, ap.active_profile_id());
-                        let valid_scenes: Vec<String> =
-                            plan.scenes.iter().map(|s| s.id.clone()).collect();
-                        let valid_palettes: Vec<String> =
-                            plan.color_palettes.iter().map(|p| p.id.clone()).collect();
-                        let fb = active_prof.as_ref().map(|p| p.fallback_bpm).unwrap_or(120.0);
-                        let beat = compute_autopilot_beat_pos(rt, t_now, fb);
-                        let st = ap.status(active_prof.as_ref());
-                        let dec = ap.configure(
-                            EnergyAutoPilotConfig {
-                                enabled: !st.enabled,
-                                profile_id: active_prof.as_ref().map(|p| p.id.clone()),
-                                tier_locked: st.tier_locked,
-                                forced_tier: st.forced_tier,
-                                resume_if_paused: true,
-                            },
-                            rt.beat_clock.speed_multiplier,
-                            rt.audio_reactive.kick_flash_enabled,
-                            active_prof.as_ref(),
-                            &valid_scenes,
-                            &valid_palettes,
-                            beat,
-                        );
-                        apply_autopilot_decision(rt, &plan, &dec, t_now);
-                    }
-                    MidiAction::ToggleAutoPilotLockTier => {
-                        let profiles = self.energy_profiles_cache.load();
-                        let mut ap = self.autopilot.lock();
-                        let active_prof =
-                            resolve_active_energy_profile(&profiles, ap.active_profile_id());
-                        let valid_scenes: Vec<String> =
-                            plan.scenes.iter().map(|s| s.id.clone()).collect();
-                        let valid_palettes: Vec<String> =
-                            plan.color_palettes.iter().map(|p| p.id.clone()).collect();
-                        let fb = active_prof.as_ref().map(|p| p.fallback_bpm).unwrap_or(120.0);
-                        let beat = compute_autopilot_beat_pos(rt, t_now, fb);
-                        let st = ap.status(active_prof.as_ref());
-                        let _ = ap.configure(
-                            EnergyAutoPilotConfig {
-                                enabled: st.enabled,
-                                profile_id: active_prof.as_ref().map(|p| p.id.clone()),
-                                tier_locked: !st.tier_locked,
-                                forced_tier: st.forced_tier,
-                                resume_if_paused: false,
-                            },
-                            rt.beat_clock.speed_multiplier,
-                            rt.audio_reactive.kick_flash_enabled,
-                            active_prof.as_ref(),
-                            &valid_scenes,
-                            &valid_palettes,
-                            beat,
-                        );
-                    }
-                    MidiAction::AutoPilotNextScene => {
-                        let profiles = self.energy_profiles_cache.load();
-                        let mut ap = self.autopilot.lock();
-                        if let Some(active_prof) =
-                            resolve_active_energy_profile(&profiles, ap.active_profile_id())
-                        {
-                            let valid_scenes: Vec<String> =
-                                plan.scenes.iter().map(|s| s.id.clone()).collect();
-                            let valid_palettes: Vec<String> =
-                                plan.color_palettes.iter().map(|p| p.id.clone()).collect();
-                            let beat =
-                                compute_autopilot_beat_pos(rt, t_now, active_prof.fallback_bpm);
-                            let dec = ap.trigger_next(
-                                AutoPilotNextKind::Scene,
-                                &active_prof,
-                                &valid_scenes,
-                                &valid_palettes,
-                                beat,
-                            );
-                            apply_autopilot_decision(rt, &plan, &dec, t_now);
-                        }
-                    }
-                    MidiAction::AutoPilotNextColor => {
-                        let profiles = self.energy_profiles_cache.load();
-                        let mut ap = self.autopilot.lock();
-                        if let Some(active_prof) =
-                            resolve_active_energy_profile(&profiles, ap.active_profile_id())
-                        {
-                            let valid_scenes: Vec<String> =
-                                plan.scenes.iter().map(|s| s.id.clone()).collect();
-                            let valid_palettes: Vec<String> =
-                                plan.color_palettes.iter().map(|p| p.id.clone()).collect();
-                            let beat =
-                                compute_autopilot_beat_pos(rt, t_now, active_prof.fallback_bpm);
-                            let dec = ap.trigger_next(
-                                AutoPilotNextKind::Color,
-                                &active_prof,
-                                &valid_scenes,
-                                &valid_palettes,
-                                beat,
-                            );
-                            apply_autopilot_decision(rt, &plan, &dec, t_now);
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    pub fn connect_midi_input(&self, port_name: Option<String>) -> Result<EngineSnapshotDto, String> {
-        let mut mgr = self.midi_manager.lock();
-        let Some(name) = port_name.filter(|s| !s.trim().is_empty()) else {
-            mgr.disconnect_input();
-            drop(mgr);
-            self.live_io_config.lock().midi_input_port = None;
-            self.persist_local_live_io_config();
-            return Ok(self.snapshot());
-        };
-
-        let runtime = Arc::clone(&self.runtime);
-        let runtime_lock = Arc::clone(&self.runtime_write_lock);
-        let plan = Arc::clone(&self.plan);
-        let bindings_cache = Arc::clone(&self.midi_bindings_cache);
-        let profiles_cache = Arc::clone(&self.energy_profiles_cache);
-        let autopilot_ctrl = Arc::clone(&self.autopilot);
-        let last_msg = Arc::clone(&self.midi_last_message);
-        let sync_source = Arc::clone(&self.external_sync_source);
-        let clk_tracker = Arc::clone(&self.midi_clock_tracker);
-        let app_epoch = self.app_epoch;
-
-        let callback = Arc::new(move |ev: MidiEvent| {
-            let t_now = app_epoch.elapsed().as_secs_f64();
-            *last_msg.lock() = Some(format_midi_event_label(ev));
-
-            match ev {
-                MidiEvent::ClockStart => {
-                    clk_tracker.lock().on_start();
-                    return;
-                }
-                MidiEvent::ClockContinue => {
-                    clk_tracker.lock().on_continue();
-                    return;
-                }
-                MidiEvent::ClockStop => {
-                    clk_tracker.lock().on_stop();
-                    return;
-                }
-                MidiEvent::ClockTick => {
-                    if let Some((bpm, phase)) = clk_tracker.lock().on_clock_tick(t_now) {
-                        if *sync_source.read() == ExternalSyncSource::MidiClock {
-                            let _g = runtime_lock.lock();
-                            let mut next = (**runtime.load()).clone();
-                            next.beat_clock.set_external_clock(bpm, phase, t_now);
-                            runtime.store(Arc::new(next));
-                        }
-                    }
-                    return;
-                }
-                _ => {}
-            }
-
-            let bindings = bindings_cache.load();
-            let actions = match_midi_bindings(&bindings, ev);
-            if actions.is_empty() {
-                return;
-            }
-            let cur_plan = plan.load();
+        let cur_plan = plan.load();
+        {
             let _g = runtime_lock.lock();
             let mut next = (**runtime.load()).clone();
             for action in &actions {
@@ -2282,10 +2378,14 @@ impl AppState {
                     MidiAction::SetFlashStrobe { active } => next.set_flash_strobe(*active),
                     MidiAction::SetSpeedMultiplier { multiplier } => {
                         next.set_speed_multiplier(*multiplier, t_now);
+                        autopilot_ctrl
+                            .lock()
+                            .notify_manual_speed_multiplier(*multiplier);
                     }
                     MidiAction::ToggleSpeedFreeze => {
                         let frozen = !next.beat_clock.frozen;
                         next.set_speed_frozen(frozen, t_now);
+                        autopilot_ctrl.lock().notify_manual_speed_frozen(frozen);
                     }
                     MidiAction::SetGroupDimmer { group_id, value } => {
                         next.set_group_dimmer_override(group_id.clone(), Some(*value));
@@ -2298,6 +2398,22 @@ impl AppState {
                         if is_active {
                             next.release_scene(scene_id, t_now);
                         } else if let Some(scene) = cur_plan.scenes.iter().find(|s| s.id == *scene_id) {
+                            let profiles = profiles_cache.load();
+                            let dec_opt = {
+                                let mut ap = autopilot_ctrl.lock();
+                                let active_prof = resolve_active_energy_profile(
+                                    &profiles,
+                                    ap.active_profile_id(),
+                                );
+                                ap.notify_manual_scene_trigger_ex(
+                                    &scene.id,
+                                    scene.bank.as_deref(),
+                                    active_prof.as_ref(),
+                                )
+                            };
+                            if let Some(ref dec) = dec_opt {
+                                apply_autopilot_decision(&mut next, &cur_plan, dec, t_now);
+                            }
                             next.trigger_scene(scene, t_now);
                         }
                     }
@@ -2321,7 +2437,7 @@ impl AppState {
                         match action {
                             MidiAction::ToggleAutoPilot => {
                                 let st = ap.status(active_prof.as_ref());
-                                let dec = ap.configure(
+                                let dec = ap.configure_with_frozen(
                                     EnergyAutoPilotConfig {
                                         enabled: !st.enabled,
                                         profile_id: active_prof.as_ref().map(|p| p.id.clone()),
@@ -2330,6 +2446,7 @@ impl AppState {
                                         resume_if_paused: true,
                                     },
                                     next.beat_clock.speed_multiplier,
+                                    next.beat_clock.frozen,
                                     next.audio_reactive.kick_flash_enabled,
                                     active_prof.as_ref(),
                                     &valid_scenes,
@@ -2340,7 +2457,7 @@ impl AppState {
                             }
                             MidiAction::ToggleAutoPilotLockTier => {
                                 let st = ap.status(active_prof.as_ref());
-                                let _ = ap.configure(
+                                let _ = ap.configure_with_frozen(
                                     EnergyAutoPilotConfig {
                                         enabled: st.enabled,
                                         profile_id: active_prof.as_ref().map(|p| p.id.clone()),
@@ -2349,6 +2466,7 @@ impl AppState {
                                         resume_if_paused: false,
                                     },
                                     next.beat_clock.speed_multiplier,
+                                    next.beat_clock.frozen,
                                     next.audio_reactive.kick_flash_enabled,
                                     active_prof.as_ref(),
                                     &valid_scenes,
@@ -2386,6 +2504,87 @@ impl AppState {
                 }
             }
             runtime.store(Arc::new(next));
+        }
+
+        let rt = runtime.load();
+        let snap = Self::build_midi_feedback_snapshot(&rt, autopilot_ctrl, t_now);
+        if nonblocking_feedback {
+            if let Some(mut mgr) = midi_manager.try_lock() {
+                mgr.send_feedback(&bindings, &snap);
+            }
+        } else {
+            midi_manager.lock().send_feedback(&bindings, &snap);
+        }
+    }
+
+    pub fn process_midi_event(&self, event: MidiEvent, t_sec: Option<f64>) -> EngineSnapshotDto {
+        let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
+        Self::dispatch_midi_event_shared(
+            event,
+            t_now,
+            &self.runtime,
+            &self.runtime_write_lock,
+            &self.plan,
+            &self.show_state,
+            &self.undo_history,
+            &self.midi_bindings_cache,
+            &self.energy_profiles_cache,
+            &self.autopilot,
+            &self.midi_learn_target,
+            &self.midi_last_message,
+            &self.external_sync_source,
+            &self.midi_clock_tracker,
+            &self.midi_manager,
+            false,
+        );
+        self.snapshot()
+    }
+
+    pub fn connect_midi_input(&self, port_name: Option<String>) -> Result<EngineSnapshotDto, String> {
+        let mut mgr = self.midi_manager.lock();
+        let Some(name) = port_name.filter(|s| !s.trim().is_empty()) else {
+            mgr.disconnect_input();
+            drop(mgr);
+            self.live_io_config.lock().midi_input_port = None;
+            self.persist_local_live_io_config();
+            return Ok(self.snapshot());
+        };
+
+        let runtime = Arc::clone(&self.runtime);
+        let runtime_lock = Arc::clone(&self.runtime_write_lock);
+        let plan = Arc::clone(&self.plan);
+        let show_state = Arc::clone(&self.show_state);
+        let undo_history = Arc::clone(&self.undo_history);
+        let bindings_cache = Arc::clone(&self.midi_bindings_cache);
+        let profiles_cache = Arc::clone(&self.energy_profiles_cache);
+        let autopilot_ctrl = Arc::clone(&self.autopilot);
+        let learn_target = Arc::clone(&self.midi_learn_target);
+        let last_msg = Arc::clone(&self.midi_last_message);
+        let sync_source = Arc::clone(&self.external_sync_source);
+        let clk_tracker = Arc::clone(&self.midi_clock_tracker);
+        let midi_manager = Arc::clone(&self.midi_manager);
+        let app_epoch = self.app_epoch;
+
+        let callback = Arc::new(move |ev: MidiEvent| {
+            let t_now = app_epoch.elapsed().as_secs_f64();
+            Self::dispatch_midi_event_shared(
+                ev,
+                t_now,
+                &runtime,
+                &runtime_lock,
+                &plan,
+                &show_state,
+                &undo_history,
+                &bindings_cache,
+                &profiles_cache,
+                &autopilot_ctrl,
+                &learn_target,
+                &last_msg,
+                &sync_source,
+                &clk_tracker,
+                &midi_manager,
+                true,
+            );
         });
 
         let connected = mgr.connect_input(&name, callback)?;
@@ -2417,6 +2616,17 @@ impl AppState {
             let mut io_cfg = self.live_io_config.lock();
             io_cfg.audio_device_name = cfg.device_name.clone();
             io_cfg.audio_loopback = cfg.loopback;
+            io_cfg.audio_configured = true;
+            io_cfg.audio_auto_gain = cfg.auto_gain;
+            io_cfg.audio_gain = cfg.gain.clamp(0.05, 8.0);
+            io_cfg.audio_sensitivity = cfg.sensitivity.clamp(0.0, 1.0);
+            io_cfg.audio_reaction_speed = cfg.reaction_speed.clamp(0.05, 1.0);
+            io_cfg.audio_beat_sync_enabled = cfg.beat_sync_enabled;
+            io_cfg.audio_phase_offset_ms = if cfg.phase_offset_ms.is_finite() {
+                cfg.phase_offset_ms.clamp(-150.0, 150.0)
+            } else {
+                0.0
+            };
         }
         self.persist_local_live_io_config();
 
@@ -2437,10 +2647,20 @@ impl AppState {
         if !needs_restart {
             cap.update_config_only(cfg.clone());
             drop(cap);
+            let profiles = self.energy_profiles_cache.load();
             self.update_runtime(|rt| {
+                let mut ap = self.autopilot.lock();
+                let active_prof =
+                    resolve_active_energy_profile(&profiles, ap.active_profile_id());
+                let ap_overrides_kick = ap.has_explicit_kick_flash_override(active_prof.as_ref());
+                if !ap_overrides_kick {
+                    rt.audio_reactive.kick_flash_enabled = cfg.kick_flash_enabled;
+                    ap.notify_manual_kick_flash(cfg.kick_flash_enabled);
+                } else if prev_cfg.kick_flash_enabled != cfg.kick_flash_enabled {
+                    ap.notify_manual_kick_flash(cfg.kick_flash_enabled);
+                }
                 rt.audio_reactive.enabled = cfg.enabled;
                 rt.audio_reactive.beat_sync_enabled = cfg.beat_sync_enabled;
-                rt.audio_reactive.kick_flash_enabled = cfg.kick_flash_enabled;
                 rt.audio_reactive.dimmer_mod_depth = cfg.dimmer_mod_depth.clamp(0.0, 1.0);
                 rt.audio_reactive.fx_speed_mod_depth = cfg.fx_speed_mod_depth.clamp(0.0, 1.0);
             });
@@ -2452,9 +2672,11 @@ impl AppState {
         let plan = Arc::clone(&self.plan);
         let profiles_cache = Arc::clone(&self.energy_profiles_cache);
         let autopilot_ctrl = Arc::clone(&self.autopilot);
+        let sync_source = Arc::clone(&self.external_sync_source);
         let shared_audio_cfg = cap.shared_config();
+        let shared_audio_metrics = cap.shared_metrics();
         let app_epoch = self.app_epoch;
-        let cb = Arc::new(move |m: LiveAudioMetrics| {
+        let cb = Arc::new(move |mut m: LiveAudioMetrics| {
             let t_now = app_epoch.elapsed().as_secs_f64();
             let live_cfg = shared_audio_cfg.load();
             let cur_plan = plan.load();
@@ -2478,16 +2700,23 @@ impl AppState {
                 kick_pulse: m.kick_pulse,
                 snare_pulse: m.snare_pulse,
             };
-            if live_cfg.beat_sync_enabled && m.kick_triggered {
+            let active_sync_source = *sync_source.read();
+            if live_cfg.beat_sync_enabled
+                && active_sync_source == ExternalSyncSource::Internal
+                && m.tempo_confidence >= TEMPO_LOCK_CONFIDENCE
+            {
                 if let Some(est_bpm) = m.estimated_bpm {
-                    // Gently align fractional beat phase to 0.0 on the current beat
-                    // (preserving 1-2-3-4 bar progression) with smoothed BPM.
-                    next.beat_clock.set_external_clock(est_bpm, 0.0, t_now);
-                } else {
-                    // Before BPM lock, align fractional phase on the nearest beat without resetting bar to 1
-                    let cur = next.beat_clock.beat_at(t_now);
-                    next.beat_clock.beat_anchor = cur.round();
-                    next.beat_clock.t_anchor_sec = t_now;
+                    next.beat_clock.nudge_external_pll_ex(
+                        est_bpm,
+                        m.beat_phase as f64,
+                        m.tempo_confidence,
+                        0.08,
+                        m.kick_triggered,
+                        t_now,
+                    );
+                }
+                if m.downbeat_confidence >= 0.55 {
+                    next.beat_clock.align_bar_slot(m.bar_beat_index, t_now);
                 }
             }
             {
@@ -2503,7 +2732,7 @@ impl AppState {
                     .iter()
                     .map(|p| p.id.clone())
                     .collect();
-                let (_reading, maybe_dec) = ap.process_audio_tick(
+                let (reading, maybe_dec) = ap.process_audio_tick(
                     m,
                     t_now,
                     beat_pos,
@@ -2511,18 +2740,36 @@ impl AppState {
                     &valid_scenes,
                     &valid_palettes,
                 );
+                if reading.tier == EnergyTier::Silence {
+                    next.beat_clock.clear_manual_downbeat_lock();
+                }
+                m.raw_energy = reading.raw_energy;
+                m.normalized_energy = reading.normalized_energy;
+                m.onset_density = reading.onset_density;
+                m.energy_tier = reading.tier;
+                m.pulse_regularity = reading.pulse_regularity;
+                m.spectral_brightness = reading.spectral_brightness;
+                m.sub_sustain = reading.sub_sustain;
+                shared_audio_metrics.store(Arc::new(m));
                 if let Some(dec) = maybe_dec {
                     apply_autopilot_decision(&mut next, &cur_plan, &dec, t_now);
                 }
                 if ap.is_enabled() && !ap.is_paused_by_manual() {
                     if let Some(ref prof) = active_prof {
                         let rule = prof.rule_for(ap.effective_tier());
-                        if rule.kick_flash_enabled == Some(true) {
-                            next.audio_reactive.kick_pulse = ap.filter_accent_pulse(
+                        if next.audio_reactive.kick_flash_enabled {
+                            let beat_locked = active_sync_source != ExternalSyncSource::Internal
+                                || (live_cfg.beat_sync_enabled
+                                    && m.tempo_confidence >= TEMPO_LOCK_CONFIDENCE);
+                            next.audio_reactive.kick_pulse = ap.filter_accent_pulse_beat_synced(
                                 m,
                                 t_now,
+                                Some(next.beat_clock.beat_index_at(t_now)),
+                                Some(next.beat_clock.beat_phase_at(t_now)),
+                                beat_locked,
                                 rule.kick_flash_divider,
                                 prof.style_adaptation,
+                                live_cfg.reaction_speed,
                             );
                         }
                     }
@@ -2611,6 +2858,72 @@ impl AppState {
         cfg: EnergyAutoPilotConfig,
         t_sec: Option<f64>,
     ) -> Result<EngineSnapshotDto, String> {
+        // Zero-touch activation: when enabling Auto-Pilot without a forced tier, automatically
+        // start live audio capture (preferring saved hardware or WASAPI loopback) & PLL beat sync.
+        // If live audio capture is already running with beat_sync_enabled=false on Internal sync,
+        // enable beat sync on the disabled->enabled transition without restarting the audio stream.
+        let was_autopilot_enabled = self.autopilot.lock().is_enabled();
+        if cfg.enabled && cfg.forced_tier.is_none() {
+            let (cur_audio_cfg, needs_start) = {
+                let cap = self.live_audio_capture.lock();
+                let c = cap.config();
+                (c.clone(), !c.enabled || cap.active_device().is_none())
+            };
+            let use_internal_beat_sync =
+                *self.external_sync_source.read() == ExternalSyncSource::Internal;
+            if needs_start {
+                let saved_io = self.live_io_config.lock().clone();
+                let use_saved = saved_io.audio_configured
+                    || saved_io.audio_device_name.is_some()
+                    || saved_io.audio_loopback;
+                let auto_cfg = LiveAudioConfig {
+                    enabled: true,
+                    device_name: if use_saved {
+                        saved_io.audio_device_name
+                    } else {
+                        cur_audio_cfg.device_name
+                    },
+                    loopback: if use_saved {
+                        saved_io.audio_loopback
+                    } else if cfg!(target_os = "windows") {
+                        true
+                    } else {
+                        cur_audio_cfg.loopback
+                    },
+                    auto_gain: cur_audio_cfg.auto_gain,
+                    beat_sync_enabled: use_internal_beat_sync,
+                    ..cur_audio_cfg
+                };
+                if let Err(err) = self.configure_live_audio(auto_cfg.clone()) {
+                    logging::log_warn(&format!(
+                        "Auto-Pilot zero-touch audio capture start warning: {err}"
+                    ));
+                    self.live_audio_capture.lock().update_config_only(auto_cfg.clone());
+                    self.update_runtime(|rt| {
+                        rt.audio_reactive.enabled = true;
+                        rt.audio_reactive.beat_sync_enabled = auto_cfg.beat_sync_enabled;
+                    });
+                }
+            } else if !was_autopilot_enabled
+                && use_internal_beat_sync
+                && !cur_audio_cfg.beat_sync_enabled
+            {
+                let synced_cfg = LiveAudioConfig {
+                    beat_sync_enabled: true,
+                    ..cur_audio_cfg
+                };
+                if let Err(err) = self.configure_live_audio(synced_cfg.clone()) {
+                    logging::log_warn(&format!(
+                        "Auto-Pilot beat sync enable warning: {err}"
+                    ));
+                    self.live_audio_capture.lock().update_config_only(synced_cfg);
+                    self.update_runtime(|rt| {
+                        rt.audio_reactive.beat_sync_enabled = true;
+                    });
+                }
+            }
+        }
+
         let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
         let plan = self.plan.load();
         let profiles = self.energy_profiles_cache.load();
@@ -2630,9 +2943,10 @@ impl AppState {
         self.update_runtime(|rt| {
             let beat = compute_autopilot_beat_pos(rt, t_now, fb);
             let mut ap = self.autopilot.lock();
-            let dec = ap.configure(
+            let dec = ap.configure_with_frozen(
                 cfg.clone(),
                 rt.beat_clock.speed_multiplier,
+                rt.beat_clock.frozen,
                 rt.audio_reactive.kick_flash_enabled,
                 target_profile.as_ref(),
                 &valid_scenes,
@@ -3048,6 +3362,95 @@ fn update_fixture_calibration_command(
             coalesce_key,
         },
         None,
+        false,
+    )
+}
+
+#[tauri::command]
+fn update_fixture_role_command(
+    state: State<'_, AppState>,
+    fixture_id: String,
+    role: Option<FixtureRole>,
+) -> Result<ShowSnapshotDto, String> {
+    let before = {
+        let show = state.show_state.read();
+        show.patch
+            .iter()
+            .find(|f| f.id == fixture_id)
+            .map(|f| f.role)
+            .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?
+    };
+    if before == role {
+        return Ok(state.build_show_snapshot(None, false));
+    }
+    let toast = match role {
+        Some(r) => format!("Set Auto-Pilot category to {}", r.as_str()),
+        None => "Cleared Auto-Pilot category (Global)".to_string(),
+    };
+    state.execute_show_command(
+        ShowCommand::UpdateFixtureRoles {
+            changes: vec![(fixture_id, before, role)],
+        },
+        Some(toast),
+        false,
+    )
+}
+
+#[tauri::command]
+fn auto_detect_fixture_roles_command(
+    state: State<'_, AppState>,
+    overwrite_existing: Option<bool>,
+) -> Result<ShowSnapshotDto, String> {
+    let changes: Vec<(String, Option<FixtureRole>, Option<FixtureRole>)> = {
+        let show = state.show_state.read();
+        let lib = state.fixture_library.read();
+        let has_unassigned = show.patch.iter().any(|f| f.role.is_none());
+        let overwrite = overwrite_existing.unwrap_or(!has_unassigned);
+        let mut out = Vec::new();
+        for fx in &show.patch {
+            if !overwrite && fx.role.is_some() {
+                continue;
+            }
+            let Some(detail) = lib.get_entry(&fx.profile) else {
+                continue;
+            };
+            let mode_opt = detail.expanded_modes.iter().find(|m| m.name == fx.mode);
+            let cell_count = mode_opt.map(|m| m.cells.len() as u16).unwrap_or(1);
+            let has_shutter = mode_opt.is_some_and(|m| {
+                m.channels
+                    .iter()
+                    .any(|c| matches!(c.role, ChannelRole::ShutterStrobe { .. }))
+            });
+            let has_color = mode_opt.is_some_and(|m| {
+                m.channels.iter().any(|c| {
+                    matches!(
+                        c.role,
+                        ChannelRole::ColorIntensity { .. } | ChannelRole::WheelSlot { .. }
+                    )
+                })
+            });
+            let suggested = suggest_fixture_role(
+                &detail.definition.categories,
+                cell_count,
+                has_shutter,
+                has_color,
+            );
+            if suggested != fx.role {
+                out.push((fx.id.clone(), fx.role, suggested));
+            }
+        }
+        out
+    };
+    if changes.is_empty() {
+        return Ok(state.build_show_snapshot(
+            Some("All fixture categories already match detected profiles".to_string()),
+            false,
+        ));
+    }
+    let count = changes.len();
+    state.execute_show_command(
+        ShowCommand::UpdateFixtureRoles { changes },
+        Some(format!("Auto-detected Auto-Pilot categories for {count} fixture(s)")),
         false,
     )
 }
@@ -3902,6 +4305,8 @@ pub fn run() {
             unpatch_fixture_command,
             update_fixture_grid_pos_command,
             update_fixture_calibration_command,
+            update_fixture_role_command,
+            auto_detect_fixture_roles_command,
             set_rollover_enabled_command,
             mark_universe_reviewed_command,
             undo_command,
@@ -3983,12 +4388,30 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
             if let Some(state) = app_handle.try_state::<AppState>() {
+                state.autopilot_tick_stop.store(true, Ordering::SeqCst);
+                if let Some(th) = state.autopilot_tick_handle.lock().take() {
+                    let _ = th.join();
+                }
+                state.live_audio_capture.lock().stop();
                 if let Some(handle) = state.engine_handle.lock().take() {
                     handle.shutdown();
                 }
             }
         }
     });
+}
+
+impl Drop for AppState {
+    fn drop(&mut self) {
+        self.autopilot_tick_stop.store(true, Ordering::SeqCst);
+        if let Some(th) = self.autopilot_tick_handle.lock().take() {
+            let _ = th.join();
+        }
+        self.live_audio_capture.lock().stop();
+        if let Some(handle) = self.engine_handle.lock().take() {
+            handle.shutdown();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -4928,5 +5351,389 @@ mod tests {
         }
         assert!((last.live_bpm - 140.0).abs() < 1.0);
         assert_eq!(last.external_sync.source, ExternalSyncSource::MidiClock);
+    }
+
+    #[test]
+    fn zero_config_procedural_autopilot_bank_undo_io_restore_and_project_reset() {
+        let state = AppState::new_with_fixtures_dir(false, None);
+
+        // 1. Patch one RGB fixture with zero user scenes & trigger procedural Auto-Pilot
+        state
+            .patch_fixtures(
+                "standard/rlcv3.json",
+                "1 Segment (RGB Only)",
+                "Wash",
+                1,
+                1,
+                1,
+                true,
+            )
+            .unwrap();
+        let snap_ap = state
+            .configure_energy_autopilot(
+                EnergyAutoPilotConfig {
+                    enabled: true,
+                    profile_id: None,
+                    tier_locked: false,
+                    forced_tier: Some(EnergyTier::High),
+                    resume_if_paused: true,
+                },
+                Some(1.0),
+            )
+            .unwrap();
+        assert!(snap_ap.autopilot_status.enabled);
+        assert!(snap_ap.autopilot_status.current_scene_id.is_some());
+        // Compiled RenderPlan receives internal `__auto_*` fallback without polluting ShowState
+        assert!(state
+            .show_state
+            .read()
+            .scenes
+            .iter()
+            .all(|s| !s.id.starts_with("__auto_")));
+
+        let plan = state.plan.load();
+        let rt = state.runtime.load();
+        let mut qs = taktlight_engine::engine::evaluator::QuantizerState::default();
+        let frame = taktlight_engine::engine::evaluator::Engine::evaluate_frame(
+            &plan,
+            &taktlight_engine::engine::evaluator::ClockInput {
+                t_sec: 1.5,
+                frame_index: 1,
+            },
+            &rt,
+            &mut qs,
+        );
+        let sum_dmx: u32 = frame.universes[0].dmx.iter().take(6).map(|&b| b as u32).sum();
+        assert!(sum_dmx > 0, "procedural Auto-Pilot must output non-zero DMX on patched fixtures");
+
+        // 2. Bank role and bank color edits flow through UndoHistory (dirty/revision/undo/redo)
+        let before_rev = state.undo_history.lock().revision();
+        let after_role = state.set_bank_autopilot_role("Bank 1", Some("high".into()));
+        assert_eq!(
+            after_role.show.bank_energy_tiers.get("Bank 1").copied(),
+            Some(EnergyTier::High)
+        );
+        assert!(after_role.revision > before_rev);
+        assert!(after_role.can_undo);
+
+        let after_color = state.set_bank_color("Bank 1", Some("#FF5500".into()));
+        assert_eq!(
+            after_color.show.bank_colors.get("Bank 1").map(String::as_str),
+            Some("#FF5500")
+        );
+
+        let undone_color = state.undo().unwrap();
+        assert!(!undone_color.show.bank_colors.contains_key("Bank 1"));
+        let undone_role = state.undo().unwrap();
+        assert!(!undone_role.show.bank_energy_tiers.contains_key("Bank 1"));
+        let redone_role = state.redo().unwrap();
+        assert_eq!(
+            redone_role.show.bank_energy_tiers.get("Bank 1").copied(),
+            Some(EnergyTier::High)
+        );
+
+        // 3. LocalLiveIoConfig round-trip & restore into LiveAudioCapture (including audio trims)
+        let tmp_dir = std::env::temp_dir().join("taktlight_live_io_test");
+        let _ = std::fs::create_dir_all(&tmp_dir);
+        let io_path = tmp_dir.join("live_io.json");
+        let saved_io = crate::live_io::LocalLiveIoConfig {
+            audio_device_name: Some("Focusrite USB".into()),
+            audio_loopback: true,
+            audio_auto_gain: false,
+            audio_gain: 1.75,
+            audio_sensitivity: 0.42,
+            audio_reaction_speed: 0.80,
+            audio_beat_sync_enabled: true,
+            ..Default::default()
+        };
+        crate::live_io::save_local_live_io_config(&io_path, &saved_io);
+        let loaded_io = crate::live_io::load_local_live_io_config(&io_path);
+        assert_eq!(loaded_io.audio_device_name.as_deref(), Some("Focusrite USB"));
+        assert!(loaded_io.audio_loopback);
+        assert!(!loaded_io.audio_auto_gain);
+        assert!((loaded_io.audio_gain - 1.75).abs() < 1e-5);
+        assert!((loaded_io.audio_sensitivity - 0.42).abs() < 1e-5);
+        assert!((loaded_io.audio_reaction_speed - 0.80).abs() < 1e-5);
+        assert!(loaded_io.audio_beat_sync_enabled);
+        {
+            let cap = state.live_audio_capture.lock();
+            cap.update_config_only(LiveAudioConfig {
+                device_name: loaded_io.audio_device_name.clone(),
+                loopback: loaded_io.audio_loopback,
+                auto_gain: loaded_io.audio_auto_gain,
+                gain: loaded_io.audio_gain,
+                sensitivity: loaded_io.audio_sensitivity,
+                reaction_speed: loaded_io.audio_reaction_speed,
+                beat_sync_enabled: loaded_io.audio_beat_sync_enabled,
+                ..LiveAudioConfig::default()
+            });
+            let restored = cap.config();
+            assert_eq!(restored.device_name.as_deref(), Some("Focusrite USB"));
+            assert!(restored.loopback);
+            assert!(!restored.auto_gain);
+            assert!((restored.gain - 1.75).abs() < 1e-5);
+            assert!((restored.sensitivity - 0.42).abs() < 1e-5);
+            assert!((restored.reaction_speed - 0.80).abs() < 1e-5);
+            assert!(restored.beat_sync_enabled);
+        }
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+
+        // Re-seed auto_gain=true cleanly before testing one-click activation
+        state.live_audio_capture.lock().update_config_only(LiveAudioConfig::default());
+
+        // 4. One-click enable without forced_tier auto-enables live audio + beat sync + auto_gain
+        let one_click = state
+            .configure_energy_autopilot(
+                EnergyAutoPilotConfig {
+                    enabled: true,
+                    profile_id: None,
+                    tier_locked: false,
+                    forced_tier: None,
+                    resume_if_paused: true,
+                },
+                Some(2.0),
+            )
+            .unwrap();
+        assert!(one_click.autopilot_status.enabled);
+        assert!(one_click.live_audio_config.enabled);
+        assert!(one_click.live_audio_config.beat_sync_enabled);
+        assert!(one_click.live_audio_config.auto_gain);
+
+        // 4b. Turning Auto-Pilot off, disabling Beat Sync while live audio stays on, then
+        // re-enabling Auto-Pilot automatically re-enables Beat Sync without manual toggle.
+        let _ = state
+            .configure_energy_autopilot(
+                EnergyAutoPilotConfig {
+                    enabled: false,
+                    profile_id: None,
+                    tier_locked: false,
+                    forced_tier: None,
+                    resume_if_paused: true,
+                },
+                Some(2.2),
+            )
+            .unwrap();
+        let mut no_sync_cfg = state.live_audio_capture.lock().config();
+        no_sync_cfg.beat_sync_enabled = false;
+        if state.live_audio_capture.lock().active_device().is_some() {
+            let _ = state.configure_live_audio(no_sync_cfg);
+        } else {
+            state.live_audio_capture.lock().update_config_only(no_sync_cfg);
+        }
+        assert!(!state.live_audio_capture.lock().config().beat_sync_enabled);
+
+        let re_enabled = state
+            .configure_energy_autopilot(
+                EnergyAutoPilotConfig {
+                    enabled: true,
+                    profile_id: None,
+                    tier_locked: false,
+                    forced_tier: None,
+                    resume_if_paused: true,
+                },
+                Some(2.4),
+            )
+            .unwrap();
+        assert!(re_enabled.live_audio_config.beat_sync_enabled);
+
+        // Respect explicit manual Beat Sync OFF while Auto-Pilot is already active (e.g. Lock Tier)
+        let mut manual_off = state.live_audio_capture.lock().config();
+        manual_off.beat_sync_enabled = false;
+        if state.live_audio_capture.lock().active_device().is_some() {
+            let _ = state.configure_live_audio(manual_off);
+        } else {
+            state.live_audio_capture.lock().update_config_only(manual_off);
+        }
+        let locked_snap = state
+            .configure_energy_autopilot(
+                EnergyAutoPilotConfig {
+                    enabled: true,
+                    profile_id: None,
+                    tier_locked: true,
+                    forced_tier: None,
+                    resume_if_paused: false,
+                },
+                Some(2.6),
+            )
+            .unwrap();
+        assert!(!locked_snap.live_audio_config.beat_sync_enabled);
+
+        // Stop any hardware audio stream opened on test machine before finishing
+        state.live_audio_capture.lock().stop();
+
+        // 5. new_project and import_show_xml cleanly reset active Auto-Pilot state
+        let reset_snap = state.new_project();
+        assert!(reset_snap.show.scenes.iter().any(|s| s.id == "sc_new_1"));
+        assert!(!state.autopilot.lock().is_enabled());
+        assert!(state.snapshot().autopilot_status.current_scene_id.is_none());
+
+        state
+            .configure_energy_autopilot(
+                EnergyAutoPilotConfig {
+                    enabled: true,
+                    profile_id: None,
+                    tier_locked: false,
+                    forced_tier: Some(EnergyTier::Medium),
+                    resume_if_paused: true,
+                },
+                Some(3.0),
+            )
+            .unwrap();
+        assert!(state.autopilot.lock().is_enabled());
+        let empty_xml = taktlight_engine::show::xml::serialize_show_xml(&ShowState::default()).unwrap();
+        let _ = state.import_show_xml(&empty_xml).unwrap();
+        assert!(!state.autopilot.lock().is_enabled());
+        assert!(state.snapshot().autopilot_status.current_scene_id.is_none());
+
+        // 6. EnergyTierRuleDef JSON serializes None modifiers as explicit null, and
+        // upsert_energy_profile persists rotation + tier modifiers across XML export/import.
+        let mut prof = EnergyProfileDef::new_default("ep_custom", "Club Save");
+        prof.high.effect_rotate_beats = 48.0;
+        prof.high.color_rotate_beats = 96.0;
+        prof.high.speed_multiplier = Some(2.0);
+        prof.high.transition_fade_sec = Some(0.5);
+        prof.high.kick_flash_enabled = Some(true);
+        prof.high.kick_flash_divider = 8;
+        prof.high.dimmer_ceiling = Some(0.75);
+        let json_val = serde_json::to_value(&prof).unwrap();
+        assert!(json_val["medium"]["speed_multiplier"].is_null());
+        assert!(json_val["medium"]["dimmer_ceiling"].is_null());
+
+        let saved_snap = state.upsert_energy_profile(prof).unwrap();
+        assert_eq!(saved_snap.show.energy_profiles.len(), 1);
+        let xml_saved = state.export_show_xml_with_embedded().unwrap();
+        let dst = AppState::new_with_fixtures_dir(false, None);
+        let reimported = dst.import_show_xml(&xml_saved).unwrap();
+        let round_prof = &reimported.show.energy_profiles[0];
+        assert!((round_prof.high.effect_rotate_beats - 48.0).abs() < 1e-4);
+        assert!((round_prof.high.color_rotate_beats - 96.0).abs() < 1e-4);
+        assert_eq!(round_prof.high.speed_multiplier, Some(2.0));
+        assert_eq!(round_prof.high.transition_fade_sec, Some(0.5));
+        assert_eq!(round_prof.high.kick_flash_enabled, Some(true));
+        assert_eq!(round_prof.high.kick_flash_divider, 8);
+        assert_eq!(round_prof.high.dimmer_ceiling, Some(0.75));
+    }
+
+    #[test]
+    fn audit_regressions_midi_cache_autopilot_overrides_release_all_and_arttimecode() {
+        let state = AppState::new_with_fixtures_dir(false, None);
+        state.seed_default_studio_show();
+
+        // 1. Hardware MIDI Learn path updates show_state, undo_history, and midi_bindings_cache
+        state.set_midi_learn_target(Some(MidiTarget::Blackout));
+        let learn_snap = state.process_midi_event(
+            MidiEvent::NoteOn {
+                channel: 0,
+                note: 48,
+                velocity: 127,
+            },
+            Some(0.5),
+        );
+        assert!(!learn_snap.midi_status.learn_active);
+        assert_eq!(state.midi_bindings_cache.load().len(), 1);
+        assert_eq!(state.show_state.read().midi_mappings.len(), 1);
+
+        // Export XML with <MidiMappings>, import into a fresh AppState -> cache is immediately hydrated
+        let xml_with_midi = state.export_show_xml_with_embedded().unwrap();
+        let state2 = AppState::new_with_fixtures_dir(false, None);
+        let _ = state2.import_show_xml(&xml_with_midi).unwrap();
+        assert_eq!(
+            state2.midi_bindings_cache.load().len(),
+            1,
+            "import_show_xml must hydrate midi_bindings_cache"
+        );
+        // Undo & Redo keep midi_bindings_cache synchronized
+        let _ = state.undo().unwrap();
+        assert_eq!(state.midi_bindings_cache.load().len(), 0);
+        let _ = state.redo().unwrap();
+        assert_eq!(state.midi_bindings_cache.load().len(), 1);
+        // new_project clears midi_bindings_cache
+        let _ = state.new_project();
+        assert_eq!(state.midi_bindings_cache.load().len(), 0);
+
+        // 2. Disabling Auto-Pilot clears rt.palette_override immediately (never stuck with prev_palette_id)
+        let _ = state
+            .patch_fixtures(
+                "standard/rlcv3.json",
+                "1 Segment (RGB Only)",
+                "Tube",
+                1,
+                1,
+                1,
+                true,
+            )
+            .unwrap();
+        let _ = state
+            .configure_energy_autopilot(
+                EnergyAutoPilotConfig {
+                    enabled: true,
+                    profile_id: None,
+                    tier_locked: false,
+                    forced_tier: Some(EnergyTier::High),
+                    resume_if_paused: true,
+                },
+                Some(1.0),
+            )
+            .unwrap();
+        assert!(state.runtime.load().palette_override.is_some());
+        let _ = state
+            .configure_energy_autopilot(
+                EnergyAutoPilotConfig {
+                    enabled: false,
+                    profile_id: None,
+                    tier_locked: false,
+                    forced_tier: None,
+                    resume_if_paused: false,
+                },
+                Some(2.0),
+            )
+            .unwrap();
+        assert!(
+            state.runtime.load().palette_override.is_none(),
+            "palette_override must be cleared on Auto-Pilot disable"
+        );
+
+        // 3. release_all_scenes pauses running Auto-Pilot & clears overrides so UI and stage agree
+        let _ = state
+            .configure_energy_autopilot(
+                EnergyAutoPilotConfig {
+                    enabled: true,
+                    profile_id: None,
+                    tier_locked: false,
+                    forced_tier: Some(EnergyTier::Medium),
+                    resume_if_paused: true,
+                },
+                Some(3.0),
+            )
+            .unwrap();
+        let after_stop = state.release_all_scenes(Some(3.5));
+        assert!(after_stop.autopilot_status.paused_by_manual);
+        assert!(after_stop.autopilot_status.current_scene_id.is_none());
+        assert!(state.runtime.load().palette_override.is_none());
+
+        // 4. ArtTimeCode sync mode drives snapshot().timeline_playhead_sec from fresh SMPTE packets
+        let _ = state
+            .set_external_sync_source(ExternalSyncSource::ArtTimeCode)
+            .unwrap();
+        let now_t = state.app_epoch.elapsed().as_secs_f64();
+        {
+            let mut tel = state.telemetry.write();
+            tel.last_arttimecode = Some(taktlight_engine::protocol::artnet::ArtTimeCodePacket {
+                stream_id: 0,
+                frames: 0,
+                seconds: 12,
+                minutes: 1,
+                hours: 0,
+                tc_type: taktlight_engine::protocol::artnet::ArtTimeCodeType::Smpte30,
+            });
+            tel.last_arttimecode_sec = Some(now_t);
+        }
+        let tc_snap = state.snapshot();
+        assert!(tc_snap.external_sync.locked);
+        assert!(
+            (tc_snap.timeline_playhead_sec - 72.0).abs() < 0.25,
+            "expected timeline_playhead_sec ~72.0s, got {}",
+            tc_snap.timeline_playhead_sec
+        );
     }
 }

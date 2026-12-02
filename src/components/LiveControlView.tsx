@@ -13,7 +13,7 @@ import {
   Trash2,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type ExternalSyncSource,
   formatEnergyTierLabel,
@@ -22,6 +22,7 @@ import {
   formatMidiTargetLabel,
   type MidiTarget,
   SPEED_MULTIPLIER_PRESETS,
+  TEMPO_LOCK_CONFIDENCE,
 } from "../lib/liveControlLogic";
 import { useLiveBeatPhase } from "../lib/useLiveBeatPhase";
 import {
@@ -105,18 +106,31 @@ export function LiveControlView() {
     setBpmEditing(false);
   };
 
+  const flashHeldRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (flashHeldRef.current) {
+        flashHeldRef.current = false;
+        void setFlashStrobe(false);
+      }
+    };
+  }, [setFlashStrobe]);
+
   useEffect(() => {
     void refreshMidiPorts();
     void refreshAudioInputDevices();
   }, [refreshMidiPorts, refreshAudioInputDevices]);
 
-  // Poll live audio meters, Energy Auto-Pilot status & external sync status while active in Tauri
+  // Poll live audio meters, Energy Auto-Pilot status, MIDI learn/input & external sync status while active in Tauri
   useEffect(() => {
     if (!isTauriEnvironment()) return;
     if (
       !liveAudioConfig.enabled &&
       !autopilotStatus.enabled &&
-      externalSync.source === "internal"
+      externalSync.source === "internal" &&
+      midiStatus.connected_input === null &&
+      midiLearnTarget === null
     )
       return;
     const timer = window.setInterval(() => {
@@ -129,6 +143,8 @@ export function LiveControlView() {
     liveAudioConfig.enabled,
     autopilotStatus.enabled,
     externalSync.source,
+    midiStatus.connected_input,
+    midiLearnTarget,
     applyEngineSnapshot,
   ]);
 
@@ -510,13 +526,56 @@ export function LiveControlView() {
                 type="button"
                 data-testid="live-flash-strobe-btn"
                 aria-pressed={flashStrobeActive}
-                onPointerDown={() => void setFlashStrobe(true)}
-                onPointerUp={() => void setFlashStrobe(false)}
-                onPointerLeave={() => {
-                  if (flashStrobeActive) void setFlashStrobe(false);
+                onPointerDown={(e) => {
+                  if (e.pointerType === "mouse" && e.button !== 0) return;
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // jsdom / environments without pointer capture
+                  }
+                  flashHeldRef.current = true;
+                  void setFlashStrobe(true);
                 }}
-                onClick={() => void setFlashStrobe(!flashStrobeActive)}
-                title="Hold or click for momentary full-white 12 Hz strobe override across all fixtures"
+                onPointerUp={(e) => {
+                  try {
+                    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    }
+                  } catch {
+                    // ignore
+                  }
+                  if (flashHeldRef.current || flashStrobeActive) {
+                    flashHeldRef.current = false;
+                    void setFlashStrobe(false);
+                  }
+                }}
+                onPointerCancel={() => {
+                  if (flashHeldRef.current || flashStrobeActive) {
+                    flashHeldRef.current = false;
+                    void setFlashStrobe(false);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if ((e.key === " " || e.key === "Enter") && !e.repeat) {
+                    e.preventDefault();
+                    flashHeldRef.current = true;
+                    void setFlashStrobe(true);
+                  }
+                }}
+                onKeyUp={(e) => {
+                  if (e.key === " " || e.key === "Enter") {
+                    e.preventDefault();
+                    flashHeldRef.current = false;
+                    void setFlashStrobe(false);
+                  }
+                }}
+                onBlur={() => {
+                  if (flashHeldRef.current || flashStrobeActive) {
+                    flashHeldRef.current = false;
+                    void setFlashStrobe(false);
+                  }
+                }}
+                title="Hold for momentary full-white 12 Hz strobe override across all fixtures"
                 className={`py-1 px-3 rounded border font-mono text-xs font-semibold flex items-center gap-1.5 transition-colors ${
                   flashStrobeActive
                     ? "bg-frost text-void border-ember"
@@ -958,29 +1017,20 @@ export function LiveControlView() {
                 <select
                   aria-label="Audio Input Device"
                   data-testid="live-audio-device-select"
-                  value={
-                    liveAudioConfig.device_name
-                      ? `${liveAudioConfig.loopback ? "loopback" : "input"}::${liveAudioConfig.device_name}`
-                      : ""
-                  }
+                  value={`${liveAudioConfig.loopback ? "loopback" : "input"}::${liveAudioConfig.device_name ?? ""}`}
                   onChange={(e) => {
                     const val = e.target.value;
-                    if (!val) {
-                      void configureLiveAudio({
-                        device_name: null,
-                        loopback: false,
-                      });
-                      return;
-                    }
                     const [mode, ...rest] = val.split("::");
+                    const name = rest.join("::");
                     void configureLiveAudio({
-                      device_name: rest.join("::"),
+                      device_name: name ? name : null,
                       loopback: mode === "loopback",
                     });
                   }}
                   className="flex-1 min-w-0 bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
                 >
-                  <option value="">System Default Input</option>
+                  <option value="input::">System Default Input</option>
+                  <option value="loopback::">System Default Output [Loopback]</option>
                   {audioInputDevices.map((dev) => (
                     <option
                       key={`${dev.is_loopback ? "lb" : "in"}-${dev.name}`}
@@ -1003,12 +1053,29 @@ export function LiveControlView() {
 
               <div className="flex flex-col gap-2 bg-pitch border border-steel/70 rounded p-2.5 min-w-0">
                 <div className="flex items-center justify-between gap-2 min-w-0">
-                  <HelpTooltip text="Pre-analysis input gain multiplier (0.1x–4.0x). Boost quiet line-in or loopback signals before FFT transient detection.">
+                  <HelpTooltip text="Automatic pre-FFT level normalization for quiet line-in or hot signals. When AUTO is ON, the slider acts as a 1.00x trim multiplier.">
                     <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
                       <span>Input Gain</span>
                       <HelpCircle className="w-3 h-3 text-fog" />
                     </span>
                   </HelpTooltip>
+                  <button
+                    type="button"
+                    data-testid="live-audio-auto-gain-toggle"
+                    aria-pressed={liveAudioConfig.auto_gain ?? true}
+                    onClick={() =>
+                      void configureLiveAudio({
+                        auto_gain: !(liveAudioConfig.auto_gain ?? true),
+                      })
+                    }
+                    className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-semibold shrink-0 transition-colors ${
+                      (liveAudioConfig.auto_gain ?? true)
+                        ? "bg-pine/25 border-pine text-frost"
+                        : "bg-ink border-steel text-fog hover:text-mist"
+                    }`}
+                  >
+                    AUTO {(liveAudioConfig.auto_gain ?? true) ? "ON" : "OFF"}
+                  </button>
                   <NumericSlider
                     ariaLabel="Live Audio Gain"
                     value={liveAudioConfig.gain}
@@ -1019,13 +1086,15 @@ export function LiveControlView() {
                     unit="x"
                     precision={2}
                     onChange={(v) => void configureLiveAudio({ gain: v })}
-                    className="flex-1 min-w-0"
+                    className={`flex-1 min-w-0 ${
+                      (liveAudioConfig.auto_gain ?? true) ? "opacity-75" : ""
+                    }`}
                   />
                 </div>
                 <div className="flex items-center justify-between gap-2 min-w-0">
                   <HelpTooltip
                     testId="live-audio-sensitivity-help"
-                    text="Transient Sensitivity controls the kick/snare detection threshold. Lower values (20–40%) ignore quiet noise and fire only on hard hits; higher values (60–90%) trigger on softer beats."
+                    text="Self-calibrated transient threshold trim around 50%. Automatically scales to each track's crest factor; lower values (20–40%) fire only on heavy impacts, while higher values (60–90%) catch subtle percussion."
                   >
                     <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
                       <span>Sensitivity</span>
@@ -1051,7 +1120,7 @@ export function LiveControlView() {
                 <div className="flex items-center justify-between gap-2 min-w-0">
                   <HelpTooltip
                     testId="live-audio-reaction-speed-help"
-                    text="Controls how quickly audio reactions respond and recover. Lower values (15–35%) smooth out RMS loudness, BPM tracking, and cooldowns so songs don't jitter; higher values (70–100%) react instantaneously."
+                    text="Controls envelope smoothness, flash/accent decay speed, and tempo tracking responsiveness across hardware buffer sizes. Fast genres keep full onset resolution even at low Reaction values."
                   >
                     <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
                       <span>Reaction</span>
@@ -1070,6 +1139,31 @@ export function LiveControlView() {
                     precision={0}
                     onChange={(v) =>
                       void configureLiveAudio({ reaction_speed: v })
+                    }
+                    className="flex-1 min-w-0"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <HelpTooltip
+                    testId="live-audio-phase-offset-help"
+                    text="Beat phase lead/lag offset in milliseconds on top of automatic FFT group-delay compensation. Positive values fire DMX earlier to offset capture buffer or wireless DMX latency; negative values delay lights for Bluetooth/DSP speakers."
+                  >
+                    <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
+                      <span>Phase Lead</span>
+                      <HelpCircle className="w-3 h-3 text-fog" />
+                    </span>
+                  </HelpTooltip>
+                  <NumericSlider
+                    ariaLabel="Audio Phase Lead"
+                    value={liveAudioConfig.phase_offset_ms ?? 0}
+                    defaultValue={0}
+                    min={-150}
+                    max={150}
+                    step={1}
+                    unit=" ms"
+                    precision={0}
+                    onChange={(v) =>
+                      void configureLiveAudio({ phase_offset_ms: v })
                     }
                     className="flex-1 min-w-0"
                   />
@@ -1111,11 +1205,36 @@ export function LiveControlView() {
                   >
                     SNARE
                   </span>
-                  <span className="text-mist ml-auto">
+                  {(liveAudioMetrics.downbeat_confidence ?? 0) >= 0.55 && (
+                    <span
+                      data-testid="live-audio-downbeat-badge"
+                      className="px-2 py-0.5 rounded border border-pine/70 bg-pine/20 text-frost"
+                      title="Automatic 4-beat downbeat tracker locked (override anytime with Sync Tap)"
+                    >
+                      BAR {((liveAudioMetrics.bar_beat_index ?? 0) % 4) + 1}/4
+                    </span>
+                  )}
+                  <span
+                    className="text-mist ml-auto"
+                    title={`Tempo lock confidence: ${Math.round((liveAudioMetrics.tempo_confidence ?? 0) * 100)}%`}
+                  >
                     Detected BPM:{" "}
                     {liveAudioMetrics.estimated_bpm
                       ? liveAudioMetrics.estimated_bpm.toFixed(1)
-                      : "--"}
+                      : "--"}{" "}
+                    <span
+                      className={
+                        (liveAudioMetrics.tempo_confidence ?? 0) >=
+                        TEMPO_LOCK_CONFIDENCE
+                          ? "text-pine"
+                          : "text-fog"
+                      }
+                    >
+                      {(liveAudioMetrics.tempo_confidence ?? 0) >=
+                      TEMPO_LOCK_CONFIDENCE
+                        ? `(${Math.round((liveAudioMetrics.tempo_confidence ?? 0) * 100)}%)`
+                        : "(search)"}
+                    </span>
                   </span>
                 </div>
                 <div className="flex items-center justify-between pt-1 border-t border-steel/50">
