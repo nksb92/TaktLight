@@ -21,20 +21,36 @@
     <DimmerPalette id="dim_mid" name="Stage 50%" value_start="0.5" value_end="0.5"/>
   </Palettes>
   <Patch>
-    <FixtureInstance id="fx_tube_1" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Left Outer" universe="1" address="1" channel_count="73">
+    <FixtureInstance id="fx_tube_1" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Left Outer" universe="1" address="1" channel_count="73" role="pixel_bar">
       <GridPos x="0.2" y="0.5" rotation="90" scale_x="0.55" scale_y="0.06"/>
       <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
     </FixtureInstance>
-    <FixtureInstance id="fx_tube_2" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Left Inner" universe="1" address="74" channel_count="73">
+    <FixtureInstance id="fx_tube_2" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Left Inner" universe="1" address="74" channel_count="73" role="pixel_bar">
       <GridPos x="0.4" y="0.5" rotation="90" scale_x="0.55" scale_y="0.06"/>
       <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
     </FixtureInstance>
-    <FixtureInstance id="fx_tube_3" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Right Inner" universe="1" address="147" channel_count="73">
+    <FixtureInstance id="fx_tube_3" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Right Inner" universe="1" address="147" channel_count="73" role="pixel_bar">
       <GridPos x="0.6" y="0.5" rotation="90" scale_x="0.55" scale_y="0.06"/>
       <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
     </FixtureInstance>
-    <FixtureInstance id="fx_tube_4" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Right Outer" universe="1" address="220" channel_count="73">
+    <FixtureInstance id="fx_tube_4" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Right Outer" universe="1" address="220" channel_count="73" role="pixel_bar">
       <GridPos x="0.8" y="0.5" rotation="90" scale_x="0.55" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="fx_spot_1" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Spot Left Outer" universe="1" address="293" channel_count="4" role="wash">
+      <GridPos x="0.2" y="0.12" rotation="0" scale_x="0.06" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="fx_spot_2" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Spot Left Inner" universe="1" address="297" channel_count="4" role="wash">
+      <GridPos x="0.4" y="0.12" rotation="0" scale_x="0.06" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="fx_spot_3" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Spot Right Inner" universe="1" address="301" channel_count="4" role="wash">
+      <GridPos x="0.6" y="0.12" rotation="0" scale_x="0.06" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="fx_spot_4" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Spot Right Outer" universe="1" address="305" channel_count="4" role="wash">
+      <GridPos x="0.8" y="0.12" rotation="0" scale_x="0.06" scale_y="0.06"/>
       <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
     </FixtureInstance>
   </Patch>
@@ -60,6 +76,20 @@
     <Group id="grp_inner" name="Inner Pair" order="center_out">
       <Target ref="fx_tube_2"/>
       <Target ref="fx_tube_3"/>
+    </Group>
+    <Group id="grp_all_spots" name="All Spots" order="linear">
+      <Target ref="fx_spot_1"/>
+      <Target ref="fx_spot_2"/>
+      <Target ref="fx_spot_3"/>
+      <Target ref="fx_spot_4"/>
+    </Group>
+    <Group id="grp_spots_outer" name="Spots Outer" order="mirror">
+      <Target ref="fx_spot_1"/>
+      <Target ref="fx_spot_4"/>
+    </Group>
+    <Group id="grp_spots_inner" name="Spots Inner" order="center_out">
+      <Target ref="fx_spot_2"/>
+      <Target ref="fx_spot_3"/>
     </Group>
   </Groups>
   <FxLibrary>
@@ -185,6 +215,44 @@
       <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_ultraviolet" rate_beats="1.5" spatial_freq="1.2" color_width="1" gradient="1" direction_deg="270" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
       <Curve1D trait="dimmer" op="ltp" waveform="pulse" amplitude="0.78" offset="0.22" rate_beats="1" phase_deg="0" phase_spread_deg="180" duty="0.48" color_width="1" gradient="1" angle_deg="0" order="blocks(2)"/>
     </FxBlock>
+    <FxBlock id="blk_spot_col_warm" name="Spots Warm Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_warm" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_col_ocean" name="Spots Ocean Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_ocean" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_col_cyber" name="Spots Cyberpunk Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_cyber" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_col_neon" name="Spots Neon Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_neon" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_col_fire" name="Spots Fire Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_fire" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_col_white" name="Spots White Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" hex_start="#FFFFFF" hex_end="#FFF4E0" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_full" name="Spots 100%" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="htp" palette_ref="dim_full"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_breathe" name="Spots Slow Breathe" target_group="grp_all_spots" duration_beats="8" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.4" offset="0.45" rate_beats="8" phase_deg="0" phase_spread_deg="90" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_chase" name="Spots 4-Step Chase" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.15" value_end="0.15"/>
+      <StepChase trait="dimmer" op="htp" step_beats="4" one_way="true" active_ratio="0.3" fade="0.35" amplitude="1" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_alt" name="Spots Odd/Even Alt" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="pulse" amplitude="0.85" offset="0.15" rate_beats="2" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="odd_even"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_center_out" name="Spots Center-Out Bounce" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.15" value_end="0.15"/>
+      <StepChase trait="dimmer" op="htp" step_beats="4" one_way="false" active_ratio="0.5" fade="0.4" amplitude="1" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_hit_pulse" name="Spots Beat Punch" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="saw" amplitude="0.85" offset="0.15" rate_beats="1" phase_deg="0" phase_spread_deg="120" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="mirror"/>
+    </FxBlock>
   </FxLibrary>
   <Scenes>
     <Scene id="sc_dim_full" name="Tubes 100%" bank="Dimmer" priority="5" fade_in_sec="0.2" fade_out_sec="0.3" duration_value="4" duration_unit="beats">
@@ -292,8 +360,53 @@
     <Scene id="sc_hi_shatter_pulse" name="High: Shatter Pulse" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_hi_shatter_pulse"/>
     </Scene>
+    <Scene id="sc_spot_col_warm" name="Spots: Warm Tungsten" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_warm"/>
+    </Scene>
+    <Scene id="sc_spot_col_ocean" name="Spots: Ocean Ice" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_ocean"/>
+    </Scene>
+    <Scene id="sc_spot_col_cyber" name="Spots: Cyberpunk Dual" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_cyber"/>
+    </Scene>
+    <Scene id="sc_spot_col_neon" name="Spots: Neon Magenta" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_neon"/>
+    </Scene>
+    <Scene id="sc_spot_col_fire" name="Spots: Fire &amp; Ember" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_fire"/>
+    </Scene>
+    <Scene id="sc_spot_col_white" name="Spots: Crisp White" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_white"/>
+    </Scene>
+    <Scene id="sc_spot_full" name="Spots: 100% Static" bank="Spot FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_full"/>
+    </Scene>
+    <Scene id="sc_spot_breathe" name="Spots: Slow Breathe" bank="Spot FX" priority="20" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_spot_breathe"/>
+    </Scene>
+    <Scene id="sc_spot_chase" name="Spots: 4-Step Chase" bank="Spot FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_chase"/>
+    </Scene>
+    <Scene id="sc_spot_alt" name="Spots: Odd/Even Alt" bank="Spot FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_alt"/>
+    </Scene>
+    <Scene id="sc_spot_center_out" name="Spots: Center-Out Bounce" bank="Spot FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_center_out"/>
+    </Scene>
+    <Scene id="sc_spot_hit_pulse" name="Spots: Beat Punch" bank="Spot FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_hit_pulse"/>
+    </Scene>
   </Scenes>
   <Timelines/>
+  <BankColors>
+    <BankColor bank="Dimmer" color="#94A3B8"/>
+    <BankColor bank="Colors" color="#A855F7"/>
+    <BankColor bank="Color FX" color="#3B82F6"/>
+    <BankColor bank="Dimmer FX" color="#FBBF24"/>
+    <BankColor bank="High FX" color="#FF5500"/>
+    <BankColor bank="Spot Colors" color="#EC4899"/>
+    <BankColor bank="Spot FX" color="#06B6D4"/>
+  </BankColors>
   <BankEnergyTiers>
     <BankEnergyTier bank="Color FX" tier="low"/>
     <BankEnergyTier bank="Dimmer" tier="silence"/>
@@ -302,6 +415,7 @@
   </BankEnergyTiers>
   <AutoPilotColorBanks>
     <Bank name="Colors"/>
+    <Bank name="Spot Colors"/>
   </AutoPilotColorBanks>
   <EmbeddedFixtures>
     <Profile id="standard/rlcv3.json">{
@@ -1139,6 +1253,7 @@
     <Binding id="midi_grp_right" channel="0" kind="control_change" number="2" target_type="group_dimmer" target_ref="grp_right" feedback="true" feedback_on="127" feedback_off="0"/>
     <Binding id="midi_grp_outer" channel="0" kind="control_change" number="3" target_type="group_dimmer" target_ref="grp_outer" feedback="true" feedback_on="127" feedback_off="0"/>
     <Binding id="midi_grp_inner" channel="0" kind="control_change" number="4" target_type="group_dimmer" target_ref="grp_inner" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_grp_spots" channel="0" kind="control_change" number="5" target_type="group_dimmer" target_ref="grp_all_spots" feedback="true" feedback_on="127" feedback_off="0"/>
     <Binding id="midi_sc_dim" channel="255" kind="note" number="36" target_type="scene_trigger" target_ref="sc_dim_full" feedback="true" feedback_on="127" feedback_off="0"/>
     <Binding id="midi_sc_pulse" channel="255" kind="note" number="37" target_type="scene_trigger" target_ref="sc_beat_pulse" feedback="true" feedback_on="127" feedback_off="0"/>
     <Binding id="midi_sc_chase" channel="255" kind="note" number="38" target_type="scene_trigger" target_ref="sc_step_chase" feedback="true" feedback_on="127" feedback_off="0"/>
