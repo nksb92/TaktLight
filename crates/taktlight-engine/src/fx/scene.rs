@@ -1591,8 +1591,7 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
         })
         .collect();
     active_with_def.sort_by_key(|(inst, def, _)| {
-        let is_ap_color =
-            inst.bank.as_deref() == Some(crate::audio::autopilot::DEFAULT_AUTOPILOT_COLOR_BANK);
+        let is_ap_color = RuntimeControl::is_autopilot_color_bank(inst.bank.as_deref());
         let eff_prio = if is_ap_color {
             i32::MIN / 2
         } else {
@@ -1651,8 +1650,7 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
     for (inst, def, alpha) in active_with_def {
         let t_local = (clock.t_sec - inst.trigger_t_sec).max(0.0);
         let b_local = (b_now - inst.trigger_beat).max(0.0) * audio_fx_speed_scale;
-        let is_autopilot_color =
-            inst.bank.as_deref() == Some(crate::audio::autopilot::DEFAULT_AUTOPILOT_COLOR_BANK);
+        let is_autopilot_color = RuntimeControl::is_autopilot_color_bank(inst.bank.as_deref());
 
         let resolved_palette_ov: Option<ResolvedPaletteOverride<'_>> =
             runtime.palette_override.as_ref().and_then(|ov| {

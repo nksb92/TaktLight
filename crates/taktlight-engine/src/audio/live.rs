@@ -20,6 +20,8 @@ const DBFS_SAMPLE_INTERVAL_SEC: f64 = 0.1;
 const TEMPOGRAM_WINDOW_SEC: f64 = 5.5;
 const TEMPOGRAM_RECENCY_TAU_SEC: f64 = 3.2;
 const TEMPOGRAM_UPDATE_INTERVAL_SEC: f64 = 0.25;
+const MIN_DETECT_BPM: f64 = 55.0;
+const MAX_DETECT_BPM: f64 = 230.0;
 
 /// Minimum `tempo_confidence` required to consider BPM locked and drive the PLL beat clock.
 pub const TEMPO_LOCK_CONFIDENCE: f32 = 0.30;
@@ -152,8 +154,10 @@ pub struct LiveAudioAnalyzer {
     last_kick_sec: f64,
     last_snare_sec: f64,
     onset_env: VecDeque<f32>,
+    low_onset_env: VecDeque<f32>,
     onset_hop_parity: bool,
     onset_accum: f32,
+    low_onset_accum: f32,
     last_tempogram_sec: f64,
     rms_smooth: f32,
     kick_pulse: f32,
@@ -211,8 +215,10 @@ impl LiveAudioAnalyzer {
             last_kick_sec: -10.0,
             last_snare_sec: -10.0,
             onset_env: VecDeque::with_capacity(700),
+            low_onset_env: VecDeque::with_capacity(700),
             onset_hop_parity: false,
             onset_accum: 0.0,
+            low_onset_accum: 0.0,
             last_tempogram_sec: -10.0,
             rms_smooth: 0.0,
             kick_pulse: 0.0,
@@ -305,8 +311,10 @@ impl LiveAudioAnalyzer {
             self.mid_flux_ema = 0.0;
             self.high_flux_ema = 0.0;
             self.onset_env.clear();
+            self.low_onset_env.clear();
             self.onset_hop_parity = false;
             self.onset_accum = 0.0;
+            self.low_onset_accum = 0.0;
             self.pending_bpm = None;
             self.pending_bpm_hits = 0;
             self.aa_hist.fill(0.0);
@@ -491,6 +499,7 @@ impl LiveAudioAnalyzer {
                 self.pending_bpm = None;
                 self.pending_bpm_hits = 0;
                 self.onset_env.clear();
+                self.low_onset_env.clear();
             }
         } else {
             self.silence_duration_sec = 0.0;
@@ -623,6 +632,7 @@ impl LiveAudioAnalyzer {
             self.last_kick_sec = -10.0;
             self.last_snare_sec = -10.0;
             self.onset_env.clear();
+            self.low_onset_env.clear();
         }
 
         // 1. Decimated 4:1 Low-Band FFT (~11.7 Hz/bin at 48 kHz) for crisp 30-130 Hz sub/kick separation
@@ -772,8 +782,8 @@ impl LiveAudioAnalyzer {
         // Tempo-adaptive physical refractory bounds completely decoupled from visual reaction_speed
         let (kick_cooldown, snare_cooldown) = match self.estimated_bpm {
             Some(bpm) if self.tempo_confidence >= TEMPO_LOCK_CONFIDENCE => {
-                let bp = 60.0 / (bpm.clamp(68.0, 195.0) as f64);
-                ((0.25 * bp).clamp(0.095, 0.15), (0.22 * bp).clamp(0.080, 0.12))
+                let bp = 60.0 / (bpm.clamp(68.0, MAX_DETECT_BPM as f32) as f64);
+                ((0.25 * bp).clamp(0.080, 0.15), (0.22 * bp).clamp(0.070, 0.12))
             }
             _ => (0.12, 0.10),
         };
@@ -854,9 +864,11 @@ impl LiveAudioAnalyzer {
 
         if !self.onset_hop_parity {
             self.onset_accum = onset_hop;
+            self.low_onset_accum = low_excess;
             self.onset_hop_parity = true;
         } else {
             let env_sample = self.onset_accum + onset_hop;
+            let low_env_sample = self.low_onset_accum + low_excess;
             self.onset_hop_parity = false;
             let env_dt = 2.0 * hop_dur;
             let max_env_len = ((TEMPOGRAM_WINDOW_SEC / env_dt).round() as usize).clamp(64, 1024);
@@ -864,6 +876,10 @@ impl LiveAudioAnalyzer {
                 self.onset_env.pop_front();
             }
             self.onset_env.push_back(env_sample);
+            while self.low_onset_env.len() >= max_env_len {
+                self.low_onset_env.pop_front();
+            }
+            self.low_onset_env.push_back(low_env_sample);
 
             if (hop_t_sec - self.last_tempogram_sec) >= TEMPOGRAM_UPDATE_INTERVAL_SEC {
                 self.last_tempogram_sec = hop_t_sec;
@@ -891,8 +907,10 @@ impl LiveAudioAnalyzer {
             return;
         }
 
-        let min_lag = ((60.0 / 190.0) / env_dt).floor() as usize;
-        let max_lag = (((60.0 / 55.0) / env_dt).ceil() as usize).min(n.saturating_sub(6));
+        // Search slightly past MAX_DETECT_BPM (235 BPM) so 230 BPM retains an interior neighbor
+        // for parabolic interpolation instead of clipping on the boundary lag.
+        let min_lag = ((60.0 / (MAX_DETECT_BPM + 5.0)) / env_dt).floor().max(1.0) as usize;
+        let max_lag = (((60.0 / MIN_DETECT_BPM) / env_dt).ceil() as usize).min(n.saturating_sub(6));
         if max_lag <= min_lag + 2 {
             self.tempo_confidence = 0.0;
             return;
@@ -911,7 +929,7 @@ impl LiveAudioAnalyzer {
         }
 
         // Local moving-average detrending (~0.70s window) removes slow ambient swells and
-        // continuous musical beds while preserving rhythmic beat transients (55-190 BPM).
+        // continuous musical beds while preserving rhythmic beat transients (55-230 BPM).
         let half_detrend = ((0.35 / env_dt).round() as usize).clamp(4, n / 4);
         let mut prefix = vec![0.0f64; n + 1];
         for i in 0..n {
@@ -944,6 +962,68 @@ impl LiveAudioAnalyzer {
             self.pending_bpm_hits = 0;
             return;
         }
+
+        // Prepare detrended kick/low-band onset envelope for fast-tempo (184-230 BPM) octave
+        // disambiguation so genuine 190-200+ BPM 4-on-the-floor beats separate cleanly from
+        // 95-100 BPM tracks with 8th-note hi-hats.
+        let low_centered: Option<Vec<f64>> = if self.low_onset_env.len() == n {
+            let low_slice = self.low_onset_env.make_contiguous();
+            let mut low_smooth = vec![0.0f64; n];
+            let mut low_prefix = vec![0.0f64; n + 1];
+            for i in 0..n {
+                let s_m2 = low_slice[i.saturating_sub(2)] as f64;
+                let s_m1 = low_slice[i.saturating_sub(1)] as f64;
+                let s_0 = low_slice[i] as f64;
+                let s_p1 = low_slice[(i + 1).min(n - 1)] as f64;
+                let s_p2 = low_slice[(i + 2).min(n - 1)] as f64;
+                let sm = 0.10 * s_m2 + 0.20 * s_m1 + 0.40 * s_0 + 0.20 * s_p1 + 0.10 * s_p2;
+                low_smooth[i] = sm;
+                low_prefix[i + 1] = low_prefix[i] + sm;
+            }
+            let mut lc = vec![0.0f64; n];
+            let mut low_var = 0.0f64;
+            for i in 0..n {
+                let lo = i.saturating_sub(half_detrend);
+                let hi = (i + half_detrend + 1).min(n);
+                let local_mean = (low_prefix[hi] - low_prefix[lo]) / ((hi - lo) as f64);
+                let c = low_smooth[i] - local_mean;
+                lc[i] = c;
+                low_var += weights[i] * c * c;
+            }
+            if (low_var / w_sum.max(1e-9)) > 1e-4 {
+                Some(lc)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let eval_low_acf = |lag: usize| -> f64 {
+            let Some(ref lc) = low_centered else {
+                return 0.0;
+            };
+            if lag == 0 || lag >= n {
+                return 0.0;
+            }
+            let limit = n - lag;
+            let mut dot = 0.0f64;
+            let mut ea = 0.0f64;
+            let mut eb = 0.0f64;
+            for i in 0..limit {
+                let wp = weights[i + lag];
+                let a = lc[i];
+                let b = lc[i + lag];
+                dot += wp * a * b;
+                ea += wp * a * a;
+                eb += wp * b * b;
+            }
+            let denom = (ea * eb).sqrt();
+            if denom > 1e-9 {
+                (dot / denom).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
 
         // Evaluate unbiased, recency-weighted Pearson correlation across [min_lag..=acf_max_lag]
         // so harmonic comb lookups (2x/3x lag) are balanced across slow and fast tempos alike.
@@ -998,19 +1078,81 @@ impl LiveAudioAnalyzer {
             comb /= comb_w;
 
             let cand_bpm = 60.0 / ((lag as f64) * env_dt);
-            // Perceptual tempo prior centered around 120 BPM, plus half-time octave disambiguation:
-            // if a slow candidate (< 92 BPM) has clear support at its double-tempo lag (2x BPM),
-            // prefer the true quarter-note pulse (e.g. 120-180 BPM) over half-time (60-90 BPM).
-            let prior_dist = (cand_bpm - 120.0) / 45.0;
-            let mut tempo_prior = 1.0 + 0.18 * (-0.5 * prior_dist * prior_dist).exp();
-            if cand_bpm < 92.0 {
+            // Gentle perceptual tempo prior centered around 125 BPM, plus two-band half-time
+            // octave disambiguation:
+            // - For slow candidates (< 92 BPM): prefer 2x (110-184 BPM) when half_lag has clear support.
+            // - For mid-tempo candidates (92-115 BPM, half-time of 184-230 BPM): prefer 2x only when
+            //   the kick band itself pulses at 2x (4-on-the-floor hardcore/hardstyle/uptempo) OR the
+            //   combined onset envelope shows full beat-strength periodicity at 2x (fast punk/metal/DnB),
+            //   preserving genuine 95-105 BPM tracks that merely have 8th-note hi-hats.
+            let prior_dist = (cand_bpm - 125.0) / 55.0;
+            let mut tempo_prior = 1.0 + 0.14 * (-0.5 * prior_dist * prior_dist).exp();
+            if cand_bpm < 92.0 && raw_acf[lag] > 0.12 {
                 let half_lag = lag / 2;
                 if half_lag >= min_lag && half_lag <= max_lag {
-                    let half_acf = raw_acf[half_lag]
-                        .max(raw_acf[(half_lag + 1).min(max_lag)]);
+                    let lo_h = half_lag.saturating_sub(1).max(min_lag);
+                    let hi_h = (half_lag + 1).min(max_lag);
+                    let half_acf = raw_acf[lo_h..=hi_h]
+                        .iter()
+                        .copied()
+                        .fold(0.0f64, f64::max);
                     let double_ratio = half_acf / raw_acf[lag].max(1e-6);
-                    if double_ratio > 0.25 {
-                        tempo_prior *= (1.0 - 0.42 * double_ratio.clamp(0.0, 1.0)).max(0.58);
+                    let low_lag_acf = eval_low_acf(lag);
+                    let low_double_ratio = if low_lag_acf > 0.15 {
+                        let low_half_acf = (lo_h..=hi_h)
+                            .map(&eval_low_acf)
+                            .fold(0.0f64, f64::max);
+                        low_half_acf / low_lag_acf
+                    } else {
+                        0.0
+                    };
+                    if low_double_ratio >= 0.55 && double_ratio >= 0.32 {
+                        // Kick band itself pulses at 2x (e.g. 170 BPM double-kick / 4-on-the-floor
+                        // metal or fast EDM where loud backbeat snares dominate the 85 BPM lag).
+                        tempo_prior *= 0.42;
+                    } else if double_ratio > 0.35 {
+                        let t = ((double_ratio - 0.35) / 0.15).clamp(0.0, 1.0);
+                        tempo_prior *= (1.0 - 0.56 * t).max(0.44);
+                    }
+                }
+                // Guard against 1/3 subharmonic aliasing (e.g. 170 BPM -> 56.7 BPM or 200 BPM -> 66.7 BPM)
+                let third_lag = lag / 3;
+                if third_lag >= min_lag && third_lag <= max_lag {
+                    let lo_t = third_lag.saturating_sub(1).max(min_lag);
+                    let hi_t = (third_lag + 1).min(max_lag);
+                    let third_acf = raw_acf[lo_t..=hi_t]
+                        .iter()
+                        .copied()
+                        .fold(0.0f64, f64::max);
+                    let triple_ratio = third_acf / raw_acf[lag].max(1e-6);
+                    if triple_ratio >= 0.45 && third_acf >= 0.18 {
+                        tempo_prior *= 0.42;
+                    }
+                }
+            } else if cand_bpm < 115.0 && raw_acf[lag] > 0.15 {
+                let half_lag = lag / 2;
+                if half_lag >= min_lag && half_lag <= max_lag {
+                    let lo_h = half_lag.saturating_sub(1).max(min_lag);
+                    let hi_h = (half_lag + 1).min(max_lag);
+                    let half_acf = raw_acf[lo_h..=hi_h]
+                        .iter()
+                        .copied()
+                        .fold(0.0f64, f64::max);
+                    let double_ratio = half_acf / raw_acf[lag].max(1e-6);
+                    let low_lag_acf = eval_low_acf(lag);
+                    let low_double_ratio = if low_lag_acf > 0.15 {
+                        let low_half_acf = (lo_h..=hi_h)
+                            .map(&eval_low_acf)
+                            .fold(0.0f64, f64::max);
+                        low_half_acf / low_lag_acf
+                    } else {
+                        0.0
+                    };
+                    if low_double_ratio >= 0.65 && double_ratio >= 0.50 {
+                        tempo_prior *= 0.58;
+                    } else if double_ratio > 0.58 {
+                        let t = ((double_ratio - 0.58) / 0.12).clamp(0.0, 1.0);
+                        tempo_prior *= (1.0 - 0.42 * t).max(0.58);
                     }
                 }
             }
@@ -1067,22 +1209,34 @@ impl LiveAudioAnalyzer {
         };
 
         let had_bpm = self.estimated_bpm.is_some();
-        let raw_target_bpm = ((60.0 / (refined_lag * env_dt)) as f32).clamp(55.0, 190.0);
+        let raw_target_bpm =
+            ((60.0 / (refined_lag * env_dt)) as f32).clamp(MIN_DETECT_BPM as f32, MAX_DETECT_BPM as f32);
         // Octave-lock preservation across quiet breakdowns & percussion fills:
         // - If already locked >= 90 BPM and the candidate drops to ~0.5x (quiet half-time phrasing),
         //   fold it back up to the locked octave and halve the phase lag so the beat grid stays intact.
-        // - If already locked >= 90 BPM and the candidate spikes to ~2.0x (fast hi-hat rolls),
+        // - If already locked >= 115 BPM and the candidate spikes to ~2.0x (fast hi-hat rolls),
         //   fold it back down to the locked octave.
-        // - If locked < 90 BPM (e.g. started during a sparse half-time intro) and the full 2x beat
-        //   enters, allow promoting up to the true full-time tempo.
+        // - If locked < 115 BPM (e.g. started during a sparse half-time intro at 64-105 BPM) and
+        //   the full 2x beat enters (128-210 BPM), allow promoting up to the true full-time tempo.
         let (target_bpm, phase_lag) = match self.estimated_bpm {
             Some(prev) if prev >= 90.0 => {
                 let doubled = raw_target_bpm * 2.0;
                 let halved = raw_target_bpm * 0.5;
-                if doubled <= 195.0 && ((doubled - prev).abs() / prev) <= 0.07 {
-                    (doubled.clamp(55.0, 190.0), (refined_lag * 0.5).max(4.0))
-                } else if halved >= 55.0 && ((halved - prev).abs() / prev) <= 0.07 {
-                    (halved.clamp(55.0, 190.0), refined_lag * 2.0)
+                if doubled <= (MAX_DETECT_BPM as f32 + 5.0)
+                    && ((doubled - prev).abs() / prev) <= 0.07
+                {
+                    (
+                        doubled.clamp(MIN_DETECT_BPM as f32, MAX_DETECT_BPM as f32),
+                        (refined_lag * 0.5).max(4.0),
+                    )
+                } else if prev >= 115.0
+                    && halved >= MIN_DETECT_BPM as f32
+                    && ((halved - prev).abs() / prev) <= 0.07
+                {
+                    (
+                        halved.clamp(MIN_DETECT_BPM as f32, MAX_DETECT_BPM as f32),
+                        refined_lag * 2.0,
+                    )
                 } else {
                     (raw_target_bpm, refined_lag)
                 }
@@ -2592,6 +2746,347 @@ mod tests {
         assert!(
             (promoted - 128.0).abs() <= 4.0,
             "expected promotion from 64 BPM intro to ~128 BPM, got {promoted}"
+        );
+    }
+
+    #[test]
+    fn high_bpm_190_and_200_songs_detect_full_tempo_without_halving_and_preserve_100bpm_with_hihats() {
+        let sr = 48_000u32;
+
+        // 1. 190 BPM 4-on-the-floor + snare on beats 2 & 4 (hardstyle/hardcore)
+        let m190 = synth_beat_stream(sr, 9.0, 190.0, false, true);
+        let bpm190 = m190.estimated_bpm.expect("190 BPM track should lock");
+        assert!(
+            (bpm190 - 190.0).abs() <= 5.0,
+            "190 BPM track must lock at full ~190 BPM instead of ~95 half-time (got {bpm190})"
+        );
+
+        // 2. 200 BPM 4-on-the-floor + snare on beats 2 & 4 (uptempo/hardcore)
+        let m200 = synth_beat_stream(sr, 9.0, 200.0, false, true);
+        let bpm200 = m200.estimated_bpm.expect("200 BPM track should lock");
+        assert!(
+            (bpm200 - 200.0).abs() <= 5.0,
+            "200 BPM track must lock at full ~200 BPM instead of ~100 half-time (got {bpm200})"
+        );
+
+        // 3. 195 BPM rock/punk (alternating kick on 1/3, snare on 2/4 — no kick on beats 2/4)
+        let mut a195 = LiveAudioAnalyzer::new(sr);
+        let beat_195 = 60.0 / 195.0;
+        let total_195 = (9.0 * sr as f64) as usize;
+        let mut pcm_195 = vec![0.0f32; total_195];
+        let mut b = 0usize;
+        loop {
+            let bt = (b as f64) * beat_195;
+            if bt >= 8.9 {
+                break;
+            }
+            let start = (bt * sr as f64) as usize;
+            if b % 2 == 0 {
+                let len = (0.065 * sr as f64) as usize;
+                for i in 0..len {
+                    if start + i < total_195 {
+                        let t = i as f32 / sr as f32;
+                        pcm_195[start + i] += (2.0 * PI * 68.0 * t).sin() * (-t * 36.0).exp() * 0.85;
+                    }
+                }
+            } else {
+                let len = (0.045 * sr as f64) as usize;
+                for i in 0..len {
+                    if start + i < total_195 {
+                        let t = i as f32 / sr as f32;
+                        let snap = (2.0 * PI * 900.0 * t).sin()
+                            + (2.0 * PI * 2600.0 * t).sin()
+                            + 0.7 * (2.0 * PI * 4200.0 * t).sin();
+                        pcm_195[start + i] += snap * (-t * 50.0).exp() * 0.45;
+                    }
+                }
+            }
+            b += 1;
+        }
+        let mut last195 = LiveAudioMetrics::default();
+        for (idx, chunk) in pcm_195.chunks(512).enumerate() {
+            let now = ((idx + 1) * 512) as f64 / sr as f64;
+            last195 = a195.process_samples_ex(chunk, 1.0, false, 0.55, 0.35, now);
+        }
+        let bpm195 = last195.estimated_bpm.expect("195 BPM rock/punk should lock");
+        assert!(
+            (bpm195 - 195.0).abs() <= 5.0,
+            "195 BPM alternating kick-snare track must lock at ~195 BPM (got {bpm195})"
+        );
+
+        // 4. 200 BPM sparse half-time intro (100 BPM) -> full 200 BPM drop -> quiet 100 BPM breakdown
+        let synth_kicks = |bpm: f32, dur_sec: f64, every_n: usize, amp: f32| -> Vec<f32> {
+            let bs = 60.0 / bpm as f64;
+            let total = (dur_sec * sr as f64) as usize;
+            let mut pcm = vec![0.0f32; total];
+            let mut beat = 0usize;
+            loop {
+                let bt = (beat as f64) * bs;
+                if bt >= dur_sec - 0.05 {
+                    break;
+                }
+                if beat % every_n == 0 {
+                    let start = (bt * sr as f64) as usize;
+                    let len = (0.065 * sr as f64) as usize;
+                    for i in 0..len {
+                        if start + i < total {
+                            let t = i as f32 / sr as f32;
+                            pcm[start + i] += (2.0 * PI * 68.0 * t).sin() * (-t * 34.0).exp() * amp;
+                        }
+                    }
+                }
+                beat += 1;
+            }
+            pcm
+        };
+        let mut a_trans = LiveAudioAnalyzer::new(sr);
+        let mut pcm_trans = synth_kicks(200.0, 4.5, 2, 0.35);
+        pcm_trans.extend(synth_kicks(200.0, 5.5, 1, 0.85));
+        pcm_trans.extend(synth_kicks(200.0, 5.5, 2, 0.28));
+        let mut bpm_after_drop = None;
+        let mut min_bpm_breakdown = f32::INFINITY;
+        for (idx, chunk) in pcm_trans.chunks(512).enumerate() {
+            let now = ((idx + 1) * 512) as f64 / sr as f64;
+            let m = a_trans.process_samples_ex(chunk, 1.0, true, 0.55, 0.35, now);
+            if (now - 9.9).abs() < 0.02 {
+                bpm_after_drop = m.estimated_bpm;
+            }
+            if now >= 10.5 {
+                if let Some(est) = m.estimated_bpm {
+                    min_bpm_breakdown = min_bpm_breakdown.min(est);
+                }
+            }
+        }
+        let drop_bpm = bpm_after_drop.expect("should promote from 100 BPM intro to 200 BPM drop");
+        assert!(
+            (drop_bpm - 200.0).abs() <= 5.0,
+            "sparse 100 BPM intro must promote to ~200 BPM on full drop (got {drop_bpm})"
+        );
+        assert!(
+            min_bpm_breakdown >= 190.0,
+            "locked 200 BPM track must stay at full octave during quiet breakdown (min={min_bpm_breakdown})"
+        );
+
+        // 5. True 100 BPM pop/rock WITH steady 8th-note hi-hats must NOT falsely double to 200 BPM
+        let mut a100 = LiveAudioAnalyzer::new(sr);
+        let beat_100 = 60.0 / 100.0;
+        let total_100 = (9.0 * sr as f64) as usize;
+        let mut pcm_100 = vec![0.0f32; total_100];
+        let mut beat = 0usize;
+        loop {
+            let bt = (beat as f64) * beat_100;
+            if bt >= 8.9 {
+                break;
+            }
+            let start = (bt * sr as f64) as usize;
+            let klen = (0.075 * sr as f64) as usize;
+            for i in 0..klen {
+                if start + i < total_100 {
+                    let t = i as f32 / sr as f32;
+                    pcm_100[start + i] += (2.0 * PI * 65.0 * t).sin() * (-t * 30.0).exp() * 0.85;
+                }
+            }
+            if beat % 2 == 1 {
+                let slen = (0.045 * sr as f64) as usize;
+                for i in 0..slen {
+                    if start + i < total_100 {
+                        let t = i as f32 / sr as f32;
+                        pcm_100[start + i] += ((2.0 * PI * 2700.0 * t).sin()
+                            + (2.0 * PI * 4300.0 * t).sin())
+                            * (-t * 50.0).exp()
+                            * 0.38;
+                    }
+                }
+            }
+            // Off-beat 8th-note hi-hat
+            let ht = bt + 0.5 * beat_100;
+            if ht < 8.9 {
+                let hstart = (ht * sr as f64) as usize;
+                let hlen = (0.018 * sr as f64) as usize;
+                for i in 0..hlen {
+                    if hstart + i < total_100 {
+                        let t = i as f32 / sr as f32;
+                        pcm_100[hstart + i] +=
+                            (2.0 * PI * 7600.0 * t).sin() * (-t * 140.0).exp() * 0.22;
+                    }
+                }
+            }
+            beat += 1;
+        }
+        let mut last100 = LiveAudioMetrics::default();
+        for (idx, chunk) in pcm_100.chunks(512).enumerate() {
+            let now = ((idx + 1) * 512) as f64 / sr as f64;
+            last100 = a100.process_samples_ex(chunk, 1.0, false, 0.55, 0.35, now);
+        }
+        let bpm100 = last100.estimated_bpm.expect("100 BPM track should lock");
+        assert!(
+            (bpm100 - 100.0).abs() <= 4.0,
+            "true 100 BPM track with 8th-note hi-hats must stay at ~100 BPM (got {bpm100})"
+        );
+    }
+
+    #[test]
+    fn metal_170bpm_with_distorted_guitars_and_backbeat_snare_locks_full_tempo_while_85bpm_ballad_stays_85() {
+        let sr = 48_000u32;
+
+        // 1. 170 BPM metal: continuous distorted guitar wall + 8th-note double-kick (340 hits/min)
+        //    + loud snare crack on beats 2 & 4 (every 706 ms = 85 BPM)
+        let mut a_dk = LiveAudioAnalyzer::new(sr);
+        let beat_170 = 60.0 / 170.0;
+        let total = (9.0 * sr as f64) as usize;
+        let mut pcm_dk = vec![0.0f32; total];
+        for (i, sample) in pcm_dk.iter_mut().enumerate() {
+            let t = i as f32 / sr as f32;
+            // Saturated distorted power-chord guitar wall (220-2600 Hz harmonics)
+            let raw_g = 0.28 * (2.0 * PI * 146.8 * t).sin()
+                + 0.24 * (2.0 * PI * 220.0 * t).sin()
+                + 0.18 * (2.0 * PI * 293.6 * t).sin();
+            *sample = (raw_g * 3.0).tanh() * 0.22;
+        }
+        let mut half_beat = 0usize;
+        loop {
+            let ht = (half_beat as f64) * (beat_170 * 0.5);
+            if ht >= 8.9 {
+                break;
+            }
+            let start = (ht * sr as f64) as usize;
+            // Tight double-kick on every 8th note (176 ms)
+            let klen = (0.045 * sr as f64) as usize;
+            for i in 0..klen {
+                if start + i < total {
+                    let t = i as f32 / sr as f32;
+                    pcm_dk[start + i] +=
+                        (2.0 * PI * 68.0 * t).sin() * (-t * 48.0).exp() * 0.65;
+                }
+            }
+            // Loud snare + crash on beats 2 & 4 (every 4 eighth-notes = 85 BPM)
+            if half_beat % 4 == 2 {
+                let slen = (0.055 * sr as f64) as usize;
+                for i in 0..slen {
+                    if start + i < total {
+                        let t = i as f32 / sr as f32;
+                        let snap = (2.0 * PI * 950.0 * t).sin()
+                            + (2.0 * PI * 2400.0 * t).sin()
+                            + (2.0 * PI * 4800.0 * t).sin();
+                        pcm_dk[start + i] += snap * (-t * 36.0).exp() * 0.55;
+                    }
+                }
+            }
+            half_beat += 1;
+        }
+        let mut last_dk = LiveAudioMetrics::default();
+        for (idx, chunk) in pcm_dk.chunks(512).enumerate() {
+            let now = ((idx + 1) * 512) as f64 / sr as f64;
+            last_dk = a_dk.process_samples_ex(chunk, 1.0, true, 0.55, 0.35, now);
+        }
+        let bpm_dk = last_dk.estimated_bpm.expect("170 BPM double-kick metal should lock");
+        assert!(
+            (bpm_dk - 170.0).abs() <= 5.0,
+            "170 BPM double-kick metal must lock at ~170 BPM instead of ~85 half-time (got {bpm_dk})"
+        );
+
+        // 2. 170 BPM thrash/metalcore: distorted guitar wall + asymmetric kick (1,3) & loud snare (2,4)
+        let mut a_thrash = LiveAudioAnalyzer::new(sr);
+        let mut pcm_thrash = vec![0.0f32; total];
+        for (i, sample) in pcm_thrash.iter_mut().enumerate() {
+            let t = i as f32 / sr as f32;
+            let raw_g = 0.25 * (2.0 * PI * 164.8 * t).sin() + 0.20 * (2.0 * PI * 246.9 * t).sin();
+            *sample = (raw_g * 3.0).tanh() * 0.20;
+        }
+        let mut beat = 0usize;
+        loop {
+            let bt = (beat as f64) * beat_170;
+            if bt >= 8.9 {
+                break;
+            }
+            let start = (bt * sr as f64) as usize;
+            if beat % 2 == 0 {
+                let klen = (0.055 * sr as f64) as usize;
+                for i in 0..klen {
+                    if start + i < total {
+                        let t = i as f32 / sr as f32;
+                        pcm_thrash[start + i] +=
+                            (2.0 * PI * 68.0 * t).sin() * (-t * 42.0).exp() * 0.70;
+                    }
+                }
+            } else {
+                let slen = (0.050 * sr as f64) as usize;
+                for i in 0..slen {
+                    if start + i < total {
+                        let t = i as f32 / sr as f32;
+                        let snap = (2.0 * PI * 900.0 * t).sin()
+                            + (2.0 * PI * 2500.0 * t).sin()
+                            + (2.0 * PI * 5100.0 * t).sin();
+                        pcm_thrash[start + i] += snap * (-t * 38.0).exp() * 0.58;
+                    }
+                }
+            }
+            beat += 1;
+        }
+        let mut last_thrash = LiveAudioMetrics::default();
+        for (idx, chunk) in pcm_thrash.chunks(512).enumerate() {
+            let now = ((idx + 1) * 512) as f64 / sr as f64;
+            last_thrash = a_thrash.process_samples_ex(chunk, 1.0, true, 0.55, 0.35, now);
+        }
+        let bpm_thrash = last_thrash.estimated_bpm.expect("170 BPM thrash metal should lock");
+        assert!(
+            (bpm_thrash - 170.0).abs() <= 5.0,
+            "170 BPM alternating kick/snare metal must lock at ~170 BPM instead of ~85 (got {bpm_thrash})"
+        );
+
+        // 3. Genuine 85 BPM slow ballad with soft 8th-note hi-hats must NOT falsely double to 170 BPM
+        let mut a85 = LiveAudioAnalyzer::new(sr);
+        let beat_85 = 60.0 / 85.0;
+        let mut pcm_85 = vec![0.0f32; total];
+        let mut b85 = 0usize;
+        loop {
+            let bt = (b85 as f64) * beat_85;
+            if bt >= 8.9 {
+                break;
+            }
+            let start = (bt * sr as f64) as usize;
+            let klen = (0.08 * sr as f64) as usize;
+            for i in 0..klen {
+                if start + i < total {
+                    let t = i as f32 / sr as f32;
+                    pcm_85[start + i] += (2.0 * PI * 64.0 * t).sin() * (-t * 28.0).exp() * 0.85;
+                }
+            }
+            if b85 % 2 == 1 {
+                let slen = (0.045 * sr as f64) as usize;
+                for i in 0..slen {
+                    if start + i < total {
+                        let t = i as f32 / sr as f32;
+                        pcm_85[start + i] += ((2.0 * PI * 2700.0 * t).sin()
+                            + (2.0 * PI * 4200.0 * t).sin())
+                            * (-t * 48.0).exp()
+                            * 0.36;
+                    }
+                }
+            }
+            let ht = bt + 0.5 * beat_85;
+            if ht < 8.9 {
+                let hstart = (ht * sr as f64) as usize;
+                let hlen = (0.016 * sr as f64) as usize;
+                for i in 0..hlen {
+                    if hstart + i < total {
+                        let t = i as f32 / sr as f32;
+                        pcm_85[hstart + i] +=
+                            (2.0 * PI * 7600.0 * t).sin() * (-t * 150.0).exp() * 0.16;
+                    }
+                }
+            }
+            b85 += 1;
+        }
+        let mut last85 = LiveAudioMetrics::default();
+        for (idx, chunk) in pcm_85.chunks(512).enumerate() {
+            let now = ((idx + 1) * 512) as f64 / sr as f64;
+            last85 = a85.process_samples_ex(chunk, 1.0, false, 0.55, 0.35, now);
+        }
+        let bpm85 = last85.estimated_bpm.expect("85 BPM ballad should lock");
+        assert!(
+            (bpm85 - 85.0).abs() <= 4.0,
+            "genuine 85 BPM ballad with soft 8th-note hi-hats must stay at ~85 BPM (got {bpm85})"
         );
     }
 }

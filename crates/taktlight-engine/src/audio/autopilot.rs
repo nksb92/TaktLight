@@ -273,6 +273,9 @@ pub struct EnergyProfileDef {
     /// Runtime-resolved per-fixture-role procedural scene pools (populated when patched fixtures have roles).
     #[serde(default, skip_serializing)]
     pub role_pools: BTreeMap<FixtureRole, RoleTierScenePools>,
+    /// Runtime-resolved per-fixture-role color scene IDs partitioned from `autopilot_color_banks`.
+    #[serde(default, skip_serializing)]
+    pub role_color_scene_ids: BTreeMap<FixtureRole, Vec<String>>,
     #[serde(default = "default_silence_rule")]
     pub silence: EnergyTierRuleDef,
     #[serde(default = "default_low_rule")]
@@ -329,6 +332,7 @@ impl EnergyProfileDef {
             palette_mood_scores: HashMap::new(),
             color_scene_mood_scores: HashMap::new(),
             role_pools: BTreeMap::new(),
+            role_color_scene_ids: BTreeMap::new(),
             silence: default_silence_rule(),
             low: default_low_rule(),
             medium: default_medium_rule(),
@@ -535,8 +539,8 @@ pub fn build_procedural_autopilot_assets_for_roles(
             direction_deg: 0.0,
             center_x: 0.5,
             center_y: 0.5,
-            box_half_x: None,
-            box_half_y: None,
+            box_half_x: Some(2.0),
+            box_half_y: Some(2.0),
         }
     };
 
@@ -952,8 +956,8 @@ fn build_generic_procedural_autopilot_assets(
             direction_deg: 0.0,
             center_x: 0.5,
             center_y: 0.5,
-            box_half_x: None,
-            box_half_y: None,
+            box_half_x: Some(2.0),
+            box_half_y: Some(2.0),
         }
     };
 
@@ -1244,6 +1248,348 @@ pub fn resolve_show_autopilot_profile_with_assets(
     )
 }
 
+fn default_procedural_role_pools(
+    role: FixtureRole,
+    strobe_or_step_scene_ids: &mut Vec<String>,
+) -> RoleTierScenePools {
+    match role {
+        FixtureRole::Wash => RoleTierScenePools {
+            silence: vec!["__auto_wash_idle_glow".into()],
+            low: vec![
+                "__auto_wash_low_breathe".into(),
+                "__auto_wash_low_drift".into(),
+            ],
+            medium: vec![
+                "__auto_wash_med_swell".into(),
+                "__auto_wash_med_glide".into(),
+            ],
+            high: vec![
+                "__auto_wash_high_pulse".into(),
+                "__auto_wash_high_drive".into(),
+            ],
+        },
+        FixtureRole::PixelBar => {
+            for sid in ["__auto_pixel_high_chase", "__auto_pixel_high_pulse"] {
+                if !strobe_or_step_scene_ids.iter().any(|s| s == sid) {
+                    strobe_or_step_scene_ids.push(sid.into());
+                }
+            }
+            RoleTierScenePools {
+                silence: vec!["__auto_pixel_idle_drift".into()],
+                low: vec![
+                    "__auto_pixel_low_drift".into(),
+                    "__auto_pixel_low_wave".into(),
+                ],
+                medium: vec![
+                    "__auto_pixel_med_chase".into(),
+                    "__auto_pixel_med_sweep".into(),
+                    "__auto_pixel_med_wave".into(),
+                ],
+                high: vec![
+                    "__auto_pixel_high_chase".into(),
+                    "__auto_pixel_high_radial".into(),
+                    "__auto_pixel_high_pulse".into(),
+                ],
+            }
+        }
+        FixtureRole::Blinder => RoleTierScenePools {
+            silence: Vec::new(),
+            low: Vec::new(),
+            medium: Vec::new(),
+            high: vec![
+                "__auto_blinder_high_hit".into(),
+                "__auto_blinder_high_swell".into(),
+            ],
+        },
+        FixtureRole::Strobe => {
+            for sid in ["__auto_strobe_high_burst", "__auto_strobe_high_shutter"] {
+                if !strobe_or_step_scene_ids.iter().any(|s| s == sid) {
+                    strobe_or_step_scene_ids.push(sid.into());
+                }
+            }
+            RoleTierScenePools {
+                silence: Vec::new(),
+                low: Vec::new(),
+                medium: Vec::new(),
+                high: vec![
+                    "__auto_strobe_high_burst".into(),
+                    "__auto_strobe_high_shutter".into(),
+                ],
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct SceneRoleCoverage {
+    roles: std::collections::BTreeSet<FixtureRole>,
+    hits_generic: bool,
+}
+
+fn resolve_scene_target_roles(
+    scene: &crate::show::xml::SceneDef,
+    fx_library: &[crate::show::xml::FxBlockDef],
+    groups: &[crate::show::xml::FixtureGroupDef],
+    patch: &[crate::show::patch::FixtureInstance],
+) -> SceneRoleCoverage {
+    let mut cov = SceneRoleCoverage::default();
+    let mut targets: Vec<&str> = Vec::new();
+    let scene_tgt = scene
+        .target_group
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if scene.block_refs.is_empty() {
+        if let Some(t) = scene_tgt {
+            targets.push(t);
+        }
+    } else {
+        for bref in &scene.block_refs {
+            let blk_tgt = fx_library
+                .iter()
+                .find(|b| b.id == *bref)
+                .and_then(|b| b.target_group.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if let Some(t) = scene_tgt.or(blk_tgt) {
+                targets.push(t);
+            }
+        }
+    }
+
+    let record_fixture = |fx_id: &str, cov: &mut SceneRoleCoverage| {
+        if let Some(fx) = patch.iter().find(|f| f.id == fx_id) {
+            match fx.role {
+                Some(r) => {
+                    cov.roles.insert(r);
+                }
+                None => cov.hits_generic = true,
+            }
+        }
+    };
+
+    for target in targets {
+        if target.eq_ignore_ascii_case("all") || target == "*" {
+            for fx in patch {
+                match fx.role {
+                    Some(r) => {
+                        cov.roles.insert(r);
+                    }
+                    None => cov.hits_generic = true,
+                }
+            }
+        } else if target == IMPLICIT_GENERIC_ROLE_GROUP {
+            cov.hits_generic = true;
+        } else if let Some(role) = FixtureRole::ALL
+            .iter()
+            .copied()
+            .find(|r| r.implicit_group_id() == target)
+        {
+            cov.roles.insert(role);
+        } else if let Some(grp) = groups.iter().find(|g| g.id == target) {
+            for tref in &grp.targets {
+                let fx_id = tref.split(':').next().unwrap_or(tref).trim();
+                record_fixture(fx_id, &mut cov);
+            }
+        } else {
+            let fx_id = target.split(':').next().unwrap_or(target).trim();
+            record_fixture(fx_id, &mut cov);
+        }
+    }
+    cov
+}
+
+/// Full show-aware Auto-Pilot profile resolver supporting multi-role lanes across Tier 1
+/// (tagged Studio banks), Tier 2 (auto-classified authored scenes), and Tier 3 (procedural assets).
+/// - Routes single-role authored scenes into their corresponding `FixtureRole` lane so heterogeneous
+///   fixture groups (e.g., PixelBar tubes + Wash spots) run concurrently under Auto-Pilot.
+/// - For any populated `FixtureRole` uncovered by active Tier 1/2 scenes, auto-classifies authored
+///   non-color scenes targeting that role (e.g., `Spot FX` bank) or falls back to built-in procedural
+///   role archetypes so categorized fixtures never sit dark.
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_show_autopilot_profile_with_show(
+    profiles: &[EnergyProfileDef],
+    scenes: &[crate::show::xml::SceneDef],
+    fx_library: &[crate::show::xml::FxBlockDef],
+    color_palettes: &[crate::show::xml::ColorPaletteDef],
+    bank_energy_tiers: &std::collections::BTreeMap<String, EnergyTier>,
+    autopilot_color_banks: &[String],
+    patch: &[crate::show::patch::FixtureInstance],
+    groups: &[crate::show::xml::FixtureGroupDef],
+    cell_count: usize,
+) -> EnergyProfileDef {
+    let fixture_roles: Vec<Option<FixtureRole>> = patch.iter().map(|f| f.role).collect();
+    let mut prof = resolve_show_autopilot_profile_with_roles(
+        profiles,
+        scenes,
+        fx_library,
+        color_palettes,
+        bank_energy_tiers,
+        autopilot_color_banks,
+        cell_count,
+        &fixture_roles,
+    );
+
+    let present_roles: std::collections::BTreeSet<FixtureRole> =
+        fixture_roles.iter().flatten().copied().collect();
+    if present_roles.is_empty() {
+        return prof;
+    }
+
+    // Partition Auto-Pilot Color bank scenes by target FixtureRole when roles are present
+    // so multi-role color banks (e.g. `Colors` for PixelBar + `Spot Colors` for Wash) run concurrently.
+    let scene_by_id: HashMap<&str, &crate::show::xml::SceneDef> =
+        scenes.iter().map(|s| (s.id.as_str(), s)).collect();
+    if !prof.color_scene_ids.is_empty() {
+        let orig_colors = std::mem::take(&mut prof.color_scene_ids);
+        let mut generic_colors: Vec<String> = Vec::new();
+        for cid in orig_colors {
+            if let Some(sc) = scene_by_id.get(cid.as_str()).copied() {
+                let cov = resolve_scene_target_roles(sc, fx_library, groups, patch);
+                if cov.roles.len() == 1 && !cov.hits_generic {
+                    let role = *cov.roles.iter().next().unwrap();
+                    prof.role_color_scene_ids.entry(role).or_default().push(cid);
+                    continue;
+                }
+            }
+            generic_colors.push(cid);
+        }
+        prof.color_scene_ids = generic_colors;
+    }
+
+    if !prof.role_pools.is_empty() {
+        return prof;
+    }
+
+    // Tier 1 / Tier 2 active on a categorized rig: partition single-role scenes into role lanes
+    let mut covered_roles: std::collections::BTreeSet<FixtureRole> =
+        std::collections::BTreeSet::new();
+
+    for tier in [
+        EnergyTier::Silence,
+        EnergyTier::Low,
+        EnergyTier::Medium,
+        EnergyTier::High,
+    ] {
+        let rule_ids = match tier {
+            EnergyTier::Silence => std::mem::take(&mut prof.silence.scene_ids),
+            EnergyTier::Low => std::mem::take(&mut prof.low.scene_ids),
+            EnergyTier::Medium => std::mem::take(&mut prof.medium.scene_ids),
+            EnergyTier::High => std::mem::take(&mut prof.high.scene_ids),
+        };
+        let mut remaining_generic: Vec<String> = Vec::new();
+        for sid in rule_ids {
+            if let Some(sc) = scene_by_id.get(sid.as_str()).copied() {
+                let cov = resolve_scene_target_roles(sc, fx_library, groups, patch);
+                if cov.roles.len() == 1 && !cov.hits_generic {
+                    let role = *cov.roles.iter().next().unwrap();
+                    let entry = prof.role_pools.entry(role).or_default();
+                    match tier {
+                        EnergyTier::Silence => entry.silence.push(sid),
+                        EnergyTier::Low => entry.low.push(sid),
+                        EnergyTier::Medium => entry.medium.push(sid),
+                        EnergyTier::High => entry.high.push(sid),
+                    }
+                    continue;
+                }
+                for r in cov.roles {
+                    covered_roles.insert(r);
+                }
+            }
+            remaining_generic.push(sid);
+        }
+        match tier {
+            EnergyTier::Silence => prof.silence.scene_ids = remaining_generic,
+            EnergyTier::Low => prof.low.scene_ids = remaining_generic,
+            EnergyTier::Medium => prof.medium.scene_ids = remaining_generic,
+            EnergyTier::High => prof.high.scene_ids = remaining_generic,
+        }
+    }
+
+    // Fill any populated role that is uncovered by active Tier 1/2 pools:
+    // 1) Prefer authored non-color FX scenes in the show exclusively targeting that role.
+    // 2) Otherwise fall back to built-in procedural role archetypes.
+    for role in present_roles {
+        if prof.role_pools.contains_key(&role) || covered_roles.contains(&role) {
+            continue;
+        }
+        let mut authored_for_role: Vec<(String, f32, String)> = Vec::new();
+        for sc in scenes {
+            if sc.block_refs.is_empty() && sc.timeline_ref.is_none() {
+                continue;
+            }
+            if let Some(bank) = sc.bank.as_deref().map(str::trim) {
+                if prof.color_bank_names.iter().any(|cb| cb == bank) {
+                    continue;
+                }
+            }
+            let cov = resolve_scene_target_roles(sc, fx_library, groups, patch);
+            if cov.roles.len() == 1 && cov.roles.contains(&role) && !cov.hits_generic {
+                let (score, is_static_color, _) = classify_scene_intensity_and_kind(sc, fx_library);
+                if !is_static_color {
+                    authored_for_role.push((
+                        sc.id.clone(),
+                        score,
+                        sc.name.to_ascii_lowercase(),
+                    ));
+                }
+            }
+        }
+
+        if !authored_for_role.is_empty() {
+            let mut pools = RoleTierScenePools::default();
+            for (id, score, lower) in &authored_for_role {
+                if *score < 0.20 || lower.contains("idle") || lower.contains("ambient") {
+                    pools.silence.push(id.clone());
+                } else if *score < 0.35 {
+                    pools.low.push(id.clone());
+                } else if *score < 0.70 {
+                    pools.medium.push(id.clone());
+                } else {
+                    pools.high.push(id.clone());
+                }
+            }
+            let all_ids: Vec<String> = authored_for_role.iter().map(|(id, _, _)| id.clone()).collect();
+            if pools.low.is_empty() {
+                pools.low = if !pools.medium.is_empty() {
+                    pools.medium.clone()
+                } else {
+                    all_ids.clone()
+                };
+            }
+            if pools.medium.is_empty() {
+                pools.medium = if !pools.low.is_empty() {
+                    pools.low.clone()
+                } else if !pools.high.is_empty() {
+                    pools.high.clone()
+                } else {
+                    all_ids.clone()
+                };
+            }
+            if pools.high.is_empty() {
+                pools.high = if !pools.medium.is_empty() {
+                    pools.medium.clone()
+                } else {
+                    all_ids.clone()
+                };
+            }
+            if pools.silence.is_empty()
+                && matches!(role, FixtureRole::Wash | FixtureRole::PixelBar)
+            {
+                if let Some(first_low) = pools.low.first() {
+                    pools.silence.push(first_low.clone());
+                }
+            }
+            prof.role_pools.insert(role, pools);
+        } else {
+            let pools = default_procedural_role_pools(role, &mut prof.strobe_or_step_scene_ids);
+            prof.role_pools.insert(role, pools);
+        }
+    }
+
+    prof
+}
+
 /// Role-aware variant of `resolve_show_autopilot_profile_with_assets`: when patched fixtures carry
 /// `Some(FixtureRole)` assignments and Tier 3 procedural Auto-Pilot is active, populates per-role
 /// scene pools (`prof.role_pools`) alongside the generic pool for any unassigned fixtures.
@@ -1419,70 +1765,8 @@ pub fn resolve_show_autopilot_profile_with_roles(
                     present_roles.insert(*r);
                 }
                 for role in present_roles {
-                    let pools = match role {
-                        FixtureRole::Wash => RoleTierScenePools {
-                            silence: vec!["__auto_wash_idle_glow".into()],
-                            low: vec![
-                                "__auto_wash_low_breathe".into(),
-                                "__auto_wash_low_drift".into(),
-                            ],
-                            medium: vec![
-                                "__auto_wash_med_swell".into(),
-                                "__auto_wash_med_glide".into(),
-                            ],
-                            high: vec![
-                                "__auto_wash_high_pulse".into(),
-                                "__auto_wash_high_drive".into(),
-                            ],
-                        },
-                        FixtureRole::PixelBar => {
-                            prof.strobe_or_step_scene_ids
-                                .push("__auto_pixel_high_chase".into());
-                            prof.strobe_or_step_scene_ids
-                                .push("__auto_pixel_high_pulse".into());
-                            RoleTierScenePools {
-                                silence: vec!["__auto_pixel_idle_drift".into()],
-                                low: vec![
-                                    "__auto_pixel_low_drift".into(),
-                                    "__auto_pixel_low_wave".into(),
-                                ],
-                                medium: vec![
-                                    "__auto_pixel_med_chase".into(),
-                                    "__auto_pixel_med_sweep".into(),
-                                    "__auto_pixel_med_wave".into(),
-                                ],
-                                high: vec![
-                                    "__auto_pixel_high_chase".into(),
-                                    "__auto_pixel_high_radial".into(),
-                                    "__auto_pixel_high_pulse".into(),
-                                ],
-                            }
-                        }
-                        FixtureRole::Blinder => RoleTierScenePools {
-                            silence: Vec::new(),
-                            low: Vec::new(),
-                            medium: Vec::new(),
-                            high: vec![
-                                "__auto_blinder_high_hit".into(),
-                                "__auto_blinder_high_swell".into(),
-                            ],
-                        },
-                        FixtureRole::Strobe => {
-                            prof.strobe_or_step_scene_ids
-                                .push("__auto_strobe_high_burst".into());
-                            prof.strobe_or_step_scene_ids
-                                .push("__auto_strobe_high_shutter".into());
-                            RoleTierScenePools {
-                                silence: Vec::new(),
-                                low: Vec::new(),
-                                medium: Vec::new(),
-                                high: vec![
-                                    "__auto_strobe_high_burst".into(),
-                                    "__auto_strobe_high_shutter".into(),
-                                ],
-                            }
-                        }
-                    };
+                    let pools =
+                        default_procedural_role_pools(role, &mut prof.strobe_or_step_scene_ids);
                     prof.role_pools.insert(role, pools);
                 }
             }
@@ -1610,6 +1894,8 @@ pub struct EnergyAutoPilotStatus {
     pub beats_until_next_color: Option<f32>,
     #[serde(default)]
     pub active_role_scenes: BTreeMap<FixtureRole, String>,
+    #[serde(default)]
+    pub active_role_color_scenes: BTreeMap<FixtureRole, String>,
 }
 
 /// Deterministic xorshift64 shuffle bag ensuring fair playback with zero immediate repeats.
@@ -1723,6 +2009,11 @@ impl ShuffleBag {
         self.last_picked = Some(picked.clone());
         Some(picked)
     }
+
+    fn record_picked(&mut self, id: &str) {
+        self.remaining.retain(|item| item != id);
+        self.last_picked = Some(id.to_string());
+    }
 }
 
 fn next_u64(state: &mut u64) -> u64 {
@@ -1775,6 +2066,14 @@ pub struct RoleLaneAction {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct RoleColorLaneAction {
+    pub role: FixtureRole,
+    pub color_bank: String,
+    pub trigger_color_scene_id: Option<String>,
+    pub release_color_scene: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct AutoPilotDecision {
     pub trigger_scene_id: Option<String>,
     pub current_scene_id: Option<String>,
@@ -1784,6 +2083,7 @@ pub struct AutoPilotDecision {
     pub trigger_color_scene_id: Option<String>,
     pub release_color_scene: bool,
     pub color_bank: String,
+    pub role_color_actions: Vec<RoleColorLaneAction>,
     pub release_manual_color_banks: Vec<String>,
     pub transition_fade_sec: Option<f32>,
     pub palette_override_changed: bool,
@@ -1809,6 +2109,7 @@ impl Default for AutoPilotDecision {
             trigger_color_scene_id: None,
             release_color_scene: false,
             color_bank: DEFAULT_AUTOPILOT_COLOR_BANK.to_string(),
+            role_color_actions: Vec::new(),
             release_manual_color_banks: Vec::new(),
             transition_fade_sec: None,
             palette_override_changed: false,
@@ -1854,6 +2155,8 @@ pub struct EnergyAutoPilotController {
     role_scene_bags: HashMap<(FixtureRole, EnergyTier), ShuffleBag>,
     role_last_switch_beat: BTreeMap<FixtureRole, f64>,
     role_next_switch_beat: BTreeMap<FixtureRole, Option<f64>>,
+    current_role_color_scenes: BTreeMap<FixtureRole, Option<String>>,
+    role_color_bags: HashMap<FixtureRole, ShuffleBag>,
     rng_state: u64,
     saved_speed_multiplier: Option<f32>,
     saved_speed_frozen: Option<bool>,
@@ -1903,6 +2206,8 @@ impl EnergyAutoPilotController {
             role_scene_bags: HashMap::new(),
             role_last_switch_beat: BTreeMap::new(),
             role_next_switch_beat: BTreeMap::new(),
+            current_role_color_scenes: BTreeMap::new(),
+            role_color_bags: HashMap::new(),
             rng_state: if seed == 0 { 0x5A17_7A47_1164_7001 } else { seed },
             saved_speed_multiplier: None,
             saved_speed_frozen: None,
@@ -1946,6 +2251,8 @@ impl EnergyAutoPilotController {
         self.role_scene_bags.clear();
         self.role_last_switch_beat.clear();
         self.role_next_switch_beat.clear();
+        self.current_role_color_scenes.clear();
+        self.role_color_bags.clear();
         self.saved_speed_multiplier = None;
         self.saved_speed_frozen = None;
         self.saved_kick_flash_enabled = None;
@@ -2239,6 +2546,7 @@ impl EnergyAutoPilotController {
         self.next_color_switch_beat = None;
         self.current_role_scenes.clear();
         self.role_next_switch_beat.clear();
+        self.current_role_color_scenes.clear();
         true
     }
 
@@ -2270,6 +2578,26 @@ impl EnergyAutoPilotController {
             }
         }
         self.role_next_switch_beat.clear();
+        actions
+    }
+
+    fn drain_role_color_release_actions(&mut self) -> Vec<RoleColorLaneAction> {
+        let mut actions = Vec::new();
+        for role in FixtureRole::ALL {
+            if self
+                .current_role_color_scenes
+                .remove(&role)
+                .flatten()
+                .is_some()
+            {
+                actions.push(RoleColorLaneAction {
+                    role,
+                    color_bank: role.autopilot_color_bank_name().to_string(),
+                    trigger_color_scene_id: None,
+                    release_color_scene: true,
+                });
+            }
+        }
         actions
     }
 
@@ -2305,7 +2633,9 @@ impl EnergyAutoPilotController {
                 } else {
                     None
                 };
-                let has_color_pool = !p.color_scene_ids.is_empty() || !rule.palette_ids.is_empty();
+                let has_color_pool = !p.color_scene_ids.is_empty()
+                    || !p.role_color_scene_ids.is_empty()
+                    || !rule.palette_ids.is_empty();
                 let col = if rule.color_rotate_beats > 0.0
                     && !rule.keep_baked_scene_colors
                     && !self.color_paused_by_manual
@@ -2353,6 +2683,11 @@ impl EnergyAutoPilotController {
             beats_until_next_color: beats_col,
             active_role_scenes: self
                 .current_role_scenes
+                .iter()
+                .filter_map(|(&role, opt)| opt.as_ref().map(|sid| (role, sid.clone())))
+                .collect(),
+            active_role_color_scenes: self
+                .current_role_color_scenes
                 .iter()
                 .filter_map(|(&role, opt)| opt.as_ref().map(|sid| (role, sid.clone())))
                 .collect(),
@@ -2424,6 +2759,12 @@ impl EnergyAutoPilotController {
                 self.role_next_switch_beat.clear();
                 Vec::new()
             };
+            let role_color_releases = if was_enabled {
+                self.drain_role_color_release_actions()
+            } else {
+                self.current_role_color_scenes.clear();
+                Vec::new()
+            };
             let mut dec = AutoPilotDecision {
                 release_managed_scene: was_enabled && self.current_scene_id.is_some(),
                 managed_bank: profile
@@ -2432,6 +2773,7 @@ impl EnergyAutoPilotController {
                 role_lane_actions: role_releases,
                 release_color_scene: was_enabled && self.current_color_scene_id.is_some(),
                 color_bank: DEFAULT_AUTOPILOT_COLOR_BANK.to_string(),
+                role_color_actions: role_color_releases,
                 palette_override_changed: self.current_palette_id.is_some(),
                 active_palette_id: None,
                 prev_palette_id: self.current_palette_id.take(),
@@ -2545,6 +2887,7 @@ impl EnergyAutoPilotController {
             self.next_effect_switch_beat = None;
             self.next_color_switch_beat = None;
             let role_releases = self.drain_role_release_actions(None);
+            let role_color_releases = self.drain_role_color_release_actions();
             let prev_palette = self.current_palette_id.take();
             let fade_sec = profile.map(|p| p.palette_fade_sec).unwrap_or(0.8);
             return Some(AutoPilotDecision {
@@ -2552,6 +2895,7 @@ impl EnergyAutoPilotController {
                 role_lane_actions: role_releases,
                 release_color_scene: true,
                 color_bank: DEFAULT_AUTOPILOT_COLOR_BANK.to_string(),
+                role_color_actions: role_color_releases,
                 palette_override_changed: true,
                 active_palette_id: None,
                 prev_palette_id: prev_palette,
@@ -2565,7 +2909,22 @@ impl EnergyAutoPilotController {
         if !norm_bank.is_empty() && p.color_bank_names.iter().any(|b| b == norm_bank) {
             self.color_paused_by_manual = true;
             self.next_color_switch_beat = None;
-            self.current_color_scene_id = Some(scene_id.to_string());
+            let matched_role = p
+                .role_color_scene_ids
+                .iter()
+                .find_map(|(&r, ids)| ids.iter().any(|id| id == scene_id).then_some(r));
+            let role_color_releases = if let Some(r) = matched_role {
+                self.current_role_color_scenes.insert(r, Some(scene_id.to_string()));
+                vec![RoleColorLaneAction {
+                    role: r,
+                    color_bank: r.autopilot_color_bank_name().to_string(),
+                    trigger_color_scene_id: None,
+                    release_color_scene: true,
+                }]
+            } else {
+                self.current_color_scene_id = Some(scene_id.to_string());
+                self.drain_role_color_release_actions()
+            };
             let prev_palette = self.current_palette_id.clone();
             let linked_pal = p.color_scene_palettes.get(scene_id).cloned();
             self.current_palette_id = linked_pal.clone();
@@ -2573,8 +2932,9 @@ impl EnergyAutoPilotController {
             let fade_scale = self.effective_fade_scale(p);
             return Some(AutoPilotDecision {
                 managed_bank: p.effective_bank().to_string(),
-                release_color_scene: true,
+                release_color_scene: matched_role.is_none(),
                 color_bank: DEFAULT_AUTOPILOT_COLOR_BANK.to_string(),
+                role_color_actions: role_color_releases,
                 palette_override_changed: true,
                 prev_palette_id: prev_palette,
                 active_palette_id: if rule.keep_baked_scene_colors {
@@ -2701,7 +3061,9 @@ impl EnergyAutoPilotController {
         let rule = p.rule_for(self.effective_tier);
         let eff_interval = self.effective_rotate_beats(rule.effect_rotate_beats, p);
         let col_interval = self.effective_rotate_beats(rule.color_rotate_beats, p);
-        let has_color_pool = !p.color_scene_ids.is_empty() || !rule.palette_ids.is_empty();
+        let has_color_pool = !p.color_scene_ids.is_empty()
+            || !p.role_color_scene_ids.is_empty()
+            || !rule.palette_ids.is_empty();
 
         if eff_interval > 0.0 && self.next_effect_switch_beat.is_none() {
             self.next_effect_switch_beat =
@@ -2828,20 +3190,47 @@ impl EnergyAutoPilotController {
             .as_ref()
             .is_some_and(|sid| profile.preserve_color_scene_ids.contains(sid));
         let wants_baked = rule.keep_baked_scene_colors || scene_preserves;
-        let using_color_bank = !profile.color_scene_ids.is_empty();
+        let using_color_bank =
+            !profile.color_scene_ids.is_empty() || !profile.role_color_scene_ids.is_empty();
+        let any_role_color_active = self
+            .current_role_color_scenes
+            .values()
+            .any(|v| v.is_some());
         let color_mismatch = if wants_baked {
-            self.current_palette_id.is_some() || self.current_color_scene_id.is_some()
+            self.current_palette_id.is_some()
+                || self.current_color_scene_id.is_some()
+                || any_role_color_active
         } else if self.color_paused_by_manual {
             false
         } else if using_color_bank {
-            match self.current_color_scene_id.as_ref() {
-                Some(cur) => {
-                    !profile.color_scene_ids.contains(cur) || !valid_scene_ids.contains(cur)
+            let generic_mismatch = if profile.color_scene_ids.is_empty() {
+                self.current_color_scene_id.is_some()
+            } else {
+                match self.current_color_scene_id.as_ref() {
+                    Some(cur) => {
+                        !profile.color_scene_ids.contains(cur) || !valid_scene_ids.contains(cur)
+                    }
+                    None => true,
                 }
-                None => true,
-            }
+            };
+            let role_missing = profile.role_color_scene_ids.iter().any(|(role, pool)| {
+                match self
+                    .current_role_color_scenes
+                    .get(role)
+                    .and_then(|o| o.as_ref())
+                {
+                    Some(cur) => !pool.contains(cur) || !valid_scene_ids.contains(cur),
+                    None => pool.iter().any(|id| valid_scene_ids.contains(id)),
+                }
+            });
+            let role_stale = self
+                .current_role_color_scenes
+                .iter()
+                .any(|(role, cur)| cur.is_some() && !profile.role_color_scene_ids.contains_key(role));
+            generic_mismatch || role_missing || role_stale
         } else {
             self.current_color_scene_id.is_some()
+                || any_role_color_active
                 || match self.current_palette_id.as_ref() {
                     Some(cur) => {
                         !rule.palette_ids.contains(cur) || !valid_palette_ids.contains(cur)
@@ -2916,7 +3305,9 @@ impl EnergyAutoPilotController {
         let rule = p.rule_for(self.effective_tier);
         let eff_interval = self.effective_rotate_beats(rule.effect_rotate_beats, p);
         let col_interval = self.effective_rotate_beats(rule.color_rotate_beats, p);
-        let has_color_pool = !p.color_scene_ids.is_empty() || !rule.palette_ids.is_empty();
+        let has_color_pool = !p.color_scene_ids.is_empty()
+            || !p.role_color_scene_ids.is_empty()
+            || !rule.palette_ids.is_empty();
 
         if eff_interval > 0.0 && self.next_effect_switch_beat.is_none() {
             self.next_effect_switch_beat =
@@ -3251,6 +3642,7 @@ impl EnergyAutoPilotController {
                 self.current_color_scene_id = None;
                 decision.release_color_scene = true;
             }
+            decision.role_color_actions = self.drain_role_color_release_actions();
             if prev_palette.is_some() {
                 self.current_palette_id = None;
                 decision.palette_override_changed = true;
@@ -3296,6 +3688,9 @@ impl EnergyAutoPilotController {
                     self.current_color_scene_id = None;
                     decision.release_color_scene = true;
                 }
+                decision
+                    .role_color_actions
+                    .extend(self.drain_role_color_release_actions());
                 if self.current_palette_id.is_some() {
                     self.current_palette_id = None;
                     decision.palette_override_changed = true;
@@ -3306,55 +3701,229 @@ impl EnergyAutoPilotController {
                     self.last_color_switch_beat = beat_pos;
                 }
                 self.next_color_switch_beat = None;
-            } else if !profile.color_scene_ids.is_empty() {
-                // Dual-layer Studio Color bank mode: run a Color scene on `__autopilot_color__`
-                // and mirror its palette_ref onto `__autopilot__` so 2D shaders stay in sync.
-                if !self.color_paused_by_manual
-                    && (pick_color || self.current_color_scene_id.is_none())
-                {
-                    let eligible_colors: Vec<String> = profile
-                        .color_scene_ids
-                        .iter()
-                        .filter(|id| valid_scene_ids.contains(id))
-                        .cloned()
-                        .collect();
-                    let next_pick = if adapt > 0.05 && !profile.color_scene_mood_scores.is_empty()
-                    {
-                        self.color_scene_bag.next_weighted_item(
-                            &eligible_colors,
-                            &mut self.rng_state,
-                            |id| {
-                                profile
-                                    .color_scene_mood_scores
-                                    .get(id)
-                                    .copied()
-                                    .map(score_mood)
-                                    .unwrap_or(1.0)
-                            },
-                        )
-                    } else {
-                        self.color_scene_bag
-                            .next_item(&eligible_colors, &mut self.rng_state)
+            } else if !profile.color_scene_ids.is_empty()
+                || !profile.role_color_scene_ids.is_empty()
+            {
+                // Dual-layer Studio Color bank mode: run Color scenes on `__autopilot_color__`
+                // and/or per-role `__autopilot_color_<role>__` lanes, mirroring the leading
+                // palette_ref onto `__autopilot__` so 2D shaders stay in sync across roles.
+                let generic_color_missing = !profile.color_scene_ids.is_empty()
+                    && match self.current_color_scene_id.as_ref() {
+                        Some(cur) => {
+                            !profile.color_scene_ids.contains(cur)
+                                || !valid_scene_ids.contains(cur)
+                        }
+                        None => true,
                     };
-                    if let Some(next_col_scene) = next_pick {
-                        let linked_pal = profile
-                            .color_scene_palettes
-                            .get(&next_col_scene)
-                            .filter(|pid| valid_palette_ids.contains(pid))
-                            .cloned();
-                        self.current_color_scene_id = Some(next_col_scene.clone());
-                        self.current_palette_id = linked_pal.clone();
-                        self.last_color_switch_beat = beat_pos;
-                        self.next_color_switch_beat = compute_next_switch_beat(beat_pos, col_interval);
-                        decision.trigger_color_scene_id = Some(next_col_scene);
-                        decision.palette_override_changed = true;
-                        decision.prev_palette_id = prev_palette;
-                        decision.active_palette_id = linked_pal;
+                let generic_color_stale =
+                    profile.color_scene_ids.is_empty() && self.current_color_scene_id.is_some();
+                let any_role_color_missing =
+                    profile.role_color_scene_ids.iter().any(|(role, pool)| {
+                        match self
+                            .current_role_color_scenes
+                            .get(role)
+                            .and_then(|o| o.as_ref())
+                        {
+                            Some(cur) => {
+                                !pool.contains(cur) || !valid_scene_ids.contains(cur)
+                            }
+                            None => pool.iter().any(|id| valid_scene_ids.contains(id)),
+                        }
+                    });
+                let any_role_color_stale = self.current_role_color_scenes.iter().any(
+                    |(role, cur)| cur.is_some() && !profile.role_color_scene_ids.contains_key(role),
+                );
+                if !self.color_paused_by_manual
+                    && (pick_color
+                        || generic_color_missing
+                        || generic_color_stale
+                        || any_role_color_missing
+                        || any_role_color_stale)
+                {
+                    let mut chosen_palette: Option<String> = None;
+                    let mut any_color_picked = false;
+
+                    if !profile.color_scene_ids.is_empty() {
+                        let eligible_colors: Vec<String> = profile
+                            .color_scene_ids
+                            .iter()
+                            .filter(|id| valid_scene_ids.contains(id))
+                            .cloned()
+                            .collect();
+                        let next_pick =
+                            if adapt > 0.05 && !profile.color_scene_mood_scores.is_empty() {
+                                self.color_scene_bag.next_weighted_item(
+                                    &eligible_colors,
+                                    &mut self.rng_state,
+                                    |id| {
+                                        profile
+                                            .color_scene_mood_scores
+                                            .get(id)
+                                            .copied()
+                                            .map(score_mood)
+                                            .unwrap_or(1.0)
+                                    },
+                                )
+                            } else {
+                                self.color_scene_bag
+                                    .next_item(&eligible_colors, &mut self.rng_state)
+                            };
+                        if let Some(next_col_scene) = next_pick {
+                            chosen_palette = profile
+                                .color_scene_palettes
+                                .get(&next_col_scene)
+                                .filter(|pid| valid_palette_ids.contains(pid))
+                                .cloned();
+                            self.current_color_scene_id = Some(next_col_scene.clone());
+                            decision.trigger_color_scene_id = Some(next_col_scene);
+                            any_color_picked = true;
+                        } else if self.current_color_scene_id.is_some() {
+                            self.current_color_scene_id = None;
+                            decision.release_color_scene = true;
+                        }
                     } else if self.current_color_scene_id.is_some() {
                         self.current_color_scene_id = None;
+                        decision.release_color_scene = true;
+                    }
+
+                    // Release any role color lanes whose role no longer has a color pool
+                    let stale_roles: Vec<FixtureRole> = self
+                        .current_role_color_scenes
+                        .keys()
+                        .copied()
+                        .filter(|r| !profile.role_color_scene_ids.contains_key(r))
+                        .collect();
+                    for r in stale_roles {
+                        if self.current_role_color_scenes.remove(&r).flatten().is_some() {
+                            decision.role_color_actions.push(RoleColorLaneAction {
+                                role: r,
+                                color_bank: r.autopilot_color_bank_name().to_string(),
+                                trigger_color_scene_id: None,
+                                release_color_scene: true,
+                            });
+                        }
+                    }
+
+                    // Order role color lanes largest pool first so the broadest pool leads
+                    // palette choice and secondary role color banks match that palette when possible.
+                    let mut role_pools_sorted: Vec<(FixtureRole, Vec<String>)> = profile
+                        .role_color_scene_ids
+                        .iter()
+                        .map(|(&r, ids)| {
+                            let elig: Vec<String> = ids
+                                .iter()
+                                .filter(|id| valid_scene_ids.contains(id))
+                                .cloned()
+                                .collect();
+                            (r, elig)
+                        })
+                        .collect();
+                    role_pools_sorted.sort_by(|(ra, ea), (rb, eb)| {
+                        eb.len().cmp(&ea.len()).then_with(|| ra.cmp(rb))
+                    });
+
+                    for (role, eligible_role_colors) in role_pools_sorted {
+                        if eligible_role_colors.is_empty() {
+                            if self
+                                .current_role_color_scenes
+                                .get(&role)
+                                .and_then(|o| o.as_ref())
+                                .is_some()
+                            {
+                                self.current_role_color_scenes.insert(role, None);
+                                decision.role_color_actions.push(RoleColorLaneAction {
+                                    role,
+                                    color_bank: role.autopilot_color_bank_name().to_string(),
+                                    trigger_color_scene_id: None,
+                                    release_color_scene: true,
+                                });
+                            }
+                            continue;
+                        }
+
+                        let matched_pick = chosen_palette.as_ref().and_then(|pal| {
+                            let matches: Vec<String> = eligible_role_colors
+                                .iter()
+                                .filter(|id| {
+                                    profile
+                                        .color_scene_palettes
+                                        .get(id.as_str())
+                                        .is_some_and(|p| p == pal)
+                                })
+                                .cloned()
+                                .collect();
+                            if matches.is_empty() {
+                                None
+                            } else if matches.len() == 1 {
+                                let id = matches[0].clone();
+                                self.role_color_bags
+                                    .entry(role)
+                                    .or_insert_with(ShuffleBag::new)
+                                    .record_picked(&id);
+                                Some(id)
+                            } else {
+                                let bag = self
+                                    .role_color_bags
+                                    .entry(role)
+                                    .or_insert_with(ShuffleBag::new);
+                                bag.next_item(&matches, &mut self.rng_state)
+                            }
+                        });
+
+                        let next_role_col = matched_pick.or_else(|| {
+                            let bag = self
+                                .role_color_bags
+                                .entry(role)
+                                .or_insert_with(ShuffleBag::new);
+                            if adapt > 0.05 && !profile.color_scene_mood_scores.is_empty() {
+                                bag.next_weighted_item(
+                                    &eligible_role_colors,
+                                    &mut self.rng_state,
+                                    |id| {
+                                        profile
+                                            .color_scene_mood_scores
+                                            .get(id)
+                                            .copied()
+                                            .map(score_mood)
+                                            .unwrap_or(1.0)
+                                    },
+                                )
+                            } else {
+                                bag.next_item(&eligible_role_colors, &mut self.rng_state)
+                            }
+                        });
+
+                        if let Some(next_col_scene) = next_role_col {
+                            if chosen_palette.is_none() {
+                                chosen_palette = profile
+                                    .color_scene_palettes
+                                    .get(&next_col_scene)
+                                    .filter(|pid| valid_palette_ids.contains(pid))
+                                    .cloned();
+                            }
+                            self.current_role_color_scenes
+                                .insert(role, Some(next_col_scene.clone()));
+                            decision.role_color_actions.push(RoleColorLaneAction {
+                                role,
+                                color_bank: role.autopilot_color_bank_name().to_string(),
+                                trigger_color_scene_id: Some(next_col_scene),
+                                release_color_scene: false,
+                            });
+                            any_color_picked = true;
+                        }
+                    }
+
+                    if any_color_picked {
+                        self.current_palette_id = chosen_palette.clone();
+                        self.last_color_switch_beat = beat_pos;
+                        self.next_color_switch_beat =
+                            compute_next_switch_beat(beat_pos, col_interval);
+                        decision.palette_override_changed = true;
+                        decision.prev_palette_id = prev_palette;
+                        decision.active_palette_id = chosen_palette;
+                    } else if self.current_palette_id.is_some() {
                         self.current_palette_id = None;
                         self.next_color_switch_beat = None;
-                        decision.release_color_scene = true;
                         decision.palette_override_changed = true;
                         decision.prev_palette_id = prev_palette;
                         decision.active_palette_id = None;
@@ -3366,6 +3935,9 @@ impl EnergyAutoPilotController {
                     self.current_color_scene_id = None;
                     decision.release_color_scene = true;
                 }
+                decision
+                    .role_color_actions
+                    .extend(self.drain_role_color_release_actions());
                 if pick_color || self.current_palette_id.is_none() {
                     let eligible_palettes: Vec<String> = rule
                         .palette_ids

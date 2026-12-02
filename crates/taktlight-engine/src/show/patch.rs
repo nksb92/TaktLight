@@ -60,6 +60,15 @@ impl FixtureRole {
             Self::Strobe => "__autopilot_strobe__",
         }
     }
+
+    pub fn autopilot_color_bank_name(&self) -> &'static str {
+        match self {
+            Self::Wash => "__autopilot_color_wash__",
+            Self::PixelBar => "__autopilot_color_pixelbar__",
+            Self::Blinder => "__autopilot_color_blinder__",
+            Self::Strobe => "__autopilot_color_strobe__",
+        }
+    }
 }
 
 /// Suggests an Auto-Pilot behavioral role from OFL metadata and expanded fixture capabilities.

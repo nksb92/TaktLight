@@ -130,6 +130,14 @@ impl RuntimeControl {
         self.autopilot_managed_bank.is_some() || !self.autopilot_role_banks.is_empty()
     }
 
+    pub fn is_autopilot_color_bank(bank: Option<&str>) -> bool {
+        let Some(b) = bank else {
+            return false;
+        };
+        b == crate::audio::autopilot::DEFAULT_AUTOPILOT_COLOR_BANK
+            || b.starts_with("__autopilot_color_")
+    }
+
     pub fn set_park(
         &mut self,
         universe: u16,

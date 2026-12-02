@@ -439,30 +439,141 @@ fn estimate_bpm_autocorrelation(
         return 120.0;
     }
 
-    let mut combined = vec![0.0f64; n];
-    build_time_aligned_excess(low_flux, low_times, hop_sec, &mut combined);
-    build_time_aligned_excess(high_flux, high_times, hop_sec, &mut combined);
+    let mut combined_raw = vec![0.0f64; n];
+    let mut low_raw = vec![0.0f64; n];
+    build_time_aligned_excess(low_flux, low_times, hop_sec, &mut low_raw);
+    build_time_aligned_excess(low_flux, low_times, hop_sec, &mut combined_raw);
+    build_time_aligned_excess(high_flux, high_times, hop_sec, &mut combined_raw);
 
-    let min_lag = ((60.0 / 180.0) / hop_sec).floor() as usize;
+    // Time-invariant zero-phase Gaussian smoothing (~15ms sigma, ~35ms FWHM) absorbs the
+    // leading-edge group-delay difference between the 4:1 decimated low FFT (93ms window) and
+    // full-rate high FFT (23ms window) as well as natural groove jitter without smearing 230 BPM beats.
+    let sigma_bins = (0.015 / hop_sec).clamp(1.0, 6.0);
+    let radius = (sigma_bins * 2.5).ceil() as usize;
+    let mut kernel = Vec::with_capacity(radius * 2 + 1);
+    let mut k_sum = 0.0f64;
+    for d in -(radius as isize)..=(radius as isize) {
+        let w = (-0.5 * ((d as f64) / sigma_bins).powi(2)).exp();
+        kernel.push(w);
+        k_sum += w;
+    }
+    for w in &mut kernel {
+        *w /= k_sum;
+    }
+    let smooth_gauss = |src: &[f64]| -> Vec<f64> {
+        let len = src.len();
+        let mut dst = vec![0.0f64; len];
+        for i in 0..len {
+            let mut acc = 0.0f64;
+            for (k_idx, &w) in kernel.iter().enumerate() {
+                let offset = k_idx as isize - radius as isize;
+                let j = (i as isize + offset).clamp(0, (len - 1) as isize) as usize;
+                acc += src[j] * w;
+            }
+            dst[i] = acc;
+        }
+        dst
+    };
+    let combined = smooth_gauss(&combined_raw);
+    let low_only = smooth_gauss(&low_raw);
+
+    let min_lag = ((60.0 / 235.0) / hop_sec).floor().max(1.0) as usize;
     let max_lag = (((60.0 / 60.0) / hop_sec).ceil() as usize).min(n.saturating_sub(4));
     if max_lag <= min_lag + 2 {
         return 120.0;
     }
 
-    let mut corr_by_lag = vec![0.0f64; max_lag + 2];
-    for lag in (min_lag.saturating_sub(1))..=(max_lag + 1).min(n - 1) {
+    let eval_norm_corr = |sig: &[f64], lag: usize| -> f64 {
         if lag == 0 || lag >= n {
-            continue;
+            return 0.0;
         }
         let mut sum = 0.0f64;
         let overlap = n - lag;
         for i in 0..overlap {
-            sum += combined[i] * combined[i + lag];
+            sum += sig[i] * sig[i + lag];
         }
-        let norm_corr = sum / (overlap as f64);
+        sum / (overlap as f64)
+    };
+
+    let mut raw_corr = vec![0.0f64; max_lag + 2];
+    let mut corr_by_lag = vec![0.0f64; max_lag + 2];
+    for lag in (min_lag.saturating_sub(1))..=(max_lag + 1).min(n - 1) {
+        raw_corr[lag] = eval_norm_corr(&combined, lag);
+    }
+    for lag in (min_lag.saturating_sub(1))..=(max_lag + 1).min(n - 1) {
+        if lag == 0 || lag >= n {
+            continue;
+        }
+        let norm_corr = raw_corr[lag];
         let bpm = 60.0 / ((lag as f64) * hop_sec);
-        let octave_ratio = (bpm / 120.0).log2();
-        let prior = (-0.5 * (octave_ratio / 0.55).powi(2)).exp();
+        let octave_ratio = (bpm / 125.0).log2();
+        let sigma = if octave_ratio < 0.0 { 0.65 } else { 0.90 };
+        let mut prior = (-0.5 * (octave_ratio / sigma).powi(2)).exp();
+        if bpm < 92.0 && norm_corr > 1e-9 {
+            let half_lag = lag / 2;
+            if half_lag >= min_lag && half_lag <= max_lag {
+                let lo_h = half_lag.saturating_sub(1).max(min_lag);
+                let hi_h = (half_lag + 1).min(max_lag);
+                let half_corr = raw_corr[lo_h..=hi_h]
+                    .iter()
+                    .copied()
+                    .fold(0.0f64, f64::max);
+                let double_ratio = half_corr / norm_corr;
+                let low_corr = eval_norm_corr(&low_only, lag);
+                let low_double_ratio = if low_corr > 1e-9 {
+                    let low_half = (lo_h..=hi_h)
+                        .map(|h| eval_norm_corr(&low_only, h))
+                        .fold(0.0f64, f64::max);
+                    low_half / low_corr
+                } else {
+                    0.0
+                };
+                if low_double_ratio >= 0.55 && double_ratio >= 0.32 {
+                    prior *= 0.42;
+                } else if double_ratio > 0.35 {
+                    let t = ((double_ratio - 0.35) / 0.15).clamp(0.0, 1.0);
+                    prior *= (1.0 - 0.56 * t).max(0.44);
+                }
+            }
+            let third_lag = lag / 3;
+            if third_lag >= min_lag && third_lag <= max_lag {
+                let lo_t = third_lag.saturating_sub(1).max(min_lag);
+                let hi_t = (third_lag + 1).min(max_lag);
+                let third_corr = raw_corr[lo_t..=hi_t]
+                    .iter()
+                    .copied()
+                    .fold(0.0f64, f64::max);
+                if (third_corr / norm_corr) >= 0.45 {
+                    prior *= 0.42;
+                }
+            }
+        } else if bpm < 115.0 && norm_corr > 1e-9 {
+            let half_lag = lag / 2;
+            if half_lag >= min_lag && half_lag <= max_lag {
+                let lo_h = half_lag.saturating_sub(1).max(min_lag);
+                let hi_h = (half_lag + 1).min(max_lag);
+                let half_corr = raw_corr[lo_h..=hi_h]
+                    .iter()
+                    .copied()
+                    .fold(0.0f64, f64::max);
+                let double_ratio = half_corr / norm_corr;
+                let low_corr = eval_norm_corr(&low_only, lag);
+                let low_double_ratio = if low_corr > 1e-9 {
+                    let low_half = (lo_h..=hi_h)
+                        .map(|h| eval_norm_corr(&low_only, h))
+                        .fold(0.0f64, f64::max);
+                    low_half / low_corr
+                } else {
+                    0.0
+                };
+                if low_double_ratio >= 0.65 && double_ratio >= 0.50 {
+                    prior *= 0.58;
+                } else if double_ratio > 0.58 {
+                    let t = ((double_ratio - 0.58) / 0.12).clamp(0.0, 1.0);
+                    prior *= (1.0 - 0.42 * t).max(0.58);
+                }
+            }
+        }
         corr_by_lag[lag] = norm_corr * prior;
     }
 
@@ -479,11 +590,20 @@ fn estimate_bpm_autocorrelation(
         return 120.0;
     }
 
-    // Parabolic interpolation around best_lag to avoid discrete hop quantization drift
+    // Parabolic interpolation around best_lag using unbiased raw_corr (when locally peaking)
+    // so the tempo prior slope does not pull fast-tempo estimates slightly downward.
     let refined_lag = if best_lag > min_lag && best_lag < max_lag {
-        let y0 = corr_by_lag[best_lag - 1];
-        let y1 = corr_by_lag[best_lag];
-        let y2 = corr_by_lag[best_lag + 1];
+        let (y0, y1, y2) = if raw_corr[best_lag] >= raw_corr[best_lag - 1]
+            && raw_corr[best_lag] >= raw_corr[best_lag + 1]
+        {
+            (raw_corr[best_lag - 1], raw_corr[best_lag], raw_corr[best_lag + 1])
+        } else {
+            (
+                corr_by_lag[best_lag - 1],
+                corr_by_lag[best_lag],
+                corr_by_lag[best_lag + 1],
+            )
+        };
         let denom = y0 - 2.0 * y1 + y2;
         if denom.abs() > 1e-12 {
             let delta = (0.5 * (y0 - y2) / denom).clamp(-0.5, 0.5);
@@ -496,7 +616,7 @@ fn estimate_bpm_autocorrelation(
     };
 
     let bpm = 60.0 / (refined_lag * hop_sec);
-    (bpm as f32).clamp(60.0, 180.0)
+    (bpm as f32).clamp(60.0, 230.0)
 }
 
 /// Analyze an audio stream chunk-by-chunk (`<= STREAM_CHUNK_FRAMES` per chunk) so
@@ -904,6 +1024,38 @@ mod tests {
             (res_128.grid_offset_sec - 0.250).abs() < 0.05,
             "expected grid_offset near 0.250s, got {}",
             res_128.grid_offset_sec
+        );
+
+        let chunks_170 = generate_synthetic_drum_track_chunks(sr, 170.0, 12.0, 0.050);
+        let res_170 = analyze_streaming_chunks(sr, 1, "hash_170".into(), 0.65, chunks_170);
+        assert!(
+            (res_170.estimated_bpm - 170.0).abs() <= 2.0,
+            "expected ~170 BPM instead of half-time, got {}",
+            res_170.estimated_bpm
+        );
+
+        let chunks_190 = generate_synthetic_drum_track_chunks(sr, 190.0, 12.0, 0.050);
+        let res_190 = analyze_streaming_chunks(sr, 1, "hash_190".into(), 0.65, chunks_190);
+        assert!(
+            (res_190.estimated_bpm - 190.0).abs() <= 2.0,
+            "expected ~190 BPM instead of half-time, got {}",
+            res_190.estimated_bpm
+        );
+
+        let chunks_200 = generate_synthetic_drum_track_chunks(sr, 200.0, 12.0, 0.050);
+        let res_200 = analyze_streaming_chunks(sr, 1, "hash_200".into(), 0.65, chunks_200);
+        assert!(
+            (res_200.estimated_bpm - 200.0).abs() <= 2.0,
+            "expected ~200 BPM instead of half-time, got {}",
+            res_200.estimated_bpm
+        );
+
+        let chunks_100 = generate_synthetic_drum_track_chunks(sr, 100.0, 12.0, 0.050);
+        let res_100 = analyze_streaming_chunks(sr, 1, "hash_100".into(), 0.65, chunks_100);
+        assert!(
+            (res_100.estimated_bpm - 100.0).abs() <= 2.0,
+            "expected ~100 BPM, got {}",
+            res_100.estimated_bpm
         );
     }
 

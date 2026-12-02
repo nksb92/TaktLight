@@ -104,18 +104,33 @@ fn rust_rejects_malformed_and_wrong_root_xml() {
 
 #[test]
 fn example_live_control_demo_show_parses_and_compiles_cleanly() {
+    use taktlight_engine::show::patch::FixtureRole;
     let demo_xml = include_str!("../../../examples/live_control_demo.takt.xml");
     let show = deserialize_show_xml(demo_xml).expect("parse examples/live_control_demo.takt.xml");
-    assert_eq!(show.patch.len(), 4);
-    assert_eq!(show.groups.len(), 5);
-    assert_eq!(show.scenes.len(), 35);
-    assert_eq!(show.midi_mappings.len(), 15);
+    assert_eq!(show.patch.len(), 8);
+    assert_eq!(show.groups.len(), 8);
+    assert_eq!(show.scenes.len(), 47);
+    assert_eq!(show.midi_mappings.len(), 16);
+    assert_eq!(
+        show.patch
+            .iter()
+            .filter(|f| f.role == Some(FixtureRole::PixelBar))
+            .count(),
+        4
+    );
+    assert_eq!(
+        show.patch
+            .iter()
+            .filter(|f| f.role == Some(FixtureRole::Wash))
+            .count(),
+        4
+    );
 
     let lib = taktlight_engine::ofl::library::FixtureLibrary::load(None);
     let plan = taktlight_engine::show::compiler::compile_render_plan(1, &show, &lib)
         .expect("compile live_control_demo.takt.xml");
-    assert_eq!(plan.fixtures.len(), 4);
-    assert_eq!(plan.cell_count, 96);
+    assert_eq!(plan.fixtures.len(), 8);
+    assert_eq!(plan.cell_count, 100);
 
     // Verify Beat Step Chase modulates dimmer on top of Tubes 100% and respects Color bank switches
     use taktlight_engine::engine::evaluator::{ClockInput, Engine, QuantizerState};
@@ -147,6 +162,37 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
         .max()
         .unwrap_or(0);
     assert!(max_blue > 200, "expected strong blue from Ocean Ice under chase, got {max_blue}");
+
+    // Layer independent Spot Colors + Spot FX concurrently with Tubes without clobbering Tubes
+    let sc_spot_fire = show.scenes.iter().find(|s| s.id == "sc_spot_col_fire").unwrap();
+    let sc_spot_chase = show.scenes.iter().find(|s| s.id == "sc_spot_chase").unwrap();
+    rt.trigger_scene(sc_spot_fire, 2.5);
+    rt.trigger_scene(sc_spot_chase, 2.5);
+    let f_spots_a = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 3.0, frame_index: 4 }, &rt, &mut qs);
+    let f_spots_b = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 3.5, frame_index: 5 }, &rt, &mut qs);
+    // Spots occupy U1.293..308 (0-based indices 292..308; 4ch RGB + Master Dimmer each)
+    let spot_max_red = (0..4)
+        .map(|s| f_spots_a.universes[0].dmx[292 + s * 4])
+        .max()
+        .unwrap_or(0);
+    let spot_max_dim = (0..4)
+        .map(|s| f_spots_a.universes[0].dmx[292 + s * 4 + 3])
+        .max()
+        .unwrap_or(0);
+    assert!(spot_max_red > 200, "expected strong red from Fire palette on Spots, got {spot_max_red}");
+    assert!(spot_max_dim > 200, "expected active dimmer from Spot 4-Step Chase, got {spot_max_dim}");
+    assert_ne!(
+        &f_spots_a.universes[0].dmx[292..308],
+        &f_spots_b.universes[0].dmx[292..308],
+        "Spot 4-Step Chase must animate over time"
+    );
+    // Tubes must still output strong Ocean Ice blue concurrently
+    let tubes_blue_still = (0..4)
+        .flat_map(|tube| (0..24).map(move |c| (tube, c)))
+        .map(|(tube, c)| f_spots_a.universes[0].dmx[tube * 73 + c * 3 + 2])
+        .max()
+        .unwrap_or(0);
+    assert!(tubes_blue_still > 200, "Tubes Ocean Ice blue must remain active alongside Spots");
 }
 
 #[test]
@@ -248,7 +294,10 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
     assert_eq!(show.energy_profiles.len(), 1);
     assert_eq!(show.energy_profiles[0].id, "ep_default");
     assert_eq!(show.bank_energy_tiers.len(), 4);
-    assert_eq!(show.autopilot_color_banks, vec!["Colors".to_string()]);
+    assert_eq!(
+        show.autopilot_color_banks,
+        vec!["Colors".to_string(), "Spot Colors".to_string()]
+    );
     let resolved = taktlight_engine::audio::autopilot::resolve_show_autopilot_profile(
         &show.energy_profiles,
         &show.scenes,
@@ -260,7 +309,7 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
     assert_eq!(resolved.low.scene_ids.len(), 6);
     assert_eq!(resolved.medium.scene_ids.len(), 6);
     assert_eq!(resolved.high.scene_ids.len(), 7);
-    assert_eq!(resolved.color_scene_ids.len(), 12);
+    assert_eq!(resolved.color_scene_ids.len(), 18);
     assert_eq!(
         resolved.color_scene_palettes.get("sc_col_fire").map(String::as_str),
         Some("pal_fire")
@@ -383,5 +432,231 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
     assert!(
         max_avg / min_avg.max(1.0) < 1.65,
         "High FX scenes should have cohesive average energy (got {high_avg_luma:?})"
+    );
+}
+
+#[test]
+fn demo_show_autopilot_drives_both_tube_and_spot_role_lanes_concurrently() {
+    use taktlight_engine::audio::autopilot::{
+        resolve_show_autopilot_profile_with_show, EnergyAutoPilotConfig,
+        EnergyAutoPilotController, DEFAULT_AUTOPILOT_COLOR_BANK,
+    };
+    use taktlight_engine::audio::energy::EnergyTier;
+    use taktlight_engine::engine::evaluator::{ClockInput, Engine, QuantizerState};
+    use taktlight_engine::show::patch::FixtureRole;
+    use taktlight_engine::state::runtime::{PaletteOverrideRuntime, RuntimeControl};
+
+    let demo_xml = include_str!("../../../examples/live_control_demo.takt.xml");
+    let show = deserialize_show_xml(demo_xml).expect("parse examples/live_control_demo.takt.xml");
+    let lib = taktlight_engine::ofl::library::FixtureLibrary::load(None);
+    let plan = taktlight_engine::show::compiler::compile_render_plan(1, &show, &lib)
+        .expect("compile demo show");
+
+    let resolved = resolve_show_autopilot_profile_with_show(
+        &show.energy_profiles,
+        &show.scenes,
+        &show.fx_library,
+        &show.color_palettes,
+        &show.bank_energy_tiers,
+        &show.autopilot_color_banks,
+        &show.patch,
+        &show.groups,
+        plan.cell_count as usize,
+    );
+    assert!(
+        resolved.role_pools.contains_key(&FixtureRole::PixelBar),
+        "Tube scenes must route into PixelBar role lane"
+    );
+    assert!(
+        resolved.role_pools.contains_key(&FixtureRole::Wash),
+        "Spot scenes must route into Wash role lane"
+    );
+    assert_eq!(resolved.role_pools[&FixtureRole::PixelBar].high.len(), 7);
+    assert!(
+        !resolved.role_pools[&FixtureRole::Wash].low.is_empty()
+            && !resolved.role_pools[&FixtureRole::Wash].medium.is_empty()
+            && !resolved.role_pools[&FixtureRole::Wash].high.is_empty(),
+        "Wash role lane must be populated across Low/Medium/High"
+    );
+    assert_eq!(
+        resolved
+            .role_color_scene_ids
+            .get(&FixtureRole::PixelBar)
+            .map(Vec::len),
+        Some(12),
+        "Tube Colors bank must partition into PixelBar color lane"
+    );
+    assert_eq!(
+        resolved
+            .role_color_scene_ids
+            .get(&FixtureRole::Wash)
+            .map(Vec::len),
+        Some(6),
+        "Spot Colors bank must partition into Wash color lane"
+    );
+    assert!(
+        resolved.color_scene_ids.is_empty(),
+        "All demo color scenes target a single fixture role"
+    );
+
+    let valid_scenes: Vec<String> = plan.scenes.iter().map(|s| s.id.clone()).collect();
+    let valid_pals: Vec<String> = plan.color_palettes.iter().map(|p| p.id.clone()).collect();
+    let mut ctrl = EnergyAutoPilotController::new(99);
+    let dec = ctrl.configure(
+        EnergyAutoPilotConfig {
+            enabled: true,
+            profile_id: Some(resolved.id.clone()),
+            tier_locked: false,
+            forced_tier: Some(EnergyTier::Medium),
+            resume_if_paused: true,
+        },
+        1.0,
+        false,
+        Some(&resolved),
+        &valid_scenes,
+        &valid_pals,
+        0.0,
+    );
+
+    let status = ctrl.status(Some(&resolved));
+    assert!(status.active_role_scenes.contains_key(&FixtureRole::PixelBar));
+    assert!(status.active_role_scenes.contains_key(&FixtureRole::Wash));
+    assert!(
+        status.active_role_color_scenes.contains_key(&FixtureRole::PixelBar),
+        "PixelBar role color lane must be active"
+    );
+    assert!(
+        status.active_role_color_scenes.contains_key(&FixtureRole::Wash),
+        "Wash role color lane must be active (Spot Colors)"
+    );
+    assert!(
+        status.active_role_color_scenes[&FixtureRole::Wash].starts_with("sc_spot_col_"),
+        "Wash color lane must select from Spot Colors (got {})",
+        status.active_role_color_scenes[&FixtureRole::Wash]
+    );
+
+    // Cycle Next Color across several steps and verify matching palettes stay synchronized
+    let mut matched_palette_syncs = 0usize;
+    let mut spot_colors_seen = std::collections::BTreeSet::new();
+    spot_colors_seen.insert(status.active_role_color_scenes[&FixtureRole::Wash].clone());
+    for step in 1..=12 {
+        let next_dec = ctrl.trigger_next(
+            taktlight_engine::audio::autopilot::AutoPilotNextKind::Color,
+            &resolved,
+            &valid_scenes,
+            &valid_pals,
+            step as f64 * 16.0,
+        );
+        let st = ctrl.status(Some(&resolved));
+        let tube_col = st.active_role_color_scenes.get(&FixtureRole::PixelBar).unwrap();
+        let spot_col = st.active_role_color_scenes.get(&FixtureRole::Wash).unwrap();
+        spot_colors_seen.insert(spot_col.clone());
+        assert!(
+            next_dec
+                .role_color_actions
+                .iter()
+                .any(|a| a.role == FixtureRole::Wash && a.trigger_color_scene_id.is_some()),
+            "Next Color must emit a Wash role color action"
+        );
+        if let Some(tube_pal) = resolved.color_scene_palettes.get(tube_col) {
+            let spot_has_matching = resolved.role_color_scene_ids[&FixtureRole::Wash]
+                .iter()
+                .any(|sid| resolved.color_scene_palettes.get(sid) == Some(tube_pal));
+            if spot_has_matching {
+                assert_eq!(
+                    resolved.color_scene_palettes.get(spot_col),
+                    Some(tube_pal),
+                    "Spot Color lane must match Tube palette {tube_pal} when available (got {spot_col})"
+                );
+                matched_palette_syncs += 1;
+            }
+        }
+    }
+    assert!(
+        spot_colors_seen.len() >= 3,
+        "Spot Color lane should rotate across multiple Spot Colors scenes (saw {spot_colors_seen:?})"
+    );
+    assert!(
+        matched_palette_syncs >= 1,
+        "Expected at least one matched palette sync between Colors and Spot Colors"
+    );
+
+    let mut rt = RuntimeControl::new();
+    rt.set_live_bpm(128.0, 0.0);
+    rt.autopilot_managed_bank = Some(dec.managed_bank.clone());
+    if let Some(ref cid) = dec.trigger_color_scene_id {
+        let csc = plan.scenes.iter().find(|s| s.id == *cid).unwrap();
+        rt.trigger_scene_in_bank_with_fade_ex(
+            csc,
+            Some(DEFAULT_AUTOPILOT_COLOR_BANK),
+            Some(0.0),
+            false,
+            0.0,
+        );
+    }
+    for action in &dec.role_color_actions {
+        if let Some(ref cid) = action.trigger_color_scene_id {
+            let csc = plan.scenes.iter().find(|s| s.id == *cid).unwrap();
+            rt.trigger_scene_in_bank_with_fade_ex(
+                csc,
+                Some(&action.color_bank),
+                Some(0.0),
+                false,
+                0.0,
+            );
+        }
+    }
+    for action in &dec.role_lane_actions {
+        if let Some(ref sid) = action.trigger_scene_id {
+            let sc = plan.scenes.iter().find(|s| s.id == *sid).unwrap();
+            rt.trigger_scene_in_bank_with_fade_ex(
+                sc,
+                Some(&action.managed_bank),
+                Some(0.0),
+                false,
+                0.0,
+            );
+            rt.autopilot_role_banks.push(action.managed_bank.clone());
+        }
+    }
+    if dec.palette_override_changed {
+        rt.palette_override = Some(PaletteOverrideRuntime {
+            target_bank: Some(dec.managed_bank.clone()),
+            target_scene_id: None,
+            prev_palette_id: dec.prev_palette_id.clone(),
+            active_palette_id: dec.active_palette_id.clone(),
+            fade_start_t_sec: 0.0,
+            fade_duration_sec: 0.0,
+        });
+    }
+
+    let mut qs = QuantizerState::default();
+    let f1 = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 0.5, frame_index: 1 }, &rt, &mut qs);
+    let f2 = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 2 }, &rt, &mut qs);
+
+    let tubes_energy: u32 = f1.universes[0].dmx[0..292].iter().map(|&v| v as u32).sum();
+    let spots_energy: u32 = f1.universes[0].dmx[292..308].iter().map(|&v| v as u32).sum();
+    assert!(tubes_energy > 500, "Tubes must emit bright DMX under Auto-Pilot (got {tubes_energy})");
+    assert!(spots_energy > 200, "Spots must emit bright color-synced DMX under Auto-Pilot (got {spots_energy})");
+    // Verify Spots are actually colored (not monochrome neutral white unless Crisp White was picked)
+    let initial_spot_col = status.active_role_color_scenes[&FixtureRole::Wash].as_str();
+    if initial_spot_col != "sc_spot_col_white" {
+        let spot_has_chroma = (0..4).any(|i| {
+            let base = 292 + i * 4;
+            let r = f1.universes[0].dmx[base];
+            let g = f1.universes[0].dmx[base + 1];
+            let b = f1.universes[0].dmx[base + 2];
+            r.max(g).max(b).saturating_sub(r.min(g).min(b)) > 20
+        });
+        assert!(
+            spot_has_chroma,
+            "Spots must emit chromatic RGB from Spot Colors scene {initial_spot_col} (dmx={:?})",
+            &f1.universes[0].dmx[292..308]
+        );
+    }
+    assert_ne!(
+        &f1.universes[0].dmx[292..308],
+        &f2.universes[0].dmx[292..308],
+        "Spots must animate under Auto-Pilot"
     );
 }
