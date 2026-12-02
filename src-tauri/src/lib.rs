@@ -181,6 +181,7 @@ pub struct AppState {
     pub midi_learn_target: Arc<Mutex<Option<MidiTarget>>>,
     pub midi_last_message: Arc<Mutex<Option<String>>>,
     pub live_audio_capture: Mutex<LiveAudioCapture>,
+    allow_live_audio_hardware: bool,
     pub external_sync_source: Arc<RwLock<ExternalSyncSource>>,
     pub midi_clock_tracker: Arc<Mutex<MidiClockTracker>>,
     pub ableton_link: Mutex<AbletonLinkService>,
@@ -613,6 +614,7 @@ impl AppState {
             midi_learn_target: Arc::new(Mutex::new(None)),
             midi_last_message: Arc::new(Mutex::new(None)),
             live_audio_capture: Mutex::new(initial_audio_capture),
+            allow_live_audio_hardware: start_engine_thread,
             external_sync_source,
             midi_clock_tracker: Arc::new(Mutex::new(MidiClockTracker::new())),
             ableton_link: Mutex::new(AbletonLinkService::new()),
@@ -2656,9 +2658,10 @@ impl AppState {
         }
 
         let prev_cfg = cap.config();
-        let needs_restart = cap.active_device().is_none()
-            || prev_cfg.device_name != cfg.device_name
-            || prev_cfg.loopback != cfg.loopback;
+        let needs_restart = self.allow_live_audio_hardware
+            && (cap.active_device().is_none()
+                || prev_cfg.device_name != cfg.device_name
+                || prev_cfg.loopback != cfg.loopback);
 
         if !needs_restart {
             cap.update_config_only(cfg.clone());
@@ -2883,7 +2886,8 @@ impl AppState {
             let (cur_audio_cfg, needs_start) = {
                 let cap = self.live_audio_capture.lock();
                 let c = cap.config();
-                (c.clone(), !c.enabled || cap.active_device().is_none())
+                let hw_missing = self.allow_live_audio_hardware && cap.active_device().is_none();
+                (c.clone(), !c.enabled || hw_missing)
             };
             let use_internal_beat_sync =
                 *self.external_sync_source.read() == ExternalSyncSource::Internal;
