@@ -17,7 +17,8 @@ use crate::frame::binary::{
 };
 use crate::protocol::artnet::{
     build_artdmx_packet, build_artpoll_packet, build_artsync_packet, next_artnet_sequence,
-    parse_artpoll_reply, NodeDiscoveryTracker, TrackedArtNetNode, ARTNET_PORT,
+    parse_artpoll_reply, parse_arttimecode_packet, ArtTimeCodePacket, NodeDiscoveryTracker,
+    TrackedArtNetNode, ARTNET_PORT,
 };
 use crate::protocol::nic::{
     enumerate_ipv4_interfaces, resolve_adapter, AdapterSelection, NetworkInterfaceInfo,
@@ -30,6 +31,7 @@ use crate::protocol::sink::{OfflineSink, PacketSink, SinkChannel, UdpSocketSink}
 use crate::protocol::ProtocolError;
 use crate::state::plan::{ArtNetOutputMode, ProtocolKind, RenderPlan, SacnOutputMode};
 use crate::state::runtime::RuntimeControl;
+use crate::sync::ExternalSyncSource;
 use crate::telemetry::jitter::{JitterStats, JitterTracker, FRAME_PERIOD_US};
 
 pub const ARTPOLL_INTERVAL_SEC: f64 = 2.5;
@@ -86,6 +88,7 @@ pub struct EngineConfig {
     pub initial_adapter: AdapterSelection,
     pub audio_clock: Option<Arc<InterpolatedAudioClock>>,
     pub app_epoch: Option<Instant>,
+    pub external_sync_source: Option<Arc<RwLock<ExternalSyncSource>>>,
 }
 
 impl Default for EngineConfig {
@@ -96,6 +99,7 @@ impl Default for EngineConfig {
             initial_adapter: AdapterSelection::Auto,
             audio_clock: None,
             app_epoch: None,
+            external_sync_source: None,
         }
     }
 }
@@ -110,6 +114,8 @@ pub struct EngineTelemetrySnapshot {
     pub active_interface: Option<NetworkInterfaceInfo>,
     pub discovered_nodes: Vec<TrackedArtNetNode>,
     pub last_network_error: Option<String>,
+    pub last_arttimecode: Option<ArtTimeCodePacket>,
+    pub last_arttimecode_sec: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -136,6 +142,7 @@ pub struct TickTransmitter {
     last_artpoll_sec: Option<f64>,
     last_sacn_discovery_sec: Option<f64>,
     discovery_tracker: NodeDiscoveryTracker,
+    last_arttimecode: Option<(ArtTimeCodePacket, f64)>,
 }
 
 fn universe_has_active_output(
@@ -169,11 +176,16 @@ impl TickTransmitter {
             last_artpoll_sec: None,
             last_sacn_discovery_sec: None,
             discovery_tracker: NodeDiscoveryTracker::new(),
+            last_arttimecode: None,
         }
     }
 
     pub fn discovered_nodes(&self) -> Vec<TrackedArtNetNode> {
         self.discovery_tracker.nodes()
+    }
+
+    pub fn latest_arttimecode(&self) -> Option<(ArtTimeCodePacket, f64)> {
+        self.last_arttimecode
     }
 
     pub fn pending_termination_count(&self) -> usize {
@@ -202,6 +214,16 @@ impl TickTransmitter {
         Ok(())
     }
 
+    pub fn poll_incoming_artnet(&mut self, t_sec: f64, sink: &mut dyn PacketSink) {
+        for (_addr, buf) in sink.poll_artnet_replies() {
+            if let Ok(node) = parse_artpoll_reply(&buf) {
+                self.discovery_tracker.record_reply(node, t_sec);
+            } else if let Ok(tc) = parse_arttimecode_packet(&buf) {
+                self.last_arttimecode = Some((tc, t_sec));
+            }
+        }
+    }
+
     /// Runs Art-Net node discovery (`ArtPoll` / `ArtPollReply`) and flushes any
     /// queued non-blocking sACN stream termination packets without transmitting DMX.
     pub fn poll_discovery_and_flush(
@@ -209,11 +231,7 @@ impl TickTransmitter {
         t_sec: f64,
         sink: &mut dyn PacketSink,
     ) -> Result<(), ProtocolError> {
-        for (_addr, buf) in sink.poll_artnet_replies() {
-            if let Ok(node) = parse_artpoll_reply(&buf) {
-                self.discovery_tracker.record_reply(node, t_sec);
-            }
-        }
+        self.poll_incoming_artnet(t_sec, sink);
         self.discovery_tracker.refresh_status(t_sec);
         self.flush_one_pending_termination_tick(sink)?;
 
@@ -285,6 +303,8 @@ impl TickTransmitter {
         for (_addr, buf) in sink.poll_artnet_replies() {
             if let Ok(node) = parse_artpoll_reply(&buf) {
                 self.discovery_tracker.record_reply(node, frame.t_sec);
+            } else if let Ok(tc) = parse_arttimecode_packet(&buf) {
+                self.last_arttimecode = Some((tc, frame.t_sec));
             }
         }
         self.discovery_tracker.refresh_status(frame.t_sec);
@@ -635,6 +655,7 @@ pub fn run_realtime_loop_with_sink(
     let t0 = Instant::now();
     let epoch = config.app_epoch.unwrap_or(t0);
     let audio_clock = config.audio_clock;
+    let external_sync_source = config.external_sync_source;
     let mut current_selection = config.initial_adapter;
     let mut last_network_error = telemetry.read().last_network_error.clone();
     let mut needs_nic_reconnect =
@@ -718,15 +739,53 @@ pub fn run_realtime_loop_with_sink(
             t_sec: now_eval.duration_since(epoch).as_secs_f64(),
             frame_index: tick_index,
         };
-        let audio_playhead_sec = audio_clock.as_ref().and_then(|clk| {
-            let now_ns = now_eval.duration_since(epoch).as_nanos() as u64;
-            clk.timeline_time_sec(now_ns, current_runtime.latency_offset_ms)
-        });
+        transmitter.poll_incoming_artnet(clock.t_sec, &mut *sink);
+
+        let art_tc_playhead_sec = if external_sync_source
+            .as_ref()
+            .is_some_and(|src| *src.read() == ExternalSyncSource::ArtTimeCode)
+        {
+            transmitter
+                .latest_arttimecode()
+                .and_then(|(tc, rx_t)| {
+                    let age = clock.t_sec - rx_t;
+                    if (-0.05..=1.0).contains(&age) {
+                        Some((tc.to_seconds() + age.max(0.0)).max(0.0))
+                    } else {
+                        None
+                    }
+                })
+        } else {
+            None
+        };
+
+        let slaved_runtime;
+        let (eval_runtime, audio_playhead_sec): (&RuntimeControl, Option<f64>) =
+            if let Some(tc_sec) = art_tc_playhead_sec {
+                slaved_runtime = {
+                    let mut rt_copy = (**current_runtime).clone();
+                    rt_copy.timeline_playhead_sec = tc_sec;
+                    rt_copy.timeline_start_anchor_t_sec = clock.t_sec;
+                    rt_copy.timeline_playing = false;
+                    if rt_copy.active_timeline_id.is_none() {
+                        rt_copy.active_timeline_id =
+                            current_plan.timelines.first().map(|t| t.id.clone());
+                    }
+                    rt_copy
+                };
+                (&slaved_runtime, None)
+            } else {
+                let audio_playhead = audio_clock.as_ref().and_then(|clk| {
+                    let now_ns = now_eval.duration_since(epoch).as_nanos() as u64;
+                    clk.timeline_time_sec(now_ns, current_runtime.latency_offset_ms)
+                });
+                (&current_runtime, audio_playhead)
+            };
 
         let evaluated = Engine::evaluate_frame_with_audio_clock(
             &current_plan,
             &clock,
-            &current_runtime,
+            eval_runtime,
             &mut quantizer_state,
             audio_playhead_sec,
         );
@@ -783,6 +842,10 @@ pub fn run_realtime_loop_with_sink(
             guard.discovery_available = sink.discovery_available();
             guard.active_interface = sink.active_interface().cloned();
             guard.discovered_nodes = transmitter.discovered_nodes();
+            if let Some((tc, rx_t)) = transmitter.latest_arttimecode() {
+                guard.last_arttimecode = Some(tc);
+                guard.last_arttimecode_sec = Some(rx_t);
+            }
             if guard.last_network_error != last_network_error {
                 guard.last_network_error = last_network_error.clone();
             }

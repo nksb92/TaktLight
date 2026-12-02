@@ -1,0 +1,1276 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TaktLightShow version="1.2" name="Live Control Demo Show" bpm="128">
+  <NetworkOutputs frame_rate_hz="44" adapter="auto" offline_fallback="true" artsync="true">
+    <Universe id="1" protocol="artnet" mode="broadcast" net="0" subnet="0" uni="0"/>
+  </NetworkOutputs>
+  <Palettes>
+    <ColorPalette id="pal_cyber" name="Cyberpunk Dual" hex_start="#FF5500" hex_end="#2255AA"/>
+    <ColorPalette id="pal_warm" name="Warm Tungsten" hex_start="#FFCC66" hex_end="#FF6600"/>
+    <ColorPalette id="pal_ocean" name="Ocean Ice" hex_start="#0044FF" hex_end="#00EEFF"/>
+    <ColorPalette id="pal_neon" name="Neon Magenta" hex_start="#FF0088" hex_end="#6600FF"/>
+    <ColorPalette id="pal_fire" name="Fire &amp; Ember" hex_start="#FF1100" hex_end="#FFCC00" colors="#FF1100,#FF6600,#FFCC00"/>
+    <ColorPalette id="pal_acid" name="Acid Lime" hex_start="#00FF66" hex_end="#00CCFF"/>
+    <ColorPalette id="pal_sunset" name="Sunset Coral" hex_start="#FF2E63" hex_end="#FFD166" colors="#FF2E63,#FF7B25,#FFD166"/>
+    <ColorPalette id="pal_aurora" name="Aurora Borealis" hex_start="#00FFAA" hex_end="#7B2FFF" colors="#00FFAA,#0099FF,#7B2FFF"/>
+    <ColorPalette id="pal_synthwave" name="Synthwave Glow" hex_start="#FF00AA" hex_end="#00E5FF" colors="#FF00AA,#7700FF,#00E5FF"/>
+    <ColorPalette id="pal_gold" name="Golden Hour" hex_start="#FFF0A8" hex_end="#CC4400" colors="#FFF0A8,#FFAA00,#CC4400"/>
+    <ColorPalette id="pal_arctic" name="Arctic Frost" hex_start="#E0F7FF" hex_end="#0033AA" colors="#E0F7FF,#44CCFF,#0033AA"/>
+    <ColorPalette id="pal_ultraviolet" name="Ultraviolet" hex_start="#3300AA" hex_end="#FF33CC" colors="#3300AA,#9900FF,#FF33CC"/>
+    <ColorPalette id="pal_rainbow" name="Rainbow" hex_start="#FF0000" hex_end="#AA00FF" colors="#FF0000,#FF8800,#FFFF00,#00FF00,#00CCFF,#0044FF,#AA00FF"/>
+    <DimmerPalette id="dim_full" name="Full 100%" value_start="1" value_end="1"/>
+    <DimmerPalette id="dim_mid" name="Stage 50%" value_start="0.5" value_end="0.5"/>
+  </Palettes>
+  <Patch>
+    <FixtureInstance id="fx_tube_1" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Left Outer" universe="1" address="1" channel_count="73" role="pixel_bar">
+      <GridPos x="0.2" y="0.5" rotation="90" scale_x="0.55" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="fx_tube_2" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Left Inner" universe="1" address="74" channel_count="73" role="pixel_bar">
+      <GridPos x="0.4" y="0.5" rotation="90" scale_x="0.55" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="fx_tube_3" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Right Inner" universe="1" address="147" channel_count="73" role="pixel_bar">
+      <GridPos x="0.6" y="0.5" rotation="90" scale_x="0.55" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="fx_tube_4" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube Right Outer" universe="1" address="220" channel_count="73" role="pixel_bar">
+      <GridPos x="0.8" y="0.5" rotation="90" scale_x="0.55" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="fx_spot_1" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Spot Left Outer" universe="1" address="293" channel_count="4" role="wash">
+      <GridPos x="0.2" y="0.12" rotation="0" scale_x="0.06" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="fx_spot_2" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Spot Left Inner" universe="1" address="297" channel_count="4" role="wash">
+      <GridPos x="0.4" y="0.12" rotation="0" scale_x="0.06" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="fx_spot_3" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Spot Right Inner" universe="1" address="301" channel_count="4" role="wash">
+      <GridPos x="0.6" y="0.12" rotation="0" scale_x="0.06" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="fx_spot_4" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Spot Right Outer" universe="1" address="305" channel_count="4" role="wash">
+      <GridPos x="0.8" y="0.12" rotation="0" scale_x="0.06" scale_y="0.06"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+  </Patch>
+  <Groups>
+    <Group id="grp_all_tubes" name="All Tubes" order="linear">
+      <Target ref="fx_tube_1"/>
+      <Target ref="fx_tube_2"/>
+      <Target ref="fx_tube_3"/>
+      <Target ref="fx_tube_4"/>
+    </Group>
+    <Group id="grp_left" name="Stage Left" order="linear">
+      <Target ref="fx_tube_1"/>
+      <Target ref="fx_tube_2"/>
+    </Group>
+    <Group id="grp_right" name="Stage Right" order="linear">
+      <Target ref="fx_tube_3"/>
+      <Target ref="fx_tube_4"/>
+    </Group>
+    <Group id="grp_outer" name="Outer Pair" order="mirror">
+      <Target ref="fx_tube_1"/>
+      <Target ref="fx_tube_4"/>
+    </Group>
+    <Group id="grp_inner" name="Inner Pair" order="center_out">
+      <Target ref="fx_tube_2"/>
+      <Target ref="fx_tube_3"/>
+    </Group>
+    <Group id="grp_all_spots" name="All Spots" order="linear">
+      <Target ref="fx_spot_1"/>
+      <Target ref="fx_spot_2"/>
+      <Target ref="fx_spot_3"/>
+      <Target ref="fx_spot_4"/>
+    </Group>
+    <Group id="grp_spots_outer" name="Spots Outer" order="mirror">
+      <Target ref="fx_spot_1"/>
+      <Target ref="fx_spot_4"/>
+    </Group>
+    <Group id="grp_spots_inner" name="Spots Inner" order="center_out">
+      <Target ref="fx_spot_2"/>
+      <Target ref="fx_spot_3"/>
+    </Group>
+  </Groups>
+  <FxLibrary>
+    <FxBlock id="blk_dim_full" name="Master Full" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="htp" palette_ref="dim_full"/>
+    </FxBlock>
+    <FxBlock id="blk_dim_mid" name="Master 50%" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="htp" palette_ref="dim_mid"/>
+    </FxBlock>
+    <FxBlock id="blk_idle_breathe" name="Idle Breathe" target_group="grp_all_tubes" duration_beats="16" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.16" offset="0.14" rate_beats="16" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_idle_drift" name="Idle Tube Drift" target_group="grp_all_tubes" duration_beats="16" loop="true">
+      <SpatialShader2D trait="dimmer" op="ltp" shader="linear_sweep" rate_beats="16" spatial_freq="0.7" color_width="1" gradient="1" value_stops="0.14,0.3" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
+    <FxBlock id="blk_col_cyber" name="Cyberpunk Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_cyber" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_col_warm" name="Warm Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_warm" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_col_ocean" name="Ocean Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_ocean" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_col_neon" name="Neon Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_neon" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_col_fire" name="Fire Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_fire" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_col_acid" name="Acid Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_acid" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_col_sunset" name="Sunset Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_sunset" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_col_aurora" name="Aurora Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_aurora" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_col_synthwave" name="Synthwave Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_synthwave" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_col_gold" name="Golden Hour Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_gold" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_col_arctic" name="Arctic Frost Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_arctic" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_col_ultraviolet" name="Ultraviolet Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_ultraviolet" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_plasma_2d" name="2D Plasma Wave" target_group="grp_all_tubes" duration_beats="8" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="plasma" palette_ref="pal_ocean" rate_beats="8" spatial_freq="0.65" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
+    <FxBlock id="blk_rainbow_sweep" name="Rainbow Sweep" target_group="grp_all_tubes" duration_beats="8" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_rainbow" rate_beats="8" spatial_freq="0.65" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.2" offset="0.45" rate_beats="8" phase_deg="0" phase_spread_deg="120" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_radial_wave" name="Neon Radial Wave" target_group="grp_all_tubes" duration_beats="8" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="radial_wave" palette_ref="pal_neon" rate_beats="8" spatial_freq="0.7" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.2" offset="0.45" rate_beats="8" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_pinwheel" name="Fire Pinwheel" target_group="grp_all_tubes" duration_beats="8" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="pinwheel" palette_ref="pal_fire" rate_beats="8" spatial_freq="1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.2" offset="0.45" rate_beats="8" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_low_aurora_curtain" name="Aurora Curtain" target_group="grp_all_tubes" duration_beats="8" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_aurora" rate_beats="8" spatial_freq="0.75" color_width="1" gradient="1" transform="mirror_y" direction_deg="90" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <SpatialShader2D trait="dimmer" op="ltp" shader="linear_sweep" rate_beats="8" spatial_freq="0.75" color_width="1" gradient="1" value_stops="0.45,0.65" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
+    <FxBlock id="blk_low_horizon_swell" name="Horizon Swell" target_group="grp_all_tubes" duration_beats="8" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="plasma" palette_ref="pal_sunset" rate_beats="8" spatial_freq="0.75" color_width="1" gradient="1" transform="mirror_x" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.2" offset="0.45" rate_beats="8" phase_deg="0" phase_spread_deg="90" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_beat_pulse" name="2-Beat Sine Pulse" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.78" offset="0.22" rate_beats="2" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_step_chase" name="Beat Step Chase" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.2" value_end="0.2"/>
+      <StepChase trait="dimmer" op="htp" step_beats="2" one_way="true" active_ratio="0.45" fade="0.45" amplitude="1" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_center_chase" name="Center-Out Chase" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.2" value_end="0.2"/>
+      <StepChase trait="dimmer" op="htp" step_beats="4" one_way="false" active_ratio="0.45" fade="0.45" amplitude="1" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_pulse_gate" name="Mirror Beat Pulse" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="triangle" amplitude="0.78" offset="0.22" rate_beats="2" phase_deg="0" phase_spread_deg="360" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_med_tube_wave" name="Tube Pillar Wave" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="dimmer" op="ltp" shader="linear_sweep" rate_beats="2" spatial_freq="0.85" color_width="1" gradient="1" value_stops="0.22,1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
+    <FxBlock id="blk_med_vertical_lift" name="Vertical Lift" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="dimmer" op="ltp" shader="linear_sweep" rate_beats="2" spatial_freq="0.85" color_width="1" gradient="1" value_stops="0.22,1" direction_deg="90" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
+    <FxBlock id="blk_hi_drop_wave" name="High: Drop Wave" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_fire" rate_beats="2" spatial_freq="1" color_width="1" gradient="1" direction_deg="90" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="saw" amplitude="0.78" offset="0.22" rate_beats="1" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_hi_burst_chase" name="High: Center Burst" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="radial_wave" palette_ref="pal_neon" rate_beats="2" spatial_freq="1.15" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.22" value_end="0.22"/>
+      <StepChase trait="dimmer" op="htp" step_beats="2" one_way="false" active_ratio="0.48" fade="0.28" amplitude="1" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_hi_fast_pinwheel" name="High: Turbo Pinwheel" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="pinwheel" palette_ref="pal_fire" rate_beats="2" spatial_freq="2" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="saw" amplitude="0.78" offset="0.22" rate_beats="1" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_hi_laser_sweep" name="High: Cross Sweep" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_acid" rate_beats="2" spatial_freq="1.1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.22" value_end="0.22"/>
+      <StepChase trait="dimmer" op="htp" step_beats="1" one_way="true" active_ratio="0.48" fade="0.28" amplitude="1" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_saw_drop" name="High: Chevron Slam" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_synthwave" rate_beats="2" spatial_freq="1" color_width="1" gradient="1" transform="mirror_x" direction_deg="45" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <SpatialShader2D trait="dimmer" op="ltp" shader="linear_sweep" rate_beats="1" spatial_freq="1.1" color_width="1" gradient="1" transform="mirror_x" value_stops="0.22,1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
+    <FxBlock id="blk_hi_plasma_surge" name="High: Plasma Surge" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="plasma" palette_ref="pal_cyber" rate_beats="2" spatial_freq="1.1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.22" value_end="0.22"/>
+      <SpatialShader2D trait="dimmer" op="htp" shader="radial_wave" rate_beats="1" spatial_freq="1.1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
+    <FxBlock id="blk_hi_shatter_pulse" name="High: Shatter Pulse" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_ultraviolet" rate_beats="1.5" spatial_freq="1.2" color_width="1" gradient="1" direction_deg="270" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="pulse" amplitude="0.78" offset="0.22" rate_beats="1" phase_deg="0" phase_spread_deg="180" duty="0.48" color_width="1" gradient="1" angle_deg="0" order="blocks(2)"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_col_warm" name="Spots Warm Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_warm" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_col_ocean" name="Spots Ocean Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_ocean" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_col_cyber" name="Spots Cyberpunk Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_cyber" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_col_neon" name="Spots Neon Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_neon" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_col_fire" name="Spots Fire Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_fire" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_col_white" name="Spots White Static" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" hex_start="#FFFFFF" hex_end="#FFF4E0" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_full" name="Spots 100%" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="htp" palette_ref="dim_full"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_breathe" name="Spots Slow Breathe" target_group="grp_all_spots" duration_beats="8" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.4" offset="0.45" rate_beats="8" phase_deg="0" phase_spread_deg="90" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_chase" name="Spots 4-Step Chase" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.15" value_end="0.15"/>
+      <StepChase trait="dimmer" op="htp" step_beats="4" one_way="true" active_ratio="0.3" fade="0.35" amplitude="1" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_alt" name="Spots Odd/Even Alt" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="pulse" amplitude="0.85" offset="0.15" rate_beats="2" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="odd_even"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_center_out" name="Spots Center-Out Bounce" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.15" value_end="0.15"/>
+      <StepChase trait="dimmer" op="htp" step_beats="4" one_way="false" active_ratio="0.5" fade="0.4" amplitude="1" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_spot_hit_pulse" name="Spots Beat Punch" target_group="grp_all_spots" duration_beats="4" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="saw" amplitude="0.85" offset="0.15" rate_beats="1" phase_deg="0" phase_spread_deg="120" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="mirror"/>
+    </FxBlock>
+  </FxLibrary>
+  <Scenes>
+    <Scene id="sc_dim_full" name="Tubes 100%" bank="Dimmer" priority="5" fade_in_sec="0.2" fade_out_sec="0.3" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_dim_full"/>
+    </Scene>
+    <Scene id="sc_dim_mid" name="Tubes 50%" bank="Dimmer" priority="5" fade_in_sec="0.2" fade_out_sec="0.3" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_dim_mid"/>
+    </Scene>
+    <Scene id="sc_idle_breathe" name="Idle Breathe" bank="Dimmer" priority="5" fade_in_sec="0.6" fade_out_sec="0.6" duration_value="16" duration_unit="beats">
+      <BlockRef ref="blk_idle_breathe"/>
+    </Scene>
+    <Scene id="sc_idle_drift" name="Idle Tube Drift" bank="Dimmer" priority="5" fade_in_sec="0.6" fade_out_sec="0.6" duration_value="16" duration_unit="beats">
+      <BlockRef ref="blk_idle_drift"/>
+    </Scene>
+    <Scene id="sc_col_cyber" name="Cyberpunk Dual" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_cyber"/>
+    </Scene>
+    <Scene id="sc_col_warm" name="Warm Tungsten" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_warm"/>
+    </Scene>
+    <Scene id="sc_col_ocean" name="Ocean Ice" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_ocean"/>
+    </Scene>
+    <Scene id="sc_col_neon" name="Neon Magenta" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_neon"/>
+    </Scene>
+    <Scene id="sc_col_fire" name="Fire &amp; Ember" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_fire"/>
+    </Scene>
+    <Scene id="sc_col_acid" name="Acid Lime" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_acid"/>
+    </Scene>
+    <Scene id="sc_col_sunset" name="Sunset Coral" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_sunset"/>
+    </Scene>
+    <Scene id="sc_col_aurora" name="Aurora Borealis" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_aurora"/>
+    </Scene>
+    <Scene id="sc_col_synthwave" name="Synthwave Glow" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_synthwave"/>
+    </Scene>
+    <Scene id="sc_col_gold" name="Golden Hour" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_gold"/>
+    </Scene>
+    <Scene id="sc_col_arctic" name="Arctic Frost" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_arctic"/>
+    </Scene>
+    <Scene id="sc_col_ultraviolet" name="Ultraviolet" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_ultraviolet"/>
+    </Scene>
+    <Scene id="sc_plasma_2d" name="2D Plasma Wave" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_plasma_2d"/>
+    </Scene>
+    <Scene id="sc_rainbow_sweep" name="Rainbow Sweep" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_rainbow_sweep"/>
+    </Scene>
+    <Scene id="sc_radial_wave" name="Neon Radial Wave" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_radial_wave"/>
+    </Scene>
+    <Scene id="sc_pinwheel" name="Fire Pinwheel" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_pinwheel"/>
+    </Scene>
+    <Scene id="sc_low_aurora_curtain" name="Aurora Curtain" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_low_aurora_curtain"/>
+    </Scene>
+    <Scene id="sc_low_horizon_swell" name="Horizon Swell" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_low_horizon_swell"/>
+    </Scene>
+    <Scene id="sc_beat_pulse" name="Beat Sine Pulse" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_beat_pulse"/>
+    </Scene>
+    <Scene id="sc_step_chase" name="Beat Step Chase" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_step_chase"/>
+    </Scene>
+    <Scene id="sc_center_chase" name="Center-Out Chase" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_center_chase"/>
+    </Scene>
+    <Scene id="sc_pulse_gate" name="Mirror Beat Pulse" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_pulse_gate"/>
+    </Scene>
+    <Scene id="sc_med_tube_wave" name="Tube Pillar Wave" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_med_tube_wave"/>
+    </Scene>
+    <Scene id="sc_med_vertical_lift" name="Vertical Lift" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_med_vertical_lift"/>
+    </Scene>
+    <Scene id="sc_hi_drop_wave" name="High: Drop Wave" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_drop_wave"/>
+    </Scene>
+    <Scene id="sc_hi_burst_chase" name="High: Center Burst" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_burst_chase"/>
+    </Scene>
+    <Scene id="sc_hi_fast_pinwheel" name="High: Turbo Pinwheel" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_fast_pinwheel"/>
+    </Scene>
+    <Scene id="sc_hi_laser_sweep" name="High: Cross Sweep" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_laser_sweep"/>
+    </Scene>
+    <Scene id="sc_saw_drop" name="High: Chevron Slam" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_saw_drop"/>
+    </Scene>
+    <Scene id="sc_hi_plasma_surge" name="High: Plasma Surge" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_plasma_surge"/>
+    </Scene>
+    <Scene id="sc_hi_shatter_pulse" name="High: Shatter Pulse" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_shatter_pulse"/>
+    </Scene>
+    <Scene id="sc_spot_col_warm" name="Spots: Warm Tungsten" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_warm"/>
+    </Scene>
+    <Scene id="sc_spot_col_ocean" name="Spots: Ocean Ice" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_ocean"/>
+    </Scene>
+    <Scene id="sc_spot_col_cyber" name="Spots: Cyberpunk Dual" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_cyber"/>
+    </Scene>
+    <Scene id="sc_spot_col_neon" name="Spots: Neon Magenta" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_neon"/>
+    </Scene>
+    <Scene id="sc_spot_col_fire" name="Spots: Fire &amp; Ember" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_fire"/>
+    </Scene>
+    <Scene id="sc_spot_col_white" name="Spots: Crisp White" bank="Spot Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_col_white"/>
+    </Scene>
+    <Scene id="sc_spot_full" name="Spots: 100% Static" bank="Spot FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_full"/>
+    </Scene>
+    <Scene id="sc_spot_breathe" name="Spots: Slow Breathe" bank="Spot FX" priority="20" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_spot_breathe"/>
+    </Scene>
+    <Scene id="sc_spot_chase" name="Spots: 4-Step Chase" bank="Spot FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_chase"/>
+    </Scene>
+    <Scene id="sc_spot_alt" name="Spots: Odd/Even Alt" bank="Spot FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_alt"/>
+    </Scene>
+    <Scene id="sc_spot_center_out" name="Spots: Center-Out Bounce" bank="Spot FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_center_out"/>
+    </Scene>
+    <Scene id="sc_spot_hit_pulse" name="Spots: Beat Punch" bank="Spot FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_spot_hit_pulse"/>
+    </Scene>
+  </Scenes>
+  <Timelines/>
+  <BankColors>
+    <BankColor bank="Dimmer" color="#94A3B8"/>
+    <BankColor bank="Colors" color="#A855F7"/>
+    <BankColor bank="Color FX" color="#3B82F6"/>
+    <BankColor bank="Dimmer FX" color="#FBBF24"/>
+    <BankColor bank="High FX" color="#FF5500"/>
+    <BankColor bank="Spot Colors" color="#EC4899"/>
+    <BankColor bank="Spot FX" color="#06B6D4"/>
+  </BankColors>
+  <BankEnergyTiers>
+    <BankEnergyTier bank="Color FX" tier="low"/>
+    <BankEnergyTier bank="Dimmer" tier="silence"/>
+    <BankEnergyTier bank="Dimmer FX" tier="medium"/>
+    <BankEnergyTier bank="High FX" tier="high"/>
+  </BankEnergyTiers>
+  <AutoPilotColorBanks>
+    <Bank name="Colors"/>
+    <Bank name="Spot Colors"/>
+  </AutoPilotColorBanks>
+  <EmbeddedFixtures>
+    <Profile id="standard/rlcv3.json">{
+  "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+  "availableChannels": {
+    "Master Dimmer": {
+      "capability": {
+        "type": "Intensity"
+      },
+      "defaultValue": 0
+    }
+  },
+  "categories": [
+    "Pixel Bar"
+  ],
+  "matrix": {
+    "pixelCount": [
+      24,
+      1,
+      1
+    ],
+    "pixelGroups": {
+      "All": "all",
+      "Seg1_1": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24"
+      ],
+      "Seg2_1": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12"
+      ],
+      "Seg2_2": [
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24"
+      ],
+      "Seg3_1": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8"
+      ],
+      "Seg3_2": [
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16"
+      ],
+      "Seg3_3": [
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24"
+      ],
+      "Seg4_1": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "Seg4_2": [
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12"
+      ],
+      "Seg4_3": [
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18"
+      ],
+      "Seg4_4": [
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24"
+      ],
+      "Seg6_1": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "Seg6_2": [
+        "5",
+        "6",
+        "7",
+        "8"
+      ],
+      "Seg6_3": [
+        "9",
+        "10",
+        "11",
+        "12"
+      ],
+      "Seg6_4": [
+        "13",
+        "14",
+        "15",
+        "16"
+      ],
+      "Seg6_5": [
+        "17",
+        "18",
+        "19",
+        "20"
+      ],
+      "Seg6_6": [
+        "21",
+        "22",
+        "23",
+        "24"
+      ],
+      "Seg8_1": [
+        "1",
+        "2",
+        "3"
+      ],
+      "Seg8_2": [
+        "4",
+        "5",
+        "6"
+      ],
+      "Seg8_3": [
+        "7",
+        "8",
+        "9"
+      ],
+      "Seg8_4": [
+        "10",
+        "11",
+        "12"
+      ],
+      "Seg8_5": [
+        "13",
+        "14",
+        "15"
+      ],
+      "Seg8_6": [
+        "16",
+        "17",
+        "18"
+      ],
+      "Seg8_7": [
+        "19",
+        "20",
+        "21"
+      ],
+      "Seg8_8": [
+        "22",
+        "23",
+        "24"
+      ],
+      "Seg12_1": [
+        "1",
+        "2"
+      ],
+      "Seg12_2": [
+        "3",
+        "4"
+      ],
+      "Seg12_3": [
+        "5",
+        "6"
+      ],
+      "Seg12_4": [
+        "7",
+        "8"
+      ],
+      "Seg12_5": [
+        "9",
+        "10"
+      ],
+      "Seg12_6": [
+        "11",
+        "12"
+      ],
+      "Seg12_7": [
+        "13",
+        "14"
+      ],
+      "Seg12_8": [
+        "15",
+        "16"
+      ],
+      "Seg12_9": [
+        "17",
+        "18"
+      ],
+      "Seg12_10": [
+        "19",
+        "20"
+      ],
+      "Seg12_11": [
+        "21",
+        "22"
+      ],
+      "Seg12_12": [
+        "23",
+        "24"
+      ]
+    }
+  },
+  "meta": {
+    "authors": [
+      "Another German Engineer"
+    ],
+    "createDate": "2026-11-22",
+    "lastModifyDate": "2026-11-29"
+  },
+  "modes": [
+    {
+      "name": "1 Segment (RGB + Dimmer)",
+      "shortName": "4ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg1_1"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "1 Segment (Dimmer + RGB)",
+      "shortName": "4ch-dr",
+      "channels": [
+        "Master Dimmer",
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg1_1"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1 Segment (RGB Only)",
+      "shortName": "3ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg1_1"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2 Segments (RGB + Dimmer)",
+      "shortName": "7ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg2_1",
+            "Seg2_2"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "2 Segments (Dimmer + RGB)",
+      "shortName": "7ch-dr",
+      "channels": [
+        "Master Dimmer",
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg2_1",
+            "Seg2_2"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2 Segments (RGB Only)",
+      "shortName": "6ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg2_1",
+            "Seg2_2"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3 Segments (RGB + Dimmer)",
+      "shortName": "10ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg3_1",
+            "Seg3_2",
+            "Seg3_3"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "3 Segments (Dimmer + RGB)",
+      "shortName": "10ch-dr",
+      "channels": [
+        "Master Dimmer",
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg3_1",
+            "Seg3_2",
+            "Seg3_3"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3 Segments (RGB Only)",
+      "shortName": "9ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg3_1",
+            "Seg3_2",
+            "Seg3_3"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4 Segments (RGB + Dimmer)",
+      "shortName": "13ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg4_1",
+            "Seg4_2",
+            "Seg4_3",
+            "Seg4_4"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "4 Segments (Dimmer + RGB)",
+      "shortName": "13ch-dr",
+      "channels": [
+        "Master Dimmer",
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg4_1",
+            "Seg4_2",
+            "Seg4_3",
+            "Seg4_4"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4 Segments (RGB Only)",
+      "shortName": "12ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg4_1",
+            "Seg4_2",
+            "Seg4_3",
+            "Seg4_4"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6 Segments (RGB + Dimmer)",
+      "shortName": "19ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg6_1",
+            "Seg6_2",
+            "Seg6_3",
+            "Seg6_4",
+            "Seg6_5",
+            "Seg6_6"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "6 Segments (Dimmer + RGB)",
+      "shortName": "19ch-dr",
+      "channels": [
+        "Master Dimmer",
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg6_1",
+            "Seg6_2",
+            "Seg6_3",
+            "Seg6_4",
+            "Seg6_5",
+            "Seg6_6"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6 Segments (RGB Only)",
+      "shortName": "18ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg6_1",
+            "Seg6_2",
+            "Seg6_3",
+            "Seg6_4",
+            "Seg6_5",
+            "Seg6_6"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "8 Segments (RGB + Dimmer)",
+      "shortName": "25ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg8_1",
+            "Seg8_2",
+            "Seg8_3",
+            "Seg8_4",
+            "Seg8_5",
+            "Seg8_6",
+            "Seg8_7",
+            "Seg8_8"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "8 Segments (Dimmer + RGB)",
+      "shortName": "25ch-dr",
+      "channels": [
+        "Master Dimmer",
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg8_1",
+            "Seg8_2",
+            "Seg8_3",
+            "Seg8_4",
+            "Seg8_5",
+            "Seg8_6",
+            "Seg8_7",
+            "Seg8_8"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "8 Segments (RGB Only)",
+      "shortName": "24ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg8_1",
+            "Seg8_2",
+            "Seg8_3",
+            "Seg8_4",
+            "Seg8_5",
+            "Seg8_6",
+            "Seg8_7",
+            "Seg8_8"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "12 Segments (RGB + Dimmer)",
+      "shortName": "37ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg12_1",
+            "Seg12_2",
+            "Seg12_3",
+            "Seg12_4",
+            "Seg12_5",
+            "Seg12_6",
+            "Seg12_7",
+            "Seg12_8",
+            "Seg12_9",
+            "Seg12_10",
+            "Seg12_11",
+            "Seg12_12"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "12 Segments (Dimmer + RGB)",
+      "shortName": "37ch-dr",
+      "channels": [
+        "Master Dimmer",
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg12_1",
+            "Seg12_2",
+            "Seg12_3",
+            "Seg12_4",
+            "Seg12_5",
+            "Seg12_6",
+            "Seg12_7",
+            "Seg12_8",
+            "Seg12_9",
+            "Seg12_10",
+            "Seg12_11",
+            "Seg12_12"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "12 Segments (RGB Only)",
+      "shortName": "36ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": [
+            "Seg12_1",
+            "Seg12_2",
+            "Seg12_3",
+            "Seg12_4",
+            "Seg12_5",
+            "Seg12_6",
+            "Seg12_7",
+            "Seg12_8",
+            "Seg12_9",
+            "Seg12_10",
+            "Seg12_11",
+            "Seg12_12"
+          ],
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "24 Segments (RGB + Dimmer)",
+      "shortName": "73ch-rd",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": "eachPixelABC",
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        },
+        "Master Dimmer"
+      ]
+    },
+    {
+      "name": "24 Segments (Dimmer + RGB)",
+      "shortName": "73ch-dr",
+      "channels": [
+        "Master Dimmer",
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": "eachPixelABC",
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "24 Segments (RGB Only)",
+      "shortName": "72ch",
+      "channels": [
+        {
+          "channelOrder": "perPixel",
+          "insert": "matrixChannels",
+          "repeatFor": "eachPixelABC",
+          "templateChannels": [
+            "Red $pixelKey",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    }
+  ],
+  "name": "RLCV3",
+  "shortName": "RLCV3",
+  "templateChannels": {
+    "Red $pixelKey": {
+      "capability": {
+        "color": "Red",
+        "type": "ColorIntensity"
+      },
+      "defaultValue": 0
+    },
+    "Green $pixelKey": {
+      "capability": {
+        "color": "Green",
+        "type": "ColorIntensity"
+      },
+      "defaultValue": 0
+    },
+    "Blue $pixelKey": {
+      "capability": {
+        "color": "Blue",
+        "type": "ColorIntensity"
+      },
+      "defaultValue": 0
+    }
+  }
+}
+</Profile>
+  </EmbeddedFixtures>
+  <MidiMappings>
+    <Binding id="midi_gm" channel="0" kind="control_change" number="7" target_type="grand_master" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_grp_left" channel="0" kind="control_change" number="1" target_type="group_dimmer" target_ref="grp_left" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_grp_right" channel="0" kind="control_change" number="2" target_type="group_dimmer" target_ref="grp_right" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_grp_outer" channel="0" kind="control_change" number="3" target_type="group_dimmer" target_ref="grp_outer" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_grp_inner" channel="0" kind="control_change" number="4" target_type="group_dimmer" target_ref="grp_inner" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_grp_spots" channel="0" kind="control_change" number="5" target_type="group_dimmer" target_ref="grp_all_spots" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_sc_dim" channel="255" kind="note" number="36" target_type="scene_trigger" target_ref="sc_dim_full" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_sc_pulse" channel="255" kind="note" number="37" target_type="scene_trigger" target_ref="sc_beat_pulse" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_sc_chase" channel="255" kind="note" number="38" target_type="scene_trigger" target_ref="sc_step_chase" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_sc_center" channel="255" kind="note" number="39" target_type="scene_trigger" target_ref="sc_center_chase" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_sc_rainbow" channel="255" kind="note" number="40" target_type="scene_trigger" target_ref="sc_rainbow_sweep" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_sc_plasma" channel="255" kind="note" number="41" target_type="scene_trigger" target_ref="sc_plasma_2d" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_tap" channel="255" kind="note" number="48" target_type="tap_tempo" feedback="false" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_flash" channel="255" kind="note" number="49" target_type="flash_strobe" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_blackout" channel="255" kind="note" number="50" target_type="blackout" feedback="true" feedback_on="127" feedback_off="0"/>
+    <Binding id="midi_freeze" channel="255" kind="note" number="51" target_type="speed_freeze" feedback="true" feedback_on="127" feedback_off="0"/>
+  </MidiMappings>
+  <EnergyProfiles>
+    <Profile id="ep_default" name="Auto-Pilot" target_bank="__autopilot__" silence_threshold="0.06" low_to_med_threshold="0.26" med_to_high_threshold="0.7" hysteresis="0.05" attack_sec="0.55" release_sec="2.8" agc_window_sec="18" palette_fade_sec="1" fallback_bpm="128" style_adaptation="0.45">
+      <Tier name="silence" keep_baked_scene_colors="false" effect_rotate_beats="0" color_rotate_beats="0" transition_fade_sec="2.2" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.3"/>
+      <Tier name="low" keep_baked_scene_colors="false" effect_rotate_beats="32" color_rotate_beats="64" speed_multiplier="0.5" transition_fade_sec="1.8" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.65"/>
+      <Tier name="medium" keep_baked_scene_colors="false" effect_rotate_beats="32" color_rotate_beats="64" speed_multiplier="1" transition_fade_sec="0.9" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.88"/>
+      <Tier name="high" keep_baked_scene_colors="false" effect_rotate_beats="32" color_rotate_beats="64" speed_multiplier="1" transition_fade_sec="0.35" kick_flash_enabled="true" kick_flash_divider="8"/>
+    </Profile>
+  </EnergyProfiles>
+</TaktLightShow>

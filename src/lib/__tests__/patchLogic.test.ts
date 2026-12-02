@@ -3,10 +3,14 @@ import {
   computeOrderU,
   expandTargetRange,
   FixtureInstance,
+  formatFixtureRoleLabel,
+  formatFixtureRoleShortBadge,
   getFixtureFootprint,
   getUniverseFreeStats,
   inheritNextUniverse,
+  parseFixtureRole,
   previewPlacement,
+  suggestFixtureRole,
   transformCellUv,
 } from "../patchLogic";
 import type { UniverseConfig } from "../../store/useTaktStore";
@@ -211,5 +215,26 @@ describe("patchLogic", () => {
 
     const selfExcluded = previewPlacement(existing, UNIVERSES, "Tube 1", 1, 1, 34, true, "fx_1");
     expect(selfExcluded.address).toBe(1);
+  });
+
+  it("parses, formats, and suggests Auto-Pilot fixture roles from OFL metadata", () => {
+    expect(parseFixtureRole("wash")).toBe("wash");
+    expect(parseFixtureRole("pixel_bar")).toBe("pixel_bar");
+    expect(parseFixtureRole("BLINDER")).toBe("blinder");
+    expect(parseFixtureRole("strobe")).toBe("strobe");
+    expect(parseFixtureRole("unknown")).toBeNull();
+    expect(parseFixtureRole(null)).toBeNull();
+
+    expect(formatFixtureRoleLabel("pixel_bar")).toBe("Pixel Bar");
+    expect(formatFixtureRoleLabel(null)).toBe("Unassigned (Global)");
+    expect(formatFixtureRoleShortBadge("strobe")).toBe("STRB");
+    expect(formatFixtureRoleShortBadge("blinder")).toBe("BLIND");
+
+    expect(suggestFixtureRole(["Pixel Bar"], 8, false, true)).toBe("pixel_bar");
+    expect(suggestFixtureRole(["Strobe"], 1, true, false)).toBe("strobe");
+    expect(suggestFixtureRole(["Blinder"], 1, false, true)).toBe("blinder");
+    expect(suggestFixtureRole(["Color Changer"], 1, false, true)).toBe("wash");
+    expect(suggestFixtureRole([], 12, false, true)).toBe("pixel_bar");
+    expect(suggestFixtureRole([], 1, false, false)).toBeNull();
   });
 });

@@ -512,6 +512,7 @@ mod tests {
             profile: "test".to_string(),
             mode: "test".to_string(),
             calibration: FixtureCalibration::default(),
+            role: None,
             cell_start,
             cell_count,
             channels: Vec::new(),

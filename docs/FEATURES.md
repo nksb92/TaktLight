@@ -78,10 +78,21 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Organizes scenes into color-coded banks with mutually exclusive bank playback or overlay stacking by priority and trigger order.
   * Per-scene fade-in and fade-out envelopes with continuous mid-fade release transitions.
 * **Scene Sequences:** Multi-step scene playlists supporting `Loop`, `One-Shot`, and `Bounce` playback modes, per-step duration in beats or seconds, and crossfade transitions.
-* **Live Busking Controls:**
+* **Live Busking Controls & Live Control Console:**
   * Per-group live mixer strips with Dimmer, Hue Shift, Saturation, Strobe toggle/rate, `Full`, `Exclusive Full`, `Flash`, `Exclusive Flash`, and `Blackout` overrides.
-  * Phase-continuous `Tap Tempo` and live BPM adjustment without jumping active oscillators.
+  * Switchable **Tempo Tap / Sync Tap** beat control: phase-continuous `Tempo Tap` calculates BPM and aligns phase, while `Sync Tap` aligns downbeat phase immediately without altering a locked numeric BPM.
+  * Global **Speed Master** multipliers (`0.25x`, `0.5x`, `1x`, `2x`, `4x`, and `Freeze`) and momentary `Flash / Strobe` override applied via `RuntimeControl` without recompiling `RenderPlan`.
   * Customizable keyboard bindings (`KeyBindings`) for triggering scenes and busking actions.
+* **MIDI Controller Integration (`midir`):**
+  * USB-MIDI input/output port connection with one-click **MIDI Learn** for Grand Master, Blackout, Tap/Sync, Flash/Strobe, Speed Master, Speed Freeze, Group Dimmers, Scene Triggers, and Energy Auto-Pilot controls (`Toggle`, `Lock Tier`, `Next Scene`, `Next Color`).
+  * Outgoing MIDI Note/CC LED feedback reflecting live toggle, scene, and Auto-Pilot states.
+* **Live Audio-Reactive Engine & Zero-Touch Energy Auto-Pilot (`cpal`):**
+  * Real-time line-in, microphone, or Windows WASAPI loopback audio capture with automatic pre-FFT Auto-Gain (rolling 12 s dBFS normalization with digital-silence guard and soft-knee limiting), `dt`-invariant 4-band multi-rate log-spectral-flux detection (4:1 decimated `30–130 Hz` sub/kick, `130–500 Hz` low-mid, `500–2500 Hz` mid/harmonic, `2500–12000 Hz` high) using rolling median/`p90` crest-normalized thresholds and tempo-bounded refractory cooldowns, a 6.5 s tempogram autocorrelation + comb-filter phase tracker driving smooth PLL beat sync, and a 25 ms WASAPI loopback silence watchdog + device failover reconnect.
+  * Direct reactive routing for Live Beat Sync, additive Kick Flash overlay (with `reaction_speed` + style-adaptive decay), RMS Dimmer Modulation, and Bass/RMS FX Speed Modulation, with persisted per-machine audio device, loopback, gain/auto-gain, sensitivity, reaction speed, and beat-sync preferences restored automatically on startup.
+  * **4-Tier Music Energy Estimator (`Silence`, `Low`, `Medium`, `High`):** Computes a genre-adaptive composite energy score across beat-driven grooves and beatless orchestral/ambient swells (`mid_energy` + `tempo_confidence` weight shifting), rolling adaptive auto-leveling (AGC), instant bass-drop promotion (`drop_triggered`), silence gate, hysteresis deadband, and asymmetric attack/release dwell.
+  * **One-Click Zero-Config Auto-Pilot (`AUTO` Top Bar Pill):** Accessible globally from the Top Status Bar (`AUTO`) and the Live Control workspace with automatic live-audio + beat-sync activation, a dedicated 20 Hz background Auto-Pilot tick loop, and a 3-tier fallback resolver (explicit Studio bank roles → heuristic auto-classification of untagged scenes → non-persisted procedural `__auto_*` rig scenes/palettes compiled directly into `RenderPlan`). Supports optional per-fixture behavioral categories (`Wash`, `Pixel Bar`, `Blinder`, `Strobe`, with one-click OFL Auto-Detect in Patch View) that drive concurrent role-specific Auto-Pilot lanes while preserving identical global fallback for unassigned fixtures, phrase-quantized shuffle-bag rotation, automatic half-time (`0.5x`) scaling above `152 BPM` on breakbeats, beatless fade widening with strobe exclusion, OKLAB mood-weighted palette selection, isolated `__autopilot_color__` bed layering underneath `__autopilot__` FX scenes, reversible Undo/Redo bank role assignment, and clean project-switch resets.
+* **External Clock & Timecode Sync:**
+  * Supports **Ableton Link** (pure-Rust UDP multicast peer discovery and beat-phase sync), **MIDI Clock (24 PPQN)**, and **Art-Net Timecode (`ArtTimeCode`, SMPTE)** lock.
 
 ---
 
@@ -113,9 +124,9 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Live 512-channel byte table per universe displaying values in `DEC`, `HEX`, or `PCT` along with fixture/channel ownership.
   * Session-only `Channel Park` overrides that take precedence over all scenes, timelines, and blackout.
   * Real-time microsecond frame-time jitter histogram (mean, p99, max, dropped frames) and network error diagnostics.
-* **Versioned `.takt.xml` Project Format (v1.1):**
-  * Human-readable XML show format storing network outputs, palettes, patch, groups, FX library, scenes, timelines, automation curves, loop regions, markers, bank colors, key bindings, group mixer strips, and embedded custom fixtures.
-  * Backward-compatible migration of older show versions (`v0.9`, `v1.0` to `v1.1`) and read-only protection when opening files from newer schema versions.
+* **Versioned `.takt.xml` Project Format (v1.2):**
+  * Human-readable XML show format storing network outputs, palettes, patch, groups, FX library, scenes, timelines, automation curves, loop regions, markers, bank colors, key bindings, group mixer strips, MIDI mappings (`<MidiMappings>`), Energy Auto-Pilot profiles (`<EnergyProfiles>`), and embedded custom fixtures.
+  * Backward-compatible migration of older show versions (`v0.9`, `v1.0`, `v1.1` to `v1.2`) and read-only protection when opening files from newer schema versions.
 * **Undo/Redo, Autosave & Crash Recovery:**
   * Full command-based Undo/Redo history with gesture coalescing for continuous slider and drag edits.
   * Automatic `.autosave` snapshots every 20 revisions or 60 seconds with startup crash recovery, unsaved-changes close guard, and recent projects list.

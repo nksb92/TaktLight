@@ -48,7 +48,21 @@ import {
   type Waveform1D,
 } from "../lib/mixerLogic";
 import { expandTargetRange, type OrderRuleStr } from "../lib/patchLogic";
+import {
+  ENERGY_TIERS,
+  type EnergyTier,
+  formatEnergyTierShortLabel,
+} from "../lib/liveControlLogic";
 import { DEFAULT_STUDIO_LAYOUT, useTaktStore } from "../store/useTaktStore";
+
+const BANK_ENERGY_BADGE: Record<EnergyTier, string> = {
+  silence: "bg-ink border-steel text-fog",
+  low: "bg-cobalt/25 border-cobalt text-frost",
+  medium: "bg-plum/25 border-plum text-frost",
+  high: "bg-ember/25 border-ember text-frost",
+};
+const BANK_COLOR_ROLE_BADGE =
+  "bg-pink-500/20 border-pink-400 text-frost";
 import { HelpTooltip } from "./HelpTooltip";
 import { SplitHandle } from "./SplitHandle";
 
@@ -389,6 +403,8 @@ export function SceneAndFxManager({
   const sceneBanks = useTaktStore((s) => s.sceneBanks);
   const stackableBanks = useTaktStore((s) => s.stackableBanks);
   const bankColors = useTaktStore((s) => s.bankColors);
+  const bankEnergyTiers = useTaktStore((s) => s.bankEnergyTiers);
+  const autopilotColorBanks = useTaktStore((s) => s.autopilotColorBanks);
   const flashSceneIds = useTaktStore((s) => s.flashSceneIds);
   const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
   const draggingSceneId = useTaktStore((s) => s.draggingSceneId);
@@ -419,6 +435,7 @@ export function SceneAndFxManager({
   const deleteSceneBank = useTaktStore((s) => s.deleteSceneBank);
   const toggleBankStackable = useTaktStore((s) => s.toggleBankStackable);
   const setBankColor = useTaktStore((s) => s.setBankColor);
+  const setBankAutoPilotRole = useTaktStore((s) => s.setBankAutoPilotRole);
   const duplicateScene = useTaktStore((s) => s.duplicateScene);
   const batchUpdateSelectedScenes = useTaktStore(
     (s) => s.batchUpdateSelectedScenes,
@@ -2446,6 +2463,44 @@ export function SceneAndFxManager({
                             >
                               STACK
                             </span>
+                          )}
+                          {(bankEnergyTiers[bName] ||
+                            autopilotColorBanks.includes(bName)) && (
+                            <button
+                              type="button"
+                              data-testid={`bank-energy-badge-${bName}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const cycle: (EnergyTier | "color" | null)[] = [
+                                  ...ENERGY_TIERS,
+                                  "color",
+                                  null,
+                                ];
+                                const cur: EnergyTier | "color" | null =
+                                  autopilotColorBanks.includes(bName)
+                                    ? "color"
+                                    : (bankEnergyTiers[bName] ?? null);
+                                const idx = cycle.indexOf(cur);
+                                const next = cycle[(idx + 1) % cycle.length];
+                                setBankAutoPilotRole(bName, next);
+                              }}
+                              title={
+                                autopilotColorBanks.includes(bName)
+                                  ? "Auto-Pilot Role: Color Layer (click to cycle, right-click bank to change)"
+                                  : `Auto-Pilot Role: ${formatEnergyTierShortLabel(bankEnergyTiers[bName])} FX (click to cycle, right-click bank to change)`
+                              }
+                              className={`px-1 py-0.2 rounded border font-mono text-[8px] font-semibold uppercase shrink-0 ${
+                                autopilotColorBanks.includes(bName)
+                                  ? BANK_COLOR_ROLE_BADGE
+                                  : BANK_ENERGY_BADGE[bankEnergyTiers[bName]]
+                              }`}
+                            >
+                              {autopilotColorBanks.includes(bName)
+                                ? "COL"
+                                : formatEnergyTierShortLabel(
+                                    bankEnergyTiers[bName],
+                                  )}
+                            </button>
                           )}
                         </div>
                       )}
@@ -5212,6 +5267,67 @@ export function SceneAndFxManager({
           >
             Rename Bank
           </button>
+          <div className="px-3 py-1.5 border-t border-steel/50 flex flex-col gap-1.5">
+            <span className="text-[10px] text-fog">
+              Auto-Pilot Role (FX Tier or Color)
+            </span>
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                data-testid={`bank-ctx-energy-${bankContextMenu.bank}-none`}
+                onClick={() => {
+                  setBankAutoPilotRole(bankContextMenu.bank, null);
+                  setBankContextMenu(null);
+                }}
+                className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors ${
+                  !bankEnergyTiers[bankContextMenu.bank] &&
+                  !autopilotColorBanks.includes(bankContextMenu.bank)
+                    ? "bg-pine/25 border-pine text-frost font-semibold"
+                    : "bg-ink border-steel text-fog hover:text-mist"
+                }`}
+              >
+                Off
+              </button>
+              {ENERGY_TIERS.map((tier) => {
+                const selected =
+                  bankEnergyTiers[bankContextMenu.bank] === tier &&
+                  !autopilotColorBanks.includes(bankContextMenu.bank);
+                return (
+                  <button
+                    key={tier}
+                    type="button"
+                    data-testid={`bank-ctx-energy-${bankContextMenu.bank}-${tier}`}
+                    onClick={() => {
+                      setBankAutoPilotRole(bankContextMenu.bank, tier);
+                      setBankContextMenu(null);
+                    }}
+                    className={`px-1.5 py-0.5 rounded border text-[10px] uppercase transition-colors ${
+                      selected
+                        ? `${BANK_ENERGY_BADGE[tier]} font-semibold`
+                        : "bg-ink border-steel text-fog hover:text-mist"
+                    }`}
+                  >
+                    {formatEnergyTierShortLabel(tier)}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                data-testid={`bank-ctx-energy-${bankContextMenu.bank}-color`}
+                onClick={() => {
+                  setBankAutoPilotRole(bankContextMenu.bank, "color");
+                  setBankContextMenu(null);
+                }}
+                className={`px-1.5 py-0.5 rounded border text-[10px] uppercase transition-colors ${
+                  autopilotColorBanks.includes(bankContextMenu.bank)
+                    ? `${BANK_COLOR_ROLE_BADGE} font-semibold`
+                    : "bg-ink border-steel text-fog hover:text-mist"
+                }`}
+              >
+                Color
+              </button>
+            </div>
+          </div>
           <div className="px-3 py-1.5 border-t border-steel/50 flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] text-fog">Bank Color</span>

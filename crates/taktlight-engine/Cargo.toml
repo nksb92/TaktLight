@@ -7,8 +7,10 @@ license.workspace = true
 
 [dependencies]
 arc-swap.workspace = true
+cpal.workspace = true
 if-addrs.workspace = true
 jsonschema.workspace = true
+midir.workspace = true
 parking_lot.workspace = true
 quick-xml.workspace = true
 serde.workspace = true

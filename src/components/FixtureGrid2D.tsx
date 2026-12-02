@@ -149,6 +149,8 @@ export function FixtureGrid2D({
   const [quickGroupName, setQuickGroupName] = useState<string>("Stage Group");
   const [dragRenderTick, setDragRenderTick] = useState<number>(0);
   const dragOverridesRef = useRef<Record<string, GridPos>>({});
+  const gizmoDragCoalesceKeyRef = useRef<string | null>(null);
+  const gizmoDragSeqRef = useRef<number>(0);
   const rafIdRef = useRef<number | null>(null);
   const lastAutoFittedNonceRef = useRef<number | null>(null);
 
@@ -1132,7 +1134,10 @@ export function FixtureGrid2D({
     return { x: Number(nx.toFixed(3)), y: Number(ny.toFixed(3)) };
   };
 
-  const commitShaderGizmoUpdate = (next: typeof gizmoState) => {
+  const commitShaderGizmoUpdate = (
+    next: typeof gizmoState,
+    coalesceKey?: string,
+  ) => {
     setGizmoState(next);
     if (!activeShaderBlock) return;
     const updatedElements = activeShaderBlock.elements.map((el) =>
@@ -1148,7 +1153,10 @@ export function FixtureGrid2D({
           }
         : el,
     );
-    void upsertFxBlock({ ...activeShaderBlock, elements: updatedElements });
+    void upsertFxBlock(
+      { ...activeShaderBlock, elements: updatedElements },
+      coalesceKey,
+    );
   };
 
   const fitActiveGizmoToTargets = () => {
@@ -1247,36 +1255,43 @@ export function FixtureGrid2D({
       const angHandleY =
         gizmoState.centerY + (Math.sin(angRad) * 42) / unitCanvas;
 
-      if (Math.hypot(scaleHandleX - pos.x, scaleHandleY - pos.y) < 0.05) {
-        setGizmoAutoFit(false);
-        setDragState({ mode: "shader_scale" });
+      const beginGizmoDrag = (
+        mode:
+          | "shader_scale"
+          | "shader_scale_x"
+          | "shader_scale_y"
+          | "shader_angle"
+          | "shader_center",
+        disableAutoFit: boolean,
+      ) => {
+        if (disableAutoFit) setGizmoAutoFit(false);
+        gizmoDragSeqRef.current += 1;
+        gizmoDragCoalesceKeyRef.current = `gizmo:${activeShaderBlock?.id ?? "shader"}:${mode}:${gizmoDragSeqRef.current}`;
+        setDragState({ mode });
         e.currentTarget.setPointerCapture?.(e.pointerId);
+      };
+
+      if (Math.hypot(scaleHandleX - pos.x, scaleHandleY - pos.y) < 0.05) {
+        beginGizmoDrag("shader_scale", true);
         return;
       }
       if (Math.hypot(scaleHandleX - pos.x, gizmoState.centerY - pos.y) < 0.05) {
-        setGizmoAutoFit(false);
-        setDragState({ mode: "shader_scale_x" });
-        e.currentTarget.setPointerCapture?.(e.pointerId);
+        beginGizmoDrag("shader_scale_x", true);
         return;
       }
       if (Math.hypot(gizmoState.centerX - pos.x, scaleHandleY - pos.y) < 0.05) {
-        setGizmoAutoFit(false);
-        setDragState({ mode: "shader_scale_y" });
-        e.currentTarget.setPointerCapture?.(e.pointerId);
+        beginGizmoDrag("shader_scale_y", true);
         return;
       }
       if (Math.hypot(angHandleX - pos.x, angHandleY - pos.y) < 0.05) {
-        setDragState({ mode: "shader_angle" });
-        e.currentTarget.setPointerCapture?.(e.pointerId);
+        beginGizmoDrag("shader_angle", false);
         return;
       }
       if (
         Math.hypot(gizmoState.centerX - pos.x, gizmoState.centerY - pos.y) <
         0.06
       ) {
-        setGizmoAutoFit(false);
-        setDragState({ mode: "shader_center" });
-        e.currentTarget.setPointerCapture?.(e.pointerId);
+        beginGizmoDrag("shader_center", true);
         return;
       }
     }
@@ -1453,11 +1468,14 @@ export function FixtureGrid2D({
     }
 
     if (dragState.mode === "shader_center") {
-      commitShaderGizmoUpdate({
-        ...gizmoState,
-        centerX: pos.x,
-        centerY: pos.y,
-      });
+      commitShaderGizmoUpdate(
+        {
+          ...gizmoState,
+          centerX: pos.x,
+          centerY: pos.y,
+        },
+        gizmoDragCoalesceKeyRef.current ?? undefined,
+      );
       return;
     }
     if (dragState.mode === "shader_angle") {
@@ -1472,7 +1490,10 @@ export function FixtureGrid2D({
           break;
         }
       }
-      commitShaderGizmoUpdate({ ...gizmoState, directionDeg: deg });
+      commitShaderGizmoUpdate(
+        { ...gizmoState, directionDeg: deg },
+        gizmoDragCoalesceKeyRef.current ?? undefined,
+      );
       return;
     }
     if (dragState.mode === "shader_scale") {
@@ -1482,25 +1503,34 @@ export function FixtureGrid2D({
       const nextY = Number(
         Math.min(2.0, Math.max(0.05, Math.abs(pos.y - gizmoState.centerY))).toFixed(3),
       );
-      commitShaderGizmoUpdate({
-        ...gizmoState,
-        boxHalfX: nextX,
-        boxHalfY: nextY,
-      });
+      commitShaderGizmoUpdate(
+        {
+          ...gizmoState,
+          boxHalfX: nextX,
+          boxHalfY: nextY,
+        },
+        gizmoDragCoalesceKeyRef.current ?? undefined,
+      );
       return;
     }
     if (dragState.mode === "shader_scale_x") {
       const nextX = Number(
         Math.min(2.0, Math.max(0.05, Math.abs(pos.x - gizmoState.centerX))).toFixed(3),
       );
-      commitShaderGizmoUpdate({ ...gizmoState, boxHalfX: nextX });
+      commitShaderGizmoUpdate(
+        { ...gizmoState, boxHalfX: nextX },
+        gizmoDragCoalesceKeyRef.current ?? undefined,
+      );
       return;
     }
     if (dragState.mode === "shader_scale_y") {
       const nextY = Number(
         Math.min(2.0, Math.max(0.05, Math.abs(pos.y - gizmoState.centerY))).toFixed(3),
       );
-      commitShaderGizmoUpdate({ ...gizmoState, boxHalfY: nextY });
+      commitShaderGizmoUpdate(
+        { ...gizmoState, boxHalfY: nextY },
+        gizmoDragCoalesceKeyRef.current ?? undefined,
+      );
       return;
     }
 
@@ -1566,6 +1596,7 @@ export function FixtureGrid2D({
       }
       setDragRenderTick((t) => t + 1);
     }
+    gizmoDragCoalesceKeyRef.current = null;
     setDragState(null);
     setMarqueeRect(null);
   };
@@ -1772,6 +1803,22 @@ export function FixtureGrid2D({
                   Cells
                 </button>
               </div>
+            </HelpTooltip>
+
+            <HelpTooltip text="Clear all selected fixtures, cells, and pattern selections on the 2D grid.">
+              <button
+                type="button"
+                data-testid="grid-toolbar-clear-selection-btn"
+                disabled={
+                  selectedFixtureIds.length === 0 &&
+                  selectedFixtureInstanceId === null &&
+                  selectedCellIndices.length === 0
+                }
+                onClick={() => clearSelections()}
+                className="px-1.5 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-mist hover:border-ember hover:text-frost disabled:opacity-40 transition-colors"
+              >
+                Clear
+              </button>
             </HelpTooltip>
 
             <div className="flex items-center gap-0.5">

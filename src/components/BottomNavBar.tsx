@@ -1,4 +1,4 @@
-import { Cable, Layers, LayoutGrid, Monitor } from "lucide-react";
+import { Cable, Layers, LayoutGrid, Monitor, Radio } from "lucide-react";
 import { useTaktStore } from "../store/useTaktStore";
 
 export function BottomNavBar() {
@@ -45,6 +45,21 @@ export function BottomNavBar() {
         >
           <LayoutGrid className="w-3.5 h-3.5" />
           <span>Studio / 2D Grid</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="nav-live-tab"
+          aria-pressed={activeTab === "live"}
+          onClick={() => setActiveTab("live")}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors ${
+            activeTab === "live"
+              ? "bg-ember text-frost"
+              : "text-fog hover:text-mist"
+          }`}
+        >
+          <Radio className="w-3.5 h-3.5" />
+          <span>Live</span>
         </button>
 
         <button

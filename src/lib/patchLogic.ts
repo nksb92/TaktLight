@@ -1,5 +1,10 @@
 import type { UniverseConfig } from "../store/useTaktStore";
 import type {
+  EnergyProfileDef,
+  EnergyTier,
+  MidiBindingDef,
+} from "./liveControlLogic";
+import type {
   ColorPaletteDef,
   DimmerPaletteDef,
   FxBlockDef,
@@ -8,6 +13,93 @@ import type {
 } from "./mixerLogic";
 
 export type WhiteMode = "replace" | "add" | "off";
+export type FixtureRole = "wash" | "pixel_bar" | "blinder" | "strobe";
+
+export const FIXTURE_ROLES: readonly FixtureRole[] = [
+  "wash",
+  "pixel_bar",
+  "blinder",
+  "strobe",
+] as const;
+
+export function parseFixtureRole(raw: string | null | undefined): FixtureRole | null {
+  if (!raw) return null;
+  switch (raw.trim().toLowerCase()) {
+    case "wash":
+      return "wash";
+    case "pixel_bar":
+    case "pixelbar":
+    case "pixel":
+      return "pixel_bar";
+    case "blinder":
+      return "blinder";
+    case "strobe":
+      return "strobe";
+    default:
+      return null;
+  }
+}
+
+export function formatFixtureRoleLabel(role: FixtureRole | null | undefined): string {
+  switch (role) {
+    case "wash":
+      return "Wash";
+    case "pixel_bar":
+      return "Pixel Bar";
+    case "blinder":
+      return "Blinder";
+    case "strobe":
+      return "Strobe";
+    default:
+      return "Unassigned (Global)";
+  }
+}
+
+export function formatFixtureRoleShortBadge(role: FixtureRole): string {
+  switch (role) {
+    case "wash":
+      return "WASH";
+    case "pixel_bar":
+      return "PIXEL";
+    case "blinder":
+      return "BLIND";
+    case "strobe":
+      return "STRB";
+  }
+}
+
+export function suggestFixtureRole(
+  oflCategories: readonly string[],
+  cellCount: number,
+  hasHardwareShutter: boolean,
+  hasColor: boolean,
+): FixtureRole | null {
+  const lower = oflCategories.map((c) => c.trim().toLowerCase());
+  if (lower.some((c) => c.includes("strobe"))) return "strobe";
+  if (lower.some((c) => c.includes("blinder"))) return "blinder";
+  if (
+    lower.some((c) => c.includes("pixel") || c.includes("matrix") || c.includes("bar")) ||
+    cellCount >= 4
+  ) {
+    return "pixel_bar";
+  }
+  if (
+    lower.some(
+      (c) =>
+        c.includes("wash") ||
+        c.includes("color changer") ||
+        c.includes("dimmer") ||
+        c.includes("par") ||
+        c.includes("flood"),
+    )
+  ) {
+    return "wash";
+  }
+  if (hasColor) return "wash";
+  if (hasHardwareShutter) return "strobe";
+  return null;
+}
+
 export type OrderRuleStr =
   | "linear"
   | "reverse"
@@ -42,6 +134,7 @@ export interface FixtureInstance {
   channel_count: number;
   grid_pos: GridPos;
   calibration: FixtureCalibration;
+  role?: FixtureRole | null;
 }
 
 export interface CompiledCell {
@@ -89,8 +182,12 @@ export interface ShowStateDto {
   scenes: SceneDef[];
   timelines: TimelineDef[];
   bank_colors?: Record<string, string>;
+  bank_energy_tiers?: Record<string, EnergyTier>;
+  autopilot_color_banks?: string[];
   key_bindings?: Record<string, string>;
   group_mixer_strips?: Record<string, GroupMixerStripDto>;
+  midi_mappings?: MidiBindingDef[];
+  energy_profiles?: EnergyProfileDef[];
 }
 
 export interface UniverseSegment {

@@ -7,7 +7,7 @@ use crate::mixer::color::{CompiledColorPalette, CompiledDimmerPalette};
 use crate::mixer::traits::SmartControlLayer;
 use crate::ofl::expander::{ChannelRole, ChannelTarget};
 use crate::ofl::model::OflColor;
-use crate::show::patch::FixtureCalibration;
+use crate::show::patch::{FixtureCalibration, FixtureRole};
 use crate::show::spatial::OrderRule;
 use crate::show::xml::{FxBlockDef, SceneDef, TimelineDef};
 
@@ -89,6 +89,8 @@ pub struct CompiledFixture {
     pub profile: String,
     pub mode: String,
     pub calibration: FixtureCalibration,
+    #[serde(default)]
+    pub role: Option<FixtureRole>,
     pub cell_start: usize,
     pub cell_count: u16,
     pub channels: Vec<CompiledChannelSlot>,

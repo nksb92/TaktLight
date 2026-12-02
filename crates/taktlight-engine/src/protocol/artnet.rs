@@ -12,6 +12,8 @@ pub const OPCODE_ARTPOLL: u16 = 0x2000;
 pub const OPCODE_ARTPOLL_REPLY: u16 = 0x2100;
 pub const OPCODE_ARTDMX: u16 = 0x5000;
 pub const OPCODE_ARTSYNC: u16 = 0x5200;
+pub const OPCODE_ARTTIMECODE: u16 = 0x9700;
+pub const ARTTIMECODE_PACKET_LEN: usize = 19;
 pub const ARTNET_NODE_OFFLINE_TIMEOUT_SEC: f64 = 10.0;
 pub const ARTPOLL_REPLY_MIN_LEN: usize = 207;
 
@@ -164,6 +166,112 @@ pub fn parse_artpoll_reply(buf: &[u8]) -> Result<ArtPollReplyNode, ProtocolError
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtTimeCodeType {
+    Film24,
+    Ebu25,
+    Df2997,
+    Smpte30,
+}
+
+impl ArtTimeCodeType {
+    pub fn from_wire(code: u8) -> Self {
+        match code {
+            0 => Self::Film24,
+            1 => Self::Ebu25,
+            2 => Self::Df2997,
+            _ => Self::Smpte30,
+        }
+    }
+
+    pub fn to_wire(self) -> u8 {
+        match self {
+            Self::Film24 => 0,
+            Self::Ebu25 => 1,
+            Self::Df2997 => 2,
+            Self::Smpte30 => 3,
+        }
+    }
+
+    pub fn fps(self) -> f64 {
+        match self {
+            Self::Film24 => 24.0,
+            Self::Ebu25 => 25.0,
+            Self::Df2997 => 29.97,
+            Self::Smpte30 => 30.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtTimeCodePacket {
+    pub stream_id: u8,
+    pub frames: u8,
+    pub seconds: u8,
+    pub minutes: u8,
+    pub hours: u8,
+    pub tc_type: ArtTimeCodeType,
+}
+
+impl ArtTimeCodePacket {
+    pub fn to_seconds(&self) -> f64 {
+        let base = (self.hours as f64) * 3600.0
+            + (self.minutes as f64) * 60.0
+            + (self.seconds as f64);
+        base + (self.frames as f64) / self.tc_type.fps()
+    }
+
+    pub fn format_smpte(&self) -> String {
+        format!(
+            "{:02}:{:02}:{:02}:{:02}",
+            self.hours, self.minutes, self.seconds, self.frames
+        )
+    }
+}
+
+pub fn build_arttimecode_packet(tc: ArtTimeCodePacket) -> [u8; ARTTIMECODE_PACKET_LEN] {
+    let mut pkt = [0u8; ARTTIMECODE_PACKET_LEN];
+    pkt[0..8].copy_from_slice(ARTNET_HEADER);
+    pkt[8..10].copy_from_slice(&OPCODE_ARTTIMECODE.to_le_bytes());
+    pkt[10..12].copy_from_slice(&ARTNET_PROTOCOL_VERSION.to_be_bytes());
+    pkt[12] = 0; // Filler1
+    pkt[13] = tc.stream_id;
+    pkt[14] = tc.frames;
+    pkt[15] = tc.seconds;
+    pkt[16] = tc.minutes;
+    pkt[17] = tc.hours;
+    pkt[18] = tc.tc_type.to_wire();
+    pkt
+}
+
+pub fn parse_arttimecode_packet(buf: &[u8]) -> Result<ArtTimeCodePacket, ProtocolError> {
+    if buf.len() < ARTTIMECODE_PACKET_LEN {
+        return Err(ProtocolError::PacketTooShort {
+            expected: ARTTIMECODE_PACKET_LEN,
+            actual: buf.len(),
+        });
+    }
+    if &buf[0..8] != ARTNET_HEADER {
+        return Err(ProtocolError::InvalidArtNetHeader);
+    }
+    let opcode = u16::from_le_bytes([buf[8], buf[9]]);
+    if opcode != OPCODE_ARTTIMECODE {
+        return Err(ProtocolError::InvalidOpCode {
+            expected: OPCODE_ARTTIMECODE,
+            actual: opcode,
+        });
+    }
+    Ok(ArtTimeCodePacket {
+        stream_id: buf[13],
+        frames: buf[14],
+        seconds: buf[15],
+        minutes: buf[16],
+        hours: buf[17],
+        tc_type: ArtTimeCodeType::from_wire(buf[18]),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,6 +314,26 @@ mod tests {
         assert_eq!(&pkt[8..10], &[0x00, 0x52]); // 0x5200 LE
         assert_eq!(&pkt[10..12], &[0x00, 0x0e]);
         assert_eq!(&pkt[12..14], &[0x00, 0x00]);
+    }
+
+    #[test]
+    fn arttimecode_packet_roundtrips_and_formats_smpte() {
+        let tc = ArtTimeCodePacket {
+            stream_id: 2,
+            frames: 12,
+            seconds: 34,
+            minutes: 5,
+            hours: 1,
+            tc_type: ArtTimeCodeType::Film24,
+        };
+        let pkt = build_arttimecode_packet(tc);
+        assert_eq!(pkt.len(), ARTTIMECODE_PACKET_LEN);
+        assert_eq!(&pkt[8..10], &OPCODE_ARTTIMECODE.to_le_bytes());
+
+        let parsed = parse_arttimecode_packet(&pkt).expect("valid ArtTimeCode");
+        assert_eq!(parsed, tc);
+        assert_eq!(parsed.format_smpte(), "01:05:34:12");
+        assert!((parsed.to_seconds() - 3934.5).abs() < 1e-6);
     }
 
     #[test]

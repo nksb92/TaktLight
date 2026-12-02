@@ -259,4 +259,43 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
       "Blue $pixelKey",
     ]);
   });
+
+  it("assigns, auto-detects, undoes, and exports Auto-Pilot fixture categories in Patch View", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /^Patch$/i }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Patch Fixtures$/i }));
+      await Promise.resolve();
+    });
+
+    const firstFx = useTaktStore.getState().showState.patch[0];
+    expect(firstFx).toBeDefined();
+    expect(firstFx.role).toBeUndefined();
+
+    // Auto-detect assigns role from OFL metadata and renders badge
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("patch-auto-detect-roles-btn"));
+      await Promise.resolve();
+    });
+    const detected = useTaktStore.getState().showState.patch[0];
+    expect(detected.role).toBe("pixel_bar");
+    expect(screen.getByTestId(`fixture-role-badge-${detected.id}`).textContent).toBe("PIXEL");
+
+    // Manual override via dropdown + XML round-trip
+    await act(async () => {
+      fireEvent.change(screen.getByTestId("fixture-role-select"), {
+        target: { value: "blinder" },
+      });
+      await Promise.resolve();
+    });
+    expect(useTaktStore.getState().showState.patch[0].role).toBe("blinder");
+    const xml = await useTaktStore.getState().exportShowXml();
+    expect(xml).toContain('role="blinder"');
+
+    // Undo reverts back to pixel_bar
+    await act(async () => {
+      await useTaktStore.getState().undoShow();
+    });
+    expect(useTaktStore.getState().showState.patch[0].role).toBe("pixel_bar");
+  });
 });

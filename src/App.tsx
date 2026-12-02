@@ -5,6 +5,7 @@ import { BottomNavBar } from "./components/BottomNavBar";
 import { DmxMonitor } from "./components/DmxMonitor";
 import { FixtureBuilder } from "./components/FixtureBuilder";
 import { JitterHistogram } from "./components/JitterHistogram";
+import { LiveControlView } from "./components/LiveControlView";
 import { MissingAudioModal } from "./components/MissingAudioModal";
 import { MissingFixtureModal } from "./components/MissingFixtureModal";
 import { PatchView } from "./components/PatchView";
@@ -18,6 +19,8 @@ export function App() {
   const initEngineConnection = useTaktStore((s) => s.initEngineConnection);
   const closePromptOpen = useTaktStore((s) => s.closePromptOpen);
   const pendingUnsavedAction = useTaktStore((s) => s.pendingUnsavedAction);
+  const isDirty = useTaktStore((s) => s.isDirty);
+  const outputEnabled = useTaktStore((s) => s.outputEnabled);
   const cancelUnsavedAction = useTaktStore((s) => s.cancelUnsavedAction);
   const confirmUnsavedAction = useTaktStore((s) => s.confirmUnsavedAction);
   const hasAutosaveRecovery = useTaktStore((s) => s.hasAutosaveRecovery);
@@ -92,11 +95,10 @@ export function App() {
       try {
         const win = getCurrentWindow();
         const fn = await win.onCloseRequested((event) => {
-          if (useTaktStore.getState().isDirty) {
+          const state = useTaktStore.getState();
+          if (state.isDirty || state.outputEnabled) {
             event.preventDefault();
-            void useTaktStore
-              .getState()
-              .requestProjectAction({ type: "close_window" });
+            void state.requestProjectAction({ type: "close_window" });
           }
         });
         if (cancelled) {
@@ -116,7 +118,8 @@ export function App() {
 
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (useTaktStore.getState().isDirty) {
+      const state = useTaktStore.getState();
+      if (state.isDirty || state.outputEnabled) {
         e.preventDefault();
         e.returnValue = "";
       }
@@ -126,8 +129,19 @@ export function App() {
   }, []);
 
   const unsavedActionType = pendingUnsavedAction?.type ?? "close_window";
-  const unsavedPromptBody =
-    unsavedActionType === "new_project"
+  const outputCloseWarningActive =
+    outputEnabled &&
+    (unsavedActionType === "close_window" ||
+      unsavedActionType === "close_project");
+  const outputOnlyClosePrompt = !isDirty && outputCloseWarningActive;
+  const closeDialogTitle = outputOnlyClosePrompt
+    ? "Live DMX Output Active"
+    : "Unsaved Show Changes";
+  const unsavedPromptBody = outputOnlyClosePrompt
+    ? unsavedActionType === "close_project"
+      ? "Live DMX output is currently active. Closing this project will stop output to your fixtures. Are you sure you want to close it?"
+      : "Live DMX output is currently active. Closing TaktLight now will stop output to your fixtures. Are you sure you want to close?"
+    : unsavedActionType === "new_project"
       ? "You have unsaved changes in your current project. Do you want to save before creating a new project?"
       : unsavedActionType === "open_project" || unsavedActionType === "open_recent"
         ? "You have unsaved changes in your current project. Do you want to save before opening another project?"
@@ -147,11 +161,12 @@ export function App() {
     activeTab === "palettes" ||
     activeTab === "scenes" ||
     activeTab === "timeline";
+  const isFullViewportWorkspace = isStudio || activeTab === "live";
 
   return (
     <div
       className={
-        isStudio
+        isFullViewportWorkspace
           ? "h-screen overflow-hidden bg-void text-mist font-sans flex flex-col"
           : "min-h-screen bg-void text-mist font-sans flex flex-col"
       }
@@ -187,7 +202,7 @@ export function App() {
       )}
       <main
         className={
-          isStudio
+          isFullViewportWorkspace
             ? "flex-1 min-h-0 p-1.5 flex flex-col gap-1.5 w-full"
             : "flex-1 p-4 flex flex-col gap-4 max-w-[1920px] w-full mx-auto"
         }
@@ -200,6 +215,7 @@ export function App() {
         )}
         {activeTab === "patch" && <PatchView />}
         {isStudio && <StudioWorkspace />}
+        {activeTab === "live" && <LiveControlView />}
         {activeTab === "fixtures" && <FixtureBuilder />}
       </main>
       <BottomNavBar />
@@ -230,16 +246,22 @@ export function App() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Unsaved Show Changes"
+          aria-label={closeDialogTitle}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
         >
           <div className="w-full max-w-md rounded-panel border border-steel bg-slate-dark p-4 shadow-2xl flex flex-col gap-3">
             <h2 className="font-sans text-sm font-semibold text-frost">
-              Unsaved Show Changes
+              {closeDialogTitle}
             </h2>
             <p className="text-xs text-mist leading-relaxed">
               {unsavedPromptBody}
             </p>
+            {isDirty && outputCloseWarningActive && (
+              <p className="rounded border border-signal/70 bg-signal/15 px-2.5 py-1.5 text-xs text-frost leading-relaxed">
+                Warning: Live DMX output is currently active and will stop if
+                you close.
+              </p>
+            )}
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -248,24 +270,38 @@ export function App() {
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void confirmUnsavedAction(false);
-                }}
-                className="px-3 py-1.5 rounded border border-signal/70 bg-signal/20 text-xs font-mono text-frost hover:bg-signal/35"
-              >
-                Don&apos;t Save
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void confirmUnsavedAction(true);
-                }}
-                className="px-3 py-1.5 rounded bg-ember hover:bg-burnt text-xs font-mono font-semibold text-frost"
-              >
-                {unsavedSaveLabel}
-              </button>
+              {outputOnlyClosePrompt ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void confirmUnsavedAction(false);
+                  }}
+                  className="px-3 py-1.5 rounded border border-signal/70 bg-signal/25 text-xs font-mono font-semibold text-frost hover:bg-signal/40"
+                >
+                  Close Anyway
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void confirmUnsavedAction(false);
+                    }}
+                    className="px-3 py-1.5 rounded border border-signal/70 bg-signal/20 text-xs font-mono text-frost hover:bg-signal/35"
+                  >
+                    Don&apos;t Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void confirmUnsavedAction(true);
+                    }}
+                    className="px-3 py-1.5 rounded bg-ember hover:bg-burnt text-xs font-mono font-semibold text-frost"
+                  >
+                    {unsavedSaveLabel}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

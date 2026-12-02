@@ -2,11 +2,13 @@ pub mod audio;
 pub mod engine;
 pub mod frame;
 pub mod fx;
+pub mod midi;
 pub mod mixer;
 pub mod ofl;
 pub mod protocol;
 pub mod show;
 pub mod state;
+pub mod sync;
 pub mod telemetry;
 
 #[cfg(test)]

@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Save,
   ShieldAlert,
+  Sparkles,
   Square,
   Undo2,
   Wrench,
@@ -22,6 +23,12 @@ import {
 } from "lucide-react";
 import { type ChangeEvent, memo, useEffect, useRef, useState } from "react";
 import pkg from "../../package.json";
+import {
+  type EnergyTier,
+  formatEnergyTierShortLabel,
+  SPEED_MULTIPLIER_PRESETS,
+} from "../lib/liveControlLogic";
+import { useLiveBeatPhase } from "../lib/useLiveBeatPhase";
 import {
   AdapterSelection,
   isTauriEnvironment,
@@ -115,11 +122,39 @@ export function TopStatusBar() {
   const recentProjects = useTaktStore((s) => s.recentProjects);
   const studioLayout = useTaktStore((s) => s.studioLayout);
   const liveBpm = useTaktStore((s) => s.liveBpm);
+  const tapSyncMode = useTaktStore((s) => s.tapSyncMode);
+  const speedMultiplier = useTaktStore((s) => s.speedMultiplier);
+  const speedFrozen = useTaktStore((s) => s.speedFrozen);
+  const { barBeat, beatPhase } = useLiveBeatPhase();
+  const [bpmDraft, setBpmDraft] = useState<string>(String(Math.round(liveBpm * 10) / 10));
+  const [bpmEditing, setBpmEditing] = useState(false);
+
+  useEffect(() => {
+    if (!bpmEditing) {
+      setBpmDraft(String(Math.round(liveBpm * 10) / 10));
+    }
+  }, [liveBpm, bpmEditing]);
+
+  const commitTopBpmDraft = () => {
+    const parsed = Number.parseFloat(bpmDraft.trim());
+    if (!Number.isNaN(parsed) && parsed > 0) {
+      const clamped = Math.max(20, Math.min(300, parsed));
+      void setLiveBpm(clamped);
+      setBpmDraft(String(Math.round(clamped * 10) / 10));
+    } else {
+      setBpmDraft(String(Math.round(liveBpm * 10) / 10));
+    }
+    setBpmEditing(false);
+  };
   const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
   const canUndo = useTaktStore((s) => s.canUndo);
   const canRedo = useTaktStore((s) => s.canRedo);
+  const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
 
   const setActiveTab = useTaktStore((s) => s.setActiveTab);
+  const configureEnergyAutoPilot = useTaktStore(
+    (s) => s.configureEnergyAutoPilot,
+  );
   const setBlackout = useTaktStore((s) => s.setBlackout);
   const setGrandMaster = useTaktStore((s) => s.setGrandMaster);
   const setNetworkAdapter = useTaktStore((s) => s.setNetworkAdapter);
@@ -127,6 +162,9 @@ export function TopStatusBar() {
   const setAutosaveEnabled = useTaktStore((s) => s.setAutosaveEnabled);
   const setLiveBpm = useTaktStore((s) => s.setLiveBpm);
   const tapTempo = useTaktStore((s) => s.tapTempo);
+  const setTapSyncMode = useTaktStore((s) => s.setTapSyncMode);
+  const setSpeedMultiplier = useTaktStore((s) => s.setSpeedMultiplier);
+  const setSpeedFrozen = useTaktStore((s) => s.setSpeedFrozen);
   const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
   const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
   const captureLiveSnapshotToScene = useTaktStore(
@@ -617,32 +655,110 @@ export function TopStatusBar() {
           onOpenMonitor={() => setActiveTab("monitor")}
         />
 
-        {/* Merged Live Tempo, Stop All, Tools & Map, Undo/Redo */}
+        {/* Merged Live Tempo, Sync Tap, Speed Master, Stop All */}
         <div className="flex items-center gap-1 bg-ink border border-steel rounded-md px-1.5 py-0.5">
+          <span
+            data-testid="topbar-beat-led"
+            title={`Beat ${barBeat + 1} / 4`}
+            className={`w-2 h-2 rounded-full transition-colors ${
+              beatPhase < 0.25
+                ? barBeat === 0
+                  ? "bg-ember shadow-[0_0_6px_#FF5500]"
+                  : "bg-cobalt"
+                : "bg-steel/70"
+            }`}
+          />
           <input
             aria-label="Live BPM"
-            type="number"
-            min={20}
-            max={300}
-            step={1}
-            value={liveBpm}
+            type="text"
+            inputMode="decimal"
+            value={bpmDraft}
+            onFocus={(e) => {
+              setBpmEditing(true);
+              e.currentTarget.select();
+            }}
             onChange={(e) => {
-              const parsed = Number(e.target.value);
-              if (!Number.isNaN(parsed)) {
+              const raw = e.target.value;
+              setBpmDraft(raw);
+              const parsed = Number.parseFloat(raw.trim());
+              if (!Number.isNaN(parsed) && parsed >= 20 && parsed <= 300) {
                 void setLiveBpm(parsed);
               }
             }}
-            title="Live BPM"
-            className="w-11 bg-pitch border border-steel/70 rounded px-1 py-0.5 font-mono text-[11px] text-frost text-center"
+            onBlur={commitTopBpmDraft}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                commitTopBpmDraft();
+                e.currentTarget.blur();
+              } else if (e.key === "Escape") {
+                setBpmDraft(String(Math.round(liveBpm * 10) / 10));
+                setBpmEditing(false);
+                e.currentTarget.blur();
+              }
+            }}
+            title="Live BPM (20–300, press Enter to apply)"
+            className="w-12 bg-pitch border border-steel/70 rounded px-1 py-0.5 font-mono text-[11px] text-frost text-center"
           />
           <button
             type="button"
-            onClick={() => void tapTempo()}
-            title="Tap Tempo"
-            className="px-1.5 py-0.5 rounded border border-cobalt/70 bg-cobalt/20 hover:bg-cobalt/35 font-mono text-[10px] font-medium text-frost transition-colors"
+            data-testid="topbar-tap-mode-toggle"
+            title="Switch between Tempo Tap (detect BPM) and Sync Tap (align phase only)"
+            onClick={() =>
+              void setTapSyncMode(
+                tapSyncMode === "tempo_tap" ? "sync_tap" : "tempo_tap",
+              )
+            }
+            className={`px-1 py-0.5 rounded border font-mono text-[9px] uppercase transition-colors ${
+              tapSyncMode === "sync_tap"
+                ? "border-ember/80 bg-ember/20 text-ember"
+                : "border-steel bg-pitch text-fog hover:text-mist"
+            }`}
           >
-            Tap Tempo
+            {tapSyncMode === "sync_tap" ? "SYNC" : "BPM"}
           </button>
+          <button
+            type="button"
+            data-testid="topbar-tap-btn"
+            onClick={() => void tapTempo()}
+            title={
+              tapSyncMode === "sync_tap"
+                ? "Sync Tap (align beat phase without changing BPM)"
+                : "Tap Tempo"
+            }
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium text-frost transition-colors ${
+              tapSyncMode === "sync_tap"
+                ? "border-ember/70 bg-ember/20 hover:bg-ember/35"
+                : "border-cobalt/70 bg-cobalt/20 hover:bg-cobalt/35"
+            }`}
+          >
+            {tapSyncMode === "sync_tap" ? "Sync Tap" : "Tap Tempo"}
+          </button>
+          <select
+            aria-label="Busking Speed Multiplier"
+            data-testid="topbar-speed-multiplier"
+            value={speedFrozen ? "freeze" : String(speedMultiplier)}
+            onChange={(e) => {
+              if (e.target.value === "freeze") {
+                void setSpeedFrozen(true);
+              } else {
+                const parsed = Number(e.target.value);
+                if (!Number.isNaN(parsed)) {
+                  void setSpeedMultiplier(parsed);
+                }
+              }
+            }}
+            title="Global FX Speed Master Multiplier"
+            className="bg-pitch border border-steel/70 rounded px-1 py-0.5 font-mono text-[10px] text-frost cursor-pointer"
+          >
+            {SPEED_MULTIPLIER_PRESETS.map((m) => (
+              <option key={m} value={String(m)} className="bg-slate-dark">
+                {m}x
+              </option>
+            ))}
+            <option value="freeze" className="bg-slate-dark">
+              FRZ
+            </option>
+          </select>
           <button
             type="button"
             aria-label="Release All Scenes"
@@ -653,6 +769,52 @@ export function TopStatusBar() {
             <Square className="w-3 h-3 text-signal" />
           </button>
         </div>
+
+        {/* 1-Click Zero-Touch Energy Auto-Pilot Toggle */}
+        {(() => {
+          const tierBadgeClass: Record<EnergyTier, string> = {
+            silence: "bg-pitch border-steel text-mist",
+            low: "bg-cobalt/25 border-cobalt text-frost",
+            medium: "bg-plum/25 border-plum text-frost",
+            high: "bg-ember/25 border-ember text-frost",
+          };
+          const activeClass = autopilotStatus.paused_by_manual
+            ? "bg-plum/30 border-plum text-frost"
+            : tierBadgeClass[autopilotStatus.effective_tier];
+          return (
+            <HelpTooltip text="1-click zero-touch Energy Auto-Pilot: starts live audio capture, PLL beat sync, and automated scene & color lighting across all tiers.">
+              <button
+                type="button"
+                data-testid="topbar-autopilot-toggle"
+                aria-pressed={autopilotStatus.enabled}
+                onClick={() =>
+                  void configureEnergyAutoPilot({
+                    enabled: !autopilotStatus.enabled,
+                    resume_if_paused: true,
+                  })
+                }
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
+                  autopilotStatus.enabled
+                    ? activeClass
+                    : "bg-ink border-steel text-mist hover:border-ember"
+                }`}
+              >
+                <Sparkles
+                  className={`w-3 h-3 ${
+                    autopilotStatus.enabled ? "text-frost" : "text-ember"
+                  }`}
+                />
+                <span>
+                  {autopilotStatus.enabled
+                    ? autopilotStatus.paused_by_manual
+                      ? "AUTO · PAUSED"
+                      : `AUTO · ${formatEnergyTierShortLabel(autopilotStatus.effective_tier).toUpperCase()}`
+                    : "AUTO"}
+                </span>
+              </button>
+            </HelpTooltip>
+          );
+        })()}
 
         <details className="relative">
           <summary className="list-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded-md border border-steel bg-ink hover:border-cobalt font-mono text-[11px] text-mist">

@@ -3,10 +3,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::audio::autopilot::EnergyProfileDef;
+use crate::audio::energy::EnergyTier;
 use crate::state::plan::UniverseConfig;
 
 use super::patch::{
-    validate_patch_no_collisions, FixtureCalibration, FixtureInstance,
+    validate_patch_no_collisions, FixtureCalibration, FixtureInstance, FixtureRole,
 };
 use super::spatial::GridPos;
 use super::xml::{
@@ -48,6 +50,9 @@ pub enum ShowCommand {
         after: FixtureCalibration,
         coalesce_key: Option<String>,
     },
+    UpdateFixtureRoles {
+        changes: Vec<(String, Option<FixtureRole>, Option<FixtureRole>)>,
+    },
     ConfigureUniverse {
         before: Option<UniverseConfig>,
         after: UniverseConfig,
@@ -76,6 +81,7 @@ pub enum ShowCommand {
     UpsertFxBlock {
         before: Option<FxBlockDef>,
         after: FxBlockDef,
+        coalesce_key: Option<String>,
     },
     DeleteFxBlock {
         removed: FxBlockDef,
@@ -92,6 +98,18 @@ pub enum ShowCommand {
         new_name: String,
         affected_scene_ids: Vec<String>,
     },
+    SetBankColor {
+        bank_name: String,
+        before: Option<String>,
+        after: Option<String>,
+    },
+    SetBankAutoPilotRole {
+        bank_name: String,
+        before_tier: Option<EnergyTier>,
+        before_is_color: bool,
+        after_tier: Option<EnergyTier>,
+        after_is_color: bool,
+    },
     UpsertTimeline {
         before: Option<TimelineDef>,
         after: TimelineDef,
@@ -99,6 +117,13 @@ pub enum ShowCommand {
     },
     DeleteTimeline {
         removed: TimelineDef,
+    },
+    UpsertEnergyProfile {
+        before: Option<EnergyProfileDef>,
+        after: EnergyProfileDef,
+    },
+    DeleteEnergyProfile {
+        removed: EnergyProfileDef,
     },
     ReplaceShowState {
         before: Box<ShowState>,
@@ -111,6 +136,7 @@ impl ShowCommand {
         match self {
             Self::UpdateFixtureGridPos { coalesce_key, .. }
             | Self::UpdateFixtureCalibration { coalesce_key, .. }
+            | Self::UpsertFxBlock { coalesce_key, .. }
             | Self::UpsertTimeline { coalesce_key, .. } => coalesce_key.as_deref(),
             _ => None,
         }
@@ -155,6 +181,13 @@ impl ShowCommand {
                     ..
                 },
             ) if *id1 == id2 => {
+                *a1 = a2;
+                true
+            }
+            (
+                Self::UpsertFxBlock { after: a1, .. },
+                Self::UpsertFxBlock { after: a2, .. },
+            ) if a1.id == a2.id => {
                 *a1 = a2;
                 true
             }
@@ -245,6 +278,17 @@ impl ShowCommand {
                 fx.calibration = *after;
                 Ok(())
             }
+            Self::UpdateFixtureRoles { changes } => {
+                for (fixture_id, _, after) in changes {
+                    let fx = state
+                        .patch
+                        .iter_mut()
+                        .find(|f| f.id == *fixture_id)
+                        .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
+                    fx.role = *after;
+                }
+                Ok(())
+            }
             Self::ConfigureUniverse { after, .. } => {
                 if let Some(existing) = state
                     .network_outputs
@@ -331,6 +375,22 @@ impl ShowCommand {
                 state.timelines.retain(|t| t.id != removed.id);
                 Ok(())
             }
+            Self::UpsertEnergyProfile { after, .. } => {
+                if let Some(existing) = state
+                    .energy_profiles
+                    .iter_mut()
+                    .find(|p| p.id == after.id)
+                {
+                    *existing = after.clone();
+                } else {
+                    state.energy_profiles.push(after.clone());
+                }
+                Ok(())
+            }
+            Self::DeleteEnergyProfile { removed } => {
+                state.energy_profiles.retain(|p| p.id != removed.id);
+                Ok(())
+            }
             Self::RenameSceneBank {
                 old_name,
                 new_name,
@@ -343,6 +403,42 @@ impl ShowCommand {
                 }
                 if let Some(color) = state.bank_colors.remove(old_name) {
                     state.bank_colors.insert(new_name.clone(), color);
+                }
+                if let Some(tier) = state.bank_energy_tiers.remove(old_name) {
+                    state.bank_energy_tiers.insert(new_name.clone(), tier);
+                }
+                for b in &mut state.autopilot_color_banks {
+                    if b == old_name {
+                        *b = new_name.clone();
+                    }
+                }
+                Ok(())
+            }
+            Self::SetBankColor {
+                bank_name, after, ..
+            } => {
+                match after {
+                    Some(c) => {
+                        state.bank_colors.insert(bank_name.clone(), c.clone());
+                    }
+                    None => {
+                        state.bank_colors.remove(bank_name);
+                    }
+                }
+                Ok(())
+            }
+            Self::SetBankAutoPilotRole {
+                bank_name,
+                after_tier,
+                after_is_color,
+                ..
+            } => {
+                state.bank_energy_tiers.remove(bank_name);
+                state.autopilot_color_banks.retain(|b| b != bank_name);
+                if *after_is_color {
+                    state.autopilot_color_banks.push(bank_name.clone());
+                } else if let Some(tier) = *after_tier {
+                    state.bank_energy_tiers.insert(bank_name.clone(), tier);
                 }
                 Ok(())
             }
@@ -414,6 +510,17 @@ impl ShowCommand {
                 fx.calibration = *before;
                 Ok(())
             }
+            Self::UpdateFixtureRoles { changes } => {
+                for (fixture_id, before, _) in changes.iter().rev() {
+                    let fx = state
+                        .patch
+                        .iter_mut()
+                        .find(|f| f.id == *fixture_id)
+                        .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
+                    fx.role = *before;
+                }
+                Ok(())
+            }
             Self::ConfigureUniverse { before, after } => {
                 if let Some(prev) = before {
                     if let Some(existing) = state
@@ -474,7 +581,7 @@ impl ShowCommand {
                 state.dimmer_palettes.push(removed.clone());
                 Ok(())
             }
-            Self::UpsertFxBlock { before, after } => {
+            Self::UpsertFxBlock { before, after, .. } => {
                 if let Some(prev) = before {
                     if let Some(existing) = state.fx_library.iter_mut().find(|b| b.id == prev.id) {
                         *existing = prev.clone();
@@ -515,6 +622,42 @@ impl ShowCommand {
                 if let Some(color) = state.bank_colors.remove(new_name) {
                     state.bank_colors.insert(old_name.clone(), color);
                 }
+                if let Some(tier) = state.bank_energy_tiers.remove(new_name) {
+                    state.bank_energy_tiers.insert(old_name.clone(), tier);
+                }
+                for b in &mut state.autopilot_color_banks {
+                    if b == new_name {
+                        *b = old_name.clone();
+                    }
+                }
+                Ok(())
+            }
+            Self::SetBankColor {
+                bank_name, before, ..
+            } => {
+                match before {
+                    Some(c) => {
+                        state.bank_colors.insert(bank_name.clone(), c.clone());
+                    }
+                    None => {
+                        state.bank_colors.remove(bank_name);
+                    }
+                }
+                Ok(())
+            }
+            Self::SetBankAutoPilotRole {
+                bank_name,
+                before_tier,
+                before_is_color,
+                ..
+            } => {
+                state.bank_energy_tiers.remove(bank_name);
+                state.autopilot_color_banks.retain(|b| b != bank_name);
+                if *before_is_color {
+                    state.autopilot_color_banks.push(bank_name.clone());
+                } else if let Some(tier) = *before_tier {
+                    state.bank_energy_tiers.insert(bank_name.clone(), tier);
+                }
                 Ok(())
             }
             Self::UpsertTimeline { before, after, .. } => {
@@ -529,6 +672,24 @@ impl ShowCommand {
             }
             Self::DeleteTimeline { removed } => {
                 state.timelines.push(removed.clone());
+                Ok(())
+            }
+            Self::UpsertEnergyProfile { before, after } => {
+                if let Some(prev) = before {
+                    if let Some(existing) = state
+                        .energy_profiles
+                        .iter_mut()
+                        .find(|p| p.id == prev.id)
+                    {
+                        *existing = prev.clone();
+                    }
+                } else {
+                    state.energy_profiles.retain(|p| p.id != after.id);
+                }
+                Ok(())
+            }
+            Self::DeleteEnergyProfile { removed } => {
+                state.energy_profiles.push(removed.clone());
                 Ok(())
             }
             Self::ReplaceShowState { before, .. } => {
@@ -725,6 +886,7 @@ mod tests {
             channel_count: 34,
             grid_pos: GridPos::default(),
             calibration: FixtureCalibration::default(),
+            role: None,
         }
     }
 
@@ -1053,6 +1215,7 @@ mod tests {
                 ShowCommand::UpsertFxBlock {
                     before: None,
                     after: blk.clone(),
+                    coalesce_key: None,
                 },
             )
             .unwrap();
@@ -1166,5 +1329,71 @@ mod tests {
         assert_eq!(show.name, "Imported Show");
         history.undo(&mut show).unwrap();
         assert_ne!(show.name, "Imported Show");
+    }
+
+    #[test]
+    fn update_fixture_roles_applies_undoes_and_redoes_batch_changes() {
+        let mut show = ShowState::default();
+        show.patch.push(sample_fixture("fx_1", 1));
+        show.patch.push(sample_fixture("fx_2", 40));
+        let mut history = UndoHistory::default();
+
+        history
+            .execute(
+                &mut show,
+                ShowCommand::UpdateFixtureRoles {
+                    changes: vec![
+                        ("fx_1".into(), None, Some(FixtureRole::PixelBar)),
+                        ("fx_2".into(), None, Some(FixtureRole::Blinder)),
+                    ],
+                },
+            )
+            .unwrap();
+        assert_eq!(show.patch[0].role, Some(FixtureRole::PixelBar));
+        assert_eq!(show.patch[1].role, Some(FixtureRole::Blinder));
+
+        history.undo(&mut show).unwrap();
+        assert_eq!(show.patch[0].role, None);
+        assert_eq!(show.patch[1].role, None);
+
+        history.redo(&mut show).unwrap();
+        assert_eq!(show.patch[0].role, Some(FixtureRole::PixelBar));
+        assert_eq!(show.patch[1].role, Some(FixtureRole::Blinder));
+    }
+
+    #[test]
+    fn coalesces_continuous_fx_block_gizmo_drags_into_single_undo_step() {
+        let mut show = ShowState::default();
+        let initial = FxBlockDef {
+            id: "blk_shader".into(),
+            name: "Shader".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: Vec::new(),
+        };
+        show.fx_library.push(initial.clone());
+        let mut history = UndoHistory::default();
+
+        for step in 1..=10 {
+            let mut next = initial.clone();
+            next.duration_beats = 4.0 + step as f32;
+            let before = show.fx_library.first().cloned();
+            history
+                .execute(
+                    &mut show,
+                    ShowCommand::UpsertFxBlock {
+                        before,
+                        after: next,
+                        coalesce_key: Some("gizmo:blk_shader:shader_scale:1".into()),
+                    },
+                )
+                .unwrap();
+        }
+        assert_eq!(show.fx_library[0].duration_beats, 14.0);
+        assert!(history.undo(&mut show).unwrap().is_some());
+        assert_eq!(show.fx_library[0].duration_beats, 4.0);
+        assert!(!history.can_undo());
     }
 }

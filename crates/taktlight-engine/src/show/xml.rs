@@ -10,13 +10,16 @@ use quick_xml::se::Serializer;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::audio::autopilot::{EnergyProfileDef, EnergyTierRuleDef};
+use crate::audio::energy::EnergyTier;
+use crate::midi::{MidiBindingDef, MidiMessageKind, MidiTarget, MIDI_CHANNEL_OMNI};
 use crate::state::plan::{ArtNetOutputMode, ProtocolKind, SacnOutputMode, UniverseConfig};
 
-use super::patch::{validate_patch_no_collisions, FixtureCalibration, FixtureInstance, WhiteMode};
+use super::patch::{validate_patch_no_collisions, FixtureCalibration, FixtureInstance, FixtureRole, WhiteMode};
 use super::spatial::{GridPos, OrderRule};
 use super::ShowError;
 
-pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.1";
+pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.2";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColorPaletteDef {
@@ -523,11 +526,19 @@ pub struct ShowState {
     #[serde(default)]
     pub bank_colors: BTreeMap<String, String>,
     #[serde(default)]
+    pub bank_energy_tiers: BTreeMap<String, EnergyTier>,
+    #[serde(default)]
+    pub autopilot_color_banks: Vec<String>,
+    #[serde(default)]
     pub key_bindings: BTreeMap<String, String>,
     #[serde(default)]
     pub group_mixer_strips: BTreeMap<String, GroupMixerStripDef>,
     #[serde(default)]
     pub embedded_fixtures: BTreeMap<String, String>,
+    #[serde(default)]
+    pub midi_mappings: Vec<MidiBindingDef>,
+    #[serde(default)]
+    pub energy_profiles: Vec<EnergyProfileDef>,
 }
 
 impl Default for ShowState {
@@ -546,9 +557,13 @@ impl Default for ShowState {
             scenes: Vec::new(),
             timelines: Vec::new(),
             bank_colors: BTreeMap::new(),
+            bank_energy_tiers: BTreeMap::new(),
+            autopilot_color_banks: Vec::new(),
             key_bindings: BTreeMap::new(),
             group_mixer_strips: BTreeMap::new(),
             embedded_fixtures: BTreeMap::new(),
+            midi_mappings: Vec::new(),
+            energy_profiles: Vec::new(),
         }
     }
 }
@@ -581,12 +596,178 @@ struct TaktLightShowXml {
     timelines: TimelinesXml,
     #[serde(rename = "BankColors", default, skip_serializing_if = "BankColorsXml::is_empty")]
     bank_colors: BankColorsXml,
+    #[serde(rename = "BankEnergyTiers", default, skip_serializing_if = "BankEnergyTiersXml::is_empty")]
+    bank_energy_tiers: BankEnergyTiersXml,
+    #[serde(rename = "AutoPilotColorBanks", default, skip_serializing_if = "AutoPilotColorBanksXml::is_empty")]
+    autopilot_color_banks: AutoPilotColorBanksXml,
     #[serde(rename = "KeyBindings", default, skip_serializing_if = "KeyBindingsXml::is_empty")]
     key_bindings: KeyBindingsXml,
     #[serde(rename = "GroupMixerStrips", default, skip_serializing_if = "GroupMixerStripsXml::is_empty")]
     group_mixer_strips: GroupMixerStripsXml,
     #[serde(rename = "EmbeddedFixtures", default, skip_serializing_if = "EmbeddedFixturesXml::is_empty")]
     embedded_fixtures: EmbeddedFixturesXml,
+    #[serde(rename = "MidiMappings", default, skip_serializing_if = "MidiMappingsXml::is_empty")]
+    midi_mappings: MidiMappingsXml,
+    #[serde(rename = "EnergyProfiles", default, skip_serializing_if = "EnergyProfilesXml::is_empty")]
+    energy_profiles: EnergyProfilesXml,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct BankEnergyTiersXml {
+    #[serde(rename = "BankEnergyTier", default)]
+    entries: Vec<BankEnergyTierXml>,
+}
+
+impl BankEnergyTiersXml {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct BankEnergyTierXml {
+    #[serde(rename = "@bank")]
+    bank: String,
+    #[serde(rename = "@tier")]
+    tier: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct AutoPilotColorBanksXml {
+    #[serde(rename = "Bank", default)]
+    entries: Vec<AutoPilotColorBankXml>,
+}
+
+impl AutoPilotColorBanksXml {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct AutoPilotColorBankXml {
+    #[serde(rename = "@name")]
+    name: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct EnergyProfilesXml {
+    #[serde(rename = "Profile", default)]
+    entries: Vec<EnergyProfileXml>,
+}
+
+impl EnergyProfilesXml {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct EnergyProfileXml {
+    #[serde(rename = "@id")]
+    id: String,
+    #[serde(rename = "@name")]
+    name: String,
+    #[serde(rename = "@target_bank", default, skip_serializing_if = "Option::is_none")]
+    target_bank: Option<String>,
+    #[serde(rename = "@silence_threshold", default, skip_serializing_if = "Option::is_none")]
+    silence_threshold: Option<f32>,
+    #[serde(rename = "@low_to_med_threshold", default, skip_serializing_if = "Option::is_none")]
+    low_to_med_threshold: Option<f32>,
+    #[serde(rename = "@med_to_high_threshold", default, skip_serializing_if = "Option::is_none")]
+    med_to_high_threshold: Option<f32>,
+    #[serde(rename = "@hysteresis", default, skip_serializing_if = "Option::is_none")]
+    hysteresis: Option<f32>,
+    #[serde(rename = "@attack_sec", default, skip_serializing_if = "Option::is_none")]
+    attack_sec: Option<f32>,
+    #[serde(rename = "@release_sec", default, skip_serializing_if = "Option::is_none")]
+    release_sec: Option<f32>,
+    #[serde(rename = "@agc_window_sec", default, skip_serializing_if = "Option::is_none")]
+    agc_window_sec: Option<f32>,
+    #[serde(rename = "@palette_fade_sec", default, skip_serializing_if = "Option::is_none")]
+    palette_fade_sec: Option<f32>,
+    #[serde(rename = "@fallback_bpm", default, skip_serializing_if = "Option::is_none")]
+    fallback_bpm: Option<f32>,
+    #[serde(rename = "@style_adaptation", default, skip_serializing_if = "Option::is_none")]
+    style_adaptation: Option<f32>,
+    #[serde(
+        rename = "@preserve_color_scene_ids",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    preserve_color_scene_ids: Option<String>,
+    #[serde(rename = "Tier", default)]
+    tiers: Vec<EnergyTierRuleXml>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct EnergyTierRuleXml {
+    #[serde(rename = "@name")]
+    name: String,
+    #[serde(rename = "@scene_ids", default, skip_serializing_if = "Option::is_none")]
+    scene_ids: Option<String>,
+    #[serde(rename = "@palette_ids", default, skip_serializing_if = "Option::is_none")]
+    palette_ids: Option<String>,
+    #[serde(rename = "@keep_baked_scene_colors", default)]
+    keep_baked_scene_colors: bool,
+    #[serde(rename = "@effect_rotate_beats", default)]
+    effect_rotate_beats: f32,
+    #[serde(rename = "@color_rotate_beats", default)]
+    color_rotate_beats: f32,
+    #[serde(rename = "@speed_multiplier", default, skip_serializing_if = "Option::is_none")]
+    speed_multiplier: Option<f32>,
+    #[serde(rename = "@transition_fade_sec", default, skip_serializing_if = "Option::is_none")]
+    transition_fade_sec: Option<f32>,
+    #[serde(rename = "@kick_flash_enabled", default, skip_serializing_if = "Option::is_none")]
+    kick_flash_enabled: Option<bool>,
+    #[serde(rename = "@kick_flash_divider", default, skip_serializing_if = "Option::is_none")]
+    kick_flash_divider: Option<u8>,
+    #[serde(rename = "@dimmer_ceiling", default, skip_serializing_if = "Option::is_none")]
+    dimmer_ceiling: Option<f32>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct MidiMappingsXml {
+    #[serde(rename = "Binding", default)]
+    entries: Vec<MidiBindingXml>,
+}
+
+impl MidiMappingsXml {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct MidiBindingXml {
+    #[serde(rename = "@id")]
+    id: String,
+    #[serde(rename = "@channel", default = "default_xml_midi_channel")]
+    channel: u8,
+    #[serde(rename = "@kind")]
+    kind: String,
+    #[serde(rename = "@number")]
+    number: u8,
+    #[serde(rename = "@target_type")]
+    target_type: String,
+    #[serde(rename = "@target_ref", default, skip_serializing_if = "Option::is_none")]
+    target_ref: Option<String>,
+    #[serde(rename = "@multiplier", default, skip_serializing_if = "Option::is_none")]
+    multiplier: Option<f32>,
+    #[serde(rename = "@feedback", default = "default_true")]
+    feedback_enabled: bool,
+    #[serde(rename = "@feedback_on", default = "default_xml_feedback_on")]
+    feedback_on_value: u8,
+    #[serde(rename = "@feedback_off", default)]
+    feedback_off_value: u8,
+}
+
+fn default_xml_midi_channel() -> u8 {
+    MIDI_CHANNEL_OMNI
+}
+
+fn default_xml_feedback_on() -> u8 {
+    127
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -791,6 +972,12 @@ struct FixtureInstanceXml {
         skip_serializing_if = "Option::is_none"
     )]
     channel_count: Option<u16>,
+    #[serde(
+        rename = "@role",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    role: Option<String>,
     #[serde(rename = "GridPos", default)]
     grid_pos: GridPosXml,
     #[serde(rename = "Calibration", default)]
@@ -1938,6 +2125,7 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
             universe: fx.universe,
             address: fx.address,
             channel_count: Some(fx.channel_count),
+            role: fx.role.map(|r| r.as_str().to_string()),
             grid_pos: GridPosXml {
                 x: fx.grid_pos.x,
                 y: fx.grid_pos.y,
@@ -2164,6 +2352,28 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                 })
                 .collect(),
         },
+        bank_energy_tiers: BankEnergyTiersXml {
+            entries: show
+                .bank_energy_tiers
+                .iter()
+                .filter(|(k, _)| !k.trim().is_empty())
+                .map(|(bank, tier)| BankEnergyTierXml {
+                    bank: bank.clone(),
+                    tier: tier.as_str().to_string(),
+                })
+                .collect(),
+        },
+        autopilot_color_banks: AutoPilotColorBanksXml {
+            entries: show
+                .autopilot_color_banks
+                .iter()
+                .map(|b| b.trim())
+                .filter(|b| !b.is_empty())
+                .map(|b| AutoPilotColorBankXml {
+                    name: b.to_string(),
+                })
+                .collect(),
+        },
         key_bindings: KeyBindingsXml {
             entries: show
                 .key_bindings
@@ -2199,6 +2409,95 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                 .map(|(id, raw_json)| EmbeddedFixtureXml {
                     id: id.clone(),
                     raw_json: raw_json.clone(),
+                })
+                .collect(),
+        },
+        midi_mappings: MidiMappingsXml {
+            entries: show
+                .midi_mappings
+                .iter()
+                .map(|b| {
+                    let kind = match b.kind {
+                        MidiMessageKind::Note => "note",
+                        MidiMessageKind::ControlChange => "control_change",
+                    }
+                    .to_string();
+                    let (target_type, target_ref, multiplier) = match &b.target {
+                        MidiTarget::GrandMaster => ("grand_master", None, None),
+                        MidiTarget::Blackout => ("blackout", None, None),
+                        MidiTarget::TapTempo => ("tap_tempo", None, None),
+                        MidiTarget::FlashStrobe => ("flash_strobe", None, None),
+                        MidiTarget::SpeedMultiplier { multiplier } => {
+                            ("speed_multiplier", None, Some(*multiplier))
+                        }
+                        MidiTarget::SpeedFreeze => ("speed_freeze", None, None),
+                        MidiTarget::GroupDimmer { group_id } => {
+                            ("group_dimmer", Some(group_id.clone()), None)
+                        }
+                        MidiTarget::SceneTrigger { scene_id } => {
+                            ("scene_trigger", Some(scene_id.clone()), None)
+                        }
+                        MidiTarget::AutoPilotToggle => ("autopilot_toggle", None, None),
+                        MidiTarget::AutoPilotLockTier => ("autopilot_lock_tier", None, None),
+                        MidiTarget::AutoPilotNextScene => ("autopilot_next_scene", None, None),
+                        MidiTarget::AutoPilotNextColor => ("autopilot_next_color", None, None),
+                    };
+                    MidiBindingXml {
+                        id: b.id.clone(),
+                        channel: b.channel,
+                        kind,
+                        number: b.number & 0x7F,
+                        target_type: target_type.to_string(),
+                        target_ref,
+                        multiplier,
+                        feedback_enabled: b.feedback_enabled,
+                        feedback_on_value: b.feedback_on_value & 0x7F,
+                        feedback_off_value: b.feedback_off_value & 0x7F,
+                    }
+                })
+                .collect(),
+        },
+        energy_profiles: EnergyProfilesXml {
+            entries: show
+                .energy_profiles
+                .iter()
+                .map(|p| {
+                    let rule_to_xml = |tier: EnergyTier, r: &EnergyTierRuleDef| EnergyTierRuleXml {
+                        name: tier.as_str().to_string(),
+                        scene_ids: (!r.scene_ids.is_empty()).then(|| r.scene_ids.join(",")),
+                        palette_ids: (!r.palette_ids.is_empty()).then(|| r.palette_ids.join(",")),
+                        keep_baked_scene_colors: r.keep_baked_scene_colors,
+                        effect_rotate_beats: r.effect_rotate_beats,
+                        color_rotate_beats: r.color_rotate_beats,
+                        speed_multiplier: r.speed_multiplier,
+                        transition_fade_sec: r.transition_fade_sec,
+                        kick_flash_enabled: r.kick_flash_enabled,
+                        kick_flash_divider: Some(r.kick_flash_divider.clamp(1, 32)),
+                        dimmer_ceiling: r.dimmer_ceiling,
+                    };
+                    EnergyProfileXml {
+                        id: p.id.clone(),
+                        name: p.name.clone(),
+                        target_bank: Some(p.target_bank.clone()),
+                        silence_threshold: Some(p.silence_threshold),
+                        low_to_med_threshold: Some(p.low_to_med_threshold),
+                        med_to_high_threshold: Some(p.med_to_high_threshold),
+                        hysteresis: Some(p.hysteresis),
+                        attack_sec: Some(p.attack_sec),
+                        release_sec: Some(p.release_sec),
+                        agc_window_sec: Some(p.agc_window_sec),
+                        palette_fade_sec: Some(p.palette_fade_sec),
+                        fallback_bpm: Some(p.fallback_bpm),
+                        style_adaptation: Some(p.style_adaptation),
+                        preserve_color_scene_ids: (!p.preserve_color_scene_ids.is_empty())
+                            .then(|| p.preserve_color_scene_ids.join(",")),
+                        tiers: vec![
+                            rule_to_xml(EnergyTier::Silence, &p.silence),
+                            rule_to_xml(EnergyTier::Low, &p.low),
+                            rule_to_xml(EnergyTier::Medium, &p.medium),
+                            rule_to_xml(EnergyTier::High, &p.high),
+                        ],
+                    }
                 })
                 .collect(),
         },
@@ -2348,6 +2647,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 white_mode,
                 white_gain: fx.calibration.white_gain,
             },
+            role: fx.role.as_deref().and_then(FixtureRole::from_str_opt),
         });
     }
     validate_patch_no_collisions(&patch)?;
@@ -2588,6 +2888,23 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
         }
     }
 
+    let mut bank_energy_tiers = BTreeMap::new();
+    for entry in parsed.bank_energy_tiers.entries {
+        let bank = entry.bank.trim();
+        let tier_raw = entry.tier.trim();
+        if !bank.is_empty() && !tier_raw.is_empty() {
+            bank_energy_tiers.insert(bank.to_string(), EnergyTier::parse_lossy(tier_raw));
+        }
+    }
+
+    let mut autopilot_color_banks = Vec::new();
+    for entry in parsed.autopilot_color_banks.entries {
+        let name = entry.name.trim();
+        if !name.is_empty() && !autopilot_color_banks.iter().any(|b| b == name) {
+            autopilot_color_banks.push(name.to_string());
+        }
+    }
+
     let mut key_bindings = BTreeMap::new();
     for entry in parsed.key_bindings.entries {
         let target = entry.target.trim();
@@ -2624,6 +2941,134 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
         }
     }
 
+    let mut midi_mappings = Vec::new();
+    for entry in parsed.midi_mappings.entries {
+        let kind = match entry.kind.trim().to_ascii_lowercase().as_str() {
+            "control_change" | "cc" => MidiMessageKind::ControlChange,
+            _ => MidiMessageKind::Note,
+        };
+        let target = match entry.target_type.trim().to_ascii_lowercase().as_str() {
+            "grand_master" => Some(MidiTarget::GrandMaster),
+            "blackout" => Some(MidiTarget::Blackout),
+            "tap_tempo" => Some(MidiTarget::TapTempo),
+            "flash_strobe" => Some(MidiTarget::FlashStrobe),
+            "speed_multiplier" => Some(MidiTarget::SpeedMultiplier {
+                multiplier: entry.multiplier.unwrap_or(1.0).clamp(0.0, 8.0),
+            }),
+            "speed_freeze" => Some(MidiTarget::SpeedFreeze),
+            "group_dimmer" => entry
+                .target_ref
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|group_id| MidiTarget::GroupDimmer { group_id }),
+            "scene_trigger" => entry
+                .target_ref
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|scene_id| MidiTarget::SceneTrigger { scene_id }),
+            "autopilot_toggle" => Some(MidiTarget::AutoPilotToggle),
+            "autopilot_lock_tier" => Some(MidiTarget::AutoPilotLockTier),
+            "autopilot_next_scene" => Some(MidiTarget::AutoPilotNextScene),
+            "autopilot_next_color" => Some(MidiTarget::AutoPilotNextColor),
+            _ => None,
+        };
+        if let Some(target) = target {
+            midi_mappings.push(MidiBindingDef {
+                id: if entry.id.trim().is_empty() {
+                    format!("midi_{}", midi_mappings.len() + 1)
+                } else {
+                    entry.id.trim().to_string()
+                },
+                channel: entry.channel,
+                kind,
+                number: entry.number & 0x7F,
+                target,
+                feedback_enabled: entry.feedback_enabled,
+                feedback_on_value: entry.feedback_on_value & 0x7F,
+                feedback_off_value: entry.feedback_off_value & 0x7F,
+            });
+        }
+    }
+
+    let split_csv = |opt: Option<String>| -> Vec<String> {
+        opt.unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let mut energy_profiles = Vec::new();
+    for entry in parsed.energy_profiles.entries {
+        let id = if entry.id.trim().is_empty() {
+            format!("ep_{}", energy_profiles.len() + 1)
+        } else {
+            entry.id.trim().to_string()
+        };
+        let name = if entry.name.trim().is_empty() {
+            format!("Profile {}", energy_profiles.len() + 1)
+        } else {
+            entry.name.trim().to_string()
+        };
+        let mut prof = EnergyProfileDef::new_default(id, name);
+        if let Some(tb) = entry.target_bank.filter(|s| !s.trim().is_empty()) {
+            prof.target_bank = tb;
+        }
+        if let Some(v) = entry.silence_threshold {
+            prof.silence_threshold = v;
+        }
+        if let Some(v) = entry.low_to_med_threshold {
+            prof.low_to_med_threshold = v;
+        }
+        if let Some(v) = entry.med_to_high_threshold {
+            prof.med_to_high_threshold = v;
+        }
+        if let Some(v) = entry.hysteresis {
+            prof.hysteresis = v;
+        }
+        if let Some(v) = entry.attack_sec {
+            prof.attack_sec = v;
+        }
+        if let Some(v) = entry.release_sec {
+            prof.release_sec = v;
+        }
+        if let Some(v) = entry.agc_window_sec {
+            prof.agc_window_sec = v;
+        }
+        if let Some(v) = entry.palette_fade_sec {
+            prof.palette_fade_sec = v;
+        }
+        if let Some(v) = entry.fallback_bpm {
+            prof.fallback_bpm = v;
+        }
+        if let Some(v) = entry.style_adaptation {
+            prof.style_adaptation = v.clamp(0.0, 1.0);
+        }
+        prof.preserve_color_scene_ids = split_csv(entry.preserve_color_scene_ids);
+        for t in entry.tiers {
+            let tier = EnergyTier::parse_lossy(&t.name);
+            let rule = EnergyTierRuleDef {
+                scene_ids: split_csv(t.scene_ids),
+                palette_ids: split_csv(t.palette_ids),
+                keep_baked_scene_colors: t.keep_baked_scene_colors,
+                effect_rotate_beats: t.effect_rotate_beats.max(0.0),
+                color_rotate_beats: t.color_rotate_beats.max(0.0),
+                speed_multiplier: t.speed_multiplier,
+                transition_fade_sec: t.transition_fade_sec,
+                kick_flash_enabled: t.kick_flash_enabled,
+                kick_flash_divider: t.kick_flash_divider.unwrap_or(4).clamp(1, 32),
+                dimmer_ceiling: t.dimmer_ceiling,
+            };
+            match tier {
+                EnergyTier::Silence => prof.silence = rule,
+                EnergyTier::Low => prof.low = rule,
+                EnergyTier::Medium => prof.medium = rule,
+                EnergyTier::High => prof.high = rule,
+            }
+        }
+        energy_profiles.push(prof);
+    }
+
     Ok(ShowState {
         version: if read_only_newer {
             raw_version
@@ -2649,9 +3094,13 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
         scenes,
         timelines,
         bank_colors,
+        bank_energy_tiers,
+        autopilot_color_banks,
         key_bindings,
         group_mixer_strips,
         embedded_fixtures,
+        midi_mappings,
+        energy_profiles,
     })
 }
 
@@ -3091,7 +3540,7 @@ mod tests {
     #[test]
     fn round_trips_v1_1_clip_automation_loop_regions_and_markers() {
         let mut show = deserialize_show_xml(ARCHITECTURE_REFERENCE_XML).expect("parse v1.0");
-        assert_eq!(show.version, "1.1");
+        assert_eq!(show.version, CURRENT_SHOW_SCHEMA_VERSION);
         assert!(!show.read_only_newer_version);
 
         let tl = &mut show.timelines[0];
@@ -3153,8 +3602,8 @@ mod tests {
             },
         ];
 
-        let xml_out = serialize_show_xml(&show).expect("serialize v1.1");
-        assert!(xml_out.contains("version=\"1.1\""));
+        let xml_out = serialize_show_xml(&show).expect("serialize v1.2");
+        assert!(xml_out.contains(&format!("version=\"{}\"", CURRENT_SHOW_SCHEMA_VERSION)));
         assert!(xml_out.contains("loop_region_enabled=\"true\""));
         assert!(xml_out.contains("<Markers>"));
         assert!(xml_out.contains("<AutomationCurve"));
@@ -3169,5 +3618,85 @@ mod tests {
             parsed.timelines[0].tracks[0].clips[0].automation_curves,
             show.timelines[0].tracks[0].clips[0].automation_curves
         );
+    }
+
+    #[test]
+    fn round_trips_v1_2_midi_mappings() {
+        let mut show = deserialize_show_xml(ARCHITECTURE_REFERENCE_XML).expect("parse v1.0");
+        show.midi_mappings = vec![
+            MidiBindingDef {
+                id: "m_gm".into(),
+                channel: 0,
+                kind: MidiMessageKind::ControlChange,
+                number: 7,
+                target: MidiTarget::GrandMaster,
+                feedback_enabled: true,
+                feedback_on_value: 127,
+                feedback_off_value: 0,
+            },
+            MidiBindingDef {
+                id: "m_scene".into(),
+                channel: MIDI_CHANNEL_OMNI,
+                kind: MidiMessageKind::Note,
+                number: 36,
+                target: MidiTarget::SceneTrigger {
+                    scene_id: "sc_intro".into(),
+                },
+                feedback_enabled: false,
+                feedback_on_value: 64,
+                feedback_off_value: 2,
+            },
+            MidiBindingDef {
+                id: "m_spd".into(),
+                channel: 1,
+                kind: MidiMessageKind::Note,
+                number: 42,
+                target: MidiTarget::SpeedMultiplier { multiplier: 2.0 },
+                feedback_enabled: true,
+                feedback_on_value: 127,
+                feedback_off_value: 0,
+            },
+        ];
+
+        let xml_out = serialize_show_xml(&show).expect("serialize v1.2");
+        assert!(xml_out.contains("<MidiMappings>"));
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize v1.2");
+        assert_eq!(parsed.midi_mappings, show.midi_mappings);
+    }
+
+    #[test]
+    fn round_trips_energy_profiles_in_show_xml() {
+        let mut show = deserialize_show_xml(ARCHITECTURE_REFERENCE_XML).expect("parse v1.0");
+        let mut profile = EnergyProfileDef::new_default("ep_club", "Club Set");
+        profile.low.scene_ids = vec!["sc_cyber_wave".into()];
+        profile.low.palette_ids = vec!["pal_warm".into()];
+        profile.high.scene_ids = vec!["sc_cyber_wave".into()];
+        profile.high.palette_ids = vec!["pal_cyber".into()];
+        profile.high.speed_multiplier = Some(2.0);
+        profile.high.kick_flash_enabled = Some(true);
+        profile.high.dimmer_ceiling = Some(0.95);
+        profile.preserve_color_scene_ids = vec!["sc_cyber_wave".into()];
+        show.energy_profiles = vec![profile.clone()];
+
+        let xml_out = serialize_show_xml(&show).expect("serialize energy profiles");
+        assert!(xml_out.contains("<EnergyProfiles>"));
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize energy profiles");
+        assert_eq!(parsed.energy_profiles, vec![profile]);
+    }
+
+    #[test]
+    fn round_trips_fixture_roles_and_defaults_legacy_xml_to_none() {
+        let mut show = deserialize_show_xml(ARCHITECTURE_REFERENCE_XML).expect("parse legacy xml");
+        assert!(
+            show.patch.iter().all(|f| f.role.is_none()),
+            "legacy fixtures without @role must default to None"
+        );
+        if let Some(first) = show.patch.first_mut() {
+            first.role = Some(FixtureRole::PixelBar);
+        }
+        let xml_out = serialize_show_xml(&show).expect("serialize fixture role");
+        assert!(xml_out.contains("role=\"pixel_bar\""));
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize fixture role");
+        assert_eq!(parsed.patch[0].role, Some(FixtureRole::PixelBar));
     }
 }

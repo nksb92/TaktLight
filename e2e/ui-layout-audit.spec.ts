@@ -236,7 +236,7 @@ async function auditCurrentViewLayout(
       for (const bar of bars) {
         const bRect = bar.getBoundingClientRect();
         const barButtons = Array.from(bar.querySelectorAll("button")).filter(
-          isVisible,
+          (btn) => isVisible(btn) && !btn.closest("details, [role='menu']"),
         );
         for (const btn of barButtons) {
           const r = btn.getBoundingClientRect();
@@ -325,6 +325,13 @@ test.describe("UI Out-of-Box & Alignment Audit", () => {
           name: "patch",
           navigate: async () => {
             await page.getByRole("button", { name: /^Patch$/i }).click();
+            await page.waitForTimeout(150);
+          },
+        },
+        {
+          name: "live",
+          navigate: async () => {
+            await page.getByTestId("nav-live-tab").click();
             await page.waitForTimeout(150);
           },
         },

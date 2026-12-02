@@ -3,9 +3,23 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::fx::scene::{ActiveSceneInstance, BeatClockAnchor};
+use crate::fx::scene::{ActiveSceneInstance, BeatClockAnchor, TapSyncMode};
 use crate::mixer::traits::SmartControlLayer;
 use crate::show::xml::SceneDef;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+pub struct AudioReactiveRuntime {
+    pub enabled: bool,
+    pub beat_sync_enabled: bool,
+    pub kick_flash_enabled: bool,
+    pub dimmer_mod_depth: f32,
+    pub fx_speed_mod_depth: f32,
+    pub rms_level: f32,
+    pub bass_energy: f32,
+    pub high_energy: f32,
+    pub kick_pulse: f32,
+    pub snare_pulse: f32,
+}
 
 #[derive(Debug, Error)]
 pub enum StateError {
@@ -13,6 +27,16 @@ pub enum StateError {
     InvalidUniverseId(u16),
     #[error("invalid DMX channel {0}: expected 1..=512")]
     InvalidDmxChannel(u16),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PaletteOverrideRuntime {
+    pub target_bank: Option<String>,
+    pub target_scene_id: Option<String>,
+    pub prev_palette_id: Option<String>,
+    pub active_palette_id: Option<String>,
+    pub fade_start_t_sec: f64,
+    pub fade_duration_sec: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -24,6 +48,14 @@ pub struct RuntimeControl {
     pub live_layers: Vec<SmartControlLayer>,
     #[serde(default)]
     pub beat_clock: BeatClockAnchor,
+    #[serde(default)]
+    pub tap_sync_mode: TapSyncMode,
+    #[serde(default)]
+    pub flash_strobe_active: bool,
+    #[serde(default)]
+    pub group_dimmer_overrides: BTreeMap<String, f32>,
+    #[serde(default)]
+    pub audio_reactive: AudioReactiveRuntime,
     #[serde(default)]
     pub active_scenes: Vec<ActiveSceneInstance>,
     #[serde(default)]
@@ -42,6 +74,14 @@ pub struct RuntimeControl {
     pub latency_offset_ms: f64,
     #[serde(default)]
     pub identified_fixture_id: Option<String>,
+    #[serde(default)]
+    pub palette_override: Option<PaletteOverrideRuntime>,
+    #[serde(default)]
+    pub autopilot_managed_bank: Option<String>,
+    #[serde(default)]
+    pub autopilot_role_banks: Vec<String>,
+    #[serde(default)]
+    pub autopilot_dimmer_ceiling: Option<(String, f32)>,
 }
 
 impl Default for RuntimeControl {
@@ -52,6 +92,10 @@ impl Default for RuntimeControl {
             parked_channels: BTreeMap::new(),
             live_layers: Vec::new(),
             beat_clock: BeatClockAnchor::new(120.0),
+            tap_sync_mode: TapSyncMode::TempoTap,
+            flash_strobe_active: false,
+            group_dimmer_overrides: BTreeMap::new(),
+            audio_reactive: AudioReactiveRuntime::default(),
             active_scenes: Vec::new(),
             tap_history_sec: Vec::new(),
             next_scene_trigger_order: 1,
@@ -61,6 +105,10 @@ impl Default for RuntimeControl {
             timeline_start_anchor_t_sec: 0.0,
             latency_offset_ms: 0.0,
             identified_fixture_id: None,
+            palette_override: None,
+            autopilot_managed_bank: None,
+            autopilot_role_banks: Vec::new(),
+            autopilot_dimmer_ceiling: None,
         }
     }
 }
@@ -68,6 +116,26 @@ impl Default for RuntimeControl {
 impl RuntimeControl {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn is_autopilot_fx_bank(&self, bank: Option<&str>) -> bool {
+        let Some(b) = bank else {
+            return false;
+        };
+        self.autopilot_managed_bank.as_deref() == Some(b)
+            || self.autopilot_role_banks.iter().any(|rb| rb == b)
+    }
+
+    pub fn has_any_autopilot_fx_bank(&self) -> bool {
+        self.autopilot_managed_bank.is_some() || !self.autopilot_role_banks.is_empty()
+    }
+
+    pub fn is_autopilot_color_bank(bank: Option<&str>) -> bool {
+        let Some(b) = bank else {
+            return false;
+        };
+        b == crate::audio::autopilot::DEFAULT_AUTOPILOT_COLOR_BANK
+            || b.starts_with("__autopilot_color_")
     }
 
     pub fn set_park(
@@ -121,10 +189,36 @@ impl RuntimeControl {
     }
 
     pub fn trigger_scene(&mut self, scene: &SceneDef, t_now_sec: f64) {
+        self.trigger_scene_in_bank_with_fade(scene, None, None, t_now_sec);
+    }
+
+    pub fn trigger_scene_in_bank_with_fade(
+        &mut self,
+        scene: &SceneDef,
+        bank_override: Option<&str>,
+        fade_override_sec: Option<f32>,
+        t_now_sec: f64,
+    ) {
+        self.trigger_scene_in_bank_with_fade_ex(
+            scene,
+            bank_override,
+            fade_override_sec,
+            false,
+            t_now_sec,
+        );
+    }
+
+    pub fn trigger_scene_in_bank_with_fade_ex(
+        &mut self,
+        scene: &SceneDef,
+        bank_override: Option<&str>,
+        fade_override_sec: Option<f32>,
+        snap_to_bar: bool,
+        t_now_sec: f64,
+    ) {
         self.prune_finished_scenes(t_now_sec);
-        let norm_bank = scene
-            .bank
-            .as_deref()
+        let norm_bank = bank_override
+            .or(scene.bank.as_deref())
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
@@ -138,6 +232,9 @@ impl RuntimeControl {
                     let cur_alpha = active.alpha_at(t_now_sec);
                     active.release_start_alpha = cur_alpha;
                     active.release_t_sec = Some(t_now_sec);
+                    if let Some(f) = fade_override_sec {
+                        active.fade_out_sec = f.max(0.0);
+                    }
                 }
             }
         }
@@ -146,17 +243,48 @@ impl RuntimeControl {
         let order = self.next_scene_trigger_order.max(1);
         self.next_scene_trigger_order = order.saturating_add(1);
 
+        let fade_in = fade_override_sec.unwrap_or(scene.fade_in_sec).max(0.0);
+        let fade_out = fade_override_sec.unwrap_or(scene.fade_out_sec).max(0.0);
+        let cur_beat = self.beat_clock.beat_at(t_now_sec);
+        let trigger_beat = if snap_to_bar {
+            ((cur_beat / 4.0).floor() * 4.0).max(0.0)
+        } else {
+            cur_beat
+        };
+
         self.active_scenes.push(ActiveSceneInstance {
             scene_id: scene.id.clone(),
             bank: norm_bank,
             trigger_t_sec: t_now_sec,
-            trigger_beat: self.beat_clock.beat_at(t_now_sec),
+            trigger_beat,
             trigger_order: order,
-            fade_in_sec: scene.fade_in_sec.max(0.0),
-            fade_out_sec: scene.fade_out_sec.max(0.0),
+            fade_in_sec: fade_in,
+            fade_out_sec: fade_out,
             release_t_sec: None,
             release_start_alpha: 1.0,
         });
+    }
+
+    pub fn release_bank_scenes(
+        &mut self,
+        bank_name: &str,
+        fade_override_sec: Option<f32>,
+        t_now_sec: f64,
+    ) {
+        let target = bank_name.trim();
+        if target.is_empty() {
+            return;
+        }
+        for active in &mut self.active_scenes {
+            if active.bank.as_deref() == Some(target) && active.release_t_sec.is_none() {
+                active.release_start_alpha = active.alpha_at(t_now_sec);
+                active.release_t_sec = Some(t_now_sec);
+                if let Some(f) = fade_override_sec {
+                    active.fade_out_sec = f.max(0.0);
+                }
+            }
+        }
+        self.prune_finished_scenes(t_now_sec);
     }
 
     pub fn release_scene(&mut self, scene_id: &str, t_now_sec: f64) {
@@ -183,6 +311,62 @@ impl RuntimeControl {
         if !bpm.is_nan() {
             self.beat_clock.set_bpm_phase_continuous(bpm, t_now_sec);
         }
+    }
+
+    pub fn set_tap_sync_mode(&mut self, mode: TapSyncMode) {
+        if self.tap_sync_mode != mode {
+            self.tap_sync_mode = mode;
+            self.tap_history_sec.clear();
+        }
+    }
+
+    /// Sync Tap: aligns beat phase to `0.0` at `tap_t_sec` without modifying `bpm`.
+    pub fn sync_tap(&mut self, tap_t_sec: f64) -> f32 {
+        self.beat_clock.sync_phase_at(tap_t_sec);
+        self.beat_clock.bpm
+    }
+
+    /// Dispatches a tap event according to the active `tap_sync_mode`.
+    pub fn trigger_tap(&mut self, tap_t_sec: f64) -> f32 {
+        match self.tap_sync_mode {
+            TapSyncMode::TempoTap => self.tap_tempo(tap_t_sec),
+            TapSyncMode::SyncTap => self.sync_tap(tap_t_sec),
+        }
+    }
+
+    pub fn set_speed_multiplier(&mut self, multiplier: f32, t_now_sec: f64) {
+        self.beat_clock
+            .set_speed_multiplier_phase_continuous(multiplier, t_now_sec);
+    }
+
+    pub fn set_speed_frozen(&mut self, frozen: bool, t_now_sec: f64) {
+        self.beat_clock
+            .set_frozen_phase_continuous(frozen, t_now_sec);
+    }
+
+    pub fn set_flash_strobe(&mut self, active: bool) {
+        self.flash_strobe_active = active;
+    }
+
+    pub fn set_group_dimmer_override(&mut self, group_id: String, value: Option<f32>) {
+        let trimmed = group_id.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        match value {
+            Some(v) if !v.is_nan() => {
+                self.group_dimmer_overrides
+                    .insert(trimmed.to_string(), v.clamp(0.0, 1.0));
+            }
+            None => {
+                self.group_dimmer_overrides.remove(trimmed);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn set_audio_reactive_runtime(&mut self, reactive: AudioReactiveRuntime) {
+        self.audio_reactive = reactive;
     }
 
     pub fn tap_tempo(&mut self, tap_t_sec: f64) -> f32 {
@@ -300,5 +484,91 @@ mod tests {
         assert_eq!(rt.grand_master, 0.0);
         rt.set_grand_master(0.45);
         assert!((rt.grand_master - 0.45).abs() < 1e-6);
+    }
+
+    #[test]
+    fn sync_tap_aligns_phase_without_altering_bpm() {
+        let mut rt = RuntimeControl::new();
+        rt.set_live_bpm(128.0, 0.0);
+        rt.set_tap_sync_mode(TapSyncMode::SyncTap);
+
+        // At 128 BPM, 0.6s is 1.28 beats (fractional phase = 0.28)
+        let phase_before = rt.beat_clock.beat_phase_at(0.6);
+        assert!((phase_before - 0.28).abs() < 1e-3);
+
+        let returned_bpm = rt.trigger_tap(0.6);
+        assert!((returned_bpm - 128.0).abs() < 1e-6);
+        assert!((rt.beat_clock.bpm - 128.0).abs() < 1e-6);
+        // Phase at tap instant is immediately re-zeroed to Beat 1 (downbeat, multiple of 4)
+        assert!(rt.beat_clock.beat_phase_at(0.6).abs() < 1e-6);
+        assert_eq!(rt.beat_clock.beat_index_at(0.6).rem_euclid(4), 0);
+    }
+
+    #[test]
+    fn speed_multiplier_and_freeze_preserve_phase_continuity() {
+        let mut rt = RuntimeControl::new();
+        rt.set_live_bpm(120.0, 0.0);
+        // t = 1.0s at 120 BPM (1x) = 2.0 beats
+        assert!((rt.beat_clock.beat_at(1.0) - 2.0).abs() < 1e-6);
+
+        // Switch to 2x at t = 1.0s
+        rt.set_speed_multiplier(2.0, 1.0);
+        assert!((rt.beat_clock.beat_at(1.0) - 2.0).abs() < 1e-6);
+        // 0.5s later at 2x = +2.0 beats -> 4.0 beats
+        assert!((rt.beat_clock.beat_at(1.5) - 4.0).abs() < 1e-6);
+
+        // Freeze at t = 1.5s
+        rt.set_speed_frozen(true, 1.5);
+        assert!((rt.beat_clock.beat_at(5.0) - 4.0).abs() < 1e-6);
+
+        // Unfreeze at t = 5.0s, resumes from 4.0 beats at 2x
+        rt.set_speed_frozen(false, 5.0);
+        assert!((rt.beat_clock.beat_at(5.25) - 5.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn bar_snapped_trigger_and_kick_assisted_pll_with_manual_downbeat_lock() {
+        let mut rt = RuntimeControl::new();
+        rt.set_live_bpm(120.0, 0.0);
+
+        // At t = 2.685s (120 BPM), beat_at = 5.37 -> bar-snapped trigger_beat must anchor to 4.0 (Beat 1 of Bar 2)
+        let sc = SceneDef {
+            id: "sc_ap".into(),
+            name: "Auto Chase".into(),
+            bank: Some("__autopilot__".into()),
+            target_group: None,
+            priority: 10,
+            fade_in_sec: 0.2,
+            fade_out_sec: 0.2,
+            duration_value: 4.0,
+            duration_unit: crate::show::xml::DurationUnit::Beats,
+            block_refs: vec![],
+            timeline_ref: None,
+        };
+        rt.trigger_scene_in_bank_with_fade_ex(&sc, Some("__autopilot__"), Some(0.2), true, 2.685);
+        assert!((rt.active_scenes[0].trigger_beat - 4.0).abs() < 1e-6);
+
+        // align_bar_slot shifts beat_index % 4 forward while preserving fractional phase
+        let phase_before = rt.beat_clock.beat_phase_at(2.685);
+        rt.beat_clock.align_bar_slot(3, 2.685);
+        assert_eq!(rt.beat_clock.beat_index_at(2.685).rem_euclid(4), 3);
+        assert!((rt.beat_clock.beat_phase_at(2.685) - phase_before).abs() < 1e-6);
+
+        // Manual Sync Tap locks Beat 1 and blocks subsequent automatic align_bar_slot shifts until cleared
+        rt.sync_tap(3.0);
+        assert!(rt.beat_clock.manual_downbeat_locked);
+        assert_eq!(rt.beat_clock.beat_index_at(3.0).rem_euclid(4), 0);
+        rt.beat_clock.align_bar_slot(2, 3.0);
+        assert_eq!(rt.beat_clock.beat_index_at(3.0).rem_euclid(4), 0);
+        rt.beat_clock.clear_manual_downbeat_lock();
+        rt.beat_clock.align_bar_slot(2, 3.0);
+        assert_eq!(rt.beat_clock.beat_index_at(3.0).rem_euclid(4), 2);
+
+        // Kick-assisted PLL converges faster forward than standard PLL without rewinding
+        let mut c_std = BeatClockAnchor::new(120.0);
+        let mut c_kick = BeatClockAnchor::new(120.0);
+        c_std.nudge_external_pll_ex(120.0, 0.40, 0.9, 0.15, false, 0.10);
+        c_kick.nudge_external_pll_ex(120.0, 0.40, 0.9, 0.15, true, 0.10);
+        assert!(c_kick.beat_at(0.10) > c_std.beat_at(0.10));
     }
 }

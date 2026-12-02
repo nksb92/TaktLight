@@ -57,6 +57,36 @@ import {
   type TrackType,
   type Waveform1D,
 } from "../lib/mixerLogic";
+import {
+  type AudioInputDeviceInfo,
+  type AutoPilotNextKind,
+  type BankAutoPilotRole,
+  computeSimBeatAt,
+  computeSimBeatPhase,
+  createDefaultEnergyProfile,
+  DEFAULT_AUTOPILOT_BANK,
+  DEFAULT_AUTOPILOT_STATUS,
+  DEFAULT_EXTERNAL_SYNC_STATUS,
+  DEFAULT_LIVE_AUDIO_CONFIG,
+  DEFAULT_LIVE_AUDIO_METRICS,
+  DEFAULT_MIDI_STATUS,
+  type EnergyAutoPilotConfig,
+  type EnergyAutoPilotStatus,
+  type EnergyProfileDef,
+  type EnergyTier,
+  type ExternalSyncSource,
+  type ExternalSyncStatus,
+  type LiveAudioConfig,
+  type LiveAudioMetrics,
+  type MidiBindingDef,
+  type MidiDeviceStatus,
+  type MidiEvent,
+  type MidiTarget,
+  resolveColorSceneIds,
+  resolveTierSceneIds,
+  syncSimBeatPhase,
+  type TapSyncMode,
+} from "../lib/liveControlLogic";
 import { computeTimelineContentDurationSec } from "../lib/timelineLogic";
 import {
   compactCellTargets,
@@ -66,12 +96,15 @@ import {
   FixtureCalibration,
   FixtureGroupDef,
   FixtureInstance,
+  type FixtureRole,
   getFixtureFootprint,
   GridPos,
   OrderRuleStr,
+  parseFixtureRole,
   previewPlacement,
   resolveUniverseDisplayConfig,
   ShowStateDto,
+  suggestFixtureRole,
   transformCellUv,
 } from "../lib/patchLogic";
 
@@ -266,6 +299,7 @@ export type WorkspaceTab =
   | "monitor"
   | "patch"
   | "studio"
+  | "live"
   | "grid"
   | "palettes"
   | "scenes"
@@ -353,6 +387,13 @@ export interface EngineSnapshotDto {
   live_layers: SmartControlLayer[];
   active_scenes: ActiveSceneInstance[];
   live_bpm: number;
+  tap_sync_mode?: TapSyncMode;
+  beat_phase?: number;
+  beat_index?: number;
+  speed_multiplier?: number;
+  speed_frozen?: boolean;
+  flash_strobe_active?: boolean;
+  group_dimmer_overrides?: Record<string, number>;
   active_timeline_id: string | null;
   timeline_playing: boolean;
   timeline_playhead_sec: number;
@@ -369,6 +410,11 @@ export interface EngineSnapshotDto {
   jitter_samples_us: number[];
   identified_fixture_id?: string | null;
   last_network_error?: string | null;
+  midi_status?: MidiDeviceStatus;
+  live_audio_config?: LiveAudioConfig;
+  live_audio_metrics?: LiveAudioMetrics;
+  external_sync?: ExternalSyncStatus;
+  autopilot_status?: EnergyAutoPilotStatus;
 }
 
 export interface MissingFixtureItem {
@@ -632,6 +678,23 @@ function createInitialState() {
     liveLayers: [] as SmartControlLayer[],
     activeScenes: [] as ActiveSceneInstance[],
     liveBpm: 120,
+    tapSyncMode: "tempo_tap" as TapSyncMode,
+    beatPhase: 0,
+    beatIndex: 0,
+    beatAnchorValue: 0,
+    beatAnchorPerfMs: typeof performance !== "undefined" ? performance.now() : 0,
+    speedMultiplier: 1,
+    speedFrozen: false,
+    flashStrobeActive: false,
+    groupDimmerOverrides: {} as Record<string, number>,
+    midiStatus: { ...DEFAULT_MIDI_STATUS } as MidiDeviceStatus,
+    midiLearnTarget: null as MidiTarget | null,
+    liveAudioConfig: { ...DEFAULT_LIVE_AUDIO_CONFIG } as LiveAudioConfig,
+    liveAudioMetrics: { ...DEFAULT_LIVE_AUDIO_METRICS } as LiveAudioMetrics,
+    audioInputDevices: [] as AudioInputDeviceInfo[],
+    externalSync: { ...DEFAULT_EXTERNAL_SYNC_STATUS } as ExternalSyncStatus,
+    autopilotStatus: { ...DEFAULT_AUTOPILOT_STATUS } as EnergyAutoPilotStatus,
+    liveIoSubTab: "midi" as "midi" | "audio" | "autopilot" | "sync",
     activeTimelineId: null as string | null,
     timelinePlaying: false,
     timelinePlayheadSec: 0,
@@ -662,6 +725,8 @@ function createInitialState() {
     sceneBanks: ["Bank 1"],
     stackableBanks: {} as Record<string, boolean>,
     bankColors: {} as Record<string, string>,
+    bankEnergyTiers: {} as Record<string, EnergyTier>,
+    autopilotColorBanks: [] as string[],
     focusedPatchUniverse: 1,
     outputEnabled: false,
     identifiedFixtureId: null as string | null,
@@ -1206,7 +1271,7 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
 
   const patchLines = show.patch
     .map(
-      (fx) => `    <FixtureInstance id="${esc(fx.id)}" profile="${esc(fx.profile)}" mode="${esc(fx.mode)}" name="${esc(fx.name)}" universe="${fx.universe}" address="${fx.address}" channel_count="${fx.channel_count}">
+      (fx) => `    <FixtureInstance id="${esc(fx.id)}" profile="${esc(fx.profile)}" mode="${esc(fx.mode)}" name="${esc(fx.name)}" universe="${fx.universe}" address="${fx.address}" channel_count="${fx.channel_count}"${fx.role ? ` role="${esc(fx.role)}"` : ""}>
       <GridPos x="${fx.grid_pos.x}" y="${fx.grid_pos.y}" rotation="${fx.grid_pos.rotation}" scale_x="${fx.grid_pos.scale_x}" scale_y="${fx.grid_pos.scale_y}" />
       <Calibration gamma="${fx.calibration.gamma}" min_dimmer_dmx="${fx.calibration.min_dimmer_dmx}" max_dimmer_dmx="${fx.calibration.max_dimmer_dmx}" white_mode="${fx.calibration.white_mode}" white_gain="${fx.calibration.white_gain}" />
     </FixtureInstance>`,
@@ -1403,6 +1468,29 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           .join("\n")}\n  </BankColors>`
       : "";
 
+  const bankEnergyEntries = Object.entries(show.bank_energy_tiers ?? {})
+    .filter(([bank, tier]) => bank.trim().length > 0 && tier.trim().length > 0)
+    .sort(([a], [b]) => a.localeCompare(b));
+  const bankEnergyBlock =
+    bankEnergyEntries.length > 0
+      ? `\n  <BankEnergyTiers>\n${bankEnergyEntries
+          .map(
+            ([bank, tier]) =>
+              `    <BankEnergyTier bank="${esc(bank)}" tier="${esc(tier)}" />`,
+          )
+          .join("\n")}\n  </BankEnergyTiers>`
+      : "";
+
+  const colorBankEntries = (show.autopilot_color_banks ?? [])
+    .map((b) => b.trim())
+    .filter((b) => b.length > 0);
+  const colorBanksBlock =
+    colorBankEntries.length > 0
+      ? `\n  <AutoPilotColorBanks>\n${colorBankEntries
+          .map((bank) => `    <Bank name="${esc(bank)}" />`)
+          .join("\n")}\n  </AutoPilotColorBanks>`
+      : "";
+
   const keyBindingEntries = Object.entries(show.key_bindings ?? {})
     .filter(([target, key]) => target.trim().length > 0 && key.trim().length > 0)
     .sort(([a], [b]) => a.localeCompare(b));
@@ -1429,8 +1517,113 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           .join("\n")}\n  </GroupMixerStrips>`
       : "";
 
+  const energyProfiles = show.energy_profiles ?? [];
+  const serializeTier = (tierName: string, r: EnergyProfileDef["low"]) => {
+    const attrs: string[] = [`name="${esc(tierName)}"`];
+    if (r.scene_ids.length > 0) {
+      attrs.push(`scene_ids="${esc(r.scene_ids.join(","))}"`);
+    }
+    if (r.palette_ids.length > 0) {
+      attrs.push(`palette_ids="${esc(r.palette_ids.join(","))}"`);
+    }
+    attrs.push(`keep_baked_scene_colors="${Boolean(r.keep_baked_scene_colors)}"`);
+    attrs.push(`effect_rotate_beats="${r.effect_rotate_beats}"`);
+    attrs.push(`color_rotate_beats="${r.color_rotate_beats}"`);
+    if (r.speed_multiplier != null) {
+      attrs.push(`speed_multiplier="${r.speed_multiplier}"`);
+    }
+    if (r.transition_fade_sec != null) {
+      attrs.push(`transition_fade_sec="${r.transition_fade_sec}"`);
+    }
+    if (r.kick_flash_enabled != null) {
+      attrs.push(`kick_flash_enabled="${r.kick_flash_enabled}"`);
+    }
+    if (r.kick_flash_divider != null) {
+      attrs.push(`kick_flash_divider="${r.kick_flash_divider}"`);
+    }
+    if (r.dimmer_ceiling != null) {
+      attrs.push(`dimmer_ceiling="${r.dimmer_ceiling}"`);
+    }
+    return `      <Tier ${attrs.join(" ")} />`;
+  };
+  const energyProfilesBlock =
+    energyProfiles.length > 0
+      ? `\n  <EnergyProfiles>\n${energyProfiles
+          .map((p) => {
+            const pAttrs: string[] = [
+              `id="${esc(p.id)}"`,
+              `name="${esc(p.name)}"`,
+              `target_bank="${esc(p.target_bank)}"`,
+              `silence_threshold="${p.silence_threshold}"`,
+              `low_to_med_threshold="${p.low_to_med_threshold}"`,
+              `med_to_high_threshold="${p.med_to_high_threshold}"`,
+              `hysteresis="${p.hysteresis}"`,
+              `attack_sec="${p.attack_sec}"`,
+              `release_sec="${p.release_sec}"`,
+              `agc_window_sec="${p.agc_window_sec}"`,
+              `palette_fade_sec="${p.palette_fade_sec}"`,
+              `fallback_bpm="${p.fallback_bpm}"`,
+            ];
+            if (p.style_adaptation != null) {
+              pAttrs.push(`style_adaptation="${p.style_adaptation}"`);
+            }
+            if (p.preserve_color_scene_ids.length > 0) {
+              pAttrs.push(
+                `preserve_color_scene_ids="${esc(p.preserve_color_scene_ids.join(","))}"`,
+              );
+            }
+            const tiersXml = [
+              serializeTier("silence", p.silence),
+              serializeTier("low", p.low),
+              serializeTier("medium", p.medium),
+              serializeTier("high", p.high),
+            ].join("\n");
+            return `    <Profile ${pAttrs.join(" ")}>\n${tiersXml}\n    </Profile>`;
+          })
+          .join("\n")}\n  </EnergyProfiles>`
+      : "";
+
+  const midiMappings = show.midi_mappings ?? [];
+  const midiMappingsBlock =
+    midiMappings.length > 0
+      ? `\n  <MidiMappings>\n${midiMappings
+          .map((b) => {
+            const attrs: string[] = [
+              `id="${esc(b.id)}"`,
+              `channel="${Math.max(0, Math.min(255, Math.round(b.channel)))}"`,
+              `kind="${esc(b.kind === "control_change" ? "control_change" : "note")}"`,
+              `number="${Math.max(0, Math.min(127, Math.round(b.number)))}"`,
+              `target_type="${esc(b.target.type)}"`,
+            ];
+            if (b.target.type === "group_dimmer") {
+              attrs.push(`target_ref="${esc(b.target.group_id)}"`);
+            } else if (b.target.type === "scene_trigger") {
+              attrs.push(`target_ref="${esc(b.target.scene_id)}"`);
+            } else if (b.target.type === "speed_multiplier") {
+              attrs.push(`multiplier="${b.target.multiplier}"`);
+            }
+            attrs.push(`feedback="${b.feedback_enabled ? "true" : "false"}"`);
+            attrs.push(
+              `feedback_on="${Math.max(0, Math.min(127, Math.round(b.feedback_on_value)))}"`,
+            );
+            attrs.push(
+              `feedback_off="${Math.max(0, Math.min(127, Math.round(b.feedback_off_value)))}"`,
+            );
+            return `    <Binding ${attrs.join(" ")} />`;
+          })
+          .join("\n")}\n  </MidiMappings>`
+      : "";
+
+  const outVersion =
+    energyProfiles.length > 0 ||
+    bankEnergyEntries.length > 0 ||
+    colorBankEntries.length > 0 ||
+    midiMappings.length > 0
+      ? "1.2"
+      : "1.1";
+
   return `<?xml version="1.0" encoding="UTF-8"?>
-<TaktLightShow version="1.1" name="${esc(show.name)}" bpm="${show.bpm}">
+<TaktLightShow version="${outVersion}" name="${esc(show.name)}" bpm="${show.bpm}">
   <NetworkOutputs frame_rate_hz="${show.network_outputs.frame_rate_hz}" adapter="${esc(show.network_outputs.adapter)}" offline_fallback="${show.network_outputs.offline_fallback}" artsync="${show.network_outputs.artsync}">
 ${uniLines}
   </NetworkOutputs>
@@ -1451,7 +1644,7 @@ ${sceneLines}
   </Scenes>
   <Timelines>
 ${timelineLines}
-  </Timelines>${bankColorsBlock}${keyBindingsBlock}${groupMixerBlock}
+  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}
 </TaktLightShow>
 `;
 }
@@ -1521,6 +1714,7 @@ function parseShowXmlLocally(
       Number(el.getAttribute("channel_count")) || modeInfo?.channel_count || 1;
     const gpEl = el.querySelector("GridPos");
     const calEl = el.querySelector("Calibration");
+    const parsedRole = parseFixtureRole(el.getAttribute("role"));
     patch.push({
       id: el.getAttribute("id") ?? `fx_${patch.length + 1}`,
       profile,
@@ -1529,6 +1723,7 @@ function parseShowXmlLocally(
       universe: Number(el.getAttribute("universe") ?? 1),
       address: Number(el.getAttribute("address") ?? 1),
       channel_count: channelCount,
+      ...(parsedRole ? { role: parsedRole } : {}),
       grid_pos: {
         x: Number(gpEl?.getAttribute("x") ?? 0.5),
         y: Number(gpEl?.getAttribute("y") ?? 0.5),
@@ -1943,6 +2138,29 @@ function parseShowXmlLocally(
     }
   });
 
+  const bank_energy_tiers: Record<string, EnergyTier> = {};
+  root.querySelectorAll("BankEnergyTiers > BankEnergyTier").forEach((el) => {
+    const bank = el.getAttribute("bank")?.trim();
+    const tierRaw = el.getAttribute("tier")?.trim().toLowerCase();
+    if (
+      bank &&
+      (tierRaw === "silence" ||
+        tierRaw === "low" ||
+        tierRaw === "medium" ||
+        tierRaw === "high")
+    ) {
+      bank_energy_tiers[bank] = tierRaw;
+    }
+  });
+
+  const autopilot_color_banks: string[] = [];
+  root.querySelectorAll("AutoPilotColorBanks > Bank").forEach((el) => {
+    const name = el.getAttribute("name")?.trim();
+    if (name && !autopilot_color_banks.includes(name)) {
+      autopilot_color_banks.push(name);
+    }
+  });
+
   const key_bindings: Record<string, string> = {};
   root.querySelectorAll("KeyBindings > Binding").forEach((el) => {
     const target = el.getAttribute("target")?.trim();
@@ -1966,6 +2184,162 @@ function parseShowXmlLocally(
     };
   });
 
+  const splitCsvAttr = (raw: string | null): string[] =>
+    (raw ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  const optNumAttr = (el: Element, attr: string): number | null => {
+    const raw = el.getAttribute(attr);
+    if (raw === null || raw.trim() === "") return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  };
+  const energy_profiles: EnergyProfileDef[] = [];
+  root.querySelectorAll("EnergyProfiles > Profile").forEach((el) => {
+    const id = el.getAttribute("id")?.trim() || `ep_${energy_profiles.length + 1}`;
+    const name = el.getAttribute("name")?.trim() || `Profile ${energy_profiles.length + 1}`;
+    const prof = createDefaultEnergyProfile(id, name);
+    const targetBank = el.getAttribute("target_bank")?.trim();
+    if (targetBank) prof.target_bank = targetBank;
+    const silThresh = optNumAttr(el, "silence_threshold");
+    if (silThresh != null) prof.silence_threshold = silThresh;
+    const lowMed = optNumAttr(el, "low_to_med_threshold");
+    if (lowMed != null) prof.low_to_med_threshold = lowMed;
+    const medHigh = optNumAttr(el, "med_to_high_threshold");
+    if (medHigh != null) prof.med_to_high_threshold = medHigh;
+    const hyst = optNumAttr(el, "hysteresis");
+    if (hyst != null) prof.hysteresis = hyst;
+    const att = optNumAttr(el, "attack_sec");
+    if (att != null) prof.attack_sec = att;
+    const rel = optNumAttr(el, "release_sec");
+    if (rel != null) prof.release_sec = rel;
+    const agcWin = optNumAttr(el, "agc_window_sec");
+    if (agcWin != null) prof.agc_window_sec = agcWin;
+    const palFade = optNumAttr(el, "palette_fade_sec");
+    if (palFade != null) prof.palette_fade_sec = palFade;
+    const fbBpm = optNumAttr(el, "fallback_bpm");
+    if (fbBpm != null) prof.fallback_bpm = fbBpm;
+    const styleAdapt = optNumAttr(el, "style_adaptation");
+    if (styleAdapt != null) prof.style_adaptation = Math.max(0, Math.min(1, styleAdapt));
+    prof.preserve_color_scene_ids = splitCsvAttr(el.getAttribute("preserve_color_scene_ids"));
+    el.querySelectorAll(":scope > Tier").forEach((tEl) => {
+      const tName = (tEl.getAttribute("name") ?? "").trim().toLowerCase();
+      const tier: EnergyTier =
+        tName === "low" || tName === "medium" || tName === "high" || tName === "silence"
+          ? tName
+          : tName === "med"
+            ? "medium"
+            : "silence";
+      const kickRaw = tEl.getAttribute("kick_flash_enabled");
+      const kickFlash: boolean | null =
+        kickRaw === "true" ? true : kickRaw === "false" ? false : null;
+      const divNum = optNumAttr(tEl, "kick_flash_divider");
+      const rule = {
+        scene_ids: splitCsvAttr(tEl.getAttribute("scene_ids")),
+        palette_ids: splitCsvAttr(tEl.getAttribute("palette_ids")),
+        keep_baked_scene_colors: tEl.getAttribute("keep_baked_scene_colors") === "true",
+        effect_rotate_beats: Math.max(0, optNumAttr(tEl, "effect_rotate_beats") ?? 0),
+        color_rotate_beats: Math.max(0, optNumAttr(tEl, "color_rotate_beats") ?? 0),
+        speed_multiplier: optNumAttr(tEl, "speed_multiplier"),
+        transition_fade_sec: optNumAttr(tEl, "transition_fade_sec"),
+        kick_flash_enabled: kickFlash,
+        kick_flash_divider: divNum != null ? Math.max(1, Math.min(32, Math.round(divNum))) : 4,
+        dimmer_ceiling: optNumAttr(tEl, "dimmer_ceiling"),
+      };
+      prof[tier] = rule;
+    });
+    energy_profiles.push(prof);
+  });
+
+  const midi_mappings: MidiBindingDef[] = [];
+  doc
+    .querySelectorAll("MidiMappings > Binding, MidiMappings > MidiBinding")
+    .forEach((el) => {
+      const kindRaw = (el.getAttribute("kind") || "note").trim().toLowerCase();
+      const kind: MidiBindingDef["kind"] =
+        kindRaw === "control_change" || kindRaw === "cc"
+          ? "control_change"
+          : "note";
+      const targetType = (el.getAttribute("target_type") || "")
+        .trim()
+        .toLowerCase();
+      const targetRef = (el.getAttribute("target_ref") || "").trim();
+      const multRaw = Number.parseFloat(el.getAttribute("multiplier") || "");
+      let target: MidiTarget | null = null;
+      switch (targetType) {
+        case "grand_master":
+          target = { type: "grand_master" };
+          break;
+        case "blackout":
+          target = { type: "blackout" };
+          break;
+        case "tap_tempo":
+          target = { type: "tap_tempo" };
+          break;
+        case "flash_strobe":
+          target = { type: "flash_strobe" };
+          break;
+        case "speed_multiplier":
+          target = {
+            type: "speed_multiplier",
+            multiplier: Number.isFinite(multRaw)
+              ? Math.max(0, Math.min(8, multRaw))
+              : 1.0,
+          };
+          break;
+        case "speed_freeze":
+          target = { type: "speed_freeze" };
+          break;
+        case "group_dimmer":
+          if (targetRef) {
+            target = { type: "group_dimmer", group_id: targetRef };
+          }
+          break;
+        case "scene_trigger":
+          if (targetRef) {
+            target = { type: "scene_trigger", scene_id: targetRef };
+          }
+          break;
+        case "autopilot_toggle":
+          target = { type: "autopilot_toggle" };
+          break;
+        case "autopilot_lock_tier":
+          target = { type: "autopilot_lock_tier" };
+          break;
+        case "autopilot_next_scene":
+          target = { type: "autopilot_next_scene" };
+          break;
+        case "autopilot_next_color":
+          target = { type: "autopilot_next_color" };
+          break;
+      }
+      if (!target) return;
+      const chRaw = Number.parseInt(el.getAttribute("channel") || "", 10);
+      const channel = Number.isFinite(chRaw)
+        ? Math.max(0, Math.min(255, chRaw))
+        : 255;
+      const numRaw = Number.parseInt(el.getAttribute("number") || "", 10);
+      const number = Number.isFinite(numRaw) ? numRaw & 0x7f : 0;
+      const fbAttr = el.getAttribute("feedback");
+      const feedback_enabled = fbAttr === null ? true : fbAttr !== "false";
+      const fbOnRaw = Number.parseInt(el.getAttribute("feedback_on") || "", 10);
+      const feedback_on_value = Number.isFinite(fbOnRaw) ? fbOnRaw & 0x7f : 127;
+      const fbOffRaw = Number.parseInt(el.getAttribute("feedback_off") || "", 10);
+      const feedback_off_value = Number.isFinite(fbOffRaw) ? fbOffRaw & 0x7f : 0;
+      const rawId = (el.getAttribute("id") || "").trim();
+      midi_mappings.push({
+        id: rawId || `midi_${midi_mappings.length + 1}`,
+        channel,
+        kind,
+        number,
+        target,
+        feedback_enabled,
+        feedback_on_value,
+        feedback_off_value,
+      });
+    });
+
   return {
     version,
     name,
@@ -1987,8 +2361,12 @@ function parseShowXmlLocally(
     scenes,
     timelines,
     bank_colors,
+    bank_energy_tiers,
+    autopilot_color_banks,
     key_bindings,
     group_mixer_strips,
+    midi_mappings,
+    energy_profiles,
   };
 }
 
@@ -2074,6 +2452,23 @@ export interface TaktStoreState {
   liveLayers: SmartControlLayer[];
   activeScenes: ActiveSceneInstance[];
   liveBpm: number;
+  tapSyncMode: TapSyncMode;
+  beatPhase: number;
+  beatIndex: number;
+  beatAnchorValue: number;
+  beatAnchorPerfMs: number;
+  speedMultiplier: number;
+  speedFrozen: boolean;
+  flashStrobeActive: boolean;
+  groupDimmerOverrides: Record<string, number>;
+  midiStatus: MidiDeviceStatus;
+  midiLearnTarget: MidiTarget | null;
+  liveAudioConfig: LiveAudioConfig;
+  liveAudioMetrics: LiveAudioMetrics;
+  audioInputDevices: AudioInputDeviceInfo[];
+  externalSync: ExternalSyncStatus;
+  autopilotStatus: EnergyAutoPilotStatus;
+  liveIoSubTab: "midi" | "audio" | "autopilot" | "sync";
   activeTimelineId: string | null;
   timelinePlaying: boolean;
   timelinePlayheadSec: number;
@@ -2104,6 +2499,8 @@ export interface TaktStoreState {
   sceneBanks: string[];
   stackableBanks: Record<string, boolean>;
   bankColors: Record<string, string>;
+  bankEnergyTiers: Record<string, EnergyTier>;
+  autopilotColorBanks: string[];
   focusedPatchUniverse: number;
   outputEnabled: boolean;
   showRevision: number;
@@ -2222,6 +2619,11 @@ export interface TaktStoreState {
     calibration: FixtureCalibration,
     coalesceKey?: string,
   ) => Promise<void>;
+  updateFixtureRole: (
+    fixtureId: string,
+    role: FixtureRole | null,
+  ) => Promise<void>;
+  autoDetectFixtureRoles: (overwriteExisting?: boolean) => Promise<void>;
   setRolloverEnabled: (enabled: boolean) => Promise<void>;
   markUniverseReviewed: (universeId: number) => Promise<void>;
   undoShow: () => Promise<void>;
@@ -2278,7 +2680,7 @@ export interface TaktStoreState {
   upsertGroup: (group: FixtureGroupDef) => Promise<void>;
   deleteGroup: (id: string) => Promise<void>;
   setLiveLayers: (layers: SmartControlLayer[]) => Promise<void>;
-  upsertFxBlock: (block: FxBlockDef) => Promise<void>;
+  upsertFxBlock: (block: FxBlockDef, coalesceKey?: string) => Promise<void>;
   deleteFxBlock: (id: string) => Promise<void>;
   upsertScene: (scene: SceneDef) => Promise<void>;
   deleteScene: (id: string) => Promise<void>;
@@ -2287,6 +2689,29 @@ export interface TaktStoreState {
   releaseAllScenes: (tSec?: number) => Promise<void>;
   setLiveBpm: (bpm: number, tSec?: number) => Promise<void>;
   tapTempo: (tSec?: number) => Promise<void>;
+  setTapSyncMode: (mode: TapSyncMode) => Promise<void>;
+  syncTap: (tSec?: number) => Promise<void>;
+  setSpeedMultiplier: (multiplier: number, tSec?: number) => Promise<void>;
+  setSpeedFrozen: (frozen: boolean, tSec?: number) => Promise<void>;
+  setFlashStrobe: (active: boolean) => Promise<void>;
+  setGroupDimmerOverride: (groupId: string, value: number | null) => Promise<void>;
+  refreshMidiPorts: () => Promise<void>;
+  connectMidiInput: (portName: string | null) => Promise<void>;
+  connectMidiOutput: (portName: string | null) => Promise<void>;
+  setMidiLearnTarget: (target: MidiTarget | null) => Promise<void>;
+  upsertMidiBinding: (binding: MidiBindingDef) => Promise<void>;
+  deleteMidiBinding: (bindingId: string) => Promise<void>;
+  simulateMidiEvent: (event: MidiEvent, tSec?: number) => Promise<void>;
+  refreshAudioInputDevices: () => Promise<void>;
+  configureLiveAudio: (config: Partial<LiveAudioConfig>) => Promise<void>;
+  upsertEnergyProfile: (profile: EnergyProfileDef) => Promise<void>;
+  deleteEnergyProfile: (profileId: string) => Promise<void>;
+  configureEnergyAutoPilot: (
+    config: Partial<EnergyAutoPilotConfig>,
+  ) => Promise<void>;
+  triggerAutoPilotNext: (kind: AutoPilotNextKind) => Promise<void>;
+  setExternalSyncSource: (source: ExternalSyncSource) => Promise<void>;
+  setLiveIoSubTab: (tab: "midi" | "audio" | "autopilot" | "sync") => void;
   upsertTimeline: (timeline: TimelineDef, coalesceKey?: string) => Promise<void>;
   deleteTimeline: (id: string) => Promise<void>;
   setTimelineTransport: (
@@ -2346,6 +2771,11 @@ export interface TaktStoreState {
   deleteSceneBank: (bankName: string) => Promise<void>;
   toggleBankStackable: (bankName: string) => void;
   setBankColor: (bankName: string, color: string | null) => void;
+  setBankEnergyTier: (bankName: string, tier: EnergyTier | null) => void;
+  setBankAutoPilotRole: (
+    bankName: string,
+    role: BankAutoPilotRole | null,
+  ) => void;
   releaseBankScenes: (bankName: string, tSec?: number) => Promise<void>;
   toggleSelectFixtureInstance: (id: string, additive?: boolean) => void;
   setSelectedFixtureIds: (ids: string[]) => void;
@@ -2410,6 +2840,8 @@ export type ProjectFileHandle = {
 };
 
 let savedProjectFileHandle: ProjectFileHandle | null = null;
+let energyProfileSaveSeq = 0;
+let flashStrobeRequestSeq = 0;
 
 const AUDIO_SEARCH_DIRS_STORAGE_KEY = "taktlight_audio_search_dirs";
 const MAX_AUDIO_SEARCH_DIRS = 12;
@@ -2594,6 +3026,9 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       parked[parkKey(p.universe, p.channel)] = p.value;
     }
 
+    const learnedCompleted =
+      get().midiLearnTarget !== null && snapshot.midi_status?.learn_active === false;
+
     set((state) => {
       const nextDmx: Record<number, Uint8Array> = {};
       for (const u of snapshot.universes) {
@@ -2608,6 +3043,43 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         liveLayers: snapshot.live_layers ?? state.liveLayers,
         activeScenes: snapshot.active_scenes ?? state.activeScenes,
         liveBpm: snapshot.live_bpm ?? state.liveBpm,
+        tapSyncMode: snapshot.tap_sync_mode ?? state.tapSyncMode,
+        beatPhase: snapshot.beat_phase ?? state.beatPhase,
+        beatIndex: snapshot.beat_index ?? state.beatIndex,
+        ...(snapshot.beat_index !== undefined && snapshot.beat_phase !== undefined
+          ? {
+              beatAnchorValue: snapshot.beat_index + snapshot.beat_phase,
+              beatAnchorPerfMs:
+                typeof performance !== "undefined"
+                  ? performance.now()
+                  : Date.now(),
+            }
+          : {}),
+        speedMultiplier: snapshot.speed_multiplier ?? state.speedMultiplier,
+        speedFrozen: snapshot.speed_frozen ?? state.speedFrozen,
+        flashStrobeActive:
+          snapshot.flash_strobe_active ?? state.flashStrobeActive,
+        groupDimmerOverrides:
+          snapshot.group_dimmer_overrides ?? state.groupDimmerOverrides,
+        ...(learnedCompleted ? { midiLearnTarget: null } : {}),
+        midiStatus: snapshot.midi_status
+          ? {
+              ...state.midiStatus,
+              ...snapshot.midi_status,
+              input_ports:
+                snapshot.midi_status.input_ports.length > 0
+                  ? snapshot.midi_status.input_ports
+                  : state.midiStatus.input_ports,
+              output_ports:
+                snapshot.midi_status.output_ports.length > 0
+                  ? snapshot.midi_status.output_ports
+                  : state.midiStatus.output_ports,
+            }
+          : state.midiStatus,
+        liveAudioConfig: snapshot.live_audio_config ?? state.liveAudioConfig,
+        liveAudioMetrics: snapshot.live_audio_metrics ?? state.liveAudioMetrics,
+        externalSync: snapshot.external_sync ?? state.externalSync,
+        autopilotStatus: snapshot.autopilot_status ?? state.autopilotStatus,
         activeTimelineId:
           snapshot.active_timeline_id !== undefined
             ? snapshot.active_timeline_id
@@ -2676,6 +3148,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         },
       };
     });
+
+    if (learnedCompleted) {
+      void get().loadShowSnapshot();
+    }
   },
 
   applyShowSnapshot: (snapshot, options) => {
@@ -2704,6 +3180,16 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         : snapshot.show.bank_colors !== undefined
           ? { ...snapshot.show.bank_colors }
           : state.bankColors;
+      const nextBankEnergyTiers = options?.replaceBanks
+        ? { ...(snapshot.show.bank_energy_tiers ?? {}) }
+        : snapshot.show.bank_energy_tiers !== undefined
+          ? { ...snapshot.show.bank_energy_tiers }
+          : state.bankEnergyTiers;
+      const nextColorBanks = options?.replaceBanks
+        ? [...(snapshot.show.autopilot_color_banks ?? [])]
+        : snapshot.show.autopilot_color_banks !== undefined
+          ? [...snapshot.show.autopilot_color_banks]
+          : state.autopilotColorBanks;
       const nextKeyBindings =
         snapshot.show.key_bindings && Object.keys(snapshot.show.key_bindings).length > 0
           ? { ...snapshot.show.key_bindings }
@@ -2768,6 +3254,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         selectedSceneId: nextSelectedSceneId,
         sceneBanks: nextBanks.length > 0 ? nextBanks : ["Bank 1"],
         bankColors: nextBankColors,
+        bankEnergyTiers: nextBankEnergyTiers,
+        autopilotColorBanks: nextColorBanks,
         keyBindings: nextKeyBindings,
         groupMixerStrips: nextGroupMixerStrips,
         showRevision: nextRev,
@@ -2816,7 +3304,11 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   },
 
   requestProjectAction: async (action) => {
-    if (get().isDirty) {
+    const state = get();
+    const outputCloseGuard =
+      state.outputEnabled &&
+      (action.type === "close_window" || action.type === "close_project");
+    if (state.isDirty || outputCloseGuard) {
       set({
         pendingUnsavedAction: action,
         closePromptOpen: true,
@@ -4017,6 +4509,117 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     });
   },
 
+  updateFixtureRole: async (fixtureId, role) => {
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "update_fixture_role_command",
+        { fixtureId, role },
+        "Failed to update fixture category",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+
+    const state = get();
+    const existing = state.showState.patch.find((f) => f.id === fixtureId);
+    if (!existing || (existing.role ?? null) === role) return;
+    const prevShow = structuredClone(state.showState);
+    const nextPatch = prevShow.patch.map((f) => {
+      if (f.id !== fixtureId) return f;
+      if (role) return { ...f, role };
+      const { role: _omit, ...rest } = f;
+      return rest;
+    });
+    const nextShow: ShowStateDto = { ...prevShow, patch: nextPatch };
+    const nextUndo = [...state._simUndo, { show: prevShow, coalesceKey: null }];
+    set({
+      showState: nextShow,
+      _simUndo: nextUndo,
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: nextUndo.length > 0,
+      canRedo: false,
+      patchToast: role
+        ? `Set Auto-Pilot category to ${role}`
+        : "Cleared Auto-Pilot category (Global)",
+    });
+  },
+
+  autoDetectFixtureRoles: async (overwriteExisting) => {
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "auto_detect_fixture_roles_command",
+        { overwriteExisting: overwriteExisting ?? null },
+        "Failed to auto-detect fixture categories",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    const hasUnassigned = prevShow.patch.some((f) => !f.role);
+    const overwrite = overwriteExisting ?? !hasUnassigned;
+    let changed = 0;
+    const nextPatch = prevShow.patch.map((fx) => {
+      if (!overwrite && fx.role) return fx;
+      const summary = state.fixtureSummaries.find((s) => s.id === fx.profile);
+      const detail = state.fixtureDetailsCache[fx.profile];
+      const categories = detail?.summary.categories ?? summary?.categories ?? [];
+      const expanded = detail?.expanded_modes.find((m) => m.name === fx.mode);
+      const modeSummary = summary?.modes.find((m) => m.name === fx.mode);
+      const cellCount =
+        expanded?.cells.length ?? modeSummary?.cell_count ?? summary?.pixel_count ?? 1;
+      const hasShutter =
+        expanded?.channels.some(
+          (c) =>
+            typeof c.role === "object" &&
+            c.role !== null &&
+            "ShutterStrobe" in c.role,
+        ) ?? false;
+      const hasColor =
+        expanded?.channels.some(
+          (c) =>
+            typeof c.role === "object" &&
+            c.role !== null &&
+            ("ColorIntensity" in c.role || "WheelSlot" in c.role),
+        ) ?? false;
+      const suggested = suggestFixtureRole(
+        categories,
+        cellCount,
+        hasShutter,
+        hasColor,
+      );
+      if ((fx.role ?? null) === suggested) return fx;
+      changed += 1;
+      if (suggested) return { ...fx, role: suggested };
+      const { role: _omit, ...rest } = fx;
+      return rest;
+    });
+
+    if (changed === 0) {
+      set({
+        patchToast: "All fixture categories already match detected profiles",
+      });
+      return;
+    }
+    const nextShow: ShowStateDto = { ...prevShow, patch: nextPatch };
+    const nextUndo = [...state._simUndo, { show: prevShow, coalesceKey: null }];
+    set({
+      showState: nextShow,
+      _simUndo: nextUndo,
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: nextUndo.length > 0,
+      canRedo: false,
+      patchToast: `Auto-detected Auto-Pilot categories for ${changed} fixture(s)`,
+    });
+  },
+
   setRolloverEnabled: async (enabled) => {
     set({ rolloverEnabled: enabled });
     if (isTauriEnvironment()) {
@@ -4194,6 +4797,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       ),
       sceneBanks: nextBanks.length > 0 ? nextBanks : ["Bank 1"],
       bankColors: { ...(imported.bank_colors ?? {}) },
+      bankEnergyTiers: { ...(imported.bank_energy_tiers ?? {}) },
+      autopilotColorBanks: [...(imported.autopilot_color_banks ?? [])],
       keyBindings: { ...(imported.key_bindings ?? {}) },
       groupMixerStrips: importedGroupStrips,
       projectLoadNonce: state.projectLoadNonce + 1,
@@ -4875,11 +5480,11 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     }
   },
 
-  upsertFxBlock: async (block) => {
+  upsertFxBlock: async (block, coalesceKey) => {
     if (isTauriEnvironment()) {
       const snapshot = await invokeSafe<ShowSnapshotDto>(
         "upsert_fx_block_command",
-        { block },
+        { block, coalesceKey: coalesceKey ?? null },
         "Failed to save FX block",
         (msg) => set({ patchToast: msg }),
       );
@@ -4892,10 +5497,16 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     const nextBlocks = exists
       ? prevShow.fx_library.map((b) => (b.id === block.id ? block : b))
       : [...prevShow.fx_library, block];
+    const lastUndo = state._simUndo[state._simUndo.length - 1];
+    const shouldCoalesce =
+      Boolean(coalesceKey) && lastUndo?.coalesceKey === coalesceKey;
+    const nextUndo = shouldCoalesce
+      ? state._simUndo
+      : [...state._simUndo, { show: prevShow, coalesceKey: coalesceKey ?? null }];
     set({
       showState: { ...prevShow, fx_library: nextBlocks },
       patchToast: `Saved FX block ${block.name}`,
-      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _simUndo: nextUndo,
       _simRedo: [],
       showRevision: state.showRevision + 1,
       isDirty: true,
@@ -5025,6 +5636,20 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     if (!scene) return;
     const tNow = tSec ?? state.telemetry.tSec;
     const normBank = scene.bank?.trim() ? scene.bank.trim() : null;
+    if (state.autopilotStatus.enabled && !state.autopilotStatus.paused_by_manual) {
+      const activeProf = (state.showState.energy_profiles ?? []).find(
+        (p) => p.id === state.autopilotStatus.active_profile_id,
+      );
+      const targetBank = activeProf?.target_bank?.trim() || DEFAULT_AUTOPILOT_BANK;
+      if (normBank && normBank === targetBank) {
+        set({
+          autopilotStatus: {
+            ...state.autopilotStatus,
+            paused_by_manual: true,
+          },
+        });
+      }
+    }
     const isStackable = Boolean(normBank && state.stackableBanks[normBank]);
 
     let releasedTimelineRef: string | null = null;
@@ -5195,9 +5820,19 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       t_anchor_sec: tNow,
       beat_anchor: computeBeatAt(state._simBeatClock, tNow),
     };
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const curEff = state.speedFrozen
+      ? 0
+      : state.liveBpm * Math.max(0, state.speedMultiplier);
+    const curBeatPerf =
+      state.beatAnchorValue +
+      Math.max(0, (nowPerf - state.beatAnchorPerfMs) / 1000) * (curEff / 60);
     set({
       liveBpm: clampedBpm,
       _simBeatClock: nextAnchor,
+      beatAnchorValue: curBeatPerf,
+      beatAnchorPerfMs: nowPerf,
     });
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
   },
@@ -5214,6 +5849,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       return;
     }
     const state = get();
+    if (state.tapSyncMode === "sync_tap") {
+      await get().syncTap(tSec);
+      return;
+    }
     const tNow = tSec ?? Date.now() / 1000;
     const prev = state._simTapHistory;
     const last = prev[prev.length - 1];
@@ -5231,6 +5870,701 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       }
     }
   },
+
+  setTapSyncMode: async (mode) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_tap_sync_mode_command",
+        { mode },
+        "Failed to switch tap sync mode",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set({ tapSyncMode: mode, _simTapHistory: [] });
+  },
+
+  syncTap: async (tSec) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "sync_tap_command",
+        { tSec: tSec ?? null },
+        "Sync tap failed",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const synced = syncSimBeatPhase(
+      {
+        ...state._simBeatClock,
+        speed_multiplier: state.speedMultiplier,
+        frozen: state.speedFrozen,
+      },
+      tNow,
+    );
+    const { beatPhase, beatIndex } = computeSimBeatPhase(synced, tNow);
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    set({
+      _simBeatClock: {
+        bpm: synced.bpm,
+        t_anchor_sec: synced.t_anchor_sec,
+        beat_anchor: synced.beat_anchor,
+      },
+      beatPhase,
+      beatIndex,
+      beatAnchorValue: synced.beat_anchor,
+      beatAnchorPerfMs: nowPerf,
+    });
+  },
+
+  setSpeedMultiplier: async (multiplier, tSec) => {
+    const clamped = Number.isNaN(multiplier)
+      ? 1
+      : Math.max(0, Math.min(8, multiplier));
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_speed_multiplier_command",
+        { multiplier: clamped, tSec: tSec ?? null },
+        "Failed to set speed multiplier",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const curBeat = computeSimBeatAt(
+      {
+        ...state._simBeatClock,
+        speed_multiplier: state.speedMultiplier,
+        frozen: state.speedFrozen,
+      },
+      tNow,
+    );
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const curEff = state.speedFrozen
+      ? 0
+      : state.liveBpm * Math.max(0, state.speedMultiplier);
+    const curBeatPerf =
+      state.beatAnchorValue +
+      Math.max(0, (nowPerf - state.beatAnchorPerfMs) / 1000) * (curEff / 60);
+    set({
+      speedMultiplier: clamped,
+      speedFrozen: clamped > 0 ? false : state.speedFrozen,
+      _simBeatClock: {
+        bpm: state.liveBpm,
+        t_anchor_sec: tNow,
+        beat_anchor: curBeat,
+      },
+      beatAnchorValue: curBeatPerf,
+      beatAnchorPerfMs: nowPerf,
+    });
+  },
+
+  setSpeedFrozen: async (frozen, tSec) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_speed_frozen_command",
+        { frozen, tSec: tSec ?? null },
+        "Failed to toggle speed freeze",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const curBeat = computeSimBeatAt(
+      {
+        ...state._simBeatClock,
+        speed_multiplier: state.speedMultiplier,
+        frozen: state.speedFrozen,
+      },
+      tNow,
+    );
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const curEff = state.speedFrozen
+      ? 0
+      : state.liveBpm * Math.max(0, state.speedMultiplier);
+    const curBeatPerf =
+      state.beatAnchorValue +
+      Math.max(0, (nowPerf - state.beatAnchorPerfMs) / 1000) * (curEff / 60);
+    set({
+      speedFrozen: frozen,
+      _simBeatClock: {
+        bpm: state.liveBpm,
+        t_anchor_sec: tNow,
+        beat_anchor: curBeat,
+      },
+      beatAnchorValue: curBeatPerf,
+      beatAnchorPerfMs: nowPerf,
+    });
+  },
+
+  setFlashStrobe: async (active) => {
+    const seq = ++flashStrobeRequestSeq;
+    set({ flashStrobeActive: active });
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_flash_strobe_command",
+        { active },
+        "Failed to toggle flash strobe",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap && seq === flashStrobeRequestSeq) {
+        get().applyEngineSnapshot(snap);
+      }
+    }
+  },
+
+  setGroupDimmerOverride: async (groupId, value) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_group_dimmer_override_command",
+        { groupId, value },
+        "Failed to update group dimmer override",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const next = { ...state.groupDimmerOverrides };
+      if (value === null || Number.isNaN(value)) {
+        delete next[groupId];
+      } else {
+        next[groupId] = Math.max(0, Math.min(1, value));
+      }
+      return { groupDimmerOverrides: next };
+    });
+  },
+
+  refreshMidiPorts: async () => {
+    if (isTauriEnvironment()) {
+      const status = await invokeSafe<MidiDeviceStatus>(
+        "list_midi_ports_command",
+        undefined,
+        "Failed to list MIDI ports",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (status) set({ midiStatus: status });
+      return;
+    }
+    set((state) => ({
+      midiStatus: {
+        ...state.midiStatus,
+        input_ports:
+          state.midiStatus.input_ports.length > 0
+            ? state.midiStatus.input_ports
+            : [{ index: 0, name: "Virtual MIDI Controller (Sim)" }],
+        output_ports:
+          state.midiStatus.output_ports.length > 0
+            ? state.midiStatus.output_ports
+            : [{ index: 0, name: "Virtual MIDI Feedback (Sim)" }],
+      },
+    }));
+  },
+
+  connectMidiInput: async (portName) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "connect_midi_input_command",
+        { portName },
+        "Failed to connect MIDI input",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => ({
+      midiStatus: { ...state.midiStatus, connected_input: portName },
+    }));
+  },
+
+  connectMidiOutput: async (portName) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "connect_midi_output_command",
+        { portName },
+        "Failed to connect MIDI output",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => ({
+      midiStatus: { ...state.midiStatus, connected_output: portName },
+    }));
+  },
+
+  setMidiLearnTarget: async (target) => {
+    set((state) => ({
+      midiLearnTarget: target,
+      midiStatus: {
+        ...state.midiStatus,
+        learn_active: target !== null,
+        learn_target: target ? target.type : null,
+      },
+    }));
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_midi_learn_target_command",
+        { target },
+        "Failed to toggle MIDI learn",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+    }
+  },
+
+  upsertMidiBinding: async (binding) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<ShowSnapshotDto>(
+        "upsert_midi_binding_command",
+        { binding },
+        "Failed to save MIDI binding",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyShowSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const existing = state.showState.midi_mappings ?? [];
+      const next = existing.some((b) => b.id === binding.id)
+        ? existing.map((b) => (b.id === binding.id ? binding : b))
+        : [...existing, binding];
+      return {
+        showState: { ...state.showState, midi_mappings: next },
+        isDirty: true,
+      };
+    });
+  },
+
+  deleteMidiBinding: async (bindingId) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<ShowSnapshotDto>(
+        "delete_midi_binding_command",
+        { bindingId },
+        "Failed to delete MIDI binding",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyShowSnapshot(snap);
+      return;
+    }
+    set((state) => ({
+      showState: {
+        ...state.showState,
+        midi_mappings: (state.showState.midi_mappings ?? []).filter(
+          (b) => b.id !== bindingId,
+        ),
+      },
+      isDirty: true,
+    }));
+  },
+
+  simulateMidiEvent: async (event, tSec) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "simulate_midi_event_command",
+        { event, tSec: tSec ?? null },
+        "Failed to process MIDI event",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const learnTarget = state.midiLearnTarget;
+    if (
+      learnTarget &&
+      (event.kind === "note_on" || event.kind === "control_change")
+    ) {
+      const kind = event.kind === "control_change" ? "control_change" : "note";
+      const number =
+        event.kind === "control_change" ? event.controller : event.note;
+      const binding: MidiBindingDef = {
+        id: `midi_${event.channel}_${kind}_${number}`,
+        channel: event.channel,
+        kind,
+        number,
+        target: learnTarget,
+        feedback_enabled: true,
+        feedback_on_value: 127,
+        feedback_off_value: 0,
+      };
+      await get().upsertMidiBinding(binding);
+      await get().setMidiLearnTarget(null);
+      set((s) => ({
+        midiStatus: {
+          ...s.midiStatus,
+          last_message: `Ch${event.channel + 1} ${kind === "control_change" ? "CC" : "Note"} ${number}`,
+        },
+      }));
+      return;
+    }
+    // Dispatch simulated MIDI bindings in browser mode
+    const bindings = state.showState.midi_mappings ?? [];
+    for (const b of bindings) {
+      if (event.kind === "note_on" && b.kind === "note" && b.number === event.note) {
+        if (b.channel !== 255 && b.channel !== event.channel) continue;
+        if (b.target.type === "blackout") await get().setBlackout(!get().blackout);
+        else if (b.target.type === "tap_tempo") await get().tapTempo(tSec);
+        else if (b.target.type === "flash_strobe") await get().setFlashStrobe(true);
+        else if (b.target.type === "speed_freeze")
+          await get().setSpeedFrozen(!get().speedFrozen, tSec);
+        else if (b.target.type === "speed_multiplier")
+          await get().setSpeedMultiplier(b.target.multiplier, tSec);
+        else if (b.target.type === "scene_trigger")
+          await get().triggerScene(b.target.scene_id, tSec);
+      } else if (
+        event.kind === "note_off" &&
+        b.kind === "note" &&
+        b.number === event.note &&
+        b.target.type === "flash_strobe"
+      ) {
+        await get().setFlashStrobe(false);
+      } else if (
+        event.kind === "control_change" &&
+        b.kind === "control_change" &&
+        b.number === event.controller
+      ) {
+        if (b.channel !== 255 && b.channel !== event.channel) continue;
+        const norm = event.value / 127;
+        if (b.target.type === "grand_master") await get().setGrandMaster(norm);
+        else if (b.target.type === "group_dimmer")
+          await get().setGroupDimmerOverride(b.target.group_id, norm);
+      }
+    }
+  },
+
+  refreshAudioInputDevices: async () => {
+    if (isTauriEnvironment()) {
+      const devices = await invokeSafe<AudioInputDeviceInfo[]>(
+        "list_audio_input_devices_command",
+        undefined,
+        "Failed to list audio input devices",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (devices) set({ audioInputDevices: devices });
+      return;
+    }
+    set({
+      audioInputDevices: [
+        { name: "Default Microphone (Sim)", is_loopback: false, is_default: true },
+        { name: "System Audio [WASAPI Loopback] (Sim)", is_loopback: true, is_default: false },
+      ],
+    });
+  },
+
+  configureLiveAudio: async (partialConfig) => {
+    const config: LiveAudioConfig = {
+      ...get().liveAudioConfig,
+      ...partialConfig,
+    };
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "configure_live_audio_command",
+        { config },
+        "Failed to configure live audio",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set({ liveAudioConfig: config });
+  },
+
+  upsertEnergyProfile: async (profile) => {
+    const seq = ++energyProfileSaveSeq;
+    // Optimistically update local store immediately so rapid sequential edits never overwrite each other
+    set((state) => {
+      const existing = state.showState.energy_profiles ?? [];
+      const next = existing.some((p) => p.id === profile.id)
+        ? existing.map((p) => (p.id === profile.id ? profile : p))
+        : [...existing, profile];
+      return {
+        showState: { ...state.showState, energy_profiles: next },
+        isDirty: true,
+        patchToast: isTauriEnvironment()
+          ? state.patchToast
+          : `Saved Energy Profile '${profile.name}'`,
+      };
+    });
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<ShowSnapshotDto>(
+        "upsert_energy_profile_command",
+        { profile },
+        "Failed to save energy profile",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) {
+        if (seq === energyProfileSaveSeq) {
+          get().applyShowSnapshot(snap);
+        } else {
+          // A newer optimistic profile edit happened while this IPC call was in flight;
+          // apply revision/undo/plan metadata without overwriting the newer energy_profiles.
+          const latestProfiles = get().showState.energy_profiles;
+          get().applyShowSnapshot({
+            ...snap,
+            show: {
+              ...snap.show,
+              energy_profiles: latestProfiles,
+            },
+          });
+        }
+        if (get().autopilotStatus.enabled) {
+          const engSnap = await invokeSafe<EngineSnapshotDto>(
+            "get_engine_snapshot",
+            undefined,
+            "Failed to sync Auto-Pilot state",
+          );
+          if (engSnap) get().applyEngineSnapshot(engSnap);
+        }
+      }
+      return;
+    }
+  },
+
+  deleteEnergyProfile: async (profileId) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<ShowSnapshotDto>(
+        "delete_energy_profile_command",
+        { profileId },
+        "Failed to delete energy profile",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyShowSnapshot(snap);
+      return;
+    }
+    set((state) => ({
+      showState: {
+        ...state.showState,
+        energy_profiles: (state.showState.energy_profiles ?? []).filter(
+          (p) => p.id !== profileId,
+        ),
+      },
+      isDirty: true,
+      patchToast: "Deleted Energy Profile",
+    }));
+  },
+
+  configureEnergyAutoPilot: async (partial) => {
+    const prev = get().autopilotStatus;
+    const profiles = get().showState.energy_profiles ?? [];
+    const profileId =
+      partial.profile_id !== undefined
+        ? partial.profile_id
+        : (prev.active_profile_id ?? profiles[0]?.id ?? null);
+    const config: EnergyAutoPilotConfig = {
+      enabled: partial.enabled ?? prev.enabled,
+      profile_id: profileId,
+      tier_locked: partial.tier_locked ?? prev.tier_locked,
+      forced_tier:
+        partial.forced_tier !== undefined
+          ? partial.forced_tier
+          : prev.forced_tier,
+      resume_if_paused: partial.resume_if_paused ?? true,
+    };
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "configure_energy_autopilot_command",
+        { config, tSec: null },
+        "Failed to configure Energy Auto-Pilot",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const activeProfile =
+      profiles.find((p) => p.id === config.profile_id) ??
+      profiles[0] ??
+      createDefaultEnergyProfile("ep_default", "Auto-Pilot");
+    const effectiveTier =
+      config.forced_tier ?? (config.tier_locked ? prev.effective_tier : prev.detected_tier);
+    const allScenes = get().showState.scenes;
+    const explicitTierSceneIds = resolveTierSceneIds(
+      allScenes,
+      get().showState.bank_energy_tiers,
+      activeProfile,
+      effectiveTier,
+    );
+    const hasExplicitTags =
+      Object.keys(get().showState.bank_energy_tiers ?? {}).length > 0;
+    const usableSceneIds = allScenes
+      .filter((sc) => (sc.block_refs?.length ?? 0) > 0 || Boolean(sc.timeline_ref))
+      .map((sc) => sc.id);
+    const proceduralByTier: Record<EnergyTier, string[]> = {
+      silence: ["__auto_idle_warm"],
+      low: ["__auto_low_drift", "__auto_low_breathe"],
+      medium: ["__auto_med_wave", "__auto_med_chase", "__auto_med_sweep"],
+      high: ["__auto_high_chase", "__auto_high_radial", "__auto_high_pulse"],
+    };
+    const tierSceneIds =
+      explicitTierSceneIds.length > 0 || hasExplicitTags
+        ? explicitTierSceneIds
+        : usableSceneIds.length > 0
+          ? usableSceneIds
+          : get().showState.patch.length > 0
+            ? proceduralByTier[effectiveTier]
+            : [];
+    const colorSceneIds = resolveColorSceneIds(
+      allScenes,
+      get().showState.autopilot_color_banks,
+    );
+    let nextSceneId = prev.current_scene_id;
+    let nextColorSceneId = prev.current_color_scene_id ?? null;
+    let nextPaletteId = prev.current_palette_id;
+    if (config.enabled) {
+      const rule = activeProfile[effectiveTier];
+      if (tierSceneIds.length > 0 && (!nextSceneId || !tierSceneIds.includes(nextSceneId))) {
+        nextSceneId = tierSceneIds[0];
+      } else if (tierSceneIds.length === 0) {
+        nextSceneId = null;
+      }
+      if (effectiveTier === "silence" && !nextSceneId) {
+        nextColorSceneId = null;
+        nextPaletteId = null;
+      } else if (rule.keep_baked_scene_colors) {
+        nextColorSceneId = null;
+        nextPaletteId = null;
+      } else if (colorSceneIds.length > 0) {
+        if (!nextColorSceneId || !colorSceneIds.includes(nextColorSceneId)) {
+          nextColorSceneId = colorSceneIds[0];
+        }
+        nextPaletteId = null;
+      } else if (rule.palette_ids.length > 0) {
+        nextColorSceneId = null;
+        if (!nextPaletteId || !rule.palette_ids.includes(nextPaletteId)) {
+          nextPaletteId = rule.palette_ids[0];
+        }
+      } else if (!hasExplicitTags && get().showState.patch.length > 0) {
+        nextColorSceneId = null;
+        const showPals = get().showState.color_palettes;
+        nextPaletteId = showPals[0]?.id ?? "__auto_pal_warm";
+      } else {
+        nextColorSceneId = null;
+        nextPaletteId = null;
+      }
+    } else {
+      nextSceneId = null;
+      nextColorSceneId = null;
+      nextPaletteId = null;
+    }
+    const shouldAutoAudio = config.enabled && config.forced_tier === null;
+    set((state) => ({
+      liveAudioConfig: shouldAutoAudio
+        ? {
+            ...state.liveAudioConfig,
+            enabled: true,
+            auto_gain: true,
+            beat_sync_enabled: state.externalSync.source === "internal",
+          }
+        : state.liveAudioConfig,
+      autopilotStatus: {
+        ...prev,
+        enabled: config.enabled,
+        paused_by_manual: config.resume_if_paused ? false : prev.paused_by_manual,
+        color_paused_by_manual: config.resume_if_paused
+          ? false
+          : (prev.color_paused_by_manual ?? false),
+        active_profile_id: activeProfile.id,
+        effective_tier: effectiveTier,
+        tier_locked: config.tier_locked,
+        forced_tier: config.forced_tier,
+        current_scene_id: nextSceneId,
+        current_color_scene_id: nextColorSceneId,
+        current_palette_id: nextPaletteId,
+      },
+    }));
+  },
+
+  triggerAutoPilotNext: async (kind) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "trigger_autopilot_next_command",
+        { kind, tSec: null },
+        "Failed to advance Auto-Pilot selection",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const st = get().autopilotStatus;
+    const profiles = get().showState.energy_profiles ?? [];
+    const prof =
+      profiles.find((p) => p.id === st.active_profile_id) ??
+      profiles[0] ??
+      createDefaultEnergyProfile("ep_default", "Auto-Pilot");
+    const rule = prof[st.effective_tier];
+    const tierSceneIds = resolveTierSceneIds(
+      get().showState.scenes,
+      get().showState.bank_energy_tiers,
+      prof,
+      st.effective_tier,
+    );
+    const colorSceneIds = resolveColorSceneIds(
+      get().showState.scenes,
+      get().showState.autopilot_color_banks,
+    );
+    let nextScene = st.current_scene_id;
+    let nextColorScene = st.current_color_scene_id ?? null;
+    let nextPalette = st.current_palette_id;
+    if ((kind === "scene" || kind === "both") && tierSceneIds.length > 0) {
+      const idx = tierSceneIds.indexOf(nextScene ?? "");
+      nextScene = tierSceneIds[(idx + 1) % tierSceneIds.length];
+    }
+    if ((kind === "color" || kind === "both") && !rule.keep_baked_scene_colors) {
+      if (colorSceneIds.length > 0) {
+        const idx = colorSceneIds.indexOf(nextColorScene ?? "");
+        nextColorScene = colorSceneIds[(idx + 1) % colorSceneIds.length];
+      } else if (rule.palette_ids.length > 0) {
+        const idx = rule.palette_ids.indexOf(nextPalette ?? "");
+        nextPalette = rule.palette_ids[(idx + 1) % rule.palette_ids.length];
+      }
+    }
+    set({
+      autopilotStatus: {
+        ...st,
+        paused_by_manual: false,
+        color_paused_by_manual:
+          kind === "color" || kind === "both"
+            ? false
+            : (st.color_paused_by_manual ?? false),
+        current_scene_id: nextScene,
+        current_color_scene_id: nextColorScene,
+        current_palette_id: nextPalette,
+      },
+    });
+  },
+
+  setExternalSyncSource: async (source) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_external_sync_source_command",
+        { source },
+        "Failed to switch external sync source",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => ({
+      externalSync: {
+        ...state.externalSync,
+        source,
+        locked: false,
+      },
+    }));
+  },
+
+  setLiveIoSubTab: (tab) => set({ liveIoSubTab: tab }),
 
   selectFixtureInstance: (id) => set({ selectedFixtureInstanceId: id }),
 
@@ -5762,6 +7096,14 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       nextColors[to] = nextColors[from];
       delete nextColors[from];
     }
+    const nextEnergyTiers = { ...state.bankEnergyTiers };
+    if (from in nextEnergyTiers) {
+      nextEnergyTiers[to] = nextEnergyTiers[from];
+      delete nextEnergyTiers[from];
+    }
+    const nextColorBanks = state.autopilotColorBanks.map((b) =>
+      b === from ? to : b,
+    );
 
     if (isTauriEnvironment()) {
       set({
@@ -5769,6 +7111,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         stackableBanks: nextStackable,
         bankDefaultFades: nextFades,
         bankColors: nextColors,
+        bankEnergyTiers: nextEnergyTiers,
+        autopilotColorBanks: nextColorBanks,
       });
       const snap = await invokeSafe<ShowSnapshotDto>(
         "rename_scene_bank_command",
@@ -5800,17 +7144,23 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         showState: {
           ...prevShow,
           bank_colors: nextColors,
+          bank_energy_tiers: nextEnergyTiers,
+          autopilot_color_banks: nextColorBanks,
         },
         sceneBanks: nextBanks,
         stackableBanks: nextStackable,
         bankDefaultFades: nextFades,
         bankColors: nextColors,
+        bankEnergyTiers: nextEnergyTiers,
+        autopilotColorBanks: nextColorBanks,
       });
       return;
     }
     const nextShow: ShowStateDto = {
       ...prevShow,
       bank_colors: nextColors,
+      bank_energy_tiers: nextEnergyTiers,
+      autopilot_color_banks: nextColorBanks,
       scenes: prevShow.scenes.map((sc) =>
         sc.bank?.trim() === from ? { ...sc, bank: to } : sc,
       ),
@@ -5822,6 +7172,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       stackableBanks: nextStackable,
       bankDefaultFades: nextFades,
       bankColors: nextColors,
+      bankEnergyTiers: nextEnergyTiers,
+      autopilotColorBanks: nextColorBanks,
       _simUndo: nextUndo,
       _simRedo: [],
       showRevision: state.showRevision + 1,
@@ -5847,12 +7199,21 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     set((state) => {
       const nextColors = { ...state.bankColors };
       delete nextColors[target];
+      const nextEnergyTiers = { ...state.bankEnergyTiers };
+      delete nextEnergyTiers[target];
+      const nextColorBanks = state.autopilotColorBanks.filter(
+        (b) => b !== target,
+      );
       return {
         sceneBanks: nextBanks,
         bankColors: nextColors,
+        bankEnergyTiers: nextEnergyTiers,
+        autopilotColorBanks: nextColorBanks,
         showState: {
           ...state.showState,
           bank_colors: nextColors,
+          bank_energy_tiers: nextEnergyTiers,
+          autopilot_color_banks: nextColorBanks,
         },
       };
     });
@@ -5860,6 +7221,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       void invoke("set_bank_color_command", {
         bankName: target,
         color: null,
+      }).catch(() => undefined);
+      void invoke("set_bank_autopilot_role_command", {
+        bankName: target,
+        role: null,
       }).catch(() => undefined);
     }
   },
@@ -5879,7 +7244,19 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     const target = bankName.trim();
     if (!target) return;
     const clean = color?.trim() || null;
+    if (isTauriEnvironment()) {
+      void invoke<ShowSnapshotDto>("set_bank_color_command", {
+        bankName: target,
+        color: clean,
+      })
+        .then((snap) => {
+          if (snap) get().applyShowSnapshot(snap);
+        })
+        .catch(() => undefined);
+      return;
+    }
     set((state) => {
+      const prevShow = structuredClone(state.showState);
       const nextColors = { ...state.bankColors };
       if (!clean) {
         delete nextColors[target];
@@ -5889,19 +7266,65 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       return {
         bankColors: nextColors,
         showState: {
-          ...state.showState,
+          ...prevShow,
           bank_colors: nextColors,
         },
+        _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+        _simRedo: [],
         showRevision: state.showRevision + 1,
         isDirty: true,
+        canUndo: true,
+        canRedo: false,
       };
     });
+  },
+
+  setBankEnergyTier: (bankName, tier) => {
+    get().setBankAutoPilotRole(bankName, tier);
+  },
+
+  setBankAutoPilotRole: (bankName, role) => {
+    const target = bankName.trim();
+    if (!target) return;
     if (isTauriEnvironment()) {
-      void invoke("set_bank_color_command", {
+      void invoke<ShowSnapshotDto>("set_bank_autopilot_role_command", {
         bankName: target,
-        color: clean,
-      }).catch(() => undefined);
+        role,
+      })
+        .then((snap) => {
+          if (snap) get().applyShowSnapshot(snap);
+        })
+        .catch(() => undefined);
+      return;
     }
+    set((state) => {
+      const prevShow = structuredClone(state.showState);
+      const nextTiers = { ...state.bankEnergyTiers };
+      delete nextTiers[target];
+      const nextColorBanks = state.autopilotColorBanks.filter(
+        (b) => b !== target,
+      );
+      if (role === "color") {
+        nextColorBanks.push(target);
+      } else if (role) {
+        nextTiers[target] = role;
+      }
+      return {
+        bankEnergyTiers: nextTiers,
+        autopilotColorBanks: nextColorBanks,
+        showState: {
+          ...prevShow,
+          bank_energy_tiers: nextTiers,
+          autopilot_color_banks: nextColorBanks,
+        },
+        _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+        _simRedo: [],
+        showRevision: state.showRevision + 1,
+        isDirty: true,
+        canUndo: true,
+        canRedo: false,
+      };
+    });
   },
 
   releaseBankScenes: async (bankName, tSec) => {
