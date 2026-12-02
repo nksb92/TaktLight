@@ -10,6 +10,12 @@
     <ColorPalette id="pal_neon" name="Neon Magenta" hex_start="#FF0088" hex_end="#6600FF"/>
     <ColorPalette id="pal_fire" name="Fire &amp; Ember" hex_start="#FF1100" hex_end="#FFCC00" colors="#FF1100,#FF6600,#FFCC00"/>
     <ColorPalette id="pal_acid" name="Acid Lime" hex_start="#00FF66" hex_end="#00CCFF"/>
+    <ColorPalette id="pal_sunset" name="Sunset Coral" hex_start="#FF2E63" hex_end="#FFD166" colors="#FF2E63,#FF7B25,#FFD166"/>
+    <ColorPalette id="pal_aurora" name="Aurora Borealis" hex_start="#00FFAA" hex_end="#7B2FFF" colors="#00FFAA,#0099FF,#7B2FFF"/>
+    <ColorPalette id="pal_synthwave" name="Synthwave Glow" hex_start="#FF00AA" hex_end="#00E5FF" colors="#FF00AA,#7700FF,#00E5FF"/>
+    <ColorPalette id="pal_gold" name="Golden Hour" hex_start="#FFF0A8" hex_end="#CC4400" colors="#FFF0A8,#FFAA00,#CC4400"/>
+    <ColorPalette id="pal_arctic" name="Arctic Frost" hex_start="#E0F7FF" hex_end="#0033AA" colors="#E0F7FF,#44CCFF,#0033AA"/>
+    <ColorPalette id="pal_ultraviolet" name="Ultraviolet" hex_start="#3300AA" hex_end="#FF33CC" colors="#3300AA,#9900FF,#FF33CC"/>
     <ColorPalette id="pal_rainbow" name="Rainbow" hex_start="#FF0000" hex_end="#AA00FF" colors="#FF0000,#FF8800,#FFFF00,#00FF00,#00CCFF,#0044FF,#AA00FF"/>
     <DimmerPalette id="dim_full" name="Full 100%" value_start="1" value_end="1"/>
     <DimmerPalette id="dim_mid" name="Stage 50%" value_start="0.5" value_end="0.5"/>
@@ -63,6 +69,12 @@
     <FxBlock id="blk_dim_mid" name="Master 50%" target_group="grp_all_tubes" duration_beats="4" loop="true">
       <StaticTrait trait="dimmer" op="htp" palette_ref="dim_mid"/>
     </FxBlock>
+    <FxBlock id="blk_idle_breathe" name="Idle Breathe" target_group="grp_all_tubes" duration_beats="16" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.16" offset="0.14" rate_beats="16" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_idle_drift" name="Idle Tube Drift" target_group="grp_all_tubes" duration_beats="16" loop="true">
+      <SpatialShader2D trait="dimmer" op="ltp" shader="linear_sweep" rate_beats="16" spatial_freq="0.7" color_width="1" gradient="1" value_stops="0.14,0.3" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
     <FxBlock id="blk_col_cyber" name="Cyberpunk Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
       <StaticTrait trait="color" op="ltp" palette_ref="pal_cyber" order="mirror"/>
     </FxBlock>
@@ -81,50 +93,97 @@
     <FxBlock id="blk_col_acid" name="Acid Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
       <StaticTrait trait="color" op="ltp" palette_ref="pal_acid" order="center_out"/>
     </FxBlock>
-    <FxBlock id="blk_beat_pulse" name="4-Beat Sine Pulse" target_group="grp_all_tubes" duration_beats="4" loop="true">
-      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.95" offset="0.05" rate_beats="2" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0"/>
+    <FxBlock id="blk_col_sunset" name="Sunset Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_sunset" order="linear"/>
     </FxBlock>
-    <FxBlock id="blk_step_chase" name="Beat Step Chase" target_group="grp_all_tubes" duration_beats="4" loop="true">
-      <StepChase trait="dimmer" op="ltp" step_beats="2" one_way="true" active_ratio="0.25" fade="0.15" amplitude="1"/>
+    <FxBlock id="blk_col_aurora" name="Aurora Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_aurora" order="mirror"/>
     </FxBlock>
-    <FxBlock id="blk_center_chase" name="Center-Out Chase" target_group="grp_all_tubes" duration_beats="4" loop="true">
-      <StepChase trait="dimmer" op="ltp" step_beats="2" one_way="true" active_ratio="0.3" fade="0.2" amplitude="1" order="center_out"/>
+    <FxBlock id="blk_col_synthwave" name="Synthwave Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_synthwave" order="center_out"/>
     </FxBlock>
-    <FxBlock id="blk_saw_drop" name="Sawtooth Punch" target_group="grp_all_tubes" duration_beats="4" loop="true">
-      <Curve1D trait="dimmer" op="ltp" waveform="saw" amplitude="1" offset="0" rate_beats="1" phase_deg="0" phase_spread_deg="90" duty="0.5" color_width="1" gradient="1" angle_deg="0"/>
+    <FxBlock id="blk_col_gold" name="Golden Hour Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_gold" order="mirror"/>
     </FxBlock>
-    <FxBlock id="blk_pulse_gate" name="Beat Pulse Gate" target_group="grp_all_tubes" duration_beats="4" loop="true">
-      <Curve1D trait="dimmer" op="ltp" waveform="pulse" amplitude="1" offset="0" rate_beats="0.5" phase_deg="0" phase_spread_deg="180" duty="0.25" color_width="1" gradient="1" angle_deg="0"/>
+    <FxBlock id="blk_col_arctic" name="Arctic Frost Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_arctic" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_col_ultraviolet" name="Ultraviolet Static" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_ultraviolet" order="linear"/>
     </FxBlock>
     <FxBlock id="blk_plasma_2d" name="2D Plasma Wave" target_group="grp_all_tubes" duration_beats="8" loop="true">
-      <SpatialShader2D trait="color" op="ltp" shader="plasma" palette_ref="pal_ocean" spatial_freq="0.606" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.33" box_half_y="0.305"/>
+      <SpatialShader2D trait="color" op="ltp" shader="plasma" palette_ref="pal_ocean" rate_beats="8" spatial_freq="0.65" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
     </FxBlock>
     <FxBlock id="blk_rainbow_sweep" name="Rainbow Sweep" target_group="grp_all_tubes" duration_beats="8" loop="true">
-      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_rainbow" spatial_freq="0.606" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.33" box_half_y="0.305"/>
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_rainbow" rate_beats="8" spatial_freq="0.65" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.2" offset="0.45" rate_beats="8" phase_deg="0" phase_spread_deg="120" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="linear"/>
     </FxBlock>
     <FxBlock id="blk_radial_wave" name="Neon Radial Wave" target_group="grp_all_tubes" duration_beats="8" loop="true">
-      <SpatialShader2D trait="color" op="ltp" shader="radial_wave" palette_ref="pal_neon" spatial_freq="0.606" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.33" box_half_y="0.305"/>
+      <SpatialShader2D trait="color" op="ltp" shader="radial_wave" palette_ref="pal_neon" rate_beats="8" spatial_freq="0.7" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.2" offset="0.45" rate_beats="8" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="center_out"/>
     </FxBlock>
     <FxBlock id="blk_pinwheel" name="Fire Pinwheel" target_group="grp_all_tubes" duration_beats="8" loop="true">
-      <SpatialShader2D trait="color" op="ltp" shader="pinwheel" palette_ref="pal_fire" spatial_freq="0.606" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.33" box_half_y="0.305"/>
+      <SpatialShader2D trait="color" op="ltp" shader="pinwheel" palette_ref="pal_fire" rate_beats="8" spatial_freq="1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.2" offset="0.45" rate_beats="8" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_low_aurora_curtain" name="Aurora Curtain" target_group="grp_all_tubes" duration_beats="8" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_aurora" rate_beats="8" spatial_freq="0.75" color_width="1" gradient="1" transform="mirror_y" direction_deg="90" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <SpatialShader2D trait="dimmer" op="ltp" shader="linear_sweep" rate_beats="8" spatial_freq="0.75" color_width="1" gradient="1" value_stops="0.45,0.65" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
+    <FxBlock id="blk_low_horizon_swell" name="Horizon Swell" target_group="grp_all_tubes" duration_beats="8" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="plasma" palette_ref="pal_sunset" rate_beats="8" spatial_freq="0.75" color_width="1" gradient="1" transform="mirror_x" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.2" offset="0.45" rate_beats="8" phase_deg="0" phase_spread_deg="90" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_beat_pulse" name="2-Beat Sine Pulse" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.78" offset="0.22" rate_beats="2" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_step_chase" name="Beat Step Chase" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.2" value_end="0.2"/>
+      <StepChase trait="dimmer" op="htp" step_beats="2" one_way="true" active_ratio="0.45" fade="0.45" amplitude="1" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_center_chase" name="Center-Out Chase" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.2" value_end="0.2"/>
+      <StepChase trait="dimmer" op="htp" step_beats="4" one_way="false" active_ratio="0.45" fade="0.45" amplitude="1" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_pulse_gate" name="Mirror Beat Pulse" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="triangle" amplitude="0.78" offset="0.22" rate_beats="2" phase_deg="0" phase_spread_deg="360" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_med_tube_wave" name="Tube Pillar Wave" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="dimmer" op="ltp" shader="linear_sweep" rate_beats="2" spatial_freq="0.85" color_width="1" gradient="1" value_stops="0.22,1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
+    <FxBlock id="blk_med_vertical_lift" name="Vertical Lift" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="dimmer" op="ltp" shader="linear_sweep" rate_beats="2" spatial_freq="0.85" color_width="1" gradient="1" value_stops="0.22,1" direction_deg="90" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
     </FxBlock>
     <FxBlock id="blk_hi_drop_wave" name="High: Drop Wave" target_group="grp_all_tubes" duration_beats="4" loop="true">
-      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_fire" rate_beats="2" spatial_freq="0.85" color_width="1" gradient="1" direction_deg="90" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
-      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.65" offset="0.35" rate_beats="1" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0"/>
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_fire" rate_beats="2" spatial_freq="1" color_width="1" gradient="1" direction_deg="90" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="saw" amplitude="0.78" offset="0.22" rate_beats="1" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="linear"/>
     </FxBlock>
     <FxBlock id="blk_hi_burst_chase" name="High: Center Burst" target_group="grp_all_tubes" duration_beats="4" loop="true">
-      <SpatialShader2D trait="color" op="ltp" shader="radial_wave" palette_ref="pal_neon" rate_beats="2" spatial_freq="1.1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
-      <StaticTrait trait="dimmer" op="htp" value_start="0.25" value_end="0.25"/>
-      <StepChase trait="dimmer" op="htp" step_beats="1" one_way="false" active_ratio="0.55" fade="0.35" amplitude="1" order="center_out"/>
+      <SpatialShader2D trait="color" op="ltp" shader="radial_wave" palette_ref="pal_neon" rate_beats="2" spatial_freq="1.15" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.22" value_end="0.22"/>
+      <StepChase trait="dimmer" op="htp" step_beats="2" one_way="false" active_ratio="0.48" fade="0.28" amplitude="1" order="center_out"/>
     </FxBlock>
     <FxBlock id="blk_hi_fast_pinwheel" name="High: Turbo Pinwheel" target_group="grp_all_tubes" duration_beats="4" loop="true">
-      <SpatialShader2D trait="color" op="ltp" shader="pinwheel" palette_ref="pal_fire" rate_beats="2" spatial_freq="1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
-      <Curve1D trait="dimmer" op="ltp" waveform="saw" amplitude="0.65" offset="0.35" rate_beats="1" phase_deg="0" phase_spread_deg="90" duty="0.5" color_width="1" gradient="1" angle_deg="0"/>
+      <SpatialShader2D trait="color" op="ltp" shader="pinwheel" palette_ref="pal_fire" rate_beats="2" spatial_freq="2" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="saw" amplitude="0.78" offset="0.22" rate_beats="1" phase_deg="0" phase_spread_deg="180" duty="0.5" color_width="1" gradient="1" angle_deg="0" order="mirror"/>
     </FxBlock>
     <FxBlock id="blk_hi_laser_sweep" name="High: Cross Sweep" target_group="grp_all_tubes" duration_beats="4" loop="true">
-      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_acid" rate_beats="2" spatial_freq="1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
-      <StaticTrait trait="dimmer" op="htp" value_start="0.25" value_end="0.25"/>
-      <StepChase trait="dimmer" op="htp" step_beats="1" one_way="true" active_ratio="0.55" fade="0.3" amplitude="1" order="linear"/>
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_acid" rate_beats="2" spatial_freq="1.1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.22" value_end="0.22"/>
+      <StepChase trait="dimmer" op="htp" step_beats="1" one_way="true" active_ratio="0.48" fade="0.28" amplitude="1" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_saw_drop" name="High: Chevron Slam" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_synthwave" rate_beats="2" spatial_freq="1" color_width="1" gradient="1" transform="mirror_x" direction_deg="45" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <SpatialShader2D trait="dimmer" op="ltp" shader="linear_sweep" rate_beats="1" spatial_freq="1.1" color_width="1" gradient="1" transform="mirror_x" value_stops="0.22,1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
+    <FxBlock id="blk_hi_plasma_surge" name="High: Plasma Surge" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="plasma" palette_ref="pal_cyber" rate_beats="2" spatial_freq="1.1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.22" value_end="0.22"/>
+      <SpatialShader2D trait="dimmer" op="htp" shader="radial_wave" rate_beats="1" spatial_freq="1.1" color_width="1" gradient="1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+    </FxBlock>
+    <FxBlock id="blk_hi_shatter_pulse" name="High: Shatter Pulse" target_group="grp_all_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="linear_sweep" palette_ref="pal_ultraviolet" rate_beats="1.5" spatial_freq="1.2" color_width="1" gradient="1" direction_deg="270" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="pulse" amplitude="0.78" offset="0.22" rate_beats="1" phase_deg="0" phase_spread_deg="180" duty="0.48" color_width="1" gradient="1" angle_deg="0" order="blocks(2)"/>
     </FxBlock>
   </FxLibrary>
   <Scenes>
@@ -133,6 +192,12 @@
     </Scene>
     <Scene id="sc_dim_mid" name="Tubes 50%" bank="Dimmer" priority="5" fade_in_sec="0.2" fade_out_sec="0.3" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_dim_mid"/>
+    </Scene>
+    <Scene id="sc_idle_breathe" name="Idle Breathe" bank="Dimmer" priority="5" fade_in_sec="0.6" fade_out_sec="0.6" duration_value="16" duration_unit="beats">
+      <BlockRef ref="blk_idle_breathe"/>
+    </Scene>
+    <Scene id="sc_idle_drift" name="Idle Tube Drift" bank="Dimmer" priority="5" fade_in_sec="0.6" fade_out_sec="0.6" duration_value="16" duration_unit="beats">
+      <BlockRef ref="blk_idle_drift"/>
     </Scene>
     <Scene id="sc_col_cyber" name="Cyberpunk Dual" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_col_cyber"/>
@@ -152,32 +217,59 @@
     <Scene id="sc_col_acid" name="Acid Lime" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_col_acid"/>
     </Scene>
+    <Scene id="sc_col_sunset" name="Sunset Coral" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_sunset"/>
+    </Scene>
+    <Scene id="sc_col_aurora" name="Aurora Borealis" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_aurora"/>
+    </Scene>
+    <Scene id="sc_col_synthwave" name="Synthwave Glow" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_synthwave"/>
+    </Scene>
+    <Scene id="sc_col_gold" name="Golden Hour" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_gold"/>
+    </Scene>
+    <Scene id="sc_col_arctic" name="Arctic Frost" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_arctic"/>
+    </Scene>
+    <Scene id="sc_col_ultraviolet" name="Ultraviolet" bank="Colors" priority="10" fade_in_sec="0.3" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_col_ultraviolet"/>
+    </Scene>
+    <Scene id="sc_plasma_2d" name="2D Plasma Wave" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_plasma_2d"/>
+    </Scene>
+    <Scene id="sc_rainbow_sweep" name="Rainbow Sweep" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_rainbow_sweep"/>
+    </Scene>
+    <Scene id="sc_radial_wave" name="Neon Radial Wave" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_radial_wave"/>
+    </Scene>
+    <Scene id="sc_pinwheel" name="Fire Pinwheel" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_pinwheel"/>
+    </Scene>
+    <Scene id="sc_low_aurora_curtain" name="Aurora Curtain" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_low_aurora_curtain"/>
+    </Scene>
+    <Scene id="sc_low_horizon_swell" name="Horizon Swell" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_low_horizon_swell"/>
+    </Scene>
     <Scene id="sc_beat_pulse" name="Beat Sine Pulse" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_beat_pulse"/>
     </Scene>
-    <Scene id="sc_step_chase" name="Beat Step Chase" bank="Dimmer FX" priority="20" fade_in_sec="0.1" fade_out_sec="0.2" duration_value="4" duration_unit="beats">
+    <Scene id="sc_step_chase" name="Beat Step Chase" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_step_chase"/>
     </Scene>
-    <Scene id="sc_center_chase" name="Center-Out Chase" bank="Dimmer FX" priority="20" fade_in_sec="0.1" fade_out_sec="0.2" duration_value="4" duration_unit="beats">
+    <Scene id="sc_center_chase" name="Center-Out Chase" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_center_chase"/>
     </Scene>
-    <Scene id="sc_saw_drop" name="Sawtooth Punch" bank="Dimmer FX" priority="20" fade_in_sec="0.1" fade_out_sec="0.2" duration_value="4" duration_unit="beats">
-      <BlockRef ref="blk_saw_drop"/>
-    </Scene>
-    <Scene id="sc_pulse_gate" name="Beat Pulse Gate" bank="Dimmer FX" priority="20" fade_in_sec="0.05" fade_out_sec="0.15" duration_value="4" duration_unit="beats">
+    <Scene id="sc_pulse_gate" name="Mirror Beat Pulse" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_pulse_gate"/>
     </Scene>
-    <Scene id="sc_plasma_2d" name="2D Plasma Wave" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="4" duration_unit="beats">
-      <BlockRef ref="blk_plasma_2d"/>
+    <Scene id="sc_med_tube_wave" name="Tube Pillar Wave" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_med_tube_wave"/>
     </Scene>
-    <Scene id="sc_rainbow_sweep" name="Rainbow Sweep" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="4" duration_unit="beats">
-      <BlockRef ref="blk_rainbow_sweep"/>
-    </Scene>
-    <Scene id="sc_radial_wave" name="Neon Radial Wave" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="4" duration_unit="beats">
-      <BlockRef ref="blk_radial_wave"/>
-    </Scene>
-    <Scene id="sc_pinwheel" name="Fire Pinwheel" bank="Color FX" priority="15" fade_in_sec="0.3" fade_out_sec="0.5" duration_value="4" duration_unit="beats">
-      <BlockRef ref="blk_pinwheel"/>
+    <Scene id="sc_med_vertical_lift" name="Vertical Lift" bank="Dimmer FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_med_vertical_lift"/>
     </Scene>
     <Scene id="sc_hi_drop_wave" name="High: Drop Wave" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_hi_drop_wave"/>
@@ -190,6 +282,15 @@
     </Scene>
     <Scene id="sc_hi_laser_sweep" name="High: Cross Sweep" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_hi_laser_sweep"/>
+    </Scene>
+    <Scene id="sc_saw_drop" name="High: Chevron Slam" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_saw_drop"/>
+    </Scene>
+    <Scene id="sc_hi_plasma_surge" name="High: Plasma Surge" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_plasma_surge"/>
+    </Scene>
+    <Scene id="sc_hi_shatter_pulse" name="High: Shatter Pulse" bank="High FX" priority="20" fade_in_sec="0.2" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_hi_shatter_pulse"/>
     </Scene>
   </Scenes>
   <Timelines/>
@@ -1050,11 +1151,11 @@
     <Binding id="midi_freeze" channel="255" kind="note" number="51" target_type="speed_freeze" feedback="true" feedback_on="127" feedback_off="0"/>
   </MidiMappings>
   <EnergyProfiles>
-    <Profile id="ep_default" name="Auto-Pilot" target_bank="__autopilot__" silence_threshold="0.06" low_to_med_threshold="0.26" med_to_high_threshold="0.7" hysteresis="0.05" attack_sec="0.55" release_sec="2.8" agc_window_sec="18" palette_fade_sec="0.8" fallback_bpm="128" style_adaptation="0.45">
-      <Tier name="silence" keep_baked_scene_colors="false" effect_rotate_beats="0" color_rotate_beats="0" transition_fade_sec="2" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.35"/>
-      <Tier name="low" keep_baked_scene_colors="false" effect_rotate_beats="32" color_rotate_beats="64" speed_multiplier="0.5" transition_fade_sec="1.6" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.65"/>
-      <Tier name="medium" keep_baked_scene_colors="false" effect_rotate_beats="32" color_rotate_beats="64" speed_multiplier="1" transition_fade_sec="0.8" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.9"/>
-      <Tier name="high" keep_baked_scene_colors="false" effect_rotate_beats="16" color_rotate_beats="32" speed_multiplier="1" transition_fade_sec="0.25" kick_flash_enabled="true" kick_flash_divider="8"/>
+    <Profile id="ep_default" name="Auto-Pilot" target_bank="__autopilot__" silence_threshold="0.06" low_to_med_threshold="0.26" med_to_high_threshold="0.7" hysteresis="0.05" attack_sec="0.55" release_sec="2.8" agc_window_sec="18" palette_fade_sec="1" fallback_bpm="128" style_adaptation="0.45">
+      <Tier name="silence" keep_baked_scene_colors="false" effect_rotate_beats="0" color_rotate_beats="0" transition_fade_sec="2.2" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.3"/>
+      <Tier name="low" keep_baked_scene_colors="false" effect_rotate_beats="32" color_rotate_beats="64" speed_multiplier="0.5" transition_fade_sec="1.8" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.65"/>
+      <Tier name="medium" keep_baked_scene_colors="false" effect_rotate_beats="32" color_rotate_beats="64" speed_multiplier="1" transition_fade_sec="0.9" kick_flash_enabled="false" kick_flash_divider="4" dimmer_ceiling="0.88"/>
+      <Tier name="high" keep_baked_scene_colors="false" effect_rotate_beats="32" color_rotate_beats="64" speed_multiplier="1" transition_fade_sec="0.35" kick_flash_enabled="true" kick_flash_divider="8"/>
     </Profile>
   </EnergyProfiles>
 </TaktLightShow>
