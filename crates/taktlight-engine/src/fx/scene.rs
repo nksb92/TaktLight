@@ -12,6 +12,7 @@ use crate::mixer::traits::{
     fold_layers_into_states, resolve_target_cells_and_fixtures, CellTraitDelta, CellTraitState,
     FixtureTraitDelta, FixtureTraitState, MergeOp, ShutterState,
 };
+use crate::show::patch::FixtureRole;
 use crate::show::xml::{
     AutomationTarget, ClipDef, DurationUnit, FxBlockDef, FxElementDef, SceneDef,
     SceneSequenceStepDef, SequencePlaybackMode, TempoPointDef,
@@ -45,10 +46,14 @@ pub struct BeatClockAnchor {
     pub bpm: f32,
     pub t_anchor_sec: f64,
     pub beat_anchor: f64,
+    #[serde(default)]
+    pub musical_beat_anchor: f64,
     #[serde(default = "default_speed_multiplier")]
     pub speed_multiplier: f32,
     #[serde(default)]
     pub frozen: bool,
+    #[serde(default)]
+    pub manual_downbeat_locked: bool,
 }
 
 impl Default for BeatClockAnchor {
@@ -63,8 +68,10 @@ impl BeatClockAnchor {
             bpm: bpm.clamp(20.0, 300.0),
             t_anchor_sec: 0.0,
             beat_anchor: 0.0,
+            musical_beat_anchor: 0.0,
             speed_multiplier: 1.0,
             frozen: false,
+            manual_downbeat_locked: false,
         }
     }
 
@@ -78,6 +85,12 @@ impl BeatClockAnchor {
 
     pub fn beat_at(&self, t_sec: f64) -> f64 {
         self.beat_anchor + (t_sec - self.t_anchor_sec) * (self.effective_bpm() / 60.0)
+    }
+
+    /// Monotonic musical beat counter integrated strictly at musical BPM (`self.bpm`),
+    /// unaffected by visual FX speed multipliers (`0.25x..4x` / `Freeze`) or PLL phase steps.
+    pub fn musical_beat_at(&self, t_sec: f64) -> f64 {
+        self.musical_beat_anchor + (t_sec - self.t_anchor_sec).max(0.0) * ((self.bpm as f64) / 60.0)
     }
 
     /// Fractional beat phase in `[0.0, 1.0)` for UI downbeat / beat-phase feedback.
@@ -95,6 +108,7 @@ impl BeatClockAnchor {
             return;
         }
         self.beat_anchor = self.beat_at(t_now_sec);
+        self.musical_beat_anchor = self.musical_beat_at(t_now_sec);
         self.t_anchor_sec = t_now_sec;
         self.bpm = new_bpm.clamp(20.0, 300.0);
     }
@@ -105,6 +119,7 @@ impl BeatClockAnchor {
             return;
         }
         self.beat_anchor = self.beat_at(t_now_sec);
+        self.musical_beat_anchor = self.musical_beat_at(t_now_sec);
         self.t_anchor_sec = t_now_sec;
         self.speed_multiplier = new_multiplier.clamp(0.0, 8.0);
         if self.speed_multiplier > 0.0 {
@@ -118,16 +133,43 @@ impl BeatClockAnchor {
             return;
         }
         self.beat_anchor = self.beat_at(t_now_sec);
+        self.musical_beat_anchor = self.musical_beat_at(t_now_sec);
         self.t_anchor_sec = t_now_sec;
         self.frozen = frozen;
     }
 
     /// Sync Tap: resets the 4-beat bar phase to Beat 1 (`beat_anchor % 4 == 0`,
-    /// fractional phase `0.0`) at `t_now_sec` without altering `bpm`.
+    /// fractional phase `0.0`) at `t_now_sec` without altering `bpm`, and locks the bar
+    /// downbeat against automatic audio bar-slot shifts until silence/track change.
     pub fn sync_phase_at(&mut self, t_now_sec: f64) {
         let cur_beat = self.beat_at(t_now_sec);
         let next_downbeat = ((cur_beat / 4.0).floor() + 1.0) * 4.0;
+        self.musical_beat_anchor = self.musical_beat_at(t_now_sec);
         self.beat_anchor = next_downbeat.max(0.0);
+        self.t_anchor_sec = t_now_sec;
+        self.manual_downbeat_locked = true;
+    }
+
+    pub fn clear_manual_downbeat_lock(&mut self) {
+        self.manual_downbeat_locked = false;
+    }
+
+    /// Shifts the integer beat count forward by `0..=3` beats so `beat_index % 4 == target_bar_beat % 4`
+    /// while preserving exact fractional beat phase and monotonic `beat_at`. Ignored when the operator
+    /// has manually locked Beat 1 via Sync Tap.
+    pub fn align_bar_slot(&mut self, target_bar_beat: u8, t_now_sec: f64) {
+        if self.manual_downbeat_locked {
+            return;
+        }
+        let cur_beat = self.beat_at(t_now_sec);
+        let cur_slot = (cur_beat.floor() as i64).rem_euclid(4);
+        let desired = (target_bar_beat % 4) as i64;
+        let delta = (desired - cur_slot).rem_euclid(4);
+        if delta == 0 {
+            return;
+        }
+        self.musical_beat_anchor = self.musical_beat_at(t_now_sec);
+        self.beat_anchor = cur_beat + (delta as f64);
         self.t_anchor_sec = t_now_sec;
     }
 
@@ -137,6 +179,7 @@ impl BeatClockAnchor {
         if new_bpm.is_nan() || beat_phase.is_nan() {
             return;
         }
+        self.musical_beat_anchor = self.musical_beat_at(t_now_sec);
         let cur_beat = self.beat_at(t_now_sec);
         let target_frac = beat_phase.rem_euclid(1.0);
         let base_whole = cur_beat.floor();
@@ -149,6 +192,72 @@ impl BeatClockAnchor {
         self.beat_anchor = candidate;
         self.t_anchor_sec = t_now_sec;
         self.bpm = new_bpm.clamp(20.0, 300.0);
+    }
+
+    /// Smoothly converges BPM and beat phase via a rate-bounded Phase-Locked Loop (PLL)
+    /// so fast audio callbacks never rewind `beat_at` or accelerate `beat_at` above 1.35x.
+    pub fn nudge_external_pll(
+        &mut self,
+        target_bpm: f32,
+        target_phase: f64,
+        confidence: f32,
+        max_step_beats: f64,
+        t_now_sec: f64,
+    ) {
+        self.nudge_external_pll_ex(
+            target_bpm,
+            target_phase,
+            confidence,
+            max_step_beats,
+            false,
+            t_now_sec,
+        );
+    }
+
+    /// Kick-assisted variant of `nudge_external_pll`: accelerates forward convergence when a
+    /// strong low-band kick transient confirms beat timing while still preventing backward rewinds.
+    pub fn nudge_external_pll_ex(
+        &mut self,
+        target_bpm: f32,
+        target_phase: f64,
+        confidence: f32,
+        max_step_beats: f64,
+        kick_assist: bool,
+        t_now_sec: f64,
+    ) {
+        if target_bpm.is_nan()
+            || target_phase.is_nan()
+            || confidence.is_nan()
+            || confidence <= 0.0
+        {
+            return;
+        }
+        let conf = confidence.clamp(0.0, 1.0);
+        let cur_beat = self.beat_at(t_now_sec);
+        let cur_musical = self.musical_beat_at(t_now_sec);
+        let dt_sec = (t_now_sec - self.t_anchor_sec).max(0.0);
+        // dt-invariant exponential BPM tracking so convergence speed (~0.35-0.65s) is consistent
+        // across small (5ms) and large (42ms) audio callback buffers.
+        let clamped_target_bpm = target_bpm.clamp(40.0, 240.0);
+        let tau_bpm = (0.35 - 0.20 * (conf as f64)).clamp(0.14, 0.40);
+        let eff_dt = dt_sec.clamp(0.005, 0.25);
+        let bpm_alpha = (1.0 - (-eff_dt / tau_bpm).exp()).clamp(0.03, 0.65) as f32;
+        self.bpm = (self.bpm + bpm_alpha * (clamped_target_bpm - self.bpm)).clamp(20.0, 300.0);
+
+        let dt_beats = dt_sec * ((self.bpm as f64) / 60.0);
+        let err = (target_phase.rem_euclid(1.0) - cur_beat.rem_euclid(1.0) + 0.5).rem_euclid(1.0)
+            - 0.5;
+        let phase_gain = if kick_assist { 0.55 } else { 0.25 };
+        let max_neg = max_step_beats.abs().min((dt_beats * 0.35).max(0.0));
+        let max_pos = if kick_assist {
+            max_step_beats.abs().min((dt_beats * 0.65).max(0.0))
+        } else {
+            max_neg
+        };
+        let step = (err * phase_gain * (conf as f64)).clamp(-max_neg, max_pos);
+        self.beat_anchor = cur_beat + step;
+        self.musical_beat_anchor = cur_musical;
+        self.t_anchor_sec = t_now_sec;
     }
 }
 
@@ -263,15 +372,17 @@ fn sample_color_element_linear(
         [clamped, clamped, clamped]
     };
     if let Some(ov) = palette_override {
-        let prev_rgb = ov
-            .prev
-            .map(|p| p.sample_linear_rgb_ex(w, gradient, grayscale, cyclic))
-            .unwrap_or(base_rgb);
-        let next_rgb = ov
-            .active
-            .map(|p| p.sample_linear_rgb_ex(w, gradient, grayscale, cyclic))
-            .unwrap_or(base_rgb);
-        return blend_linear_rgb(prev_rgb, next_rgb, ov.blend);
+        if !grayscale && (palette_ref.is_some() || inline_colors.is_empty()) {
+            let prev_rgb = ov
+                .prev
+                .map(|p| p.sample_linear_rgb_ex(w, gradient, grayscale, cyclic))
+                .unwrap_or(base_rgb);
+            let next_rgb = ov
+                .active
+                .map(|p| p.sample_linear_rgb_ex(w, gradient, grayscale, cyclic))
+                .unwrap_or(base_rgb);
+            return blend_linear_rgb(prev_rgb, next_rgb, ov.blend);
+        }
     }
     base_rgb
 }
@@ -748,16 +859,20 @@ fn fold_fx_block_into_states(
                             sample_color_palette_linear(color_map, None, w, None)
                         };
                         let rgb = if let Some(ov) = palette_override {
-                            let clamped = w.clamp(0.0, 1.0);
-                            let prev_rgb = ov
-                                .prev
-                                .map(|p| p.sample_linear_rgb(clamped))
-                                .unwrap_or(base_rgb);
-                            let next_rgb = ov
-                                .active
-                                .map(|p| p.sample_linear_rgb(clamped))
-                                .unwrap_or(base_rgb);
-                            blend_linear_rgb(prev_rgb, next_rgb, ov.blend)
+                            if palette_ref.is_some() || inline_start.is_none() {
+                                let clamped = w.clamp(0.0, 1.0);
+                                let prev_rgb = ov
+                                    .prev
+                                    .map(|p| p.sample_linear_rgb(clamped))
+                                    .unwrap_or(base_rgb);
+                                let next_rgb = ov
+                                    .active
+                                    .map(|p| p.sample_linear_rgb(clamped))
+                                    .unwrap_or(base_rgb);
+                                blend_linear_rgb(prev_rgb, next_rgb, ov.blend)
+                            } else {
+                                base_rgb
+                            }
                         } else {
                             base_rgb
                         };
@@ -1464,7 +1579,8 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
         }
     }
 
-    // 2. Live Scene layers on top of Timeline: sorted bottom-to-top by (SceneDef.priority, trigger_order)
+    // 2. Live Scene layers on top of Timeline: sorted bottom-to-top, with `__autopilot_color__`
+    // always underneath `__autopilot__` FX scenes so base color beds never overwrite FX dimmers or 2D shaders.
     let mut active_with_def: Vec<(&ActiveSceneInstance, &SceneDef, f32)> = runtime
         .active_scenes
         .iter()
@@ -1474,15 +1590,58 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
             (alpha > 0.0).then_some((inst, def, alpha))
         })
         .collect();
-    active_with_def.sort_by_key(|(inst, def, _)| (def.priority, inst.trigger_order));
+    active_with_def.sort_by_key(|(inst, def, _)| {
+        let is_ap_color =
+            inst.bank.as_deref() == Some(crate::audio::autopilot::DEFAULT_AUTOPILOT_COLOR_BANK);
+        let eff_prio = if is_ap_color {
+            i32::MIN / 2
+        } else {
+            def.priority
+        };
+        (eff_prio, inst.trigger_order)
+    });
+
+    let has_active_autopilot_fx = active_with_def.iter().any(|(inst, _, alpha)| {
+        *alpha > 0.0 && runtime.is_autopilot_fx_bank(inst.bank.as_deref())
+    });
+
+    let (min_x, span_x, min_y, span_y) = if plan.cells.is_empty() {
+        (0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    } else {
+        let mut lo_x = f32::INFINITY;
+        let mut hi_x = f32::NEG_INFINITY;
+        let mut lo_y = f32::INFINITY;
+        let mut hi_y = f32::NEG_INFINITY;
+        for cell in &plan.cells {
+            lo_x = lo_x.min(cell.canvas_xy[0]);
+            hi_x = hi_x.max(cell.canvas_xy[0]);
+            lo_y = lo_y.min(cell.canvas_xy[1]);
+            hi_y = hi_y.max(cell.canvas_xy[1]);
+        }
+        (
+            lo_x,
+            (hi_x - lo_x).max(0.0),
+            lo_y,
+            (hi_y - lo_y).max(0.0),
+        )
+    };
 
     let b_now = runtime.beat_clock.beat_at(clock.t_sec);
     let audio_fx_speed_scale = if runtime.audio_reactive.enabled
+        && runtime.audio_reactive.fx_speed_mod_depth.is_finite()
         && runtime.audio_reactive.fx_speed_mod_depth > 1e-4
     {
-        let energy = (runtime.audio_reactive.rms_level * 0.5
-            + runtime.audio_reactive.bass_energy * 0.5)
-            .clamp(0.0, 1.0);
+        let rms = if runtime.audio_reactive.rms_level.is_finite() {
+            runtime.audio_reactive.rms_level.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let bass = if runtime.audio_reactive.bass_energy.is_finite() {
+            runtime.audio_reactive.bass_energy.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let energy = (rms * 0.5 + bass * 0.5).clamp(0.0, 1.0);
         1.0 + (runtime.audio_reactive.fx_speed_mod_depth.clamp(0.0, 1.0) as f64)
             * (energy as f64)
             * 1.5
@@ -1492,13 +1651,16 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
     for (inst, def, alpha) in active_with_def {
         let t_local = (clock.t_sec - inst.trigger_t_sec).max(0.0);
         let b_local = (b_now - inst.trigger_beat).max(0.0) * audio_fx_speed_scale;
+        let is_autopilot_color =
+            inst.bank.as_deref() == Some(crate::audio::autopilot::DEFAULT_AUTOPILOT_COLOR_BANK);
 
         let resolved_palette_ov: Option<ResolvedPaletteOverride<'_>> =
             runtime.palette_override.as_ref().and_then(|ov| {
-                let bank_match = ov
-                    .target_bank
-                    .as_deref()
-                    .is_some_and(|b| inst.bank.as_deref() == Some(b));
+                let bank_match = ov.target_bank.as_deref().is_some_and(|b| {
+                    inst.bank.as_deref() == Some(b)
+                        || (runtime.is_autopilot_fx_bank(Some(b))
+                            && runtime.is_autopilot_fx_bank(inst.bank.as_deref()))
+                });
                 let scene_match = ov
                     .target_scene_id
                     .as_deref()
@@ -1523,6 +1685,9 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                     ((clock.t_sec - ov.fade_start_t_sec) / (ov.fade_duration_sec as f64))
                         .clamp(0.0, 1.0) as f32
                 };
+                if active.is_none() && blend >= 1.0 {
+                    return None;
+                }
                 Some(ResolvedPaletteOverride {
                     prev,
                     active,
@@ -1530,22 +1695,43 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                 })
             });
 
-        let is_autopilot_scene = runtime
-            .autopilot_managed_bank
-            .as_deref()
-            .is_some_and(|b| inst.bank.as_deref() == Some(b))
-            || resolved_palette_ov.is_some();
+        let is_autopilot_scene = !is_autopilot_color
+            && (runtime.is_autopilot_fx_bank(inst.bank.as_deref())
+                || resolved_palette_ov.is_some());
 
         let scene_dimmer_ceiling = runtime
             .autopilot_dimmer_ceiling
             .as_ref()
             .and_then(|(bank, cap)| {
-                if inst.bank.as_deref() == Some(bank.as_str()) {
+                if inst.bank.as_deref() == Some(bank.as_str())
+                    || runtime.is_autopilot_fx_bank(inst.bank.as_deref())
+                    || is_autopilot_color
+                {
                     Some(cap.clamp(0.0, 1.0))
                 } else {
                     None
                 }
             });
+
+        // Strip dimmer traits from `__autopilot_color__` when an FX scene is active so
+        // static 100% dimmers on Studio Color scenes never clamp underlying FX dimmer chases.
+        let strip_color_dimmer = is_autopilot_color && has_active_autopilot_fx;
+        let saved_fx_dimmers: Vec<(f32, bool, bool)> = if strip_color_dimmer {
+            fixture_states
+                .iter()
+                .map(|fs| (fs.master_dimmer, fs.master_dimmer_touched, fs.any_cell_dimmer_touched))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let saved_cell_dimmers: Vec<(f32, bool)> = if strip_color_dimmer {
+            cell_states
+                .iter()
+                .map(|cs| (cs.dimmer, cs.dimmer_touched))
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         for block_ref in &def.block_refs {
             let Some(block) = block_map.get(block_ref.as_str()).copied() else {
@@ -1587,6 +1773,18 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
             );
         }
 
+        if strip_color_dimmer {
+            for (fs, (md, mdt, acdt)) in fixture_states.iter_mut().zip(saved_fx_dimmers) {
+                fs.master_dimmer = md;
+                fs.master_dimmer_touched = mdt;
+                fs.any_cell_dimmer_touched = acdt;
+            }
+            for (cs, (dim, dt)) in cell_states.iter_mut().zip(saved_cell_dimmers) {
+                cs.dimmer = dim;
+                cs.dimmer_touched = dt;
+            }
+        }
+
         // For Auto-Pilot managed scenes, bridge single-trait scenes seamlessly:
         // 1) Dimmer-only scenes (e.g. Beat Step Chase) receive the active tier ColorPalette gradient.
         // 2) Color-only scenes (e.g. 2D Plasma Wave) receive base dimmer so 1-click Auto-Pilot outputs light.
@@ -1596,7 +1794,17 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                 let denom = (total_cells.saturating_sub(1)).max(1) as f32;
                 for (cell_idx, cs) in cell_states.iter_mut().enumerate() {
                     if cs.dimmer_touched && !cs.color_touched {
-                        let w = (cell_idx as f32) / denom;
+                        let w = if let Some(cell) = plan.cells.get(cell_idx) {
+                            if span_x > 1e-4 {
+                                ((cell.canvas_xy[0] - min_x) / span_x).clamp(0.0, 1.0)
+                            } else if span_y > 1e-4 {
+                                ((cell.canvas_xy[1] - min_y) / span_y).clamp(0.0, 1.0)
+                            } else {
+                                (cell_idx as f32) / denom
+                            }
+                        } else {
+                            (cell_idx as f32) / denom
+                        };
                         let prev_rgb = ov
                             .prev
                             .map(|p| p.sample_linear_rgb(w))
@@ -1687,9 +1895,17 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
 
     // Live Audio-Reactive modulation (dimmer level modulation + kick-triggered flash)
     if runtime.audio_reactive.enabled {
-        let depth = runtime.audio_reactive.dimmer_mod_depth.clamp(0.0, 1.0);
+        let depth = if runtime.audio_reactive.dimmer_mod_depth.is_finite() {
+            runtime.audio_reactive.dimmer_mod_depth.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         if depth > 1e-4 {
-            let env = runtime.audio_reactive.rms_level.clamp(0.0, 1.0);
+            let env = if runtime.audio_reactive.rms_level.is_finite() {
+                runtime.audio_reactive.rms_level.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             let scale = (1.0 - depth) + depth * env;
             for fs in &mut fixture_states {
                 if fs.master_dimmer_touched {
@@ -1704,10 +1920,31 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
         }
 
         // Kick Flash: additive overlay accent that preserves the active FX pattern and colors
-        // instead of washing out all cells to flat 100% white.
-        if runtime.audio_reactive.kick_flash_enabled && runtime.audio_reactive.kick_pulse > 0.01 {
-            let pulse = runtime.audio_reactive.kick_pulse.clamp(0.0, 1.0);
-            for fs in &mut fixture_states {
+        // instead of washing out all cells to flat 100% white. When dedicated Blinder/Strobe
+        // fixtures are active under Auto-Pilot, route full punch there and soften on Wash fixtures.
+        if runtime.audio_reactive.kick_flash_enabled
+            && runtime.audio_reactive.kick_pulse.is_finite()
+            && runtime.audio_reactive.kick_pulse > 0.01
+        {
+            let base_pulse = runtime.audio_reactive.kick_pulse.clamp(0.0, 1.0);
+            let has_punch_role = runtime.has_any_autopilot_fx_bank()
+                && plan
+                    .fixtures
+                    .iter()
+                    .any(|f| matches!(f.role, Some(FixtureRole::Blinder | FixtureRole::Strobe)));
+            let role_pulse_scale = |role: Option<FixtureRole>| -> f32 {
+                if !has_punch_role {
+                    return 1.0;
+                }
+                match role {
+                    Some(FixtureRole::Blinder | FixtureRole::Strobe) => 1.0,
+                    Some(FixtureRole::PixelBar) | None => 0.45,
+                    Some(FixtureRole::Wash) => 0.20,
+                }
+            };
+            for (fx_idx, fs) in fixture_states.iter_mut().enumerate() {
+                let role = plan.fixtures.get(fx_idx).and_then(|f| f.role);
+                let pulse = (base_pulse * role_pulse_scale(role)).clamp(0.0, 1.0);
                 if fs.master_dimmer_touched {
                     fs.master_dimmer = (fs.master_dimmer + pulse * 0.65).clamp(0.0, 1.0);
                 } else if fs.any_cell_dimmer_touched {
@@ -1715,12 +1952,20 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                     // preserve full Master Dimmer instead of pulling it down to pulse * 0.65.
                     fs.master_dimmer = 1.0;
                     fs.master_dimmer_touched = true;
-                } else {
+                } else if pulse > 0.01 {
                     fs.master_dimmer = (pulse * 0.65).clamp(0.0, 1.0);
                     fs.master_dimmer_touched = true;
                 }
             }
-            for cs in &mut cell_states {
+            for (cell_idx, cs) in cell_states.iter_mut().enumerate() {
+                let role = cell_to_fixture
+                    .get(cell_idx)
+                    .and_then(|&fx_idx| plan.fixtures.get(fx_idx))
+                    .and_then(|f| f.role);
+                let pulse = (base_pulse * role_pulse_scale(role)).clamp(0.0, 1.0);
+                if pulse <= 0.01 {
+                    continue;
+                }
                 if cs.dimmer_touched || cs.color_touched {
                     // Overlay boost on running FX: brighten active cells and add a subtle white punch
                     // while preserving the underlying hue and chase contrast.
@@ -1733,11 +1978,15 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                     }
                     cs.color_touched = true;
                 } else {
-                    // When no FX is running, pulse a clean white accent
+                    // When no FX is running (e.g. idle Blinder/Strobe), pulse a clean accent
                     let accent = pulse * 0.75;
                     cs.dimmer = accent;
                     cs.dimmer_touched = true;
-                    cs.color = [1.0, 1.0, 1.0];
+                    cs.color = if role == Some(FixtureRole::Blinder) {
+                        [1.0, 0.85, 0.58]
+                    } else {
+                        [1.0, 1.0, 1.0]
+                    };
                     cs.color_touched = true;
                 }
             }
@@ -1936,6 +2185,7 @@ mod tests {
                     scale_y: 0.05,
                 },
                 calibration: FixtureCalibration::default(),
+                role: None,
             });
         }
 
@@ -2223,6 +2473,7 @@ mod tests {
             channel_count: 34,
             grid_pos: crate::show::spatial::GridPos::default(),
             calibration: crate::show::patch::FixtureCalibration::default(),
+            role: None,
         });
         show.groups.push(FixtureGroupDef {
             id: "grp_all".into(),
@@ -2310,5 +2561,316 @@ mod tests {
             fx_flash[0].master_dimmer
         );
         assert!(c_flash[0].dimmer >= 0.99);
+    }
+
+    #[test]
+    fn autopilot_color_layer_isolation_inline_protection_ceiling_and_pll_clock() {
+        use crate::audio::autopilot::{DEFAULT_AUTOPILOT_BANK, DEFAULT_AUTOPILOT_COLOR_BANK};
+        use crate::ofl::library::FixtureLibrary;
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::patch::{FixtureCalibration, FixtureInstance};
+        use crate::show::spatial::{GridPos, OrderRule};
+        use crate::show::xml::{ColorPaletteDef, FixtureGroupDef, ShowState};
+        use crate::state::runtime::PaletteOverrideRuntime;
+
+        // Build 2 fixtures on a horizontal line so canvas_xy[0] varies across fixtures
+        let mut show = ShowState::default();
+        let lib = FixtureLibrary::load_with_test_fixtures();
+        show.color_palettes = vec![
+            ColorPaletteDef {
+                id: "pal_red".into(),
+                name: "Red".into(),
+                hex_start: "#FF0000".into(),
+                hex_end: "#FF0000".into(),
+                colors: vec!["#FF0000".into()],
+            },
+            ColorPaletteDef {
+                id: "pal_blue_cyan".into(),
+                name: "BlueCyan".into(),
+                hex_start: "#0000FF".into(),
+                hex_end: "#00FF00".into(),
+                colors: vec!["#0000FF".into(), "#00FF00".into()],
+            },
+        ];
+        show.patch.push(FixtureInstance {
+            id: "fx_1".into(),
+            profile: "user/test_tube_8seg.json".into(),
+            mode: "34ch Pixel Mode".into(),
+            name: "Fx1".into(),
+            universe: 1,
+            address: 1,
+            channel_count: 34,
+            grid_pos: GridPos { x: 0.2, y: 0.5, ..GridPos::default() },
+            calibration: FixtureCalibration::default(),
+            role: None,
+        });
+        show.patch.push(FixtureInstance {
+            id: "fx_2".into(),
+            profile: "user/test_tube_8seg.json".into(),
+            mode: "34ch Pixel Mode".into(),
+            name: "Fx2".into(),
+            universe: 1,
+            address: 35,
+            channel_count: 34,
+            grid_pos: GridPos { x: 0.8, y: 0.5, ..GridPos::default() },
+            calibration: FixtureCalibration::default(),
+            role: None,
+        });
+        show.groups.push(FixtureGroupDef {
+            id: "grp_all".into(),
+            name: "All".into(),
+            targets: vec!["fx_1:0".into(), "fx_2:0".into()],
+            order: OrderRule::Linear,
+        });
+
+        // 1) Color bank scene with StaticTrait(dimmer=1.0, HTP) + StaticTrait(color=Red, LTP)
+        show.fx_library.push(FxBlockDef {
+            id: "blk_color_bed".into(),
+            name: "Color Bed".into(),
+            target_group: Some("grp_all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![
+                FxElementDef::StaticTrait {
+                    trait_name: "dimmer".into(),
+                    op: "htp".into(),
+                    palette_ref: None,
+                    value_start: Some(1.0),
+                    value_end: Some(1.0),
+                    hex_start: None,
+                    hex_end: None,
+                    order: None,
+                },
+                FxElementDef::StaticTrait {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    palette_ref: Some("pal_red".into()),
+                    value_start: Some(0.0),
+                    value_end: Some(1.0),
+                    hex_start: None,
+                    hex_end: None,
+                    order: None,
+                },
+            ],
+        });
+        // 2) FX dimmer chase scene with 0.2 dimmer modulation + dimmer-only palette gradient
+        show.fx_library.push(FxBlockDef {
+            id: "blk_fx_dim".into(),
+            name: "FX Dim".into(),
+            target_group: Some("grp_all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![FxElementDef::StaticTrait {
+                trait_name: "dimmer".into(),
+                op: "htp".into(),
+                palette_ref: None,
+                value_start: Some(0.20),
+                value_end: Some(0.20),
+                hex_start: None,
+                hex_end: None,
+                order: None,
+            }],
+        });
+        // 3) Inline explicit #FFFFFF blinder block must NOT be overwritten by palette_override
+        show.fx_library.push(FxBlockDef {
+            id: "blk_white_blinder".into(),
+            name: "White Blinder".into(),
+            target_group: Some("grp_all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![FxElementDef::SpatialShader2D {
+                trait_name: "color".into(),
+                op: "ltp".into(),
+                shader: "linear_sweep".into(),
+                palette_ref: None,
+                rate_beats: Some(4.0),
+                speed_hz: None,
+                rate_cycles: None,
+                phase_offset: None,
+                spatial_freq: 1.0,
+                color_width: 1.0,
+                gradient: 1.0,
+                grayscale: false,
+                transform: None,
+                inline_colors: vec!["#FFFFFF".into(), "#FFFFFF".into()],
+                value_stops: Vec::new(),
+                direction_deg: 0.0,
+                center_x: 0.5,
+                center_y: 0.5,
+                box_half_x: Some(2.0),
+                box_half_y: Some(2.0),
+            }],
+        });
+
+        let mut sc_col = scene("sc_col", Some(DEFAULT_AUTOPILOT_COLOR_BANK), 100, 0.0, 0.0);
+        sc_col.target_group = Some("grp_all".into());
+        sc_col.block_refs = vec!["blk_color_bed".into()];
+        let mut sc_fx = scene("sc_fx", Some(DEFAULT_AUTOPILOT_BANK), 10, 0.0, 0.0);
+        sc_fx.target_group = Some("grp_all".into());
+        sc_fx.block_refs = vec!["blk_fx_dim".into()];
+        let mut sc_white = scene("sc_white", Some(DEFAULT_AUTOPILOT_BANK), 10, 0.0, 0.0);
+        sc_white.target_group = Some("grp_all".into());
+        sc_white.block_refs = vec!["blk_white_blinder".into()];
+        show.scenes.extend([sc_col.clone(), sc_fx.clone(), sc_white.clone()]);
+
+        let plan = compile_render_plan(1, &show, &lib).expect("compile plan");
+        let mut rt = RuntimeControl::new();
+        rt.autopilot_managed_bank = Some(DEFAULT_AUTOPILOT_BANK.into());
+        rt.autopilot_dimmer_ceiling = Some((DEFAULT_AUTOPILOT_BANK.into(), 0.5));
+        // Trigger FX BEFORE Color so Color would normally win trigger_order tie-break!
+        rt.trigger_scene_in_bank_with_fade(&sc_fx, Some(DEFAULT_AUTOPILOT_BANK), Some(0.0), 0.0);
+        rt.trigger_scene_in_bank_with_fade(&sc_col, Some(DEFAULT_AUTOPILOT_COLOR_BANK), Some(0.0), 1.0);
+        rt.palette_override = Some(PaletteOverrideRuntime {
+            target_bank: Some(DEFAULT_AUTOPILOT_BANK.into()),
+            target_scene_id: Some("sc_fx".into()),
+            prev_palette_id: None,
+            active_palette_id: Some("pal_blue_cyan".into()),
+            fade_start_t_sec: 0.0,
+            fade_duration_sec: 0.0,
+        });
+
+        let (_, cells) = evaluate_scenes_and_live_layers(
+            &plan,
+            &ClockInput { t_sec: 1.0, frame_index: 1 },
+            &rt,
+        );
+        // `__autopilot_color__` dimmer=1.0 is stripped while FX is active -> FX dimmer=0.20 preserved
+        // while `__autopilot_color__` supplies its base red color underneath!
+        assert!(
+            (cells[0].dimmer - 0.20).abs() < 0.03,
+            "Color scene StaticTrait(dimmer=1.0) must not clobber FX 0.20 dimmer, got {}",
+            cells[0].dimmer
+        );
+        assert!(cells[0].color[0] > 0.15 && cells[0].color[2] < 0.02);
+
+        // Dimmer-only FX scene without a Color bank receives normalized canvas_xy[0] gradient (Blue -> Green)
+        rt.active_scenes.clear();
+        rt.trigger_scene_in_bank_with_fade(&sc_fx, Some(DEFAULT_AUTOPILOT_BANK), Some(0.0), 0.0);
+        let (_, cells_grad) = evaluate_scenes_and_live_layers(
+            &plan,
+            &ClockInput { t_sec: 1.0, frame_index: 1 },
+            &rt,
+        );
+        assert!(
+            cells_grad[0].color[2] > 0.15 && cells_grad[8].color[1] > 0.15,
+            "expected Blue on fx_1 and Green on fx_2 across normalized canvas_xy[0], got c0={:?} c8={:?}",
+            cells_grad[0].color,
+            cells_grad[8].color
+        );
+
+        // Color scene alone with ceiling 0.50 -> dimmer capped at 0.50 on __autopilot_color__
+        rt.active_scenes.clear();
+        rt.trigger_scene_in_bank_with_fade(&sc_col, Some(DEFAULT_AUTOPILOT_COLOR_BANK), Some(0.0), 2.0);
+        let (_, cells_col_only) = evaluate_scenes_and_live_layers(
+            &plan,
+            &ClockInput { t_sec: 2.0, frame_index: 2 },
+            &rt,
+        );
+        assert!(
+            cells_col_only[0].dimmer <= 0.51,
+            "autopilot_dimmer_ceiling must cap __autopilot_color__ too, got {}",
+            cells_col_only[0].dimmer
+        );
+
+        // Explicit inline #FFFFFF blinder scene must stay white despite palette_override
+        rt.active_scenes.clear();
+        rt.autopilot_dimmer_ceiling = None;
+        rt.trigger_scene_in_bank_with_fade(&sc_white, Some(DEFAULT_AUTOPILOT_BANK), Some(0.0), 3.0);
+        rt.palette_override = Some(PaletteOverrideRuntime {
+            target_bank: Some(DEFAULT_AUTOPILOT_BANK.into()),
+            target_scene_id: Some("sc_white".into()),
+            prev_palette_id: None,
+            active_palette_id: Some("pal_red".into()),
+            fade_start_t_sec: 0.0,
+            fade_duration_sec: 0.0,
+        });
+        let (_, cells_white) = evaluate_scenes_and_live_layers(
+            &plan,
+            &ClockInput { t_sec: 3.0, frame_index: 3 },
+            &rt,
+        );
+        assert!(
+            cells_white[0].color[1] > 0.95 && cells_white[0].color[2] > 0.95,
+            "inline #FFFFFF blinder must not be overridden to red: {:?}",
+            cells_white[0].color
+        );
+
+        // PLL beat clock converges smoothly toward target BPM and phase with bounded step
+        let mut clock = BeatClockAnchor::default(); // 120 BPM, phase 0 at t=0
+        clock.nudge_external_pll(128.0, 0.25, 0.9, 0.05, 1.0);
+        assert!(clock.bpm > 120.0 && clock.bpm < 128.0, "expected smooth BPM convergence, got {}", clock.bpm);
+        let phase_after_one = clock.beat_at(1.0).rem_euclid(1.0);
+        assert!(
+            phase_after_one > 0.0 && phase_after_one <= 0.06,
+            "PLL step must be bounded, got phase {phase_after_one}"
+        );
+    }
+
+    #[test]
+    fn musical_beat_ignores_speed_multiplier_and_pll_stays_monotonic() {
+        let mut clock = BeatClockAnchor::new(120.0); // 2 beats/sec
+        assert!((clock.musical_beat_at(2.0) - 4.0).abs() < 1e-6);
+
+        // Speed multipliers (0.5x, 2x, 0x) & frozen must NOT skew musical_beat_at
+        clock.set_speed_multiplier_phase_continuous(0.5, 2.0);
+        assert!((clock.musical_beat_at(4.0) - 8.0).abs() < 1e-6);
+        clock.set_frozen_phase_continuous(true, 4.0);
+        assert!((clock.musical_beat_at(6.0) - 12.0).abs() < 1e-6);
+        clock.set_frozen_phase_continuous(false, 6.0);
+        clock.set_speed_multiplier_phase_continuous(4.0, 6.0);
+        assert!((clock.musical_beat_at(8.0) - 16.0).abs() < 1e-6);
+
+        // Repeated 10ms PLL nudges with opposing phase error stay monotonic forward
+        clock.set_speed_multiplier_phase_continuous(1.0, 8.0);
+        let mut prev_beat = clock.beat_at(8.0);
+        let mut prev_musical = clock.musical_beat_at(8.0);
+        for i in 1..=50 {
+            let t = 8.0 + (i as f64) * 0.01;
+            clock.nudge_external_pll(124.0, 0.75, 0.95, 0.06, t);
+            let b = clock.beat_at(t);
+            let m = clock.musical_beat_at(t);
+            assert!(b > prev_beat, "PLL beat_at moved backward at step {i}: {b} <= {prev_beat}");
+            assert!(
+                (b - prev_beat) <= 0.06,
+                "PLL 10ms beat step raced too fast: {}",
+                b - prev_beat
+            );
+            assert!(m > prev_musical);
+            prev_beat = b;
+            prev_musical = m;
+        }
+    }
+
+    #[test]
+    fn pll_bpm_convergence_is_dt_invariant_across_audio_buffer_rates() {
+        let mut fast_cb = BeatClockAnchor::new(120.0); // 10ms callbacks
+        let mut slow_cb = BeatClockAnchor::new(120.0); // 40ms callbacks
+        for i in 1..=60 {
+            let t = (i as f64) * 0.01;
+            fast_cb.nudge_external_pll_ex(146.0, 0.0, 0.70, 0.08, false, t);
+        }
+        for i in 1..=15 {
+            let t = (i as f64) * 0.04;
+            slow_cb.nudge_external_pll_ex(146.0, 0.0, 0.70, 0.08, false, t);
+        }
+        assert!(
+            (fast_cb.bpm - 146.0).abs() < 2.5,
+            "10ms PLL should converge near 146 BPM within 0.6s, got {}",
+            fast_cb.bpm
+        );
+        assert!(
+            (slow_cb.bpm - 146.0).abs() < 2.5,
+            "40ms PLL should converge near 146 BPM within 0.6s, got {}",
+            slow_cb.bpm
+        );
+        assert!(
+            (fast_cb.bpm - slow_cb.bpm).abs() < 1.5,
+            "PLL BPM convergence should be dt-invariant across callback rates (10ms={}, 40ms={})",
+            fast_cb.bpm,
+            slow_cb.bpm
+        );
     }
 }

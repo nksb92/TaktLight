@@ -94,6 +94,7 @@ pub fn compile_render_plan(
             profile: inst.profile.clone(),
             mode: inst.mode.clone(),
             calibration: inst.calibration,
+            role: inst.role,
             cell_start,
             cell_count,
             channels: compiled_channels,
@@ -133,7 +134,60 @@ pub fn compile_render_plan(
         });
     }
 
-    let color_palettes: Vec<CompiledColorPalette> = show
+    // Synthesize non-persisted implicit role groups when any patched fixture has an assigned Auto-Pilot role.
+    if compiled_fixtures.iter().any(|f| f.role.is_some()) {
+        use super::patch::FixtureRole;
+        use super::spatial::OrderRule;
+        let mut by_role: std::collections::BTreeMap<FixtureRole, Vec<usize>> =
+            std::collections::BTreeMap::new();
+        let mut generic_cells: Vec<usize> = Vec::new();
+        for fx in &compiled_fixtures {
+            let start = fx.cell_start;
+            let end = (fx.cell_start + fx.cell_count as usize).min(compiled_cells.len());
+            match fx.role {
+                Some(role) => by_role.entry(role).or_default().extend(start..end),
+                None => generic_cells.extend(start..end),
+            }
+        }
+        for (role, raw_cells) in by_role {
+            let gid = role.implicit_group_id();
+            if raw_cells.is_empty() || compiled_groups.iter().any(|g| g.id == gid) {
+                continue;
+            }
+            let total = raw_cells.len();
+            let cells: Vec<(usize, f32)> = raw_cells
+                .into_iter()
+                .enumerate()
+                .map(|(i, idx)| (idx, compute_order_u(OrderRule::Linear, i, total)))
+                .collect();
+            compiled_groups.push(CompiledGroup {
+                id: gid.to_string(),
+                name: format!("Auto-Pilot Role ({})", role.as_str()),
+                order: OrderRule::Linear,
+                cells,
+            });
+        }
+        if !generic_cells.is_empty()
+            && !compiled_groups
+                .iter()
+                .any(|g| g.id == crate::audio::autopilot::IMPLICIT_GENERIC_ROLE_GROUP)
+        {
+            let total = generic_cells.len();
+            let cells: Vec<(usize, f32)> = generic_cells
+                .into_iter()
+                .enumerate()
+                .map(|(i, idx)| (idx, compute_order_u(OrderRule::Linear, i, total)))
+                .collect();
+            compiled_groups.push(CompiledGroup {
+                id: crate::audio::autopilot::IMPLICIT_GENERIC_ROLE_GROUP.to_string(),
+                name: "Auto-Pilot Role (generic)".to_string(),
+                order: OrderRule::Linear,
+                cells,
+            });
+        }
+    }
+
+    let mut color_palettes: Vec<CompiledColorPalette> = show
         .color_palettes
         .iter()
         .map(CompiledColorPalette::from_def)
@@ -231,6 +285,33 @@ pub fn compile_render_plan(
         })
         .collect();
 
+    let mut fx_blocks = show.fx_library.clone();
+    let mut scenes = show.scenes.clone();
+    if !compiled_fixtures.is_empty() {
+        let existing_pal_ids: Vec<String> = color_palettes.iter().map(|p| p.id.clone()).collect();
+        let (auto_blocks, auto_scenes, fallback_pals) =
+            crate::audio::autopilot::build_procedural_autopilot_assets_for_roles(
+                &compiled_fixtures,
+                compiled_cells.len(),
+                &existing_pal_ids,
+            );
+        for blk in auto_blocks {
+            if !fx_blocks.iter().any(|b| b.id == blk.id) {
+                fx_blocks.push(blk);
+            }
+        }
+        for sc in auto_scenes {
+            if !scenes.iter().any(|s| s.id == sc.id) {
+                scenes.push(sc);
+            }
+        }
+        for pal in fallback_pals {
+            if !color_palettes.iter().any(|p| p.id == pal.id) {
+                color_palettes.push(CompiledColorPalette::from_def(&pal));
+            }
+        }
+    }
+
     Ok(RenderPlan {
         revision,
         universes,
@@ -244,8 +325,8 @@ pub fn compile_render_plan(
         dimmer_palettes,
         static_layers: Vec::new(),
         show_bpm: show.bpm,
-        fx_blocks: show.fx_library.clone(),
-        scenes: show.scenes.clone(),
+        fx_blocks,
+        scenes,
         timelines: show.timelines.clone(),
         clip_phase_luts,
     })
@@ -278,6 +359,7 @@ mod tests {
                 scale_y: 0.04,
             },
             calibration: FixtureCalibration::default(),
+            role: None,
         });
         show.groups.push(FixtureGroupDef {
             id: "grp_rev".into(),

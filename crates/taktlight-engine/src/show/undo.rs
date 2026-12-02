@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::audio::autopilot::EnergyProfileDef;
+use crate::audio::energy::EnergyTier;
 use crate::state::plan::UniverseConfig;
 
 use super::patch::{
-    validate_patch_no_collisions, FixtureCalibration, FixtureInstance,
+    validate_patch_no_collisions, FixtureCalibration, FixtureInstance, FixtureRole,
 };
 use super::spatial::GridPos;
 use super::xml::{
@@ -48,6 +49,9 @@ pub enum ShowCommand {
         before: FixtureCalibration,
         after: FixtureCalibration,
         coalesce_key: Option<String>,
+    },
+    UpdateFixtureRoles {
+        changes: Vec<(String, Option<FixtureRole>, Option<FixtureRole>)>,
     },
     ConfigureUniverse {
         before: Option<UniverseConfig>,
@@ -93,6 +97,18 @@ pub enum ShowCommand {
         old_name: String,
         new_name: String,
         affected_scene_ids: Vec<String>,
+    },
+    SetBankColor {
+        bank_name: String,
+        before: Option<String>,
+        after: Option<String>,
+    },
+    SetBankAutoPilotRole {
+        bank_name: String,
+        before_tier: Option<EnergyTier>,
+        before_is_color: bool,
+        after_tier: Option<EnergyTier>,
+        after_is_color: bool,
     },
     UpsertTimeline {
         before: Option<TimelineDef>,
@@ -262,6 +278,17 @@ impl ShowCommand {
                 fx.calibration = *after;
                 Ok(())
             }
+            Self::UpdateFixtureRoles { changes } => {
+                for (fixture_id, _, after) in changes {
+                    let fx = state
+                        .patch
+                        .iter_mut()
+                        .find(|f| f.id == *fixture_id)
+                        .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
+                    fx.role = *after;
+                }
+                Ok(())
+            }
             Self::ConfigureUniverse { after, .. } => {
                 if let Some(existing) = state
                     .network_outputs
@@ -387,6 +414,34 @@ impl ShowCommand {
                 }
                 Ok(())
             }
+            Self::SetBankColor {
+                bank_name, after, ..
+            } => {
+                match after {
+                    Some(c) => {
+                        state.bank_colors.insert(bank_name.clone(), c.clone());
+                    }
+                    None => {
+                        state.bank_colors.remove(bank_name);
+                    }
+                }
+                Ok(())
+            }
+            Self::SetBankAutoPilotRole {
+                bank_name,
+                after_tier,
+                after_is_color,
+                ..
+            } => {
+                state.bank_energy_tiers.remove(bank_name);
+                state.autopilot_color_banks.retain(|b| b != bank_name);
+                if *after_is_color {
+                    state.autopilot_color_banks.push(bank_name.clone());
+                } else if let Some(tier) = *after_tier {
+                    state.bank_energy_tiers.insert(bank_name.clone(), tier);
+                }
+                Ok(())
+            }
             Self::ReplaceShowState { after, .. } => {
                 *state = (**after).clone();
                 Ok(())
@@ -453,6 +508,17 @@ impl ShowCommand {
                     .find(|f| f.id == *fixture_id)
                     .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
                 fx.calibration = *before;
+                Ok(())
+            }
+            Self::UpdateFixtureRoles { changes } => {
+                for (fixture_id, before, _) in changes.iter().rev() {
+                    let fx = state
+                        .patch
+                        .iter_mut()
+                        .find(|f| f.id == *fixture_id)
+                        .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
+                    fx.role = *before;
+                }
                 Ok(())
             }
             Self::ConfigureUniverse { before, after } => {
@@ -563,6 +629,34 @@ impl ShowCommand {
                     if b == new_name {
                         *b = old_name.clone();
                     }
+                }
+                Ok(())
+            }
+            Self::SetBankColor {
+                bank_name, before, ..
+            } => {
+                match before {
+                    Some(c) => {
+                        state.bank_colors.insert(bank_name.clone(), c.clone());
+                    }
+                    None => {
+                        state.bank_colors.remove(bank_name);
+                    }
+                }
+                Ok(())
+            }
+            Self::SetBankAutoPilotRole {
+                bank_name,
+                before_tier,
+                before_is_color,
+                ..
+            } => {
+                state.bank_energy_tiers.remove(bank_name);
+                state.autopilot_color_banks.retain(|b| b != bank_name);
+                if *before_is_color {
+                    state.autopilot_color_banks.push(bank_name.clone());
+                } else if let Some(tier) = *before_tier {
+                    state.bank_energy_tiers.insert(bank_name.clone(), tier);
                 }
                 Ok(())
             }
@@ -792,6 +886,7 @@ mod tests {
             channel_count: 34,
             grid_pos: GridPos::default(),
             calibration: FixtureCalibration::default(),
+            role: None,
         }
     }
 
@@ -1234,6 +1329,36 @@ mod tests {
         assert_eq!(show.name, "Imported Show");
         history.undo(&mut show).unwrap();
         assert_ne!(show.name, "Imported Show");
+    }
+
+    #[test]
+    fn update_fixture_roles_applies_undoes_and_redoes_batch_changes() {
+        let mut show = ShowState::default();
+        show.patch.push(sample_fixture("fx_1", 1));
+        show.patch.push(sample_fixture("fx_2", 40));
+        let mut history = UndoHistory::default();
+
+        history
+            .execute(
+                &mut show,
+                ShowCommand::UpdateFixtureRoles {
+                    changes: vec![
+                        ("fx_1".into(), None, Some(FixtureRole::PixelBar)),
+                        ("fx_2".into(), None, Some(FixtureRole::Blinder)),
+                    ],
+                },
+            )
+            .unwrap();
+        assert_eq!(show.patch[0].role, Some(FixtureRole::PixelBar));
+        assert_eq!(show.patch[1].role, Some(FixtureRole::Blinder));
+
+        history.undo(&mut show).unwrap();
+        assert_eq!(show.patch[0].role, None);
+        assert_eq!(show.patch[1].role, None);
+
+        history.redo(&mut show).unwrap();
+        assert_eq!(show.patch[0].role, Some(FixtureRole::PixelBar));
+        assert_eq!(show.patch[1].role, Some(FixtureRole::Blinder));
     }
 
     #[test]

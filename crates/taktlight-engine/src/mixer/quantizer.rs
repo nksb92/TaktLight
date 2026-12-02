@@ -87,11 +87,15 @@ pub fn quantize_value_u8(
     max_dmx: u8,
     apply_deadzone: bool,
 ) -> u8 {
+    if !v.is_finite() {
+        return 0;
+    }
     let v = v.clamp(0.0, 1.0);
     if v <= 0.0 {
         return 0;
     }
-    let v_gamma = v.powf(gamma.max(0.1));
+    let safe_gamma = if gamma.is_finite() { gamma.max(0.1) } else { 1.0 };
+    let v_gamma = v.powf(safe_gamma);
     if apply_deadzone {
         let min_f = min_dmx as f32;
         let max_f = max_dmx.max(min_dmx) as f32;
@@ -569,6 +573,7 @@ mod tests {
                 white_mode: WhiteMode::Off,
                 white_gain: 1.0,
             },
+            role: None,
             cell_start: 0,
             cell_count: 2,
             channels: vec![
@@ -651,6 +656,7 @@ mod tests {
                 white_mode: WhiteMode::Off,
                 white_gain: 1.0,
             },
+            role: None,
             cell_start: 0,
             cell_count: 1,
             channels: vec![
@@ -872,6 +878,7 @@ mod tests {
                 white_mode: WhiteMode::Off,
                 white_gain: 1.0,
             },
+            role: None,
             cell_start: 0,
             cell_count: 1,
             channels: vec![

@@ -7,6 +7,104 @@ use crate::state::plan::{ArtNetOutputMode, ProtocolKind, UniverseConfig};
 use super::spatial::GridPos;
 use super::ShowError;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FixtureRole {
+    Wash,
+    PixelBar,
+    Blinder,
+    Strobe,
+}
+
+impl FixtureRole {
+    pub const ALL: [FixtureRole; 4] = [
+        FixtureRole::Wash,
+        FixtureRole::PixelBar,
+        FixtureRole::Blinder,
+        FixtureRole::Strobe,
+    ];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Wash => "wash",
+            Self::PixelBar => "pixel_bar",
+            Self::Blinder => "blinder",
+            Self::Strobe => "strobe",
+        }
+    }
+
+    pub fn from_str_opt(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "wash" => Some(Self::Wash),
+            "pixel_bar" | "pixelbar" | "pixel" => Some(Self::PixelBar),
+            "blinder" => Some(Self::Blinder),
+            "strobe" => Some(Self::Strobe),
+            _ => None,
+        }
+    }
+
+    pub fn implicit_group_id(&self) -> &'static str {
+        match self {
+            Self::Wash => "__role_wash",
+            Self::PixelBar => "__role_pixelbar",
+            Self::Blinder => "__role_blinder",
+            Self::Strobe => "__role_strobe",
+        }
+    }
+
+    pub fn autopilot_bank_name(&self) -> &'static str {
+        match self {
+            Self::Wash => "__autopilot_wash__",
+            Self::PixelBar => "__autopilot_pixelbar__",
+            Self::Blinder => "__autopilot_blinder__",
+            Self::Strobe => "__autopilot_strobe__",
+        }
+    }
+}
+
+/// Suggests an Auto-Pilot behavioral role from OFL metadata and expanded fixture capabilities.
+pub fn suggest_fixture_role(
+    ofl_categories: &[String],
+    cell_count: u16,
+    has_hardware_shutter: bool,
+    has_color: bool,
+) -> Option<FixtureRole> {
+    let lower_cats: Vec<String> = ofl_categories
+        .iter()
+        .map(|c| c.trim().to_ascii_lowercase())
+        .collect();
+
+    if lower_cats.iter().any(|c| c.contains("strobe")) {
+        return Some(FixtureRole::Strobe);
+    }
+    if lower_cats.iter().any(|c| c.contains("blinder")) {
+        return Some(FixtureRole::Blinder);
+    }
+    if lower_cats
+        .iter()
+        .any(|c| c.contains("pixel") || c.contains("matrix") || c.contains("bar"))
+        || cell_count >= 4
+    {
+        return Some(FixtureRole::PixelBar);
+    }
+    if lower_cats.iter().any(|c| {
+        c.contains("wash")
+            || c.contains("color changer")
+            || c.contains("dimmer")
+            || c.contains("par")
+            || c.contains("flood")
+    }) {
+        return Some(FixtureRole::Wash);
+    }
+    if has_color {
+        return Some(FixtureRole::Wash);
+    }
+    if has_hardware_shutter {
+        return Some(FixtureRole::Strobe);
+    }
+    None
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum WhiteMode {
@@ -62,6 +160,8 @@ pub struct FixtureInstance {
     pub channel_count: u16,
     pub grid_pos: GridPos,
     pub calibration: FixtureCalibration,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<FixtureRole>,
 }
 
 impl FixtureInstance {
@@ -295,6 +395,7 @@ pub fn check_direct_placement_collision(
         channel_count,
         grid_pos: GridPos::default(),
         calibration: FixtureCalibration::default(),
+        role: None,
     };
     let fp = temp.footprint();
     let occ_head = universe_occupied_mask(instances, fp.head.universe, exclude_fixture_id);
@@ -522,6 +623,7 @@ pub fn auto_patch_batch(
             channel_count,
             grid_pos,
             calibration,
+            role: None,
         };
         let (end_u, end_addr) = inst.end_cursor();
         if end_addr >= 512 {
@@ -562,6 +664,7 @@ mod tests {
             channel_count,
             grid_pos: GridPos::default(),
             calibration: FixtureCalibration::default(),
+            role: None,
         }
     }
 

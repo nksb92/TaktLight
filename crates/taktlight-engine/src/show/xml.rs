@@ -15,7 +15,7 @@ use crate::audio::energy::EnergyTier;
 use crate::midi::{MidiBindingDef, MidiMessageKind, MidiTarget, MIDI_CHANNEL_OMNI};
 use crate::state::plan::{ArtNetOutputMode, ProtocolKind, SacnOutputMode, UniverseConfig};
 
-use super::patch::{validate_patch_no_collisions, FixtureCalibration, FixtureInstance, WhiteMode};
+use super::patch::{validate_patch_no_collisions, FixtureCalibration, FixtureInstance, FixtureRole, WhiteMode};
 use super::spatial::{GridPos, OrderRule};
 use super::ShowError;
 
@@ -972,6 +972,12 @@ struct FixtureInstanceXml {
         skip_serializing_if = "Option::is_none"
     )]
     channel_count: Option<u16>,
+    #[serde(
+        rename = "@role",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    role: Option<String>,
     #[serde(rename = "GridPos", default)]
     grid_pos: GridPosXml,
     #[serde(rename = "Calibration", default)]
@@ -2119,6 +2125,7 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
             universe: fx.universe,
             address: fx.address,
             channel_count: Some(fx.channel_count),
+            role: fx.role.map(|r| r.as_str().to_string()),
             grid_pos: GridPosXml {
                 x: fx.grid_pos.x,
                 y: fx.grid_pos.y,
@@ -2640,6 +2647,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 white_mode,
                 white_gain: fx.calibration.white_gain,
             },
+            role: fx.role.as_deref().and_then(FixtureRole::from_str_opt),
         });
     }
     validate_patch_no_collisions(&patch)?;
@@ -3674,5 +3682,21 @@ mod tests {
         assert!(xml_out.contains("<EnergyProfiles>"));
         let parsed = deserialize_show_xml(&xml_out).expect("deserialize energy profiles");
         assert_eq!(parsed.energy_profiles, vec![profile]);
+    }
+
+    #[test]
+    fn round_trips_fixture_roles_and_defaults_legacy_xml_to_none() {
+        let mut show = deserialize_show_xml(ARCHITECTURE_REFERENCE_XML).expect("parse legacy xml");
+        assert!(
+            show.patch.iter().all(|f| f.role.is_none()),
+            "legacy fixtures without @role must default to None"
+        );
+        if let Some(first) = show.patch.first_mut() {
+            first.role = Some(FixtureRole::PixelBar);
+        }
+        let xml_out = serialize_show_xml(&show).expect("serialize fixture role");
+        assert!(xml_out.contains("role=\"pixel_bar\""));
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize fixture role");
+        assert_eq!(parsed.patch[0].role, Some(FixtureRole::PixelBar));
     }
 }

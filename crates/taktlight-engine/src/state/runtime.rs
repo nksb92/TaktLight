@@ -79,6 +79,8 @@ pub struct RuntimeControl {
     #[serde(default)]
     pub autopilot_managed_bank: Option<String>,
     #[serde(default)]
+    pub autopilot_role_banks: Vec<String>,
+    #[serde(default)]
     pub autopilot_dimmer_ceiling: Option<(String, f32)>,
 }
 
@@ -105,6 +107,7 @@ impl Default for RuntimeControl {
             identified_fixture_id: None,
             palette_override: None,
             autopilot_managed_bank: None,
+            autopilot_role_banks: Vec::new(),
             autopilot_dimmer_ceiling: None,
         }
     }
@@ -113,6 +116,18 @@ impl Default for RuntimeControl {
 impl RuntimeControl {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn is_autopilot_fx_bank(&self, bank: Option<&str>) -> bool {
+        let Some(b) = bank else {
+            return false;
+        };
+        self.autopilot_managed_bank.as_deref() == Some(b)
+            || self.autopilot_role_banks.iter().any(|rb| rb == b)
+    }
+
+    pub fn has_any_autopilot_fx_bank(&self) -> bool {
+        self.autopilot_managed_bank.is_some() || !self.autopilot_role_banks.is_empty()
     }
 
     pub fn set_park(
@@ -176,6 +191,23 @@ impl RuntimeControl {
         fade_override_sec: Option<f32>,
         t_now_sec: f64,
     ) {
+        self.trigger_scene_in_bank_with_fade_ex(
+            scene,
+            bank_override,
+            fade_override_sec,
+            false,
+            t_now_sec,
+        );
+    }
+
+    pub fn trigger_scene_in_bank_with_fade_ex(
+        &mut self,
+        scene: &SceneDef,
+        bank_override: Option<&str>,
+        fade_override_sec: Option<f32>,
+        snap_to_bar: bool,
+        t_now_sec: f64,
+    ) {
         self.prune_finished_scenes(t_now_sec);
         let norm_bank = bank_override
             .or(scene.bank.as_deref())
@@ -205,12 +237,18 @@ impl RuntimeControl {
 
         let fade_in = fade_override_sec.unwrap_or(scene.fade_in_sec).max(0.0);
         let fade_out = fade_override_sec.unwrap_or(scene.fade_out_sec).max(0.0);
+        let cur_beat = self.beat_clock.beat_at(t_now_sec);
+        let trigger_beat = if snap_to_bar {
+            ((cur_beat / 4.0).floor() * 4.0).max(0.0)
+        } else {
+            cur_beat
+        };
 
         self.active_scenes.push(ActiveSceneInstance {
             scene_id: scene.id.clone(),
             bank: norm_bank,
             trigger_t_sec: t_now_sec,
-            trigger_beat: self.beat_clock.beat_at(t_now_sec),
+            trigger_beat,
             trigger_order: order,
             fade_in_sec: fade_in,
             fade_out_sec: fade_out,
@@ -478,5 +516,51 @@ mod tests {
         // Unfreeze at t = 5.0s, resumes from 4.0 beats at 2x
         rt.set_speed_frozen(false, 5.0);
         assert!((rt.beat_clock.beat_at(5.25) - 5.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn bar_snapped_trigger_and_kick_assisted_pll_with_manual_downbeat_lock() {
+        let mut rt = RuntimeControl::new();
+        rt.set_live_bpm(120.0, 0.0);
+
+        // At t = 2.685s (120 BPM), beat_at = 5.37 -> bar-snapped trigger_beat must anchor to 4.0 (Beat 1 of Bar 2)
+        let sc = SceneDef {
+            id: "sc_ap".into(),
+            name: "Auto Chase".into(),
+            bank: Some("__autopilot__".into()),
+            target_group: None,
+            priority: 10,
+            fade_in_sec: 0.2,
+            fade_out_sec: 0.2,
+            duration_value: 4.0,
+            duration_unit: crate::show::xml::DurationUnit::Beats,
+            block_refs: vec![],
+            timeline_ref: None,
+        };
+        rt.trigger_scene_in_bank_with_fade_ex(&sc, Some("__autopilot__"), Some(0.2), true, 2.685);
+        assert!((rt.active_scenes[0].trigger_beat - 4.0).abs() < 1e-6);
+
+        // align_bar_slot shifts beat_index % 4 forward while preserving fractional phase
+        let phase_before = rt.beat_clock.beat_phase_at(2.685);
+        rt.beat_clock.align_bar_slot(3, 2.685);
+        assert_eq!(rt.beat_clock.beat_index_at(2.685).rem_euclid(4), 3);
+        assert!((rt.beat_clock.beat_phase_at(2.685) - phase_before).abs() < 1e-6);
+
+        // Manual Sync Tap locks Beat 1 and blocks subsequent automatic align_bar_slot shifts until cleared
+        rt.sync_tap(3.0);
+        assert!(rt.beat_clock.manual_downbeat_locked);
+        assert_eq!(rt.beat_clock.beat_index_at(3.0).rem_euclid(4), 0);
+        rt.beat_clock.align_bar_slot(2, 3.0);
+        assert_eq!(rt.beat_clock.beat_index_at(3.0).rem_euclid(4), 0);
+        rt.beat_clock.clear_manual_downbeat_lock();
+        rt.beat_clock.align_bar_slot(2, 3.0);
+        assert_eq!(rt.beat_clock.beat_index_at(3.0).rem_euclid(4), 2);
+
+        // Kick-assisted PLL converges faster forward than standard PLL without rewinding
+        let mut c_std = BeatClockAnchor::new(120.0);
+        let mut c_kick = BeatClockAnchor::new(120.0);
+        c_std.nudge_external_pll_ex(120.0, 0.40, 0.9, 0.15, false, 0.10);
+        c_kick.nudge_external_pll_ex(120.0, 0.40, 0.9, 0.15, true, 0.10);
+        assert!(c_kick.beat_at(0.10) > c_std.beat_at(0.10));
     }
 }

@@ -431,6 +431,7 @@ mod tests {
                 white_mode: WhiteMode::Replace,
                 white_gain: 1.0,
             },
+            role: None,
         });
 
         let plan = compile_render_plan(1, &show, &library).unwrap();
@@ -534,6 +535,7 @@ mod tests {
                 white_mode: WhiteMode::Replace,
                 white_gain: 0.85,
             },
+            role: None,
         });
         show.groups.push(FixtureGroupDef {
             id: "grp_tubes_cells".into(),
@@ -749,6 +751,7 @@ mod tests {
                 scale_y: 0.04,
             },
             calibration: FixtureCalibration::default(),
+            role: None,
         });
         show.fx_library.push(FxBlockDef {
             id: "blk_orange".into(),
@@ -972,6 +975,7 @@ mod tests {
                 white_mode: WhiteMode::Off,
                 white_gain: 1.0,
             },
+            role: None,
         });
         show.fx_library.push(FxBlockDef {
             id: "blk_o".into(),
@@ -1071,6 +1075,7 @@ mod tests {
             channel_count: 34,
             grid_pos: GridPos::default(),
             calibration: FixtureCalibration::default(),
+            role: None,
         });
         show.fx_library.push(FxBlockDef {
             id: "blk_col_only".into(),
@@ -1199,6 +1204,7 @@ mod tests {
                 white_mode: WhiteMode::Off,
                 ..FixtureCalibration::default()
             },
+            role: None,
         });
         show.fx_library.push(FxBlockDef {
             id: "blk_saw".into(),
@@ -1323,6 +1329,7 @@ mod tests {
                     white_mode: WhiteMode::Off,
                     white_gain: 1.0,
                 },
+                role: None,
             });
             show.fx_library.push(FxBlockDef {
                 id: "blk_test".into(),
@@ -1857,6 +1864,7 @@ mod tests {
                 white_mode: WhiteMode::Off,
                 white_gain: 1.0,
             },
+            role: None,
         });
         split_show.fx_library.push(FxBlockDef {
             id: "blk_split_fx".into(),
@@ -1978,6 +1986,7 @@ mod tests {
                 scale_y: 0.05,
             },
             calibration: FixtureCalibration::default(),
+            role: None,
         });
         let lib = FixtureLibrary::load_with_test_fixtures();
         let mut q = QuantizerState::default();
@@ -2131,6 +2140,7 @@ mod tests {
             channel_count: 34,
             grid_pos: GridPos::default(),
             calibration: FixtureCalibration::default(),
+            role: None,
         });
         let plan = compile_render_plan(1, &show, &library).unwrap();
         let mut rt = RuntimeControl::new();
@@ -2163,6 +2173,7 @@ mod tests {
                 white_mode: WhiteMode::Off,
                 white_gain: 1.0,
             },
+            role: None,
             cell_start: 0,
             cell_count: 1,
             channels: vec![
@@ -2306,6 +2317,7 @@ mod tests {
                     scale_y: 0.04,
                 },
                 calibration: FixtureCalibration::default(),
+                role: None,
             });
             show.fx_library.push(FxBlockDef {
                 id: "blk_color_map".into(),
@@ -2485,5 +2497,163 @@ mod tests {
         assert!(sum_half > 0 && sum_half < sum_full, "half={sum_half}, full={sum_full}");
         assert_eq!(f_zero.universes[0].dmx[0], 0);
         assert_eq!(sum_zero, 0);
+    }
+
+    #[test]
+    fn multi_role_autopilot_isolates_fixture_categories_and_preserves_legacy_fallback() {
+        use std::collections::BTreeMap;
+        use crate::audio::autopilot::{
+            resolve_show_autopilot_profile_with_roles, EnergyAutoPilotConfig,
+            EnergyAutoPilotController,
+        };
+        use crate::audio::energy::EnergyTier;
+        use crate::ofl::library::FixtureLibrary;
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::patch::{FixtureCalibration, FixtureInstance, FixtureRole};
+        use crate::show::spatial::GridPos;
+        use crate::show::xml::ShowState;
+        use crate::state::runtime::PaletteOverrideRuntime;
+
+        let lib = FixtureLibrary::load_with_test_fixtures();
+        let make_fx = |id: &str, addr: u16, role: Option<FixtureRole>| FixtureInstance {
+            id: id.into(),
+            profile: "user/test_tube_8seg.json".into(),
+            mode: "34ch Pixel Mode".into(),
+            name: id.into(),
+            universe: 1,
+            address: addr,
+            channel_count: 34,
+            grid_pos: GridPos::default(),
+            calibration: FixtureCalibration {
+                gamma: 1.0,
+                white_mode: WhiteMode::Off,
+                ..FixtureCalibration::default()
+            },
+            role,
+        };
+
+        // 1) Legacy fallback: all role=None compiles global "__auto_*" scenes targeting "all"
+        let mut legacy_show = ShowState::default();
+        legacy_show.patch.push(make_fx("fx_a", 1, None));
+        let legacy_plan = compile_render_plan(1, &legacy_show, &lib).unwrap();
+        assert!(legacy_plan.groups.is_empty());
+        assert!(legacy_plan
+            .scenes
+            .iter()
+            .any(|s| s.id == "__auto_low_drift" && s.target_group.as_deref() == Some("all")));
+
+        // 2) Mixed categorized rig: Wash + PixelBar + Blinder + Strobe
+        let mut show = ShowState::default();
+        show.patch.push(make_fx("fx_wash", 1, Some(FixtureRole::Wash)));
+        show.patch.push(make_fx("fx_pixel", 35, Some(FixtureRole::PixelBar)));
+        show.patch.push(make_fx("fx_blinder", 69, Some(FixtureRole::Blinder)));
+        show.patch.push(make_fx("fx_strobe", 103, Some(FixtureRole::Strobe)));
+
+        let plan = compile_render_plan(2, &show, &lib).unwrap();
+        let roles: Vec<Option<FixtureRole>> = show.patch.iter().map(|f| f.role).collect();
+        let prof = resolve_show_autopilot_profile_with_roles(
+            &[],
+            &[],
+            &[],
+            &[],
+            &BTreeMap::new(),
+            &[],
+            plan.cell_count as usize,
+            &roles,
+        );
+        let valid_scenes: Vec<String> = plan.scenes.iter().map(|s| s.id.clone()).collect();
+        let valid_pals: Vec<String> = plan.color_palettes.iter().map(|p| p.id.clone()).collect();
+
+        let mut ctrl = EnergyAutoPilotController::new(7);
+        let mut rt = RuntimeControl::new();
+        let mut q = QuantizerState::default();
+
+        // Low tier -> Wash + PixelBar emit DMX, Blinder + Strobe stay dark (0)
+        let low_dec = ctrl.configure(
+            EnergyAutoPilotConfig {
+                enabled: true,
+                profile_id: Some(prof.id.clone()),
+                tier_locked: false,
+                forced_tier: Some(EnergyTier::Low),
+                resume_if_paused: true,
+            },
+            1.0,
+            false,
+            Some(&prof),
+            &valid_scenes,
+            &valid_pals,
+            0.0,
+        );
+        rt.autopilot_managed_bank = Some(low_dec.managed_bank.clone());
+        for a in &low_dec.role_lane_actions {
+            if let Some(ref sid) = a.trigger_scene_id {
+                let sc = plan.scenes.iter().find(|s| s.id == *sid).unwrap();
+                rt.trigger_scene_in_bank_with_fade_ex(sc, Some(&a.managed_bank), Some(0.0), false, 0.0);
+                rt.autopilot_role_banks.push(a.managed_bank.clone());
+            }
+        }
+        let f_low = Engine::evaluate_frame(
+            &plan,
+            &ClockInput { t_sec: 1.0, frame_index: 44 },
+            &rt,
+            &mut q,
+        );
+        let sum_slice = |dmx: &[u8; 512], start_addr: usize| -> u32 {
+            // Skip master(0) & shutter(1), sum RGBW pixel bytes
+            dmx[(start_addr + 1)..(start_addr + 33)]
+                .iter()
+                .map(|&v| v as u32)
+                .sum()
+        };
+        assert!(sum_slice(&f_low.universes[0].dmx, 1) > 0, "Wash should output light in Low");
+        assert!(sum_slice(&f_low.universes[0].dmx, 35) > 0, "PixelBar should output light in Low");
+        assert_eq!(sum_slice(&f_low.universes[0].dmx, 69), 0, "Blinder must stay dark in Low");
+        assert_eq!(sum_slice(&f_low.universes[0].dmx, 103), 0, "Strobe must stay dark in Low");
+
+        // High tier -> Blinder & Strobe activate with inline warm/white color preserved under palette_override
+        let high_dec = ctrl.configure(
+            EnergyAutoPilotConfig {
+                enabled: true,
+                profile_id: Some(prof.id.clone()),
+                tier_locked: false,
+                forced_tier: Some(EnergyTier::High),
+                resume_if_paused: true,
+            },
+            1.0,
+            false,
+            Some(&prof),
+            &valid_scenes,
+            &valid_pals,
+            4.0,
+        );
+        for a in &high_dec.role_lane_actions {
+            if let Some(ref sid) = a.trigger_scene_id {
+                let sc = plan.scenes.iter().find(|s| s.id == *sid).unwrap();
+                rt.trigger_scene_in_bank_with_fade_ex(sc, Some(&a.managed_bank), Some(0.0), false, 2.0);
+                if !rt.autopilot_role_banks.contains(&a.managed_bank) {
+                    rt.autopilot_role_banks.push(a.managed_bank.clone());
+                }
+            }
+        }
+        rt.palette_override = Some(PaletteOverrideRuntime {
+            target_bank: Some(high_dec.managed_bank.clone()),
+            target_scene_id: None,
+            prev_palette_id: None,
+            active_palette_id: Some("__auto_pal_ocean".into()),
+            fade_start_t_sec: 2.0,
+            fade_duration_sec: 0.0,
+        });
+        let f_high = Engine::evaluate_frame(
+            &plan,
+            &ClockInput { t_sec: 2.01, frame_index: 88 },
+            &rt,
+            &mut q,
+        );
+        // Blinder cell 0 RGB (ch 71..73 -> indices 70,71,72): warm white has strong Red channel
+        // even though palette_override is Deep Ocean (#002B66..#00EEFF which has R=0)!
+        let blinder_r = f_high.universes[0].dmx[70];
+        let strobe_r = f_high.universes[0].dmx[104];
+        assert!(blinder_r > 100, "Blinder must keep warm white R>100 despite ocean palette, got {blinder_r}");
+        assert!(strobe_r > 100, "Strobe must keep crisp white R>100 despite ocean palette, got {strobe_r}");
     }
 }

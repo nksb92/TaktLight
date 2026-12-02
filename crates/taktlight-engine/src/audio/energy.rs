@@ -7,6 +7,16 @@ const MAX_ONSETS_PER_SEC: f32 = 5.0;
 const AGC_SAMPLE_INTERVAL_SEC: f64 = 0.1;
 const STYLE_WINDOW_SEC: f64 = 16.0;
 const STYLE_SAMPLE_INTERVAL_SEC: f64 = 0.1;
+const MIN_AGC_SPAN: f32 = 0.24;
+const MIN_AGC_CEILING: f32 = 0.30;
+const BOOTSTRAP_AGC_FLOOR: f32 = 0.04;
+const BOOTSTRAP_AGC_CEILING: f32 = 0.72;
+const COLD_START_HIGH_CAP_SEC: f64 = 3.0;
+const COLD_START_CONTRAST_BYPASS: f32 = 0.20;
+const SLOW_CEILING_RISE_TAU_SEC: f64 = 2.0;
+const SLOW_CEILING_DECAY_TAU_SEC: f64 = 75.0;
+const SLOW_FLOOR_DROP_TAU_SEC: f64 = 2.0;
+const SLOW_FLOOR_RISE_TAU_SEC: f64 = 60.0;
 
 /// Musical energy tier classified from live audio analysis.
 /// Ordered from lowest to highest so `candidate > current` detects rising energy (drops).
@@ -114,6 +124,12 @@ pub struct EnergyReading {
     /// Rolling 16s sustained bass body vs. transient peaks (0 = punchy/sparse kicks, 1 = sustained 808 sub).
     #[serde(default)]
     pub sub_sustain: f32,
+    /// Smoothly tracked beatless/ambient/acoustic factor (`1.0` when steady tempo & onsets are absent).
+    #[serde(default)]
+    pub beatless_factor: f32,
+    /// `true` on the tick an instant spectral bass-drop impact promoted directly to `High`.
+    #[serde(default)]
+    pub drop_triggered: bool,
 }
 
 /// Real-time musical energy estimator with composite spectral/onset scoring,
@@ -127,10 +143,17 @@ pub struct MusicEnergyEstimator {
     last_agc_sample_sec: f64,
     last_style_sample_sec: f64,
     last_update_sec: Option<f64>,
+    active_audio_sec: f64,
+    slow_agc_floor: Option<f32>,
+    slow_agc_ceiling: Option<f32>,
     normalized_smooth: f32,
     pulse_regularity_smooth: f32,
     spectral_brightness_smooth: f32,
     sub_sustain_smooth: f32,
+    beatless_smooth: f32,
+    pre_drop_bass_ema: f32,
+    pre_drop_energy_ema: f32,
+    last_drop_sec: f64,
     current_tier: EnergyTier,
     pending_tier: Option<EnergyTier>,
     pending_since_sec: f64,
@@ -153,10 +176,17 @@ impl MusicEnergyEstimator {
             last_agc_sample_sec: -10.0,
             last_style_sample_sec: -10.0,
             last_update_sec: None,
+            active_audio_sec: 0.0,
+            slow_agc_floor: None,
+            slow_agc_ceiling: None,
             normalized_smooth: 0.0,
             pulse_regularity_smooth: 0.0,
             spectral_brightness_smooth: 0.5,
             sub_sustain_smooth: 0.0,
+            beatless_smooth: 0.0,
+            pre_drop_bass_ema: 0.0,
+            pre_drop_energy_ema: 0.0,
+            last_drop_sec: -10.0,
             current_tier: EnergyTier::Silence,
             pending_tier: None,
             pending_since_sec: 0.0,
@@ -172,10 +202,17 @@ impl MusicEnergyEstimator {
         self.last_agc_sample_sec = -10.0;
         self.last_style_sample_sec = -10.0;
         self.last_update_sec = None;
+        self.active_audio_sec = 0.0;
+        self.slow_agc_floor = None;
+        self.slow_agc_ceiling = None;
         self.normalized_smooth = 0.0;
         self.pulse_regularity_smooth = 0.0;
         self.spectral_brightness_smooth = 0.5;
         self.sub_sustain_smooth = 0.0;
+        self.beatless_smooth = 0.0;
+        self.pre_drop_bass_ema = 0.0;
+        self.pre_drop_energy_ema = 0.0;
+        self.last_drop_sec = -10.0;
         self.current_tier = EnergyTier::Silence;
         self.pending_tier = None;
         self.pending_since_sec = 0.0;
@@ -198,6 +235,34 @@ impl MusicEnergyEstimator {
         high_energy: f32,
         kick_triggered: bool,
         snare_triggered: bool,
+        now_sec: f64,
+        config: EnergyEstimatorConfig,
+    ) -> EnergyReading {
+        self.update_with_context(
+            rms_level,
+            bass_energy,
+            rms_level,
+            high_energy,
+            kick_triggered,
+            snare_triggered,
+            0.5,
+            now_sec,
+            config,
+        )
+    }
+
+    /// Updates energy estimation with 4-band spectral context (`mid_energy` + `tempo_confidence`)
+    /// supporting beatless acoustic/orchestral passages and instant drop detection.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_with_context(
+        &mut self,
+        rms_level: f32,
+        bass_energy: f32,
+        mid_energy: f32,
+        high_energy: f32,
+        kick_triggered: bool,
+        snare_triggered: bool,
+        tempo_confidence: f32,
         now_sec: f64,
         config: EnergyEstimatorConfig,
     ) -> EnergyReading {
@@ -238,9 +303,12 @@ impl MusicEnergyEstimator {
         let onsets_per_sec = (self.onset_times_sec.len() as f32) / (ONSET_WINDOW_SEC as f32);
         let onset_density = (onsets_per_sec / MAX_ONSETS_PER_SEC).clamp(0.0, 1.0);
 
-        let rms = rms_level.clamp(0.0, 1.0);
-        let bass = bass_energy.clamp(0.0, 1.0);
-        let high = high_energy.clamp(0.0, 1.0);
+        let sanitize01 = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+        let rms = sanitize01(rms_level);
+        let bass = sanitize01(bass_energy);
+        let mid = sanitize01(mid_energy);
+        let high = sanitize01(high_energy);
+        let tempo_conf = sanitize01(tempo_confidence);
 
         // Rolling 16s style/texture history (sampled at ~10 Hz when signal is above silence floor)
         while let Some(&(ts, _, _)) = self.style_history.front() {
@@ -269,8 +337,19 @@ impl MusicEnergyEstimator {
             + style_alpha * (raw_sub_sustain - self.sub_sustain_smooth))
             .clamp(0.0, 1.0);
 
+        let beatless_target = if tempo_conf < 0.25 && onset_density < 0.10 && rms >= cfg.silence_threshold * 0.8 {
+            1.0
+        } else {
+            0.0
+        };
+        let beatless_alpha = (1.0 - (-dt / 1.0).exp()) as f32;
+        self.beatless_smooth =
+            (self.beatless_smooth + beatless_alpha * (beatless_target - self.beatless_smooth))
+                .clamp(0.0, 1.0);
+
         // Adaptive composite weights: relentless 4/4 tracks lean slightly more on spectral expansion
-        // (highs/RMS) while syncopated sub-heavy grooves lean more on RMS/bass sustain.
+        // (highs/RMS), syncopated sub-heavy grooves lean more on RMS/bass sustain, and beatless/acoustic
+        // passages redistribute onset weight into mid-band harmonic swells + RMS.
         let adapt = cfg.style_adaptation;
         let driving_4_4 =
             (self.pulse_regularity_smooth * (1.0 - self.sub_sustain_smooth * 0.5)).clamp(0.0, 1.0);
@@ -280,13 +359,49 @@ impl MusicEnergyEstimator {
         let t_drive = adapt * driving_4_4 * 0.7;
         let t_sub = adapt * syncopated_sub * 0.7;
         let t_base = (1.0 - t_drive - t_sub).max(0.0);
-        let w_rms = t_base * 0.40 + t_drive * 0.42 + t_sub * 0.44;
-        let w_bass = t_base * 0.25 + t_drive * 0.20 + t_sub * 0.33;
-        let w_high = t_base * 0.15 + t_drive * 0.24 + t_sub * 0.11;
-        let w_onset = t_base * 0.20 + t_drive * 0.14 + t_sub * 0.12;
+        let w_rms_r = t_base * 0.34 + t_drive * 0.36 + t_sub * 0.38;
+        let w_bass_r = t_base * 0.22 + t_drive * 0.18 + t_sub * 0.30;
+        let w_mid_r = t_base * 0.12 + t_drive * 0.10 + t_sub * 0.10;
+        let w_high_r = t_base * 0.14 + t_drive * 0.22 + t_sub * 0.10;
+        let w_onset_r = t_base * 0.18 + t_drive * 0.14 + t_sub * 0.12;
 
-        let raw_energy =
-            (w_rms * rms + w_bass * bass + w_high * high + w_onset * onset_density).clamp(0.0, 1.0);
+        let b_fac = self.beatless_smooth;
+        let w_rms = w_rms_r + b_fac * (0.45 - w_rms_r);
+        let w_bass = w_bass_r + b_fac * (0.15 - w_bass_r);
+        let w_mid = w_mid_r + b_fac * (0.28 - w_mid_r);
+        let w_high = w_high_r + b_fac * (0.12 - w_high_r);
+        let w_onset = w_onset_r * (1.0 - b_fac);
+
+        let raw_energy = (w_rms * rms
+            + w_bass * bass
+            + w_mid * mid
+            + w_high * high
+            + w_onset * onset_density)
+            .clamp(0.0, 1.0);
+
+        // Instant Drop Detection: when an active breakdown/intro suddenly explodes with a kick + bass step-jump,
+        // promote immediately to High without waiting `attack_sec`.
+        let drop_triggered = self.current_tier >= EnergyTier::Low
+            && self.current_tier < EnergyTier::High
+            && self.active_audio_sec >= 1.2
+            && kick_triggered
+            && rms >= cfg.silence_threshold * 1.5
+            && bass >= 0.38
+            && (bass - self.pre_drop_bass_ema) > 0.22
+            && (raw_energy - self.pre_drop_energy_ema) > 0.26
+            && (now_sec - self.last_drop_sec) >= 3.0;
+
+        if self.active_audio_sec < 0.2 && rms >= cfg.silence_threshold * 0.8 {
+            self.pre_drop_bass_ema = self.pre_drop_bass_ema.max(bass);
+            self.pre_drop_energy_ema = self.pre_drop_energy_ema.max(raw_energy);
+        } else {
+            let bass_ema_tau = if bass < self.pre_drop_bass_ema { 0.6 } else { 1.5 };
+            let bass_ema_alpha = (1.0 - (-dt / bass_ema_tau).exp()) as f32;
+            self.pre_drop_bass_ema += bass_ema_alpha * (bass - self.pre_drop_bass_ema);
+            let energy_ema_tau = if raw_energy < self.pre_drop_energy_ema { 0.6 } else { 1.5 };
+            let energy_ema_alpha = (1.0 - (-dt / energy_ema_tau).exp()) as f32;
+            self.pre_drop_energy_ema += energy_ema_alpha * (raw_energy - self.pre_drop_energy_ema);
+        }
 
         // Rolling AGC history: only record above near-silence so pauses do not collapse dynamic ceiling.
         let agc_window = cfg.agc_window_sec as f64;
@@ -297,15 +412,55 @@ impl MusicEnergyEstimator {
                 break;
             }
         }
-        if rms >= cfg.silence_threshold * 0.8
-            && (now_sec - self.last_agc_sample_sec) >= AGC_SAMPLE_INTERVAL_SEC
-        {
-            self.agc_history.push_back((now_sec, raw_energy));
-            self.last_agc_sample_sec = now_sec;
+        if rms >= cfg.silence_threshold * 0.8 {
+            self.active_audio_sec += dt;
+
+            // Dual-timescale slow envelopes: remember recent drops (slow ceiling decay)
+            // and quiet baselines (slow floor rise) across longer sections without
+            // letting flat compressed intros pin to 100%.
+            self.slow_agc_ceiling = Some(match self.slow_agc_ceiling {
+                None => raw_energy,
+                Some(prev) => {
+                    let tau = if raw_energy >= prev {
+                        SLOW_CEILING_RISE_TAU_SEC
+                    } else {
+                        SLOW_CEILING_DECAY_TAU_SEC
+                    };
+                    let a = (1.0 - (-dt / tau).exp()) as f32;
+                    prev + a * (raw_energy - prev)
+                }
+            });
+            self.slow_agc_floor = Some(match self.slow_agc_floor {
+                None => raw_energy,
+                Some(prev) => {
+                    let tau = if raw_energy <= prev {
+                        SLOW_FLOOR_DROP_TAU_SEC
+                    } else {
+                        SLOW_FLOOR_RISE_TAU_SEC
+                    };
+                    let a = (1.0 - (-dt / tau).exp()) as f32;
+                    prev + a * (raw_energy - prev)
+                }
+            });
+
+            if (now_sec - self.last_agc_sample_sec) >= AGC_SAMPLE_INTERVAL_SEC {
+                self.agc_history.push_back((now_sec, raw_energy));
+                self.last_agc_sample_sec = now_sec;
+            }
+        } else if self.current_tier == EnergyTier::Silence {
+            // Between tracks: reset active-audio warmup and track floor so a new track's
+            // intro establishes its own baseline, while slowly decaying session ceiling.
+            self.active_audio_sec = 0.0;
+            self.slow_agc_floor = None;
+            if let Some(prev) = self.slow_agc_ceiling {
+                let a = (1.0 - (-dt / SLOW_CEILING_DECAY_TAU_SEC).exp()) as f32;
+                let decayed = prev + a * (BOOTSTRAP_AGC_CEILING - prev);
+                self.slow_agc_ceiling = Some(decayed);
+            }
         }
 
-        let (agc_floor, agc_ceiling) = self.compute_agc_bounds();
-        let span = (agc_ceiling - agc_floor).max(0.12);
+        let (agc_floor, agc_ceiling, observed_span) = self.compute_agc_bounds();
+        let span = (agc_ceiling - agc_floor).max(MIN_AGC_SPAN);
         let norm_instant = if rms < cfg.silence_threshold * 0.65 {
             0.0
         } else {
@@ -325,30 +480,47 @@ impl MusicEnergyEstimator {
         self.normalized_smooth =
             (self.normalized_smooth + alpha * (norm_instant - self.normalized_smooth)).clamp(0.0, 1.0);
 
-        let candidate = self.classify_candidate_tier(rms, self.normalized_smooth, cfg);
-        if candidate == self.current_tier {
+        if drop_triggered {
+            self.current_tier = EnergyTier::High;
             self.pending_tier = None;
+            self.last_drop_sec = now_sec;
+            self.normalized_smooth = self
+                .normalized_smooth
+                .max((cfg.med_to_high_threshold + cfg.hysteresis).clamp(0.0, 1.0));
         } else {
-            let rising = candidate > self.current_tier;
-            let same_direction = self.pending_tier.is_some_and(|pending| {
-                (rising && pending > self.current_tier)
-                    || (!rising && pending < self.current_tier)
-            });
-            if same_direction {
-                self.pending_tier = Some(candidate);
-                let dwell = (now_sec - self.pending_since_sec).max(0.0) as f32;
-                let required = if rising {
-                    cfg.attack_sec
-                } else {
-                    cfg.release_sec
-                };
-                if dwell >= required {
-                    self.current_tier = candidate;
-                    self.pending_tier = None;
-                }
+            let mut candidate = self.classify_candidate_tier(rms, self.normalized_smooth, cfg);
+            // Cap cold-start promotion at Medium on flat/compressed intros until the AGC
+            // has warmed up or observed genuine dynamic contrast (e.g. quiet intro -> drop).
+            if candidate == EnergyTier::High
+                && self.active_audio_sec < COLD_START_HIGH_CAP_SEC
+                && observed_span < COLD_START_CONTRAST_BYPASS
+            {
+                candidate = EnergyTier::Medium;
+            }
+            if candidate == self.current_tier {
+                self.pending_tier = None;
             } else {
-                self.pending_tier = Some(candidate);
-                self.pending_since_sec = now_sec;
+                let rising = candidate > self.current_tier;
+                let same_direction = self.pending_tier.is_some_and(|pending| {
+                    (rising && pending > self.current_tier)
+                        || (!rising && pending < self.current_tier)
+                });
+                if same_direction {
+                    self.pending_tier = Some(candidate);
+                    let dwell = (now_sec - self.pending_since_sec).max(0.0) as f32;
+                    let required = if rising {
+                        cfg.attack_sec
+                    } else {
+                        cfg.release_sec
+                    };
+                    if dwell >= required {
+                        self.current_tier = candidate;
+                        self.pending_tier = None;
+                    }
+                } else {
+                    self.pending_tier = Some(candidate);
+                    self.pending_since_sec = now_sec;
+                }
             }
         }
 
@@ -362,6 +534,8 @@ impl MusicEnergyEstimator {
             pulse_regularity: self.pulse_regularity_smooth,
             spectral_brightness: self.spectral_brightness_smooth,
             sub_sustain: self.sub_sustain_smooth,
+            beatless_factor: self.beatless_smooth,
+            drop_triggered,
         };
         self.last_reading = reading;
         reading
@@ -438,18 +612,36 @@ impl MusicEnergyEstimator {
         (pulse_regularity, brightness, sub_sustain)
     }
 
-    fn compute_agc_bounds(&self) -> (f32, f32) {
+    fn compute_agc_bounds(&self) -> (f32, f32, f32) {
         if self.agc_history.len() < 8 {
-            return (0.04, 0.45);
+            let ceiling = self
+                .slow_agc_ceiling
+                .unwrap_or(BOOTSTRAP_AGC_CEILING)
+                .max(BOOTSTRAP_AGC_CEILING);
+            return (BOOTSTRAP_AGC_FLOOR, ceiling, 0.0);
         }
         let mut vals: Vec<f32> = self.agc_history.iter().map(|&(_, v)| v).collect();
         vals.sort_by(|a, b| a.total_cmp(b));
         let n = vals.len();
         let p10 = vals[(n as f32 * 0.10) as usize];
         let p88 = vals[((n as f32 * 0.88) as usize).min(n - 1)];
-        let ceiling = p88.max(0.20);
-        let floor = p10.min(ceiling - 0.12).max(0.0);
-        (floor, ceiling)
+        let observed_span = (p88 - p10).max(0.0);
+
+        let mut floor = self.slow_agc_floor.map_or(p10, |sf| p10.min(sf));
+        let mut ceiling = self
+            .slow_agc_ceiling
+            .map_or(p88, |sc| p88.max(sc))
+            .max(MIN_AGC_CEILING);
+
+        if ceiling - floor < MIN_AGC_SPAN {
+            // Expand symmetrically around the observed band so flat, heavily compressed
+            // intros normalize near ~0.50 (Medium) instead of pinning to 1.0 (High).
+            let half = (MIN_AGC_SPAN - (ceiling - floor)) * 0.5;
+            floor = (floor - half).max(0.0);
+            ceiling = (ceiling + half).max(floor + MIN_AGC_SPAN);
+        }
+
+        (floor, ceiling, observed_span)
     }
 
     fn classify_candidate_tier(
@@ -722,6 +914,156 @@ mod tests {
             "expected hip-hop sub sustain ({:.2}) >> punchy techno ({:.2})",
             hr.sub_sustain,
             tr.sub_sustain
+        );
+    }
+
+    #[test]
+    fn compressed_hardstyle_intro_stays_medium_and_promotes_on_actual_drop() {
+        let mut est = MusicEnergyEstimator::new();
+        let cfg = EnergyEstimatorConfig::default();
+        let mut t = 0.0;
+
+        // 1. Silence before track starts
+        for _ in 0..30 {
+            let r = est.update(0.01, 0.01, 0.01, false, false, t, cfg);
+            assert_eq!(r.tier, EnergyTier::Silence);
+            t += 0.05;
+        }
+
+        // 2. Loud, heavily compressed hardstyle intro (10s) — must NOT jump to High
+        for step in 0..200 {
+            let kick = step % 8 == 0; // 150 BPM (0.40s)
+            let r = est.update(0.55, 0.48, 0.45, kick, false, t, cfg);
+            assert!(
+                r.tier <= EnergyTier::Medium,
+                "hardstyle intro falsely hit High at t={t:.2}s (norm={:.3}, floor={:.3}, ceil={:.3})",
+                r.normalized_energy,
+                r.agc_floor,
+                r.agc_ceiling
+            );
+            t += 0.05;
+        }
+        assert_eq!(est.current_tier(), EnergyTier::Medium);
+
+        // 3. Actual hardstyle drop hits -> promotes to High quickly and holds for 24s (> 18s AGC window)
+        let drop_start = t;
+        let mut hit_high_at: Option<f64> = None;
+        for step in 0..480 {
+            let kick = step % 8 == 0;
+            let snare = step % 16 == 4;
+            let r = est.update(0.80, 0.90, 0.75, kick, snare, t, cfg);
+            if hit_high_at.is_none() && r.tier == EnergyTier::High {
+                hit_high_at = Some(t - drop_start);
+            }
+            t += 0.05;
+        }
+        let latency = hit_high_at.expect("expected hardstyle drop to promote to High");
+        assert!(
+            latency <= 1.8,
+            "expected drop to promote within 1.8s, took {latency:.2}s"
+        );
+        assert_eq!(
+            est.current_tier(),
+            EnergyTier::High,
+            "expected sustained 24s drop to stay High via slow AGC floor memory"
+        );
+    }
+
+    #[test]
+    fn new_compressed_track_after_silence_does_not_immediately_spike_high() {
+        let mut est = MusicEnergyEstimator::new();
+        let cfg = EnergyEstimatorConfig::default();
+        let mut t = 0.0;
+
+        // Track 1: quiet breakdown then loud drop
+        for _ in 0..40 {
+            est.update(0.10, 0.08, 0.05, false, false, t, cfg);
+            t += 0.05;
+        }
+        for step in 0..100 {
+            est.update(0.78, 0.85, 0.70, step % 8 == 0, step % 16 == 4, t, cfg);
+            t += 0.05;
+        }
+        assert_eq!(est.current_tier(), EnergyTier::High);
+
+        // Gap of silence between tracks (5s) -> drops to Silence
+        for _ in 0..100 {
+            est.update(0.005, 0.0, 0.0, false, false, t, cfg);
+            t += 0.05;
+        }
+        assert_eq!(est.current_tier(), EnergyTier::Silence);
+
+        // Track 2 starts immediately with a loud compressed intro (8s) -> must stay <= Medium
+        for step in 0..160 {
+            let r = est.update(0.56, 0.46, 0.42, step % 8 == 0, false, t, cfg);
+            assert!(
+                r.tier <= EnergyTier::Medium,
+                "track 2 intro falsely hit High at t={t:.2}s (norm={:.3}, floor={:.3}, ceil={:.3})",
+                r.normalized_energy,
+                r.agc_floor,
+                r.agc_ceiling
+            );
+            t += 0.05;
+        }
+    }
+
+    #[test]
+    fn beatless_orchestral_swell_promotes_without_kicks() {
+        let mut est = MusicEnergyEstimator::new();
+        let cfg = EnergyEstimatorConfig {
+            attack_sec: 0.4,
+            release_sec: 1.5,
+            ..EnergyEstimatorConfig::default()
+        };
+        let mut t = 0.0;
+        // Soft ambient intro (no kicks, no snares, low tempo confidence, moderate mid)
+        for _ in 0..80 {
+            est.update_with_context(0.14, 0.04, 0.16, 0.08, false, false, 0.05, t, cfg);
+            t += 0.05;
+        }
+        assert!(est.current_tier() >= EnergyTier::Low);
+
+        // Orchestral brass/strings crescendo (rising RMS + mid_energy, zero percussion)
+        let mut last = EnergyReading::default();
+        for _ in 0..80 {
+            last = est.update_with_context(0.76, 0.12, 0.85, 0.42, false, false, 0.05, t, cfg);
+            t += 0.05;
+        }
+        assert!(
+            last.beatless_factor > 0.70,
+            "expected high beatless_factor without drums, got {}",
+            last.beatless_factor
+        );
+        assert_eq!(
+            last.tier,
+            EnergyTier::High,
+            "beatless orchestral swell must still promote to High (norm={:.3})",
+            last.normalized_energy
+        );
+    }
+
+    #[test]
+    fn instant_bass_drop_bypasses_attack_dwell_on_single_tick() {
+        let mut est = MusicEnergyEstimator::new();
+        let cfg = EnergyEstimatorConfig {
+            attack_sec: 1.5,
+            ..EnergyEstimatorConfig::default()
+        };
+        let mut t = 0.0;
+        // 3.0s quiet breakdown/build above 1.2s active audio floor
+        for _ in 0..60 {
+            est.update_with_context(0.14, 0.10, 0.12, 0.15, false, false, 0.6, t, cfg);
+            t += 0.05;
+        }
+        assert_eq!(est.current_tier(), EnergyTier::Low);
+
+        // Single explosive drop frame (<50ms) -> immediate promotion to High despite 1.5s attack_sec
+        let r = est.update_with_context(0.88, 0.92, 0.60, 0.65, true, false, 0.85, t, cfg);
+        assert!(r.drop_triggered, "expected instant drop_triggered flag");
+        assert_eq!(
+            r.tier,
+            EnergyTier::High,
+            "expected immediate High promotion on drop tick"
         );
     }
 }

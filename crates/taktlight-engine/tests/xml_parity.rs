@@ -108,7 +108,7 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
     let show = deserialize_show_xml(demo_xml).expect("parse examples/live_control_demo.takt.xml");
     assert_eq!(show.patch.len(), 4);
     assert_eq!(show.groups.len(), 5);
-    assert_eq!(show.scenes.len(), 21);
+    assert_eq!(show.scenes.len(), 35);
     assert_eq!(show.midi_mappings.len(), 15);
 
     let lib = taktlight_engine::ofl::library::FixtureLibrary::load(None);
@@ -256,14 +256,18 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
         &show.bank_energy_tiers,
         &show.autopilot_color_banks,
     );
-    assert_eq!(resolved.silence.scene_ids.len(), 2);
-    assert_eq!(resolved.low.scene_ids.len(), 4);
-    assert_eq!(resolved.medium.scene_ids.len(), 5);
-    assert_eq!(resolved.high.scene_ids.len(), 4);
-    assert_eq!(resolved.color_scene_ids.len(), 6);
+    assert_eq!(resolved.silence.scene_ids.len(), 4);
+    assert_eq!(resolved.low.scene_ids.len(), 6);
+    assert_eq!(resolved.medium.scene_ids.len(), 6);
+    assert_eq!(resolved.high.scene_ids.len(), 7);
+    assert_eq!(resolved.color_scene_ids.len(), 12);
     assert_eq!(
         resolved.color_scene_palettes.get("sc_col_fire").map(String::as_str),
         Some("pal_fire")
+    );
+    assert_eq!(
+        resolved.color_scene_palettes.get("sc_col_aurora").map(String::as_str),
+        Some("pal_aurora")
     );
 
     let lib = taktlight_engine::ofl::library::FixtureLibrary::load(None);
@@ -313,12 +317,16 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
         "color-only Auto-Pilot scene must supply base dimmer and emit visible DMX output"
     );
 
-    // 3. All 4 dedicated High FX scenes produce bright, cohesive animated output with palette override
+    // 3. All 7 dedicated High FX scenes produce bright, cohesive animated output with consistent energy
+    let mut high_avg_luma = Vec::new();
     for sid in [
         "sc_hi_drop_wave",
         "sc_hi_burst_chase",
         "sc_hi_fast_pinwheel",
         "sc_hi_laser_sweep",
+        "sc_saw_drop",
+        "sc_hi_plasma_surge",
+        "sc_hi_shatter_pulse",
     ] {
         let sc = show.scenes.iter().find(|s| s.id == sid).expect("high scene exists");
         let mut rth = RuntimeControl::new();
@@ -347,23 +355,33 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
         );
         assert_ne!(fa.universes[0].dmx, fb.universes[0].dmx, "{sid} must animate cleanly");
         assert_eq!(fa.universes[0].dmx[72], 255, "{sid} must keep full fixture master dimmer");
-        let peak_rgb = [0.12_f64, 0.25, 0.37, 0.50]
-            .into_iter()
-            .enumerate()
-            .flat_map(|(k, t)| {
-                let f = Engine::evaluate_frame(
-                    &plan,
-                    &ClockInput { t_sec: t, frame_index: 20 + k as u64 },
-                    &rth,
-                    &mut qs,
-                );
-                (0..4).flat_map(move |tube| {
-                    let base = tube * 73;
-                    f.universes[0].dmx[base..base + 72].to_vec()
-                })
-            })
-            .max()
-            .unwrap_or(0);
-        assert!(peak_rgb > 180, "{sid} must hit bright peak output across cycle (got {peak_rgb})");
+        let mut peak_rgb = 0u8;
+        let mut sum_rgb = 0u64;
+        let mut count_rgb = 0u64;
+        for k in 0..16 {
+            let t = 0.0625 * (k as f64) * (60.0 / 128.0) * 4.0;
+            let f = Engine::evaluate_frame(
+                &plan,
+                &ClockInput { t_sec: t, frame_index: 20 + k as u64 },
+                &rth,
+                &mut qs,
+            );
+            for tube in 0..4 {
+                let base = tube * 73;
+                for &v in &f.universes[0].dmx[base..base + 72] {
+                    peak_rgb = peak_rgb.max(v);
+                    sum_rgb += v as u64;
+                    count_rgb += 1;
+                }
+            }
+        }
+        assert!(peak_rgb > 200, "{sid} must hit bright peak output across cycle (got {peak_rgb})");
+        high_avg_luma.push((sid, (sum_rgb as f64) / (count_rgb as f64)));
     }
+    let min_avg = high_avg_luma.iter().map(|(_, a)| *a).fold(f64::INFINITY, f64::min);
+    let max_avg = high_avg_luma.iter().map(|(_, a)| *a).fold(0.0_f64, f64::max);
+    assert!(
+        max_avg / min_avg.max(1.0) < 1.65,
+        "High FX scenes should have cohesive average energy (got {high_avg_luma:?})"
+    );
 }
