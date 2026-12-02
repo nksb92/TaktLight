@@ -631,20 +631,63 @@ export function EnergyAutoPilotPanel() {
                 </span>
               );
             })()}
-            <span className="text-fog">
-              Active Color:{" "}
-              <span
-                data-testid="autopilot-current-palette"
-                className="text-frost font-semibold"
-              >
-                {autopilotStatus.current_color_scene_id
-                  ? `${sceneNameMap[autopilotStatus.current_color_scene_id] ?? autopilotStatus.current_color_scene_id}${autopilotStatus.color_paused_by_manual ? " (Manual)" : ""}`
-                  : autopilotStatus.current_palette_id
-                    ? (paletteNameMap[autopilotStatus.current_palette_id] ??
-                      autopilotStatus.current_palette_id)
-                    : "Baked Scene Colors"}
-              </span>
-            </span>
+            {(() => {
+              const roleColors = autopilotStatus.active_role_color_scenes ?? {};
+              const activeRoleColorEntries = FIXTURE_ROLES.filter((r) =>
+                Boolean(roleColors[r]),
+              ).map((r) => ({
+                role: r,
+                sceneId: roleColors[r] as string,
+              }));
+              if (activeRoleColorEntries.length > 0) {
+                return (
+                  <div
+                    data-testid="autopilot-active-role-colors"
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    <span className="text-fog">Active Color:</span>
+                    {activeRoleColorEntries.map(({ role, sceneId }) => (
+                      <span
+                        key={role}
+                        data-testid={`autopilot-role-color-chip-${role}`}
+                        className="px-1.5 py-0.5 rounded bg-ink border border-steel/80 text-[10px] text-frost"
+                      >
+                        <strong className="text-plum">
+                          {formatFixtureRoleLabel(role)}:
+                        </strong>{" "}
+                        {sceneNameMap[sceneId] ?? sceneId}
+                      </span>
+                    ))}
+                    {autopilotStatus.current_color_scene_id && (
+                      <span className="px-1.5 py-0.5 rounded bg-ink border border-steel/80 text-[10px] text-frost">
+                        <strong className="text-mist">Global:</strong>{" "}
+                        {sceneNameMap[autopilotStatus.current_color_scene_id] ??
+                          autopilotStatus.current_color_scene_id}
+                      </span>
+                    )}
+                    {autopilotStatus.color_paused_by_manual && (
+                      <span className="text-[10px] text-fog">(Manual)</span>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <span className="text-fog">
+                  Active Color:{" "}
+                  <span
+                    data-testid="autopilot-current-palette"
+                    className="text-frost font-semibold"
+                  >
+                    {autopilotStatus.current_color_scene_id
+                      ? `${sceneNameMap[autopilotStatus.current_color_scene_id] ?? autopilotStatus.current_color_scene_id}${autopilotStatus.color_paused_by_manual ? " (Manual)" : ""}`
+                      : autopilotStatus.current_palette_id
+                        ? (paletteNameMap[autopilotStatus.current_palette_id] ??
+                          autopilotStatus.current_palette_id)
+                        : "Baked Scene Colors"}
+                  </span>
+                </span>
+              );
+            })()}
           </div>
           <div className="flex items-center gap-3 text-fog">
             {autopilotStatus.beats_until_next_effect !== null && (

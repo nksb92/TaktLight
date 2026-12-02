@@ -16,7 +16,7 @@ use tokio::sync::watch;
 
 use live_io::{load_local_live_io_config, save_local_live_io_config, LocalLiveIoConfig};
 use taktlight_engine::audio::autopilot::{
-    resolve_show_autopilot_profile_with_roles, AutoPilotDecision, AutoPilotNextKind,
+    resolve_show_autopilot_profile_with_show, AutoPilotDecision, AutoPilotNextKind,
     EnergyAutoPilotConfig, EnergyAutoPilotController, EnergyAutoPilotStatus, EnergyProfileDef,
 };
 use taktlight_engine::audio::energy::EnergyTier;
@@ -192,16 +192,16 @@ pub struct AppState {
 const MAX_RECENT_PROJECTS: usize = 10;
 
 fn build_cached_energy_profiles(show: &ShowState, cell_count: usize) -> Vec<EnergyProfileDef> {
-    let fixture_roles: Vec<Option<FixtureRole>> = show.patch.iter().map(|f| f.role).collect();
-    vec![resolve_show_autopilot_profile_with_roles(
+    vec![resolve_show_autopilot_profile_with_show(
         &show.energy_profiles,
         &show.scenes,
         &show.fx_library,
         &show.color_palettes,
         &show.bank_energy_tiers,
         &show.autopilot_color_banks,
+        &show.patch,
+        &show.groups,
         cell_count,
-        &fixture_roles,
     )]
 }
 
@@ -256,6 +256,22 @@ fn apply_autopilot_decision(
                 true,
                 t_now,
             );
+        }
+    }
+    for action in &dec.role_color_actions {
+        if action.release_color_scene {
+            rt.release_bank_scenes(&action.color_bank, Some(dec.palette_fade_sec), t_now);
+        }
+        if let Some(ref cid) = action.trigger_color_scene_id {
+            if let Some(col_scene) = plan.scenes.iter().find(|s| s.id == *cid) {
+                rt.trigger_scene_in_bank_with_fade_ex(
+                    col_scene,
+                    Some(&action.color_bank),
+                    Some(dec.palette_fade_sec),
+                    true,
+                    t_now,
+                );
+            }
         }
     }
     if let Some(ref sid) = dec.trigger_scene_id {
@@ -3094,7 +3110,7 @@ impl AppState {
             return Ok(res);
         }
 
-        let bpm = synthetic_bpm.unwrap_or(120.0).clamp(60.0, 180.0);
+        let bpm = synthetic_bpm.unwrap_or(120.0).clamp(60.0, 230.0);
         let dur = synthetic_duration_sec.unwrap_or(16.0).clamp(2.0, 120.0);
         let sha_key = compute_sha256_hex(format!("synthetic:{bpm:.2}:{dur:.2}").as_bytes());
         if let Some(hit) = self.audio_cache.lock().get(&sha_key, sens) {

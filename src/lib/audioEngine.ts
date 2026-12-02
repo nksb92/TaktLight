@@ -198,28 +198,112 @@ function estimateBpmFromFlux(
   const n = Math.min(lowFlux.length, highFlux.length);
   if (n < 32 || hopSec <= 0) return 120;
 
-  const combined = new Float64Array(n);
+  const combinedRaw = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    combined[i] = lowFlux[i] * 1.2 + highFlux[i] * 0.8;
+    combinedRaw[i] = lowFlux[i] * 1.2 + highFlux[i] * 0.8;
   }
+  const smooth5 = (src: Float64Array | Float32Array): Float64Array => {
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const m2 = src[Math.max(0, i - 2)];
+      const m1 = src[Math.max(0, i - 1)];
+      const s0 = src[i];
+      const p1 = src[Math.min(n - 1, i + 1)];
+      const p2 = src[Math.min(n - 1, i + 2)];
+      out[i] = 0.1 * m2 + 0.2 * m1 + 0.4 * s0 + 0.2 * p1 + 0.1 * p2;
+    }
+    return out;
+  };
+  const combined = smooth5(combinedRaw);
+  const lowSmooth = smooth5(lowFlux);
 
-  const minLag = Math.max(1, Math.floor(60 / 180 / hopSec));
+  const minLag = Math.max(1, Math.floor(60 / 235 / hopSec));
   const maxLag = Math.min(n - 4, Math.ceil(60 / 60 / hopSec));
   if (maxLag <= minLag + 2) return 120;
+
+  const evalNormCorr = (sig: Float64Array | Float32Array, lag: number): number => {
+    if (lag <= 0 || lag >= n) return 0;
+    let sum = 0;
+    const overlap = n - lag;
+    for (let i = 0; i < overlap; i++) {
+      sum += sig[i] * sig[i + lag];
+    }
+    return sum / overlap;
+  };
+
+  const rawCorr = new Float64Array(maxLag + 2);
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    rawCorr[lag] = evalNormCorr(combined, lag);
+  }
 
   let bestLag = minLag;
   let bestScore = Number.NEGATIVE_INFINITY;
 
   for (let lag = minLag; lag <= maxLag; lag++) {
-    let sum = 0;
-    const overlap = n - lag;
-    for (let i = 0; i < overlap; i++) {
-      sum += combined[i] * combined[i + lag];
-    }
-    const norm = sum / overlap;
+    const norm = rawCorr[lag];
     const bpm = 60 / (lag * hopSec);
-    const octaveRatio = Math.log2(bpm / 120);
-    const prior = Math.exp(-0.5 * (octaveRatio / 0.55) ** 2);
+    const octaveRatio = Math.log2(bpm / 125);
+    const sigma = octaveRatio < 0 ? 0.65 : 0.9;
+    let prior = Math.exp(-0.5 * (octaveRatio / sigma) ** 2);
+    if (bpm < 92 && norm > 1e-9) {
+      const halfLag = Math.floor(lag / 2);
+      if (halfLag >= minLag && halfLag <= maxLag) {
+        const loH = Math.max(minLag, halfLag - 1);
+        const hiH = Math.min(maxLag, halfLag + 1);
+        let halfCorr = 0;
+        for (let h = loH; h <= hiH; h++) halfCorr = Math.max(halfCorr, rawCorr[h]);
+        const doubleRatio = halfCorr / norm;
+        const lowCorr = evalNormCorr(lowSmooth, lag);
+        let lowDoubleRatio = 0;
+        if (lowCorr > 1e-9) {
+          let lowHalf = 0;
+          for (let h = loH; h <= hiH; h++) {
+            lowHalf = Math.max(lowHalf, evalNormCorr(lowSmooth, h));
+          }
+          lowDoubleRatio = lowHalf / lowCorr;
+        }
+        if (lowDoubleRatio >= 0.55 && doubleRatio >= 0.32) {
+          prior *= 0.42;
+        } else if (doubleRatio > 0.35) {
+          const t = Math.max(0, Math.min(1, (doubleRatio - 0.35) / 0.15));
+          prior *= Math.max(0.44, 1 - 0.56 * t);
+        }
+      }
+      const thirdLag = Math.floor(lag / 3);
+      if (thirdLag >= minLag && thirdLag <= maxLag) {
+        const loT = Math.max(minLag, thirdLag - 1);
+        const hiT = Math.min(maxLag, thirdLag + 1);
+        let thirdCorr = 0;
+        for (let t = loT; t <= hiT; t++) thirdCorr = Math.max(thirdCorr, rawCorr[t]);
+        if (thirdCorr / norm >= 0.45) {
+          prior *= 0.42;
+        }
+      }
+    } else if (bpm < 115 && norm > 1e-9) {
+      const halfLag = Math.floor(lag / 2);
+      if (halfLag >= minLag && halfLag <= maxLag) {
+        const loH = Math.max(minLag, halfLag - 1);
+        const hiH = Math.min(maxLag, halfLag + 1);
+        let halfCorr = 0;
+        for (let h = loH; h <= hiH; h++) halfCorr = Math.max(halfCorr, rawCorr[h]);
+        const doubleRatio = halfCorr / norm;
+        const lowCorr = evalNormCorr(lowSmooth, lag);
+        let lowDoubleRatio = 0;
+        if (lowCorr > 1e-9) {
+          let lowHalf = 0;
+          for (let h = loH; h <= hiH; h++) {
+            lowHalf = Math.max(lowHalf, evalNormCorr(lowSmooth, h));
+          }
+          lowDoubleRatio = lowHalf / lowCorr;
+        }
+        if (lowDoubleRatio >= 0.65 && doubleRatio >= 0.5) {
+          prior *= 0.58;
+        } else if (doubleRatio > 0.58) {
+          const t = Math.max(0, Math.min(1, (doubleRatio - 0.58) / 0.12));
+          prior *= Math.max(0.58, 1 - 0.42 * t);
+        }
+      }
+    }
     const score = norm * prior;
     if (score > bestScore) {
       bestScore = score;
@@ -229,7 +313,7 @@ function estimateBpmFromFlux(
 
   if (bestScore <= 1e-9) return 120;
   const bpm = 60 / (bestLag * hopSec);
-  return Number(Math.max(60, Math.min(180, bpm)).toFixed(1));
+  return Number(Math.max(60, Math.min(230, bpm)).toFixed(1));
 }
 
 /**

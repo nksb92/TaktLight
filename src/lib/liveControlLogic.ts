@@ -100,6 +100,7 @@ export interface EnergyAutoPilotStatus {
   beats_until_next_effect: number | null;
   beats_until_next_color: number | null;
   active_role_scenes?: Partial<Record<FixtureRole, string>>;
+  active_role_color_scenes?: Partial<Record<FixtureRole, string>>;
 }
 
 export const PROCEDURAL_AUTOPILOT_SCENE_NAMES: Record<string, string> = {
