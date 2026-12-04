@@ -583,3 +583,25 @@ Each vertical slice follows the strict workflow: **1. Define Types/Contracts -> 
 6. **Slice 6 (Phase 2: Multi-Track Timelines, Audio Clock & Offline Transient Detection):** Write unit tests for two-band spectral-flux onset detection, tempo estimation, `TempoMap` time-to-beat conversion, audio-clock-driven timing (including simulated drift), and clip fade envelopes. Add offline audio playback (`symphonia`/`cpal`) as the Timeline master clock, latency compensation, waveform + transient and beat-grid rendering, and the multi-track Timeline editor.
 7. **Slice 7 (UI Cleanup, Layout Consolidation & Centered Bottom Navigation):** Strip excessive explanatory text, verbose descriptions, and redundant badges across all views to keep only essential labels and values. Reorganize the application into a logical, uncluttered workspace hierarchy (consolidating fragmented views where appropriate, such as combining the 2D Grid, Palettes, Scenes, and Smart Controls into a unified Studio workspace) and move page navigation out of the top header into a centered bottom navigation bar. Update and verify all `vitest` component tests against the streamlined layout.
 8. **Slice 8 (Phase 3 Future Expansion: Moving Lights & Stage Calibration):** Add 16-bit `Pan/Tilt` traits, XY Pad, Lissajous motion curves, and `<StageBounds>` stage calibration.
+
+---
+
+## 9. Drop 3: Auto Timeline Architecture (`.takt.xml` v1.3)
+
+### 9.1 Engine Modules
+* **`show/beat_grid.rs`:** Exact bidirectional `TempoMap` conversions (`beat_at_time` and `time_at_beat`), bar grid builder (`build_bar_grid`), and nearest-bar snapping (`snap_to_nearest_bar`).
+* **`audio/track_energy.rs`:** Offline whole-track energy analyzer (`analyze_track_energy`) reusing `analyze_streaming_chunks`, `LiveAudioAnalyzer` band extraction with DSP group-delay compensation, shared `BASE_COMPOSITE_WEIGHTS` from `audio/energy.rs`, global p5/p95 normalization (ignoring frames `<= -55 dBFS`), zero-phase forward-backward EMA smoothing (`tau = 0.75 s`), downbeat confidence scoring, and 8-bar phrase-offset detection. Cached in `AudioAnalysisCache` (FIFO cap 8 entries) and invoked via `analyze_track_energy_command` (`InvokeBody::Raw` little-endian `f32` PCM + `x-sample-rate` / `x-transient-sensitivity` headers on `spawn_blocking`).
+* **`audio/auto_zones.rs`:** Bar-snapped structural zone detector (`detect_auto_zones`), tier classifier (`classify_energy_tier`), and pure zone-editing helpers (`split_zone`, `merge_with_next`, `delete_zone`, `move_boundary`).
+* **`show/auto_timeline.rs`:** Deterministic multi-track generator (`generate_auto_timeline`) seeded via xorshift `ShuffleBag` (`seed ^ fnv1a(track_id)`), supporting Full/LoopRegion scope, tier exclusion remapping, `ReplaceGenerated` (with scope edge trimming/splitting) and `NewTracks` (`_tN`) modes, per-role Color and FX tracks, Speed/Dimmer automation curve sampling, kick/snare accents (`>= 0.1 s` spacing) and Build-to-Drop impact hits, section markers (`auto_mk_*`), and Tier 3 procedural starter materialization (`__auto_*` renamed to `at_*` with rewritten `block_refs` and `palette_ref` across all four `FxElementDef` variants).
+
+### 9.2 Atomic Undo & Timeline Evaluation Primitives
+* **`ShowCommand::Batch` (`show/undo.rs`):** Executes a sequence of `ShowCommand`s as a single non-coalescing undo entry with reverse-order rollback on partial failure. Used by `generate_auto_timeline_command` so materialized palettes, blocks, scenes, and timeline edits undo in one step.
+* **Clip Source Precedence (`ClipDef::source_kind`):** `ref_scene` > `ref_block` > `inline_fx` > `audio_file`. For `ref_scene` clips, target group resolution follows `track.target_group` > `scene.target_group` > `block.target_group`.
+* **Per-Clip `palette_override`:** Optional `ColorPaletteDef` ID on `ClipDef` that re-skins `palette_ref` elements via `ResolvedPaletteOverride` while preserving explicit inline hex colors.
+* **Two-Pass `TrackType::Color` Underlay (`fx/scene.rs`):** All `Color` tracks evaluate in Pass A before non-`Color` tracks in Pass B regardless of document track order. When any non-Color/non-Music FX clip is active, Pass A dimmers are snapshotted and stripped before Pass B so static color beds do not clamp FX dimmer chases under HTP mixing, then restored per fixture/cell for any fixture or cell whose dimmer was not touched by Pass B (preserving output for color-only FX and partial-rig FX overlaps).
+
+### 9.3 `.takt.xml` v1.3 Schema Additions
+All additions are backward-compatible (`#[serde(default)]` + `skip_serializing_if`):
+* `<Timeline>`: optional `<AutoTimeline seed="..." profile_id="..." excluded_tiers="..." scope="..." track_mode="..." beats_per_bar="..." phrase_bars="..." color_underlay="..." role_split="..." markers="..." curves="..." accents="..." accent_density="..." snare_accents="..." drop_hits="...">` containing `<Zone id="..." start_sec="..." end_sec="..." section="..." detected_tier="..." tier_override="..." user_edited="..." />`.
+* `<Track>`: `track_type="color"` in addition to `effect`, `music`, and `untyped`.
+* `<Clip>`: optional `ref_scene="..."` and `palette_override="..."` attributes.

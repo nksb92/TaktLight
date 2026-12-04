@@ -1,9 +1,12 @@
+pub mod auto_zones;
 pub mod autopilot;
 pub mod energy;
 pub mod live;
+pub mod track_energy;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::f32::consts::PI;
+use std::sync::OnceLock;
 
 use arc_swap::ArcSwap;
 use serde::{Deserialize, Serialize};
@@ -137,6 +140,9 @@ impl AudioClock for MockAudioClock {
 pub struct AudioAnalysisCache {
     entries: HashMap<String, AudioAnalysisResult>,
     pub cache_hits: u64,
+    track_energy_entries: HashMap<String, track_energy::TrackEnergyAnalysis>,
+    track_energy_order: VecDeque<String>,
+    pub track_energy_cache_hits: u64,
 }
 
 impl AudioAnalysisCache {
@@ -168,6 +174,28 @@ impl AudioAnalysisCache {
         let key = Self::key(&result.sha256, transient_sensitivity);
         self.entries.insert(key, result);
     }
+
+    pub fn get_track_energy(&mut self, cache_key: &str) -> Option<track_energy::TrackEnergyAnalysis> {
+        if let Some(hit) = self.track_energy_entries.get(cache_key).cloned() {
+            self.track_energy_cache_hits += 1;
+            return Some(hit);
+        }
+        None
+    }
+
+    pub fn insert_track_energy(&mut self, analysis: track_energy::TrackEnergyAnalysis) {
+        const MAX_TRACK_ENERGY_ENTRIES: usize = 8;
+        let key = analysis.cache_key.clone();
+        if !self.track_energy_entries.contains_key(&key) {
+            while self.track_energy_order.len() >= MAX_TRACK_ENERGY_ENTRIES {
+                if let Some(oldest) = self.track_energy_order.pop_front() {
+                    self.track_energy_entries.remove(&oldest);
+                }
+            }
+            self.track_energy_order.push_back(key.clone());
+        }
+        self.track_energy_entries.insert(key, analysis);
+    }
 }
 
 pub fn compute_sha256_hex(bytes: &[u8]) -> String {
@@ -188,32 +216,111 @@ pub(crate) struct Complex {
     pub(crate) im: f32,
 }
 
-pub(crate) fn fft_in_place(buf: &mut [Complex; FFT_SIZE]) {
-    let mut j = 0usize;
-    for i in 1..FFT_SIZE {
-        let mut bit = FFT_SIZE >> 1;
-        while (j & bit) != 0 {
+const HALF_FFT_SIZE: usize = FFT_SIZE / 2;
+
+struct FftTables {
+    bitrev_full: [u16; FFT_SIZE],
+    twiddles_full: Vec<Complex>, // packed by stage: len=2 (1), len=4 (2), ..., len=1024 (512) => 1023 total
+    bitrev_half: [u16; HALF_FFT_SIZE],
+    twiddles_half: Vec<Complex>, // len=2..=512 => 511 total
+    r2c_twiddles: [Complex; HALF_FFT_SIZE / 2], // W_N^k for k in 0..256
+}
+
+fn fft_tables() -> &'static FftTables {
+    static TABLES: OnceLock<FftTables> = OnceLock::new();
+    TABLES.get_or_init(|| {
+        let mut bitrev_full = [0u16; FFT_SIZE];
+        let mut j = 0usize;
+        for i in 1..FFT_SIZE {
+            let mut bit = FFT_SIZE >> 1;
+            while (j & bit) != 0 {
+                j ^= bit;
+                bit >>= 1;
+            }
             j ^= bit;
-            bit >>= 1;
+            bitrev_full[i] = j as u16;
         }
-        j ^= bit;
+
+        let mut twiddles_full = Vec::with_capacity(FFT_SIZE - 1);
+        let mut len = 2usize;
+        while len <= FFT_SIZE {
+            let half = len / 2;
+            let step = -2.0 * std::f64::consts::PI / (len as f64);
+            for k in 0..half {
+                let angle = step * (k as f64);
+                twiddles_full.push(Complex {
+                    re: angle.cos() as f32,
+                    im: angle.sin() as f32,
+                });
+            }
+            len <<= 1;
+        }
+
+        let mut bitrev_half = [0u16; HALF_FFT_SIZE];
+        let mut jh = 0usize;
+        for i in 1..HALF_FFT_SIZE {
+            let mut bit = HALF_FFT_SIZE >> 1;
+            while (jh & bit) != 0 {
+                jh ^= bit;
+                bit >>= 1;
+            }
+            jh ^= bit;
+            bitrev_half[i] = jh as u16;
+        }
+
+        let mut twiddles_half = Vec::with_capacity(HALF_FFT_SIZE - 1);
+        let mut len_h = 2usize;
+        while len_h <= HALF_FFT_SIZE {
+            let half = len_h / 2;
+            let step = -2.0 * std::f64::consts::PI / (len_h as f64);
+            for k in 0..half {
+                let angle = step * (k as f64);
+                twiddles_half.push(Complex {
+                    re: angle.cos() as f32,
+                    im: angle.sin() as f32,
+                });
+            }
+            len_h <<= 1;
+        }
+
+        let mut r2c_twiddles = [Complex { re: 1.0, im: 0.0 }; HALF_FFT_SIZE / 2];
+        let step_n = -2.0 * std::f64::consts::PI / (FFT_SIZE as f64);
+        for (k, slot) in r2c_twiddles.iter_mut().enumerate() {
+            let angle = step_n * (k as f64);
+            *slot = Complex {
+                re: angle.cos() as f32,
+                im: angle.sin() as f32,
+            };
+        }
+
+        FftTables {
+            bitrev_full,
+            twiddles_full,
+            bitrev_half,
+            twiddles_half,
+            r2c_twiddles,
+        }
+    })
+}
+
+pub(crate) fn fft_in_place(buf: &mut [Complex; FFT_SIZE]) {
+    let tables = fft_tables();
+    for i in 1..FFT_SIZE {
+        let j = tables.bitrev_full[i] as usize;
         if i < j {
             buf.swap(i, j);
         }
     }
 
+    let mut tw_offset = 0usize;
     let mut len = 2usize;
     while len <= FFT_SIZE {
         let half = len / 2;
-        let angle = -2.0 * PI / (len as f32);
-        let wlen = Complex {
-            re: angle.cos(),
-            im: angle.sin(),
-        };
+        let tw = &tables.twiddles_full[tw_offset..tw_offset + half];
         let mut i = 0usize;
         while i < FFT_SIZE {
-            let mut w = Complex { re: 1.0, im: 0.0 };
             for k in 0..half {
+                let w = tw[k];
                 let u = buf[i + k];
                 let v_raw = buf[i + k + half];
                 let v = Complex {
@@ -228,15 +335,95 @@ pub(crate) fn fft_in_place(buf: &mut [Complex; FFT_SIZE]) {
                     re: u.re - v.re,
                     im: u.im - v.im,
                 };
-                w = Complex {
-                    re: w.re * wlen.re - w.im * wlen.im,
-                    im: w.re * wlen.im + w.im * wlen.re,
+            }
+            i += len;
+        }
+        tw_offset += half;
+        len <<= 1;
+    }
+}
+
+/// Real-to-complex 1024-point FFT returning bins `0..512` (`DC..Nyquist-1`),
+/// computed via a packed 512-point complex FFT with precomputed twiddles (~2.5x fewer ops
+/// than a 1024-point complex FFT with mathematically identical magnitudes).
+pub(crate) fn fft_real_1024(real_in: &[f32; FFT_SIZE], out: &mut [Complex; HALF_FFT_SIZE]) {
+    let tables = fft_tables();
+
+    // Pack even/odd real samples into 512 complex points in bit-reversed order directly.
+    for k in 0..HALF_FFT_SIZE {
+        let dst = tables.bitrev_half[k] as usize;
+        out[dst] = Complex {
+            re: real_in[2 * k],
+            im: real_in[2 * k + 1],
+        };
+    }
+
+    // 512-point radix-2 FFT using precomputed twiddles.
+    let mut tw_offset = 0usize;
+    let mut len = 2usize;
+    while len <= HALF_FFT_SIZE {
+        let half = len / 2;
+        let tw = &tables.twiddles_half[tw_offset..tw_offset + half];
+        let mut i = 0usize;
+        while i < HALF_FFT_SIZE {
+            for k in 0..half {
+                let w = tw[k];
+                let u = out[i + k];
+                let v_raw = out[i + k + half];
+                let v = Complex {
+                    re: v_raw.re * w.re - v_raw.im * w.im,
+                    im: v_raw.re * w.im + v_raw.im * w.re,
+                };
+                out[i + k] = Complex {
+                    re: u.re + v.re,
+                    im: u.im + v.im,
+                };
+                out[i + k + half] = Complex {
+                    re: u.re - v.re,
+                    im: u.im - v.im,
                 };
             }
             i += len;
         }
+        tw_offset += half;
         len <<= 1;
     }
+
+    // Unpack Z[0..512] -> X[0..512]
+    let z0 = out[0];
+    out[0] = Complex {
+        re: z0.re + z0.im,
+        im: 0.0,
+    };
+
+    let quarter = HALF_FFT_SIZE / 2; // 256
+    for k in 1..quarter {
+        let a = out[k];
+        let b_raw = out[HALF_FFT_SIZE - k];
+        let even_re = 0.5 * (a.re + b_raw.re);
+        let even_im = 0.5 * (a.im - b_raw.im);
+        let odd_re = 0.5 * (a.im + b_raw.im);
+        let odd_im = -0.5 * (a.re - b_raw.re);
+
+        let w = tables.r2c_twiddles[k];
+        let tw_re = odd_re * w.re - odd_im * w.im;
+        let tw_im = odd_re * w.im + odd_im * w.re;
+
+        out[k] = Complex {
+            re: even_re + tw_re,
+            im: even_im + tw_im,
+        };
+        out[HALF_FFT_SIZE - k] = Complex {
+            re: even_re - tw_re,
+            im: -(even_im - tw_im),
+        };
+    }
+
+    let zq = out[quarter];
+    out[quarter] = Complex {
+        re: zq.re,
+        im: -zq.im,
+    };
 }
 
 pub(crate) fn build_hann_window() -> [f32; FFT_SIZE] {
@@ -253,13 +440,14 @@ struct StreamingBandAnalyzer {
     bin_lo: usize,
     bin_hi: usize,
     window: [f32; FFT_SIZE],
-    ring: Vec<f32>,
+    ring: [f32; FFT_SIZE],
     write_pos: usize,
     filled: usize,
     total_samples: u64,
     hop_countdown: usize,
-    prev_mag: Vec<f32>,
-    fft_buf: [Complex; FFT_SIZE],
+    prev_mag: [f32; HALF_FFT_SIZE],
+    real_buf: [f32; FFT_SIZE],
+    fft_buf: [Complex; HALF_FFT_SIZE],
     pub flux: Vec<f32>,
     pub frame_times_sec: Vec<f64>,
 }
@@ -275,13 +463,14 @@ impl StreamingBandAnalyzer {
             bin_lo,
             bin_hi,
             window: build_hann_window(),
-            ring: vec![0.0f32; FFT_SIZE],
+            ring: [0.0f32; FFT_SIZE],
             write_pos: 0,
             filled: 0,
             total_samples: 0,
             hop_countdown: FFT_SIZE,
-            prev_mag: vec![0.0f32; FFT_SIZE / 2],
-            fft_buf: [Complex { re: 0.0, im: 0.0 }; FFT_SIZE],
+            prev_mag: [0.0f32; HALF_FFT_SIZE],
+            real_buf: [0.0f32; FFT_SIZE],
+            fft_buf: [Complex { re: 0.0, im: 0.0 }; HALF_FFT_SIZE],
             flux: Vec::new(),
             frame_times_sec: Vec::new(),
         }
@@ -304,14 +493,14 @@ impl StreamingBandAnalyzer {
 
     fn compute_frame(&mut self) {
         let start = self.write_pos;
-        for i in 0..FFT_SIZE {
-            let ring_idx = (start + i) & (FFT_SIZE - 1);
-            self.fft_buf[i] = Complex {
-                re: self.ring[ring_idx] * self.window[i],
-                im: 0.0,
-            };
+        let first_len = FFT_SIZE - start;
+        for i in 0..first_len {
+            self.real_buf[i] = self.ring[start + i] * self.window[i];
         }
-        fft_in_place(&mut self.fft_buf);
+        for i in 0..start {
+            self.real_buf[first_len + i] = self.ring[i] * self.window[first_len + i];
+        }
+        fft_real_1024(&self.real_buf, &mut self.fft_buf);
 
         let mut pos_flux = 0.0f32;
         for bin in self.bin_lo..=self.bin_hi {
@@ -331,7 +520,7 @@ impl StreamingBandAnalyzer {
     }
 }
 
-fn pick_transients(
+pub(crate) fn pick_transients(
     flux: &[f32],
     times: &[f64],
     band: TransientBand,
@@ -361,8 +550,9 @@ fn pick_transients(
         let hi = (i + radius + 1).min(flux.len());
         scratch.clear();
         scratch.extend_from_slice(&flux[lo..hi]);
-        scratch.sort_by(|a, b| a.total_cmp(b));
-        let median = scratch[scratch.len() / 2];
+        let mid = scratch.len() / 2;
+        let (_, median_ref, _) = scratch.select_nth_unstable_by(mid, |a, b| a.total_cmp(b));
+        let median = *median_ref;
         let thresh = median * mult + abs_floor;
         if cur > thresh {
             candidates.push((i, cur));
@@ -411,8 +601,9 @@ fn build_time_aligned_excess(
         let hi = (i + radius + 1).min(flux.len());
         scratch.clear();
         scratch.extend_from_slice(&flux[lo..hi]);
-        scratch.sort_by(|a, b| a.total_cmp(b));
-        let median = scratch[scratch.len() / 2];
+        let mid = scratch.len() / 2;
+        let (_, median_ref, _) = scratch.select_nth_unstable_by(mid, |a, b| a.total_cmp(b));
+        let median = *median_ref;
         let excess = ((val - median * 1.2) / max_flux).max(0.0) as f64;
         if excess > 0.0 {
             let bin = (times[i] / hop_sec).round() as isize;
@@ -423,7 +614,7 @@ fn build_time_aligned_excess(
     }
 }
 
-fn estimate_bpm_autocorrelation(
+pub(crate) fn estimate_bpm_autocorrelation(
     low_flux: &[f32],
     low_times: &[f64],
     high_flux: &[f32],
@@ -496,6 +687,19 @@ fn estimate_bpm_autocorrelation(
     };
 
     let mut raw_corr = vec![0.0f64; max_lag + 2];
+    let mut low_corr_cache = vec![f64::NAN; max_lag + 2];
+    let mut eval_low_corr = |lag: usize| -> f64 {
+        if lag == 0 || lag >= n {
+            return 0.0;
+        }
+        let cached = low_corr_cache[lag];
+        if !cached.is_nan() {
+            return cached;
+        }
+        let v = eval_norm_corr(&low_only, lag);
+        low_corr_cache[lag] = v;
+        v
+    };
     let mut corr_by_lag = vec![0.0f64; max_lag + 2];
     for lag in (min_lag.saturating_sub(1))..=(max_lag + 1).min(n - 1) {
         raw_corr[lag] = eval_norm_corr(&combined, lag);
@@ -519,11 +723,12 @@ fn estimate_bpm_autocorrelation(
                     .copied()
                     .fold(0.0f64, f64::max);
                 let double_ratio = half_corr / norm_corr;
-                let low_corr = eval_norm_corr(&low_only, lag);
+                let low_corr = eval_low_corr(lag);
                 let low_double_ratio = if low_corr > 1e-9 {
-                    let low_half = (lo_h..=hi_h)
-                        .map(|h| eval_norm_corr(&low_only, h))
-                        .fold(0.0f64, f64::max);
+                    let mut low_half = 0.0f64;
+                    for h in lo_h..=hi_h {
+                        low_half = low_half.max(eval_low_corr(h));
+                    }
                     low_half / low_corr
                 } else {
                     0.0
@@ -557,11 +762,12 @@ fn estimate_bpm_autocorrelation(
                     .copied()
                     .fold(0.0f64, f64::max);
                 let double_ratio = half_corr / norm_corr;
-                let low_corr = eval_norm_corr(&low_only, lag);
+                let low_corr = eval_low_corr(lag);
                 let low_double_ratio = if low_corr > 1e-9 {
-                    let low_half = (lo_h..=hi_h)
-                        .map(|h| eval_norm_corr(&low_only, h))
-                        .fold(0.0f64, f64::max);
+                    let mut low_half = 0.0f64;
+                    for h in lo_h..=hi_h {
+                        low_half = low_half.max(eval_low_corr(h));
+                    }
                     low_half / low_corr
                 } else {
                     0.0
@@ -892,6 +1098,87 @@ pub fn generate_synthetic_drum_track_chunks(
     chunks
 }
 
+/// Generate a synthetic multi-section track in `STREAM_CHUNK_FRAMES` mono chunks.
+/// Each section is `(duration_sec, level 0..1, drums_enabled)`.
+/// Quiet sections use a 220 Hz pad without drums; loud sections add kicks (80 Hz),
+/// snares (3 kHz), and deterministic pseudo-noise hi-hats.
+pub fn generate_synthetic_sectioned_track_chunks(
+    sample_rate: u32,
+    bpm: f32,
+    sections: &[(f64, f32, bool)],
+) -> Vec<Vec<f32>> {
+    let sr = sample_rate.max(8000) as f64;
+    let total_dur: f64 = sections.iter().map(|s| s.0.max(0.0)).sum();
+    let total_frames = (total_dur * sr).round() as usize;
+    let beat_period = 60.0 / (bpm.max(20.0) as f64);
+
+    // Precompute section boundaries: (start_sec, end_sec, level, drums)
+    let mut bounds: Vec<(f64, f64, f32, bool)> = Vec::with_capacity(sections.len());
+    let mut acc = 0.0;
+    for &(dur, level, drums) in sections {
+        let d = dur.max(0.0);
+        bounds.push((acc, acc + d, level.clamp(0.0, 1.0), drums));
+        acc += d;
+    }
+
+    let mut chunks = Vec::new();
+    let mut noise_state: u64 = 0x9E37_79B9_7F4A_7C15;
+    for start in (0..total_frames).step_by(STREAM_CHUNK_FRAMES) {
+        let end = (start + STREAM_CHUNK_FRAMES).min(total_frames);
+        let mut chunk = vec![0.0f32; end - start];
+        for (i, slot) in chunk.iter_mut().enumerate() {
+            let sample_idx = start + i;
+            let cur_t = (sample_idx as f64) / sr;
+            let Some(&(_, _, level, drums)) = bounds
+                .iter()
+                .find(|&&(s, e, _, _)| cur_t >= s && cur_t < e)
+                .or_else(|| bounds.last())
+            else {
+                continue;
+            };
+            if level <= 1e-6 {
+                *slot = 0.0;
+                continue;
+            }
+            let lvl = level as f64;
+            let mut val = 0.25 * lvl * (2.0 * std::f64::consts::PI * 220.0 * cur_t).sin();
+            if drums {
+                let beat_pos = cur_t / beat_period;
+                let beat_idx = beat_pos.floor() as usize;
+                let dt_beat = (beat_pos - beat_pos.floor()) * beat_period;
+                let bar_slot = beat_idx % 4;
+                // Kick on 1 & 3 (stronger on beat 1 for downbeat clarity)
+                if bar_slot == 0 || bar_slot == 2 {
+                    if dt_beat < 0.090 {
+                        let env = (-dt_beat / 0.032).exp();
+                        let boost = if bar_slot == 0 { 1.0 } else { 0.72 };
+                        val += 0.9 * lvl * boost * env * (2.0 * std::f64::consts::PI * 80.0 * dt_beat).sin();
+                    }
+                } else if dt_beat < 0.060 {
+                    // Snare on 2 & 4
+                    let env = (-dt_beat / 0.025).exp();
+                    val += 0.65 * lvl * env * (2.0 * std::f64::consts::PI * 3000.0 * dt_beat).sin();
+                }
+                // Eighth-note noise hats
+                let eighth_pos = cur_t / (beat_period * 0.5);
+                let dt_eighth = (eighth_pos - eighth_pos.floor()) * (beat_period * 0.5);
+                if dt_eighth < 0.025 {
+                    noise_state ^= noise_state << 13;
+                    noise_state ^= noise_state >> 7;
+                    noise_state ^= noise_state << 17;
+                    let n = ((noise_state as f64) / (u64::MAX as f64)) * 2.0 - 1.0;
+                    let env = (-dt_eighth / 0.010).exp();
+                    val += 0.28 * lvl * env * n;
+                }
+            }
+            *slot = val.clamp(-1.0, 1.0) as f32;
+        }
+        chunks.push(chunk);
+    }
+
+    chunks
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1071,5 +1358,68 @@ mod tests {
         assert_eq!(hit, first);
         assert_eq!(cache.cache_hits, 1);
         assert!(cache.get("different_sha256", 0.65).is_none());
+    }
+
+    #[test]
+    fn track_energy_cache_tracks_hits_and_evicts_oldest_on_9th_entry() {
+        let mut cache = AudioAnalysisCache::new();
+        let make = |k: &str| track_energy::TrackEnergyAnalysis {
+            cache_key: k.to_string(),
+            sample_rate: 44100,
+            duration_sec: 1.0,
+            frame_hop_sec: 0.1,
+            energy: vec![0.5; 10],
+            rms_dbfs: vec![-20.0; 10],
+            estimated_bpm: 120.0,
+            grid_offset_sec: 0.0,
+            downbeat_confidence: 0.5,
+            phrase_offset_bars: 0,
+            transients: Vec::new(),
+            waveform_peaks: Vec::new(),
+        };
+
+        for i in 1..=8 {
+            cache.insert_track_energy(make(&format!("k_{i}")));
+        }
+        assert!(cache.get_track_energy("k_1").is_some());
+        assert_eq!(cache.track_energy_cache_hits, 1);
+
+        // 9th entry evicts oldest insertion ("k_1")
+        cache.insert_track_energy(make("k_9"));
+        assert!(cache.get_track_energy("k_1").is_none());
+        assert!(cache.get_track_energy("k_2").is_some());
+        assert!(cache.get_track_energy("k_9").is_some());
+        assert_eq!(cache.track_energy_cache_hits, 3);
+    }
+
+    #[test]
+    fn fft_real_1024_matches_complex_fft_across_all_bins() {
+        let mut real_in = [0.0f32; FFT_SIZE];
+        let mut full_buf = [Complex { re: 0.0, im: 0.0 }; FFT_SIZE];
+        for i in 0..FFT_SIZE {
+            let t = (i as f32) / (FFT_SIZE as f32);
+            let s = 0.6 * (2.0 * PI * 7.0 * t).sin()
+                + 0.35 * (2.0 * PI * 53.0 * t + 0.7).cos()
+                + 0.15 * (2.0 * PI * 211.0 * t - 1.2).sin()
+                + ((i * 37) % 19) as f32 * 0.01;
+            real_in[i] = s;
+            full_buf[i] = Complex { re: s, im: 0.0 };
+        }
+        fft_in_place(&mut full_buf);
+        let mut r2c_out = [Complex { re: 0.0, im: 0.0 }; HALF_FFT_SIZE];
+        fft_real_1024(&real_in, &mut r2c_out);
+
+        for k in 0..HALF_FFT_SIZE {
+            let dre = (r2c_out[k].re - full_buf[k].re).abs();
+            let dim = (r2c_out[k].im - full_buf[k].im).abs();
+            assert!(
+                dre < 1e-3 && dim < 1e-3,
+                "bin {k} mismatch: r2c=({}, {}), full=({}, {})",
+                r2c_out[k].re,
+                r2c_out[k].im,
+                full_buf[k].re,
+                full_buf[k].im
+            );
+        }
     }
 }

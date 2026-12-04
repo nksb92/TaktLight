@@ -39,7 +39,6 @@ import {
   decodeAudioFile,
   extractAudioFileName,
   getDecodedAudioAsset,
-  timelineAudioPlayer,
 } from "../lib/audioEngine";
 import {
   buildCurveSvgPoints,
@@ -80,6 +79,23 @@ import {
   snapTimeSecToTargets,
 } from "../lib/timelineLogic";
 import { isTauriEnvironment, useTaktStore } from "../store/useTaktStore";
+import {
+  buildBeatGrid,
+  classifyEnergyTier,
+  deleteZone,
+  mergeWithNextZone,
+  moveZoneBoundary,
+  SECTION_COLORS,
+  SECTION_LABELS,
+  splitZone,
+  TIER_COLORS,
+} from "../lib/autoTimelineLogic";
+import {
+  createDefaultEnergyProfile,
+  type EnergyProfileDef,
+  type EnergyTier,
+} from "../lib/liveControlLogic";
+import { AutoTimelinePanel } from "./AutoTimelinePanel";
 import { ClipAutomationDrawer } from "./ClipAutomationDrawer";
 import { classifySceneMode } from "./SceneAndFxManager";
 import { TimelineRightInspector } from "./TimelineRightInspector";
@@ -124,6 +140,10 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   showTransients,
   showKicks = true,
   showSnares = true,
+  energyAnalysis,
+  activeProfile,
+  showEnergyOverlay = true,
+  clipStartSec = 0,
   testId,
 }: {
   audioFile: string;
@@ -133,6 +153,10 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   showTransients: boolean;
   showKicks?: boolean;
   showSnares?: boolean;
+  energyAnalysis?: import("../lib/mixerLogic").TrackEnergyAnalysis;
+  activeProfile?: EnergyProfileDef;
+  showEnergyOverlay?: boolean;
+  clipStartSec?: number;
   testId: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -275,6 +299,55 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
         ctx.fill();
       }
     }
+
+    // Whole-track energy curve polyline + 4px tier ribbon
+    if (
+      showEnergyOverlay &&
+      energyAnalysis &&
+      energyAnalysis.energy.length > 0 &&
+      clipDurationSec > 0.05
+    ) {
+      const hop = Math.max(0.01, energyAnalysis.frame_hop_sec || 0.1);
+      const ribbonH = Math.max(2, Math.round(4 * dpr));
+      const curveTop = Math.round(3 * dpr);
+      const curveH = Math.max(4, backingH - ribbonH - curveTop - Math.round(2 * dpr));
+      const prof = activeProfile ?? createDefaultEnergyProfile("ep_disp", "Display");
+
+      // 4px tier ribbon along the bottom
+      const frameCount = energyAnalysis.energy.length;
+      for (let i = 0; i < frameCount; i++) {
+        const tAudio = i * hop;
+        if (tAudio > clipDurationSec) break;
+        const x0 = Math.floor((tAudio / clipDurationSec) * backingW);
+        const x1 = Math.max(x0 + 1, Math.ceil(((tAudio + hop) / clipDurationSec) * backingW));
+        const tier = classifyEnergyTier(
+          energyAnalysis.energy[i],
+          energyAnalysis.rms_dbfs[i] ?? -20,
+          prof,
+        );
+        ctx.fillStyle = TIER_COLORS[tier];
+        ctx.fillRect(x0, backingH - ribbonH, x1 - x0, ribbonH);
+      }
+
+      // Energy polyline (mist #E8EEF6 at 70% opacity)
+      ctx.strokeStyle = "rgba(232, 238, 246, 0.7)";
+      ctx.lineWidth = Math.max(1, Math.round(1.5 * dpr));
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < frameCount; i++) {
+        const tAudio = i * hop;
+        if (tAudio > clipDurationSec) break;
+        const x = (tAudio / clipDurationSec) * backingW;
+        const y = curveTop + (1 - Math.max(0, Math.min(1, energyAnalysis.energy[i]))) * curveH;
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+    }
   }, [
     audioFile,
     analysis,
@@ -283,6 +356,10 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     showTransients,
     showKicks,
     showSnares,
+    energyAnalysis,
+    activeProfile,
+    showEnergyOverlay,
+    clipStartSec,
   ]);
 
   return (
@@ -330,6 +407,20 @@ export function TimelineEditor({
   const setShowKicks = useTaktStore((s) => s.setTimelineShowKicks);
   const showSnares = useTaktStore((s) => s.timelineShowSnares);
   const setShowSnares = useTaktStore((s) => s.setTimelineShowSnares);
+  const showEnergyOverlay = useTaktStore((s) => s.timelineShowEnergyOverlay);
+  const setShowEnergyOverlay = useTaktStore((s) => s.setTimelineShowEnergyOverlay);
+  const trackEnergyByTimeline = useTaktStore((s) => s.trackEnergyByTimeline);
+  const updateAutoZones = useTaktStore((s) => s.updateAutoZones);
+  const [autoPanelOpen, setAutoPanelOpen] = useState(false);
+  const [zoneContextMenu, setZoneContextMenu] = useState<{
+    zoneId: string;
+    atSec: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [draggingZoneBoundary, setDraggingZoneBoundary] = useState<{
+    leftZoneId: string;
+  } | null>(null);
   const automationDrawerOpen = useTaktStore(
     (s) => s.timelineAutomationDrawerOpen,
   );
@@ -431,12 +522,6 @@ export function TimelineEditor({
   const scrubLastIpcMsRef = useRef<number>(0);
   const scrubLatestSecRef = useRef<number | null>(null);
   const activeSnapGuideRef = useRef<SnapTarget | null>(null);
-  const audioPlayingStateRef = useRef<{
-    playing: boolean;
-    timelineId: string | null;
-    anchorHeadSec: number;
-    anchorMs: number;
-  }>({ playing: false, timelineId: null, anchorHeadSec: 0, anchorMs: 0 });
   const [, setClipDragTick] = useState(0);
 
   const currentTimeline: TimelineDef | null = useMemo(() => {
@@ -495,6 +580,43 @@ export function TimelineEditor({
   timelineZoomRef.current = timelineZoom;
   const viewportDurationSecRef = useRef(viewportDurationSec);
   viewportDurationSecRef.current = viewportDurationSec;
+
+  useEffect(() => {
+    if (!draggingZoneBoundary || !currentTimeline) return;
+    const handleMove = (e: PointerEvent) => {
+      const viewportEl = lanesViewportRef.current;
+      if (!viewportEl) return;
+      const rect = viewportEl.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const rawSec = frac * viewportDurationSec;
+      const grid = buildBeatGrid(currentTimeline, showState.bpm || 120);
+      const next = moveZoneBoundary(
+        currentTimeline.auto_zones ?? [],
+        draggingZoneBoundary.leftZoneId,
+        rawSec,
+        grid,
+      );
+      void updateAutoZones(
+        currentTimeline.id,
+        next,
+        `auto-zone-drag-${draggingZoneBoundary.leftZoneId}`,
+      );
+    };
+    const handleUp = () => setDraggingZoneBoundary(null);
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    return () => {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+    };
+  }, [
+    draggingZoneBoundary,
+    currentTimeline,
+    viewportDurationSec,
+    showState.bpm,
+    updateAutoZones,
+  ]);
   const viewportWidthPxRef = useRef(viewportWidthPx);
   viewportWidthPxRef.current = viewportWidthPx;
   const pendingZoomAnchorRef = useRef<{
@@ -669,63 +791,6 @@ export function TimelineEditor({
     timelinePlaying,
     viewportDurationSec,
   ]);
-
-  // Sync Web Audio playback without double-start jitter:
-  // only restart when play-state transitions, timeline changes, or playhead jumps > 150ms
-  useEffect(() => {
-    const prev = audioPlayingStateRef.current;
-    const nowMs =
-      typeof performance !== "undefined" ? performance.now() : Date.now();
-    const shouldPlay = Boolean(
-      currentTimeline && timelinePlaying && activeTimelineId === currentTimeline.id,
-    );
-
-    if (!shouldPlay || !currentTimeline) {
-      if (prev.playing) {
-        timelineAudioPlayer.stop();
-      }
-      audioPlayingStateRef.current = {
-        playing: false,
-        timelineId: currentTimeline?.id ?? null,
-        anchorHeadSec: timelinePlayheadSec,
-        anchorMs: nowMs,
-      };
-      return;
-    }
-
-    const expectedStoreHead =
-      timelinePlayheadSec + Math.max(0, (nowMs - timelinePlayheadAnchorMs) / 1000);
-    const predictedSec = prev.playing
-      ? prev.anchorHeadSec + Math.max(0, (nowMs - prev.anchorMs) / 1000)
-      : -1;
-    const drift = Math.abs(predictedSec - expectedStoreHead);
-
-    if (
-      !prev.playing ||
-      prev.timelineId !== currentTimeline.id ||
-      drift > 0.15
-    ) {
-      timelineAudioPlayer.startFrom(expectedStoreHead, currentTimeline.tracks);
-      audioPlayingStateRef.current = {
-        playing: true,
-        timelineId: currentTimeline.id,
-        anchorHeadSec: expectedStoreHead,
-        anchorMs: nowMs,
-      };
-    }
-  }, [
-    activeTimelineId,
-    currentTimeline,
-    timelinePlayheadAnchorMs,
-    timelinePlayheadSec,
-    timelinePlaying,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      timelineAudioPlayer.stop();
-    };
-  }, []);
 
   const effectiveBlockRef = useMemo(() => {
     if (resolvedSelectedClip?.clip.ref_block) {
@@ -1004,7 +1069,11 @@ export function TimelineEditor({
         if (!srcTrack || !dstTrack || !srcClip) return;
         const clipType: TrackType = srcClip.audio_file ? "music" : "effect";
         const dstType: TrackType = dstTrack.track_type ?? "untyped";
-        if (dstType !== "untyped" && dstType !== clipType) {
+        const isCompatible =
+          dstType === "untyped" ||
+          dstType === clipType ||
+          (clipType === "effect" && dstType === "color");
+        if (!isCompatible) {
           setTimelineNotice(`Cannot move ${clipType} clip onto a ${dstType} track.`);
           pendingCommitTimelineRef.current = null;
           localClipOverrideRef.current = null;
@@ -1139,8 +1208,20 @@ export function TimelineEditor({
 
       if (clipDragState.mode === "scrub") {
         const rect = lanesViewportRef.current?.getBoundingClientRect();
+        const headerRect = trackHeaderColRef.current?.getBoundingClientRect();
         const left = rect?.left ?? 0;
-        const frac = Math.max(0, Math.min(1, (e.clientX - left) / vw));
+        let effectiveClientX = e.clientX;
+        if (headerRect && headerRect.width > 0 && e.clientX < headerRect.right) {
+          const scroller = lanesScrollRef.current;
+          if (scroller && scroller.scrollLeft > 0) {
+            const delta = Math.max(4, Math.min(24, (headerRect.right - e.clientX) * 0.25));
+            scroller.scrollLeft = Math.max(0, scroller.scrollLeft - delta);
+          }
+          effectiveClientX = headerRect.right;
+        }
+        const refreshedLeft =
+          lanesViewportRef.current?.getBoundingClientRect().left ?? left;
+        const frac = Math.max(0, Math.min(1, (effectiveClientX - refreshedLeft) / vw));
         const rawSec = frac * viewportDurationSec;
         const snapRes = magneticSnap
           ? snapTimeSecToTargets(rawSec, baseSnapTargets, scrubSnapThresholdSec)
@@ -1263,7 +1344,11 @@ export function TimelineEditor({
             (t) => t.id === hoveredTrackId,
           );
           const dstType: TrackType = targetTrk?.track_type ?? "untyped";
-          if (dstType !== "untyped" && dstType !== clipType) {
+          const isCompatible =
+            dstType === "untyped" ||
+            dstType === clipType ||
+            (clipType === "effect" && dstType === "color");
+          if (!isCompatible) {
             resolvedTarget = trackId;
           }
         }
@@ -1774,10 +1859,17 @@ export function TimelineEditor({
         ? trailingEmptyTrack
         : currentTimeline.tracks.find((t) => t.id === trackId) ?? null;
 
-    if (!targetTrack || (targetTrack.track_type ?? "untyped") === "effect") {
-      if (targetTrack && targetTrack.track_type === "effect") {
+    if (
+      !targetTrack ||
+      (targetTrack.track_type ?? "untyped") === "effect" ||
+      (targetTrack.track_type ?? "untyped") === "color"
+    ) {
+      if (
+        targetTrack &&
+        (targetTrack.track_type === "effect" || targetTrack.track_type === "color")
+      ) {
         setTimelineNotice(
-          "Effect track cannot hold Music clips; created a new Music track.",
+          `${targetTrack.track_type === "color" ? "Color" : "Effect"} track cannot hold Music clips; created a new Music track.`,
         );
       }
       const newTrackId = `trk_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
@@ -1886,7 +1978,7 @@ export function TimelineEditor({
               clips:
                 nextType === "music"
                   ? tr.clips.filter((c) => Boolean(c.audio_file))
-                  : nextType === "effect"
+                  : nextType === "effect" || nextType === "color"
                     ? tr.clips.filter((c) => !c.audio_file)
                     : tr.clips,
             }
@@ -2465,9 +2557,14 @@ export function TimelineEditor({
   const scrubFromClientX = (clientX: number) => {
     if (!currentTimeline || !Number.isFinite(clientX)) return;
     const rect = lanesViewportRef.current?.getBoundingClientRect();
+    const headerRect = trackHeaderColRef.current?.getBoundingClientRect();
     const vw = rect && rect.width > 10 ? rect.width : viewportWidthPx;
     const left = rect?.left ?? 0;
-    const frac = Math.max(0, Math.min(1, (clientX - left) / vw));
+    const effectiveClientX =
+      headerRect && headerRect.width > 0
+        ? Math.max(clientX, headerRect.right)
+        : clientX;
+    const frac = Math.max(0, Math.min(1, (effectiveClientX - left) / vw));
     const rawSec = frac * viewportDurationSec;
     const sec = magneticSnap
       ? snapTimeSecToTargets(rawSec, baseSnapTargets, scrubSnapThresholdSec).time_sec
@@ -2674,6 +2771,22 @@ export function TimelineEditor({
             >
               <Activity className="w-3 h-3 text-amber-400" />
               <span>Curves</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="timeline-auto-panel-toggle"
+              aria-pressed={autoPanelOpen}
+              onClick={() => setAutoPanelOpen((v) => !v)}
+              title="Auto Timeline"
+              className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+                autoPanelOpen
+                  ? "border-ember bg-ember/25 text-frost font-semibold"
+                  : "border-steel bg-ink text-fog hover:text-mist hover:border-ember/60"
+              }`}
+            >
+              <Sparkles className="w-3 h-3 text-ember" />
+              <span>Auto</span>
             </button>
 
             <button
@@ -3056,6 +3169,19 @@ export function TimelineEditor({
                       >
                         Snares
                       </button>
+                      <button
+                        type="button"
+                        data-testid="timeline-toggle-energy-overlay"
+                        aria-pressed={showEnergyOverlay}
+                        onClick={() => setShowEnergyOverlay(!showEnergyOverlay)}
+                        className={`px-1.5 py-0.5 rounded border transition-colors ${
+                          showEnergyOverlay
+                            ? "bg-ember/20 border-ember text-frost font-semibold"
+                            : "bg-ink border-steel text-fog hover:text-mist"
+                        }`}
+                      >
+                        Energy overlay
+                      </button>
                     </div>
                   </div>
 
@@ -3369,13 +3495,21 @@ export function TimelineEditor({
             {currentTimeline.tracks.map((track) => {
               const tType = track.track_type ?? "untyped";
               const typeBadge =
-                tType === "music" ? "MUSIC" : tType === "effect" ? "FX" : "ANY";
+                tType === "music"
+                  ? "MUSIC"
+                  : tType === "color"
+                    ? "Color"
+                    : tType === "effect"
+                      ? "FX"
+                      : "ANY";
               const typeClass =
                 tType === "music"
                   ? "text-cobalt border-cobalt/60 bg-cobalt/15"
-                  : tType === "effect"
-                    ? "text-ember border-ember/60 bg-ember/15"
-                    : "text-fog border-steel bg-ink";
+                  : tType === "color"
+                    ? "text-plum border-plum/60 bg-plum/15"
+                    : tType === "effect"
+                      ? "text-ember border-ember/60 bg-ember/15"
+                      : "text-fog border-steel bg-ink";
               return (
                 <div
                   key={track.id}
@@ -3389,11 +3523,21 @@ export function TimelineEditor({
                       y: e.clientY,
                     });
                   }}
-                  title="Right-click to switch track type (Effect / Music / Untyped)"
+                  title="Right-click to switch track type (Effect / Color / Music / Untyped)"
                   className="h-14 shrink-0 border-b border-steel/70 px-2 py-1 flex items-center justify-between gap-1 cursor-context-menu"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
+                      {tType === "color" && (
+                        <span
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 rounded-sm shrink-0 border border-frost/30"
+                          style={{
+                            background:
+                              "linear-gradient(135deg, #FF5500 0%, #8833AA 50%, #2255AA 100%)",
+                          }}
+                        />
+                      )}
                       <span className="font-sans text-[11px] font-semibold text-frost truncate">
                         {track.name}
                       </span>
@@ -3431,7 +3575,7 @@ export function TimelineEditor({
               width: `${viewportWidthPx}px`,
               minWidth: `${viewportWidthPx}px`,
             }}
-            className="relative grow shrink-0 flex flex-col"
+            className="relative grow shrink-0 flex flex-col overflow-x-clip"
           >
               {/* Full-Height Vertical Playhead Cursor */}
               <div
@@ -3597,6 +3741,73 @@ export function TimelineEditor({
                 </div>
               </div>
 
+              {/* Auto Timeline Structural Zone Band Strip (below ruler, non-interfering with playhead scrub) */}
+              {(currentTimeline.auto_zones?.length ?? 0) > 0 && (
+                <div
+                  data-testid="timeline-auto-zones-strip"
+                  className="relative h-4 shrink-0 border-b border-steel/60 bg-pitch/80 select-none pointer-events-none"
+                >
+                  {(currentTimeline.auto_zones ?? []).map((z, idx, arr) => {
+                    const leftPct = (z.start_sec / viewportDurationSec) * 100;
+                    const widthPct = Math.max(
+                      0.2,
+                      ((z.end_sec - z.start_sec) / viewportDurationSec) * 100,
+                    );
+                    const color = SECTION_COLORS[z.section];
+                    return (
+                      <div
+                        key={z.id}
+                        data-testid={`timeline-zone-band-${z.id}`}
+                        style={{
+                          left: `${leftPct}%`,
+                          width: `${widthPct}%`,
+                          backgroundColor: `${color}38`,
+                          borderColor: color,
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const viewportEl = lanesViewportRef.current;
+                          let atSec = (z.start_sec + z.end_sec) * 0.5;
+                          if (viewportEl) {
+                            const rect = viewportEl.getBoundingClientRect();
+                            if (rect.width > 0) {
+                              atSec =
+                                Math.max(
+                                  0,
+                                  Math.min(1, (e.clientX - rect.left) / rect.width),
+                                ) * viewportDurationSec;
+                            }
+                          }
+                          setZoneContextMenu({
+                            zoneId: z.id,
+                            atSec,
+                            x: e.clientX,
+                            y: e.clientY,
+                          });
+                        }}
+                        className="pointer-events-auto absolute top-0 bottom-0 border-l-2 px-1 flex items-center overflow-hidden"
+                      >
+                        <span className="font-mono text-[8px] font-semibold text-frost truncate">
+                          {SECTION_LABELS[z.section]}
+                        </span>
+                        {idx + 1 < arr.length && (
+                          <div
+                            data-testid={`timeline-zone-handle-${z.id}`}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              setDraggingZoneBoundary({ leftZoneId: z.id });
+                            }}
+                            title="Drag to move zone boundary (beat snapped)"
+                            className="pointer-events-auto absolute right-0 top-0 bottom-0 w-[6px] translate-x-1/2 cursor-ew-resize hover:bg-frost/40 z-10"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {/* Track Clip Lanes + Shared Full-Height Beat & Transient Backdrop */}
               <div className="relative flex flex-col bg-void">
                 {(showBeats || projectTransients) && (
@@ -3714,11 +3925,16 @@ export function TimelineEditor({
                     const clipAudioAnalysis = clip.audio_file
                       ? audioAnalysisByClipKey[clip.audio_file]
                       : undefined;
-                    const colors = getBlockColors(clip.ref_block);
-                    const ownerScene =
-                      !isMusicClip && clip.ref_block
-                        ? ownerSceneByBlockId.get(clip.ref_block)
-                        : undefined;
+                    const ownerScene = !isMusicClip
+                      ? clip.ref_scene
+                        ? showState.scenes.find((s) => s.id === clip.ref_scene)
+                        : clip.ref_block
+                          ? ownerSceneByBlockId.get(clip.ref_block)
+                          : undefined
+                      : undefined;
+                    const primaryBlockId =
+                      clip.ref_block ?? ownerScene?.block_refs[0] ?? null;
+                    const colors = getBlockColors(primaryBlockId);
                     const bankColor = ownerScene?.bank
                       ? bankColors[ownerScene.bank.trim()]
                       : undefined;
@@ -3809,6 +4025,14 @@ export function TimelineEditor({
                             showTransients={showTransients}
                             showKicks={showKicks}
                             showSnares={showSnares}
+                            energyAnalysis={trackEnergyByTimeline[currentTimeline.id]}
+                            activeProfile={
+                              (showState.energy_profiles ?? []).find(
+                                (p) => p.id === currentTimeline.auto_settings?.profile_id,
+                              ) ?? showState.energy_profiles?.[0]
+                            }
+                            showEnergyOverlay={showEnergyOverlay}
+                            clipStartSec={clip.start_sec}
                             testId={`clip-waveform-${track.id}-${idx}`}
                           />
                         )}
@@ -4201,6 +4425,7 @@ export function TimelineEditor({
                                 const label =
                                   ownerScene?.name ??
                                   clipBlock?.name ??
+                                  clip.ref_scene ??
                                   clip.ref_block ??
                                   "Inline";
                                 const cycleBadge =
@@ -4427,6 +4652,13 @@ export function TimelineEditor({
           <TimelineRightInspector timelineId={currentTimeline.id} />
         </aside>
       )}
+
+      {autoPanelOpen && (
+        <AutoTimelinePanel
+          timelineId={currentTimeline.id}
+          onClose={() => setAutoPanelOpen(false)}
+        />
+      )}
       </div>
 
       {clipContextMenu && (
@@ -4500,6 +4732,116 @@ export function TimelineEditor({
         </div>
       )}
 
+      {zoneContextMenu && currentTimeline && (
+        <div
+          data-testid={`zone-context-menu-${zoneContextMenu.zoneId}`}
+          onClick={(e) => e.stopPropagation()}
+          onMouseLeave={() => setZoneContextMenu(null)}
+          style={{ left: zoneContextMenu.x, top: zoneContextMenu.y }}
+          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[180px] font-mono text-[10px]"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const grid = buildBeatGrid(currentTimeline, showState.bpm || 120);
+              void updateAutoZones(
+                currentTimeline.id,
+                splitZone(
+                  currentTimeline.auto_zones ?? [],
+                  zoneContextMenu.zoneId,
+                  zoneContextMenu.atSec,
+                  grid,
+                ),
+              );
+              setZoneContextMenu(null);
+            }}
+            className="w-full px-3 py-1 text-left text-mist hover:bg-ink"
+          >
+            Split here
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void updateAutoZones(
+                currentTimeline.id,
+                mergeWithNextZone(
+                  currentTimeline.auto_zones ?? [],
+                  zoneContextMenu.zoneId,
+                ),
+              );
+              setZoneContextMenu(null);
+            }}
+            className="w-full px-3 py-1 text-left text-mist hover:bg-ink"
+          >
+            Merge with next
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void updateAutoZones(
+                currentTimeline.id,
+                deleteZone(
+                  currentTimeline.auto_zones ?? [],
+                  zoneContextMenu.zoneId,
+                ),
+              );
+              setZoneContextMenu(null);
+            }}
+            className="w-full px-3 py-1 text-left text-signal hover:bg-ink border-b border-steel/60"
+          >
+            Delete
+          </button>
+          <div className="px-2 py-1 text-[9px] text-fog">Section</div>
+          <div className="px-2 pb-1 flex flex-wrap gap-1">
+            {(["intro", "build", "drop", "breakdown", "outro"] as const).map(
+              (sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => {
+                    const next = (currentTimeline.auto_zones ?? []).map((z) =>
+                      z.id === zoneContextMenu.zoneId
+                        ? { ...z, section: sec, user_edited: true }
+                        : z,
+                    );
+                    void updateAutoZones(currentTimeline.id, next);
+                    setZoneContextMenu(null);
+                  }}
+                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-frost hover:bg-slate"
+                >
+                  {SECTION_LABELS[sec]}
+                </button>
+              ),
+            )}
+          </div>
+          <div className="px-2 py-1 text-[9px] text-fog border-t border-steel/60">
+            Tier
+          </div>
+          <div className="px-2 pb-1 flex flex-wrap gap-1">
+            {(["silence", "low", "medium", "high"] as EnergyTier[]).map(
+              (tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  onClick={() => {
+                    const next = (currentTimeline.auto_zones ?? []).map((z) =>
+                      z.id === zoneContextMenu.zoneId
+                        ? { ...z, tier_override: tier, user_edited: true }
+                        : z,
+                    );
+                    void updateAutoZones(currentTimeline.id, next);
+                    setZoneContextMenu(null);
+                  }}
+                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-frost hover:bg-slate capitalize"
+                >
+                  {tier}
+                </button>
+              ),
+            )}
+          </div>
+        </div>
+      )}
+
       {trackContextMenu && (
         <div
           data-testid={`track-context-menu-${trackContextMenu.trackId}`}
@@ -4516,6 +4858,16 @@ export function TimelineEditor({
             className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
           >
             Set Type: Effect Track
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void switchTrackType(trackContextMenu.trackId, "color");
+              setTrackContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
+          >
+            Set Type: Color Track
           </button>
           <button
             type="button"

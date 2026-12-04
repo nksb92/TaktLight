@@ -25,6 +25,11 @@ import {
   validateAndExpandOflLocally,
 } from "../lib/oflBuilder";
 import {
+  buildFallbackTrackEnergyAnalysis,
+  detectAutoZonesFallback,
+  generateAutoTimelineFallback,
+} from "../lib/autoTimelineLogic";
+import {
   type ActiveSceneInstance,
   analyzeSyntheticTimelineAudio,
   type AudioAnalysisResult,
@@ -32,11 +37,17 @@ import {
   type AutomationCurveDef,
   type AutomationKeyframeDef,
   type AutomationTarget,
+  type AutoScope,
+  type AutoTimelineReport,
+  type AutoTimelineSettingsDef,
+  type AutoTrackMode,
+  type AutoZoneDef,
   type BeatClockAnchor,
   type ClipDef,
   ColorPaletteDef,
   computeBeatAt,
   computeSceneAlphaAt,
+  DEFAULT_AUTO_TIMELINE_SETTINGS,
   DEFAULT_COLOR_PALETTES,
   DimmerPaletteDef,
   dmxToPerceptualU8,
@@ -48,12 +59,14 @@ import {
   type KeyframeInterpolation,
   type MergeOp,
   type SceneDef,
+  type SectionKind,
   type Shader2DKind,
   SmartControlLayer,
   type TempoPointDef,
   type TimelineDef,
   type TimelineMarkerDef,
   type TrackDef,
+  type TrackEnergyAnalysis,
   type TrackType,
   type Waveform1D,
 } from "../lib/mixerLogic";
@@ -703,6 +716,10 @@ function createInitialState() {
     _simTimelineAnchorTSec: 0,
     audioAnalysisByTimeline: {} as Record<string, AudioAnalysisResult>,
     audioAnalysisByClipKey: {} as Record<string, AudioAnalysisResult>,
+    trackEnergyByTimeline: {} as Record<string, TrackEnergyAnalysis>,
+    autoTimelineBusy: false,
+    autoTimelineReport: null as AutoTimelineReport | null,
+    timelineShowEnergyOverlay: true,
     selectedTimelineClip: null as { trackId: string; clipIndex: number } | null,
     timelineTimeUnit: "beats" as "beats" | "seconds",
     timelineSensitivity: 0.65,
@@ -1403,7 +1420,11 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           const tt = trk.track_type ? ` track_type="${esc(trk.track_type)}"` : "";
           const clipLines = trk.clips
             .map((clip) => {
+              const rs = clip.ref_scene ? ` ref_scene="${esc(clip.ref_scene)}"` : "";
               const rb = clip.ref_block ? ` ref_block="${esc(clip.ref_block)}"` : "";
+              const po = clip.palette_override
+                ? ` palette_override="${esc(clip.palette_override)}"`
+                : "";
               const af = clip.audio_file ? ` audio_file="${esc(clip.audio_file)}"` : "";
               const ts = clip.time_stretch ? ` time_stretch="true"` : "";
               const sd =
@@ -1433,14 +1454,54 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
                   : "";
               const childBlocks = [inlineXml, curvesXml].filter(Boolean).join("\n");
               if (!childBlocks) {
-                return `        <Clip${rb}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ts}${sd} />`;
+                return `        <Clip${rs}${rb}${po}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ts}${sd} />`;
               }
-              return `        <Clip${rb}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ts}${sd}>\n${childBlocks}\n        </Clip>`;
+              return `        <Clip${rs}${rb}${po}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ts}${sd}>\n${childBlocks}\n        </Clip>`;
             })
             .join("\n");
           return `      <Track id="${esc(trk.id)}" name="${esc(trk.name)}"${tt}${tg}>\n${clipLines}\n      </Track>`;
         })
         .join("\n");
+      const autoZones = tl.auto_zones ?? [];
+      const hasAutoTimeline = tl.auto_settings != null || autoZones.length > 0;
+      let autoTimelineBlock = "";
+      if (hasAutoTimeline) {
+        const s: AutoTimelineSettingsDef = {
+          ...DEFAULT_AUTO_TIMELINE_SETTINGS,
+          ...(tl.auto_settings ?? {}),
+        };
+        const atAttrs: string[] = [`seed="${s.seed}"`];
+        if (s.profile_id) {
+          atAttrs.push(`profile_id="${esc(s.profile_id)}"`);
+        }
+        if (s.excluded_tiers && s.excluded_tiers.length > 0) {
+          atAttrs.push(`excluded_tiers="${esc(s.excluded_tiers.join(","))}"`);
+        }
+        atAttrs.push(`scope="${esc(s.scope)}"`);
+        atAttrs.push(`track_mode="${esc(s.track_mode)}"`);
+        atAttrs.push(`beats_per_bar="${s.beats_per_bar}"`);
+        atAttrs.push(`phrase_bars="${s.phrase_bars}"`);
+        atAttrs.push(`color_underlay="${s.color_underlay ? "true" : "false"}"`);
+        atAttrs.push(`role_split="${s.role_split ? "true" : "false"}"`);
+        atAttrs.push(`markers="${s.generate_markers ? "true" : "false"}"`);
+        atAttrs.push(`curves="${s.automation_curves ? "true" : "false"}"`);
+        atAttrs.push(`accents="${s.accents_enabled ? "true" : "false"}"`);
+        atAttrs.push(`accent_density="${s.accent_density}"`);
+        atAttrs.push(`snare_accents="${s.snare_accents ? "true" : "false"}"`);
+        atAttrs.push(`drop_hits="${s.drop_hits ? "true" : "false"}"`);
+        if (autoZones.length > 0) {
+          const zLines = autoZones
+            .map((z) => {
+              const to = z.tier_override ? ` tier_override="${esc(z.tier_override)}"` : "";
+              const ue = z.user_edited ? ` user_edited="true"` : "";
+              return `        <Zone id="${esc(z.id)}" start_sec="${Math.max(0, z.start_sec)}" end_sec="${Math.max(Math.max(0, z.start_sec), z.end_sec)}" section="${esc(z.section)}" detected_tier="${esc(z.detected_tier)}"${to}${ue} />`;
+            })
+            .join("\n");
+          autoTimelineBlock = `      <AutoTimeline ${atAttrs.join(" ")}>\n${zLines}\n      </AutoTimeline>\n`;
+        } else {
+          autoTimelineBlock = `      <AutoTimeline ${atAttrs.join(" ")} />\n`;
+        }
+      }
       const lp = tl.loop_timeline ? ` loop_timeline="true"` : "";
       const lre = tl.loop_region_enabled ? ` loop_region_enabled="true"` : "";
       const lin =
@@ -1451,7 +1512,7 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
         tl.loop_out_sec != null && Number.isFinite(tl.loop_out_sec)
           ? ` loop_out_sec="${tl.loop_out_sec}"`
           : "";
-      return `    <Timeline id="${esc(tl.id)}" name="${esc(tl.name)}" duration_sec="${tl.duration_sec}" grid_offset_sec="${tl.grid_offset_sec}"${lp}${lre}${lin}${lout}>\n      <TempoMap>\n${tempoLines}\n      </TempoMap>\n${audioLine}${markersBlock}${trackLines}\n    </Timeline>`;
+      return `    <Timeline id="${esc(tl.id)}" name="${esc(tl.name)}" duration_sec="${tl.duration_sec}" grid_offset_sec="${tl.grid_offset_sec}"${lp}${lre}${lin}${lout}>\n      <TempoMap>\n${tempoLines}\n      </TempoMap>\n${audioLine}${autoTimelineBlock}${markersBlock}${trackLines}\n    </Timeline>`;
     })
     .join("\n");
 
@@ -1614,11 +1675,22 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           .join("\n")}\n  </MidiMappings>`
       : "";
 
-  const outVersion =
-    energyProfiles.length > 0 ||
-    bankEnergyEntries.length > 0 ||
-    colorBankEntries.length > 0 ||
-    midiMappings.length > 0
+  const hasV13Features = show.timelines.some(
+    (tl) =>
+      (tl.auto_zones && tl.auto_zones.length > 0) ||
+      tl.auto_settings != null ||
+      tl.tracks.some(
+        (trk) =>
+          trk.track_type === "color" ||
+          trk.clips.some((c) => Boolean(c.ref_scene) || Boolean(c.palette_override)),
+      ),
+  );
+  const outVersion = hasV13Features
+    ? "1.3"
+    : energyProfiles.length > 0 ||
+        bankEnergyEntries.length > 0 ||
+        colorBankEntries.length > 0 ||
+        midiMappings.length > 0
       ? "1.2"
       : "1.1";
 
@@ -2086,8 +2158,12 @@ function parseShowXmlLocally(
             automation_curves.push({ target, keyframes });
           }
         });
+        const refSceneAttr = cEl.getAttribute("ref_scene");
+        const palOverrideAttr = cEl.getAttribute("palette_override");
         clips.push({
+          ...(refSceneAttr ? { ref_scene: refSceneAttr } : {}),
           ref_block: cEl.getAttribute("ref_block"),
+          ...(palOverrideAttr ? { palette_override: palOverrideAttr } : {}),
           start_sec: Number(cEl.getAttribute("start_sec") ?? 0),
           duration_sec: Number(cEl.getAttribute("duration_sec") ?? 1),
           fade_in_sec: Number(cEl.getAttribute("fade_in_sec") ?? 0),
@@ -2099,14 +2175,108 @@ function parseShowXmlLocally(
           ...(automation_curves.length > 0 ? { automation_curves } : {}),
         });
       });
+      const rawTrackType = trkEl.getAttribute("track_type");
+      const parsedTrackType: TrackType | undefined =
+        rawTrackType === "music" ||
+        rawTrackType === "effect" ||
+        rawTrackType === "color" ||
+        rawTrackType === "untyped"
+          ? rawTrackType
+          : undefined;
       tracks.push({
         id: trkEl.getAttribute("id") ?? `trk_${tracks.length + 1}`,
         name: trkEl.getAttribute("name") ?? "Track",
-        track_type: (trkEl.getAttribute("track_type") as TrackType) ?? undefined,
+        track_type: parsedTrackType,
         target_group: trkEl.getAttribute("target_group"),
         clips,
       });
     });
+
+    const parseTierLossy = (raw: string | null): EnergyTier => {
+      switch ((raw ?? "").trim().toLowerCase()) {
+        case "low":
+          return "low";
+        case "medium":
+        case "med":
+          return "medium";
+        case "high":
+          return "high";
+        default:
+          return "silence";
+      }
+    };
+    const parseSectionLossy = (raw: string | null): SectionKind => {
+      switch ((raw ?? "").trim().toLowerCase()) {
+        case "build":
+          return "build";
+        case "drop":
+          return "drop";
+        case "breakdown":
+          return "breakdown";
+        case "outro":
+          return "outro";
+        default:
+          return "intro";
+      }
+    };
+    const parseBoolAttr = (e: Element, attr: string, fallback: boolean): boolean => {
+      const raw = e.getAttribute(attr);
+      if (raw === null) return fallback;
+      return raw === "true";
+    };
+    const atEl = el.querySelector(":scope > AutoTimeline");
+    let auto_zones: AutoZoneDef[] | undefined;
+    let auto_settings: AutoTimelineSettingsDef | null | undefined;
+    if (atEl) {
+      const zones: AutoZoneDef[] = [];
+      atEl.querySelectorAll(":scope > Zone").forEach((zEl, idx) => {
+        const startSec = Math.max(0, Number(zEl.getAttribute("start_sec") ?? 0) || 0);
+        const endSec = Math.max(startSec, Number(zEl.getAttribute("end_sec") ?? startSec) || startSec);
+        const tierOvRaw = zEl.getAttribute("tier_override");
+        zones.push({
+          id: zEl.getAttribute("id") ?? `z_${idx + 1}`,
+          start_sec: startSec,
+          end_sec: endSec,
+          section: parseSectionLossy(zEl.getAttribute("section")),
+          detected_tier: parseTierLossy(zEl.getAttribute("detected_tier")),
+          ...(tierOvRaw && tierOvRaw.trim() ? { tier_override: parseTierLossy(tierOvRaw) } : {}),
+          user_edited: zEl.getAttribute("user_edited") === "true",
+        });
+      });
+      auto_zones = zones;
+      const exclRaw = atEl.getAttribute("excluded_tiers") ?? "";
+      const excluded_tiers: EnergyTier[] = exclRaw
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
+        .map((s) => parseTierLossy(s));
+      const scopeRaw = (atEl.getAttribute("scope") ?? "").trim().toLowerCase();
+      const scope: AutoScope = scopeRaw === "loop_region" || scopeRaw === "loop" ? "loop_region" : "full";
+      const tmRaw = (atEl.getAttribute("track_mode") ?? "").trim().toLowerCase();
+      const track_mode: AutoTrackMode =
+        tmRaw === "new_tracks" || tmRaw === "new" ? "new_tracks" : "replace_generated";
+      const seedRaw = Number(atEl.getAttribute("seed"));
+      const bpbRaw = Number(atEl.getAttribute("beats_per_bar"));
+      const pbRaw = Number(atEl.getAttribute("phrase_bars"));
+      const densRaw = Number(atEl.getAttribute("accent_density"));
+      auto_settings = {
+        profile_id: atEl.getAttribute("profile_id") || null,
+        seed: Number.isFinite(seedRaw) && seedRaw >= 0 ? Math.floor(seedRaw) : DEFAULT_AUTO_TIMELINE_SETTINGS.seed,
+        excluded_tiers,
+        scope,
+        track_mode,
+        beats_per_bar: Number.isFinite(bpbRaw) ? Math.max(2, Math.min(8, Math.round(bpbRaw))) : DEFAULT_AUTO_TIMELINE_SETTINGS.beats_per_bar,
+        phrase_bars: pbRaw === 4 || pbRaw === 8 || pbRaw === 16 ? pbRaw : DEFAULT_AUTO_TIMELINE_SETTINGS.phrase_bars,
+        color_underlay: parseBoolAttr(atEl, "color_underlay", DEFAULT_AUTO_TIMELINE_SETTINGS.color_underlay),
+        role_split: parseBoolAttr(atEl, "role_split", DEFAULT_AUTO_TIMELINE_SETTINGS.role_split),
+        generate_markers: parseBoolAttr(atEl, "markers", DEFAULT_AUTO_TIMELINE_SETTINGS.generate_markers),
+        automation_curves: parseBoolAttr(atEl, "curves", DEFAULT_AUTO_TIMELINE_SETTINGS.automation_curves),
+        accents_enabled: parseBoolAttr(atEl, "accents", DEFAULT_AUTO_TIMELINE_SETTINGS.accents_enabled),
+        accent_density: Number.isFinite(densRaw) ? Math.max(0, Math.min(1, densRaw)) : DEFAULT_AUTO_TIMELINE_SETTINGS.accent_density,
+        snare_accents: parseBoolAttr(atEl, "snare_accents", DEFAULT_AUTO_TIMELINE_SETTINGS.snare_accents),
+        drop_hits: parseBoolAttr(atEl, "drop_hits", DEFAULT_AUTO_TIMELINE_SETTINGS.drop_hits),
+      };
+    }
 
     const loopInAttr = el.getAttribute("loop_in_sec");
     const loopOutAttr = el.getAttribute("loop_out_sec");
@@ -2125,6 +2295,8 @@ function parseShowXmlLocally(
       loop_in_sec: Number.isFinite(loopInNum) ? loopInNum : null,
       loop_out_sec: Number.isFinite(loopOutNum) ? loopOutNum : null,
       markers,
+      ...(auto_zones ? { auto_zones } : {}),
+      ...(auto_settings ? { auto_settings } : {}),
       tracks,
     });
   });
@@ -2477,6 +2649,10 @@ export interface TaktStoreState {
   _simTimelineAnchorTSec: number;
   audioAnalysisByTimeline: Record<string, AudioAnalysisResult>;
   audioAnalysisByClipKey: Record<string, AudioAnalysisResult>;
+  trackEnergyByTimeline: Record<string, TrackEnergyAnalysis>;
+  autoTimelineBusy: boolean;
+  autoTimelineReport: AutoTimelineReport | null;
+  timelineShowEnergyOverlay: boolean;
   selectedTimelineClip: { trackId: string; clipIndex: number } | null;
   timelineTimeUnit: "beats" | "seconds";
   timelineSensitivity: number;
@@ -2750,6 +2926,29 @@ export interface TaktStoreState {
   setTimelineShowBeats: (enabled: boolean) => void;
   setTimelineShowKicks: (enabled: boolean) => void;
   setTimelineShowSnares: (enabled: boolean) => void;
+  setTimelineShowEnergyOverlay: (enabled: boolean) => void;
+  analyzeTrackEnergy: (
+    timelineId: string,
+    audioKey?: string,
+  ) => Promise<TrackEnergyAnalysis | null>;
+  detectAutoZones: (timelineId: string) => Promise<AutoZoneDef[]>;
+  updateAutoZones: (
+    timelineId: string,
+    zones: AutoZoneDef[],
+    coalesceKey?: string,
+  ) => Promise<void>;
+  updateAutoTimelineSettings: (
+    timelineId: string,
+    patch: Partial<AutoTimelineSettingsDef>,
+    coalesceKey?: string,
+  ) => Promise<void>;
+  applyBeatGridCorrection: (
+    timelineId: string,
+    opts: { bpm: number; gridOffsetSec: number },
+  ) => Promise<void>;
+  generateAutoTimeline: (
+    timelineId: string,
+  ) => Promise<AutoTimelineReport | null>;
   resolveSplitFixtures: () => Promise<void>;
   selectFixtureInstance: (id: string | null) => void;
   setFocusedPatchUniverse: (universeId: number) => void;
@@ -6969,6 +7168,252 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   setTimelineShowBeats: (enabled) => set({ timelineShowBeats: enabled }),
   setTimelineShowKicks: (enabled) => set({ timelineShowKicks: enabled }),
   setTimelineShowSnares: (enabled) => set({ timelineShowSnares: enabled }),
+  setTimelineShowEnergyOverlay: (enabled) =>
+    set({ timelineShowEnergyOverlay: enabled }),
+
+  analyzeTrackEnergy: async (timelineId, explicitAudioKey) => {
+    const state = get();
+    const tl = state.showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return null;
+
+    // Resolve target music clip (selected music clip or first audio clip on a Music track)
+    let resolvedKey = explicitAudioKey ?? null;
+    let clipDuration = tl.duration_sec;
+    if (!resolvedKey && state.selectedTimelineClip) {
+      const selTrk = tl.tracks.find((t) => t.id === state.selectedTimelineClip?.trackId);
+      const selClip = selTrk?.clips[state.selectedTimelineClip.clipIndex];
+      if (selClip?.audio_file) {
+        resolvedKey = selClip.audio_file;
+        clipDuration = selClip.duration_sec;
+      }
+    }
+    if (!resolvedKey) {
+      for (const tr of tl.tracks) {
+        if ((tr.track_type ?? "untyped") === "music") {
+          const c = tr.clips.find((cl) => Boolean(cl.audio_file));
+          if (c?.audio_file) {
+            resolvedKey = c.audio_file;
+            clipDuration = c.duration_sec;
+            break;
+          }
+        }
+      }
+    }
+    if (!resolvedKey) return null;
+
+    set({ autoTimelineBusy: true });
+    try {
+      const sens = state.timelineSensitivity ?? 0.65;
+      let result: TrackEnergyAnalysis;
+      if (isTauriEnvironment()) {
+        const asset = getDecodedAudioAsset(resolvedKey);
+        if (!asset) {
+          throw new Error("Audio buffer not in memory. Re-drop or reload the music file.");
+        }
+        const rawBytes = new Uint8Array(
+          asset.monoPcm.buffer,
+          asset.monoPcm.byteOffset,
+          asset.monoPcm.byteLength,
+        );
+        result = await invoke<TrackEnergyAnalysis>(
+          "analyze_track_energy_command",
+          rawBytes,
+          {
+            headers: {
+              "x-sample-rate": String(asset.sampleRate),
+              "x-transient-sensitivity": String(sens),
+            },
+          },
+        );
+      } else {
+        const existing =
+          state.audioAnalysisByClipKey[resolvedKey] ??
+          state.audioAnalysisByTimeline[timelineId];
+        const bpm = tl.tempo_map[0]?.bpm ?? state.showState.bpm ?? 120;
+        result = buildFallbackTrackEnergyAnalysis(
+          existing,
+          resolvedKey,
+          clipDuration,
+          bpm,
+        );
+      }
+      set((s) => ({
+        trackEnergyByTimeline: {
+          ...s.trackEnergyByTimeline,
+          [timelineId]: result,
+        },
+        autoTimelineBusy: false,
+      }));
+      return result;
+    } catch (err) {
+      set({ autoTimelineBusy: false });
+      reportError("analyzeTrackEnergy", err);
+      throw err;
+    }
+  },
+
+  detectAutoZones: async (timelineId) => {
+    const state = get();
+    const tl = state.showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return [];
+    const analysis = state.trackEnergyByTimeline[timelineId];
+    if (!analysis) {
+      throw new Error("Analyze the track first");
+    }
+
+    let audioClipStartSec = 0;
+    if (state.selectedTimelineClip) {
+      const selTrk = tl.tracks.find((t) => t.id === state.selectedTimelineClip?.trackId);
+      const selClip = selTrk?.clips[state.selectedTimelineClip.clipIndex];
+      if (selClip?.audio_file) audioClipStartSec = selClip.start_sec;
+    }
+    if (audioClipStartSec === 0) {
+      for (const tr of tl.tracks) {
+        if ((tr.track_type ?? "untyped") === "music") {
+          const c = tr.clips.find((cl) => Boolean(cl.audio_file));
+          if (c) {
+            audioClipStartSec = c.start_sec;
+            break;
+          }
+        }
+      }
+    }
+
+    const settings: AutoTimelineSettingsDef = {
+      ...DEFAULT_AUTO_TIMELINE_SETTINGS,
+      ...(tl.auto_settings ?? {}),
+    };
+
+    let zones: AutoZoneDef[];
+    if (isTauriEnvironment()) {
+      zones = await invoke<AutoZoneDef[]>("detect_auto_zones_command", {
+        timelineId,
+        cacheKey: analysis.cache_key,
+        audioClipStartSec,
+        profileId: settings.profile_id ?? null,
+        beatsPerBar: settings.beats_per_bar,
+        phraseBars: settings.phrase_bars,
+      });
+    } else {
+      const profiles = state.showState.energy_profiles ?? [];
+      const activeProf =
+        profiles.find((p) => p.id === settings.profile_id) ??
+        profiles[0] ??
+        createDefaultEnergyProfile("ep_default", "Default");
+      zones = detectAutoZonesFallback(
+        analysis,
+        tl,
+        state.showState.bpm || 120,
+        audioClipStartSec,
+        activeProf,
+        settings.beats_per_bar,
+        settings.phrase_bars,
+      );
+    }
+
+    await get().upsertTimeline({
+      ...tl,
+      auto_zones: zones,
+    });
+    return zones;
+  },
+
+  updateAutoZones: async (timelineId, zones, coalesceKey) => {
+    const tl = get().showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return;
+    await get().upsertTimeline({ ...tl, auto_zones: zones }, coalesceKey);
+  },
+
+  updateAutoTimelineSettings: async (timelineId, patch, coalesceKey) => {
+    const tl = get().showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return;
+    const merged: AutoTimelineSettingsDef = {
+      ...DEFAULT_AUTO_TIMELINE_SETTINGS,
+      ...(tl.auto_settings ?? {}),
+      ...patch,
+    };
+    await get().upsertTimeline({ ...tl, auto_settings: merged }, coalesceKey);
+  },
+
+  applyBeatGridCorrection: async (timelineId, { bpm, gridOffsetSec }) => {
+    const tl = get().showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return;
+    const clampedBpm = Math.max(20, Math.min(300, bpm));
+    const clampedOffset = Math.max(0, gridOffsetSec);
+    let nextTempoMap: TempoPointDef[];
+    if (tl.tempo_map.length <= 1) {
+      nextTempoMap = [{ at_sec: 0, bpm: clampedBpm }];
+    } else {
+      const baseBpm = Math.max(20, tl.tempo_map[0].bpm);
+      const scale = clampedBpm / baseBpm;
+      nextTempoMap = tl.tempo_map.map((pt) => ({
+        ...pt,
+        bpm: Math.max(20, Math.min(300, Number((pt.bpm * scale).toFixed(3)))),
+      }));
+    }
+    await get().upsertTimeline({
+      ...tl,
+      grid_offset_sec: clampedOffset,
+      tempo_map: nextTempoMap,
+    });
+  },
+
+  generateAutoTimeline: async (timelineId) => {
+    const state = get();
+    const tl = state.showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return null;
+    const analysis = state.trackEnergyByTimeline[timelineId];
+
+    let audioClipStartSec = 0;
+    for (const tr of tl.tracks) {
+      if ((tr.track_type ?? "untyped") === "music") {
+        const c = tr.clips.find((cl) => Boolean(cl.audio_file));
+        if (c) {
+          audioClipStartSec = c.start_sec;
+          break;
+        }
+      }
+    }
+
+    set({ autoTimelineBusy: true });
+    try {
+      if (isTauriEnvironment()) {
+        if (!analysis) {
+          throw new Error("Analyze the track first");
+        }
+        const dto = await invoke<{
+          snapshot: ShowSnapshotDto;
+          report: AutoTimelineReport;
+        }>("generate_auto_timeline_command", {
+          timelineId,
+          cacheKey: analysis.cache_key,
+          audioClipStartSec,
+        });
+        get().applyShowSnapshot(dto.snapshot);
+        set({ autoTimelineReport: dto.report, autoTimelineBusy: false });
+        return dto.report;
+      }
+
+      const profiles = state.showState.energy_profiles ?? [];
+      const settings = tl.auto_settings ?? DEFAULT_AUTO_TIMELINE_SETTINGS;
+      const activeProf =
+        profiles.find((p) => p.id === settings.profile_id) ??
+        profiles[0] ??
+        createDefaultEnergyProfile("ep_default", "Default");
+      const { timeline: nextTl, report } = generateAutoTimelineFallback(
+        state.showState,
+        tl,
+        activeProf,
+      );
+      await get().upsertTimeline(nextTl);
+      set({ autoTimelineReport: report, autoTimelineBusy: false });
+      return report;
+    } catch (err) {
+      set({ autoTimelineBusy: false });
+      reportError("generateAutoTimeline", err);
+      throw err;
+    }
+  },
 
   setFocusedPatchUniverse: (universeId) =>
     set({ focusedPatchUniverse: Math.max(1, universeId) }),
@@ -8087,3 +8532,53 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     set(createInitialState());
   },
 }));
+
+// Global Web Audio timeline playback sync (persists across workspace tab switches)
+const _globalAudioSyncState = {
+  playing: false,
+  timelineId: null as string | null,
+  anchorHeadSec: 0,
+  anchorMs: 0,
+};
+
+useTaktStore.subscribe((state) => {
+  const nowMs =
+    typeof performance !== "undefined" ? performance.now() : Date.now();
+  const activeTl = state.activeTimelineId
+    ? state.showState.timelines.find((t) => t.id === state.activeTimelineId) ??
+      null
+    : null;
+  const shouldPlay = Boolean(activeTl && state.timelinePlaying);
+
+  if (!shouldPlay || !activeTl) {
+    if (_globalAudioSyncState.playing) {
+      timelineAudioPlayer.stop();
+    }
+    _globalAudioSyncState.playing = false;
+    _globalAudioSyncState.timelineId = activeTl?.id ?? null;
+    _globalAudioSyncState.anchorHeadSec = state.timelinePlayheadSec;
+    _globalAudioSyncState.anchorMs = nowMs;
+    return;
+  }
+
+  const expectedStoreHead =
+    state.timelinePlayheadSec +
+    Math.max(0, (nowMs - state.timelinePlayheadAnchorMs) / 1000);
+  const predictedSec = _globalAudioSyncState.playing
+    ? _globalAudioSyncState.anchorHeadSec +
+      Math.max(0, (nowMs - _globalAudioSyncState.anchorMs) / 1000)
+    : -1;
+  const drift = Math.abs(predictedSec - expectedStoreHead);
+
+  if (
+    !_globalAudioSyncState.playing ||
+    _globalAudioSyncState.timelineId !== activeTl.id ||
+    drift > 0.15
+  ) {
+    timelineAudioPlayer.startFrom(expectedStoreHead, activeTl.tracks);
+    _globalAudioSyncState.playing = true;
+    _globalAudioSyncState.timelineId = activeTl.id;
+    _globalAudioSyncState.anchorHeadSec = expectedStoreHead;
+    _globalAudioSyncState.anchorMs = nowMs;
+  }
+});

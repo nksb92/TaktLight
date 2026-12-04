@@ -15,6 +15,7 @@ import {
   transformCellUv,
   type WhiteMode,
 } from "./patchLogic";
+import type { EnergyTier } from "./liveControlLogic";
 import type { UniverseConfig } from "../store/useTaktStore";
 
 export type Waveform1D = "sine" | "triangle" | "saw" | "square" | "pulse";
@@ -299,7 +300,82 @@ export interface AudioTrackDef {
   transient_sensitivity: number;
 }
 
-export type TrackType = "untyped" | "effect" | "music";
+export type TrackType = "untyped" | "effect" | "music" | "color";
+
+export type SectionKind = "intro" | "build" | "drop" | "breakdown" | "outro";
+
+export interface AutoZoneDef {
+  id: string;
+  start_sec: number;
+  end_sec: number;
+  section: SectionKind;
+  detected_tier: EnergyTier;
+  tier_override?: EnergyTier | null;
+  user_edited?: boolean;
+}
+
+export type AutoScope = "full" | "loop_region";
+export type AutoTrackMode = "replace_generated" | "new_tracks";
+
+export interface AutoTimelineSettingsDef {
+  profile_id?: string | null;
+  seed: number;
+  excluded_tiers: EnergyTier[];
+  scope: AutoScope;
+  track_mode: AutoTrackMode;
+  beats_per_bar: number;
+  phrase_bars: number;
+  color_underlay: boolean;
+  role_split: boolean;
+  generate_markers: boolean;
+  automation_curves: boolean;
+  accents_enabled: boolean;
+  accent_density: number;
+  snare_accents: boolean;
+  drop_hits: boolean;
+}
+
+export const DEFAULT_AUTO_TIMELINE_SETTINGS: AutoTimelineSettingsDef = {
+  profile_id: null,
+  seed: 1,
+  excluded_tiers: [],
+  scope: "full",
+  track_mode: "replace_generated",
+  beats_per_bar: 4,
+  phrase_bars: 8,
+  color_underlay: true,
+  role_split: true,
+  generate_markers: true,
+  automation_curves: true,
+  accents_enabled: false,
+  accent_density: 0.5,
+  snare_accents: false,
+  drop_hits: true,
+};
+
+export interface TrackEnergyAnalysis {
+  cache_key: string;
+  sample_rate: number;
+  duration_sec: number;
+  frame_hop_sec: number;
+  energy: number[];
+  rms_dbfs: number[];
+  estimated_bpm: number;
+  grid_offset_sec: number;
+  downbeat_confidence: number;
+  phrase_offset_bars: number;
+  transients: TransientMarker[];
+  waveform_peaks: WaveformPeak[];
+}
+
+export interface AutoTimelineReport {
+  zones_used: number;
+  clips_created: number;
+  tracks_created: string[];
+  tracks_updated: string[];
+  materialized_scene_ids: string[];
+  warnings: string[];
+}
 
 export type AutomationTarget = "speed" | "dimmer";
 
@@ -331,7 +407,9 @@ export interface TimelineMarkerDef {
 }
 
 export interface ClipDef {
+  ref_scene?: string | null;
   ref_block: string | null;
+  palette_override?: string | null;
   start_sec: number;
   duration_sec: number;
   fade_in_sec: number;
@@ -363,6 +441,8 @@ export interface TimelineDef {
   loop_in_sec?: number | null;
   loop_out_sec?: number | null;
   markers?: TimelineMarkerDef[];
+  auto_zones?: AutoZoneDef[];
+  auto_settings?: AutoTimelineSettingsDef | null;
   tracks: TrackDef[];
 }
 
@@ -1578,8 +1658,12 @@ export function computeClipAlphaAt(
   if (tTimelineSec < clip.start_sec || tTimelineSec >= clipEnd) return 0;
   const dtIn = Math.max(0, tTimelineSec - clip.start_sec);
   const dtRem = Math.max(0, clipEnd - tTimelineSec);
-  const inAlpha = clip.fade_in_sec <= 1e-6 ? 1 : clamp01(dtIn / clip.fade_in_sec);
-  const outAlpha = clip.fade_out_sec <= 1e-6 ? 1 : clamp01(dtRem / clip.fade_out_sec);
+  const smoothstep = (u: number) => {
+    const t = clamp01(u);
+    return t * t * (3 - 2 * t);
+  };
+  const inAlpha = clip.fade_in_sec <= 1e-6 ? 1 : smoothstep(dtIn / clip.fade_in_sec);
+  const outAlpha = clip.fade_out_sec <= 1e-6 ? 1 : smoothstep(dtRem / clip.fade_out_sec);
   return Math.min(inAlpha, outAlpha);
 }
 
@@ -1933,7 +2017,17 @@ export function evaluateSimulationLayersToDmx(args: {
     bLocal: number,
     sceneDuration?: { value: number; unit: DurationUnit },
     depth = 0,
+    paletteOverrideId?: string | null,
   ) => {
+    const validPalOverride =
+      paletteOverrideId &&
+      show.color_palettes.some((p) => p.id === paletteOverrideId)
+        ? paletteOverrideId
+        : null;
+    const effPalRef = (ref: string | null | undefined): string | null =>
+      ref && ref.trim().length > 0 && validPalOverride
+        ? validPalOverride
+        : ref ?? null;
     const durBeats = Math.max(
       0.05,
       sceneDuration?.unit === "beats"
@@ -2068,7 +2162,7 @@ export function evaluateSimulationLayersToDmx(args: {
           for (const [cellIdx, u] of cells) {
             const w = v0 + u * (v1 - v0);
             const rgb = elem.palette_ref
-              ? sampleColorPal(elem.palette_ref, w)
+              ? sampleColorPal(effPalRef(elem.palette_ref), w)
               : elem.hex_start
                 ? sampleOklabGradientLinear(
                     elem.hex_start,
@@ -2153,7 +2247,7 @@ export function evaluateSimulationLayersToDmx(args: {
                 1,
               );
               rgb = sampleColorPal(
-                elem.palette_ref,
+                effPalRef(elem.palette_ref),
                 phi,
                 elem.inline_colors,
                 gradient,
@@ -2173,7 +2267,7 @@ export function evaluateSimulationLayersToDmx(args: {
                 isBipolarAddDimmer: false,
               });
               rgb = sampleColorPal(
-                elem.palette_ref,
+                effPalRef(elem.palette_ref),
                 scalar,
                 elem.inline_colors,
                 gradient,
@@ -2263,7 +2357,7 @@ export function evaluateSimulationLayersToDmx(args: {
               amplitude: elem.amplitude,
             });
             if (isColor) {
-              const rgb = sampleColorPal(elem.palette_ref, val);
+              const rgb = sampleColorPal(effPalRef(elem.palette_ref), val);
               cellStates[cellIdx].color = [
                 applyScalarMerge(elem.op, cellStates[cellIdx].color[0], rgb[0], alpha),
                 applyScalarMerge(elem.op, cellStates[cellIdx].color[1], rgb[1], alpha),
@@ -2317,7 +2411,7 @@ export function evaluateSimulationLayersToDmx(args: {
           });
           if (isColor) {
             const rgb = sampleColorPal(
-              elem.palette_ref,
+              effPalRef(elem.palette_ref),
               s,
               elem.inline_colors,
               gradient,
@@ -2358,7 +2452,39 @@ export function evaluateSimulationLayersToDmx(args: {
 
   // Stage 1.1: Timeline tracks evaluated bottom-to-top below live Scenes
   if (activeTimeline && effectiveTimelineSec !== null) {
+    const computeSceneNaturalDurSec = (scene: SceneDef, showBpm: number): number => {
+      const unit = scene.duration_unit ?? "beats";
+      const val = scene.duration_value ?? 4;
+      if (unit === "seconds") return Math.max(0.01, val);
+      return Math.max(0.25, val) * (60 / Math.max(1, showBpm));
+    };
+
+    let maxFxAlpha = 0;
     for (const track of activeTimeline.tracks) {
+      if (track.track_type === "color" || track.track_type === "music") continue;
+      for (const clip of track.clips) {
+        if (!clip.ref_scene && !clip.ref_block && clip.inline_fx.length === 0) continue;
+        const a = computeClipAlphaAt(clip, effectiveTimelineSec);
+        if (a > maxFxAlpha) maxFxAlpha = a;
+      }
+    }
+    const hasActiveFxClip = maxFxAlpha > 0;
+
+    const preFxDimmers = hasActiveFxClip
+      ? fxStates.map((fs) => ({
+          masterDimmer: fs.masterDimmer,
+          masterTouched: fs.masterTouched,
+          anyCellDimmerTouched: fs.anyCellDimmerTouched,
+        }))
+      : [];
+    const preCellDimmers = hasActiveFxClip
+      ? cellStates.map((cs) => ({
+          dimmer: cs.dimmer,
+          dimmerTouched: cs.dimmerTouched,
+        }))
+      : [];
+
+    const evalTrack = (track: TrackDef) => {
       const trackTarget = track.target_group?.trim() || "";
       for (const clip of track.clips) {
         const baseAlpha = computeClipAlphaAt(clip, effectiveTimelineSec);
@@ -2393,8 +2519,50 @@ export function evaluateSimulationLayersToDmx(args: {
             effectiveTimelineSec,
           );
         }
-        if (clip.ref_block) {
-          const block = show.fx_library.find((b) => b.id === clip.ref_block);
+
+        const palOv = clip.palette_override?.trim() || null;
+        const refSceneId = clip.ref_scene?.trim() || "";
+        const refBlockId = clip.ref_block?.trim() || "";
+
+        if (refSceneId) {
+          const scene = show.scenes.find((s) => s.id === refSceneId);
+          if (!scene) continue;
+          const sceneTarget = scene.target_group?.trim() || "";
+          const sceneDur =
+            scene.duration_value !== undefined
+              ? {
+                  value: scene.duration_value,
+                  unit: scene.duration_unit ?? ("beats" as DurationUnit),
+                }
+              : undefined;
+          const phaseScale =
+            clip.time_stretch && clip.duration_sec > 1e-6
+              ? Math.max(
+                  0.01,
+                  (clip.source_duration_sec ??
+                    computeSceneNaturalDurSec(scene, show.bpm || 120)) /
+                    clip.duration_sec,
+                )
+              : 1;
+          for (const blockId of scene.block_refs) {
+            const block = show.fx_library.find((b) => b.id === blockId);
+            if (!block) continue;
+            const targetGroup =
+              trackTarget || sceneTarget || block.target_group?.trim() || "";
+            if (!targetGroup) continue;
+            foldFxBlock(
+              block,
+              targetGroup,
+              clipAlpha,
+              tLocal * phaseScale,
+              bLocal * phaseScale,
+              sceneDur,
+              0,
+              palOv,
+            );
+          }
+        } else if (refBlockId) {
+          const block = show.fx_library.find((b) => b.id === refBlockId);
           if (!block) continue;
           const targetGroup = trackTarget || block.target_group?.trim() || "";
           if (!targetGroup) continue;
@@ -2423,6 +2591,9 @@ export function evaluateSimulationLayersToDmx(args: {
             clipAlpha,
             tLocal * phaseScale,
             bLocal * phaseScale,
+            undefined,
+            0,
+            palOv,
           );
         } else if (clip.inline_fx.length > 0) {
           const targetGroup = trackTarget || "all";
@@ -2448,7 +2619,78 @@ export function evaluateSimulationLayersToDmx(args: {
             clipAlpha,
             tLocal,
             bLocal,
+            undefined,
+            0,
+            palOv,
           );
+        }
+      }
+    };
+
+    // Pass A: Color underlay tracks
+    for (const track of activeTimeline.tracks) {
+      if (track.track_type === "color") {
+        evalTrack(track);
+      }
+    }
+
+    const keepWeight = clamp01(1 - maxFxAlpha);
+    const colorFxDimmers = hasActiveFxClip
+      ? fxStates.map((fs, i) => {
+          const snap = {
+            masterDimmer: fs.masterDimmer,
+            masterTouched: fs.masterTouched,
+            anyCellDimmerTouched: fs.anyCellDimmerTouched,
+          };
+          fs.masterDimmer =
+            preFxDimmers[i].masterDimmer +
+            (fs.masterDimmer - preFxDimmers[i].masterDimmer) * keepWeight;
+          fs.masterTouched = preFxDimmers[i].masterTouched;
+          fs.anyCellDimmerTouched = preFxDimmers[i].anyCellDimmerTouched;
+          return snap;
+        })
+      : [];
+    const colorCellDimmers = hasActiveFxClip
+      ? cellStates.map((cs, i) => {
+          const snap = {
+            dimmer: cs.dimmer,
+            dimmerTouched: cs.dimmerTouched,
+          };
+          cs.dimmer =
+            preCellDimmers[i].dimmer +
+            (cs.dimmer - preCellDimmers[i].dimmer) * keepWeight;
+          cs.dimmerTouched = preCellDimmers[i].dimmerTouched;
+          return snap;
+        })
+      : [];
+
+    // Pass B: Non-Color tracks
+    for (const track of activeTimeline.tracks) {
+      if (track.track_type !== "color") {
+        evalTrack(track);
+      }
+    }
+
+    // Fallback restoration for fixtures/cells untouched by Pass B
+    if (hasActiveFxClip) {
+      for (let i = 0; i < fxStates.length; i++) {
+        if (
+          !fxStates[i].masterTouched &&
+          !fxStates[i].anyCellDimmerTouched &&
+          colorFxDimmers[i].masterTouched
+        ) {
+          fxStates[i].masterDimmer = colorFxDimmers[i].masterDimmer;
+          fxStates[i].masterTouched = true;
+        }
+      }
+      for (let i = 0; i < cellStates.length; i++) {
+        if (!cellStates[i].dimmerTouched && colorCellDimmers[i].dimmerTouched) {
+          cellStates[i].dimmer = colorCellDimmers[i].dimmer;
+          cellStates[i].dimmerTouched = true;
+          const fxIdx = cellToFixture[i];
+          if (fxStates[fxIdx]) {
+            fxStates[fxIdx].anyCellDimmerTouched = true;
+          }
         }
       }
     }

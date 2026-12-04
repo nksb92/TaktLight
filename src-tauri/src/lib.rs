@@ -206,6 +206,47 @@ fn build_cached_energy_profiles(show: &ShowState, cell_count: usize) -> Vec<Ener
     )]
 }
 
+fn resolve_energy_profile_for_id(
+    show: &ShowState,
+    cell_count: usize,
+    cached_profiles: &[EnergyProfileDef],
+    profile_id: Option<&str>,
+) -> EnergyProfileDef {
+    if let Some(id) = profile_id.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(p) = show.energy_profiles.iter().find(|ep| ep.id == id) {
+            if cached_profiles.first().map(|c| c.id.as_str()) != Some(id) {
+                return resolve_show_autopilot_profile_with_show(
+                    &[p.clone()],
+                    &show.scenes,
+                    &show.fx_library,
+                    &show.color_palettes,
+                    &show.bank_energy_tiers,
+                    &show.autopilot_color_banks,
+                    &show.patch,
+                    &show.groups,
+                    cell_count,
+                );
+            }
+        }
+    }
+    cached_profiles
+        .first()
+        .cloned()
+        .unwrap_or_else(|| {
+            resolve_show_autopilot_profile_with_show(
+                &show.energy_profiles,
+                &show.scenes,
+                &show.fx_library,
+                &show.color_palettes,
+                &show.bank_energy_tiers,
+                &show.autopilot_color_banks,
+                &show.patch,
+                &show.groups,
+                cell_count,
+            )
+        })
+}
+
 fn resolve_active_energy_profile(
     profiles: &[EnergyProfileDef],
     active_id: Option<&str>,
@@ -3125,6 +3166,139 @@ impl AppState {
         self.audio_cache.lock().insert(sens, res.clone());
         Ok(res)
     }
+
+    pub fn analyze_track_energy(
+        &self,
+        mono_pcm: Vec<f32>,
+        sample_rate: u32,
+        transient_sensitivity: f32,
+    ) -> Result<taktlight_engine::audio::track_energy::TrackEnergyAnalysis, String> {
+        if mono_pcm.is_empty() {
+            return Err("PCM buffer is empty".to_string());
+        }
+        if sample_rate < 8000 {
+            return Err(format!("invalid sample rate {sample_rate}: must be >= 8000"));
+        }
+        let sens = transient_sensitivity.clamp(0.0, 1.0);
+        let mut raw_bytes = Vec::with_capacity(mono_pcm.len() * 4);
+        for &s in &mono_pcm {
+            raw_bytes.extend_from_slice(&s.to_le_bytes());
+        }
+        let cache_key = format!(
+            "{}:{}:{}",
+            compute_sha256_hex(&raw_bytes),
+            sample_rate,
+            (sens * 1000.0).round() as u32
+        );
+        if let Some(hit) = self.audio_cache.lock().get_track_energy(&cache_key) {
+            return Ok(hit);
+        }
+        let result = taktlight_engine::audio::track_energy::analyze_track_energy_with_key(
+            &mono_pcm,
+            sample_rate,
+            sens,
+            cache_key,
+        );
+        self.audio_cache.lock().insert_track_energy(result.clone());
+        Ok(result)
+    }
+
+    pub fn detect_auto_zones(
+        &self,
+        timeline_id: &str,
+        cache_key: &str,
+        audio_clip_start_sec: f64,
+        profile_id: Option<&str>,
+        beats_per_bar: u8,
+        phrase_bars: u8,
+    ) -> Result<Vec<taktlight_engine::show::AutoZoneDef>, String> {
+        let analysis = self
+            .audio_cache
+            .lock()
+            .get_track_energy(cache_key)
+            .ok_or_else(|| "Analyze the track first".to_string())?;
+        let show = self.show_state.read();
+        let timeline = show
+            .timelines
+            .iter()
+            .find(|t| t.id == timeline_id)
+            .ok_or_else(|| format!("timeline '{timeline_id}' not found"))?;
+        let cell_count = self.plan.load().cell_count as usize;
+        let cached = self.energy_profiles_cache.load();
+        let profile = resolve_energy_profile_for_id(&show, cell_count, &cached, profile_id);
+        let zones = taktlight_engine::audio::auto_zones::detect_auto_zones(
+            &taktlight_engine::audio::auto_zones::ZoneDetectInput {
+                analysis: &analysis,
+                timeline,
+                show_bpm: show.bpm,
+                audio_clip_start_sec,
+                profile: &profile,
+                beats_per_bar,
+                phrase_bars,
+            },
+        );
+        Ok(zones)
+    }
+
+    pub fn generate_auto_timeline(
+        &self,
+        timeline_id: &str,
+        cache_key: &str,
+        audio_clip_start_sec: f64,
+    ) -> Result<AutoTimelineResultDto, String> {
+        let analysis = self
+            .audio_cache
+            .lock()
+            .get_track_energy(cache_key)
+            .ok_or_else(|| "Analyze the track first".to_string())?;
+        let plan = self.plan.load();
+        let cell_count = plan.cell_count as usize;
+        let cached = self.energy_profiles_cache.load();
+
+        let output = {
+            let show = self.show_state.read();
+            let timeline = show
+                .timelines
+                .iter()
+                .find(|t| t.id == timeline_id)
+                .ok_or_else(|| format!("timeline '{timeline_id}' not found"))?;
+            let profile_id = timeline
+                .auto_settings
+                .as_ref()
+                .and_then(|s| s.profile_id.as_deref());
+            let profile = resolve_energy_profile_for_id(&show, cell_count, &cached, profile_id);
+            taktlight_engine::show::auto_timeline::generate_auto_timeline(
+                &taktlight_engine::show::auto_timeline::AutoTimelineInput {
+                    show: &show,
+                    timeline_id,
+                    analysis: &analysis,
+                    audio_clip_start_sec,
+                    profile: &profile,
+                    compiled_fixtures: &plan.fixtures,
+                    cell_count,
+                },
+            )
+            .map_err(|e| e.to_string())?
+        };
+
+        let track_count = output.report.tracks_created.len() + output.report.tracks_updated.len();
+        let toast = format!(
+            "Auto Timeline: {} clips on {} tracks",
+            output.report.clips_created, track_count
+        );
+        let snapshot = self.execute_show_command(
+            ShowCommand::Batch {
+                label: "Auto Timeline".into(),
+                commands: output.commands,
+            },
+            Some(toast),
+            false,
+        )?;
+        Ok(AutoTimelineResultDto {
+            snapshot,
+            report: output.report,
+        })
+    }
 }
 
 #[tauri::command]
@@ -4028,8 +4202,103 @@ fn analyze_audio_command(
 }
 
 #[tauri::command]
+async fn analyze_track_energy_command(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<taktlight_engine::audio::track_energy::TrackEnergyAnalysis, String> {
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(b) => b.as_slice(),
+        _ => return Err("analyze_track_energy_command requires a raw binary body".to_string()),
+    };
+    if bytes.is_empty() || bytes.len() % 4 != 0 {
+        return Err("PCM body must be non-empty and a multiple of 4 bytes".to_string());
+    }
+    let sample_rate: u32 = request
+        .headers()
+        .get("x-sample-rate")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .ok_or_else(|| "missing or invalid x-sample-rate header".to_string())?;
+    if sample_rate < 8000 {
+        return Err(format!("invalid sample rate {sample_rate}: must be >= 8000"));
+    }
+    let sensitivity: f32 = request
+        .headers()
+        .get("x-transient-sensitivity")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<f32>().ok())
+        .unwrap_or(0.65)
+        .clamp(0.0, 1.0);
+
+    let cache_key = format!(
+        "{}:{}:{}",
+        compute_sha256_hex(bytes),
+        sample_rate,
+        (sensitivity * 1000.0).round() as u32
+    );
+    if let Some(hit) = state.audio_cache.lock().get_track_energy(&cache_key) {
+        return Ok(hit);
+    }
+
+    let pcm: Vec<f32> = bytes
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect();
+    let cache_key_clone = cache_key.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        taktlight_engine::audio::track_energy::analyze_track_energy_with_key(
+            &pcm,
+            sample_rate,
+            sensitivity,
+            cache_key_clone,
+        )
+    })
+    .await
+    .map_err(|e| format!("track energy analysis task failed: {e}"))?;
+
+    state.audio_cache.lock().insert_track_energy(result.clone());
+    Ok(result)
+}
+
+#[tauri::command]
+fn detect_auto_zones_command(
+    state: State<'_, AppState>,
+    timeline_id: String,
+    cache_key: String,
+    audio_clip_start_sec: f64,
+    profile_id: Option<String>,
+    beats_per_bar: u8,
+    phrase_bars: u8,
+) -> Result<Vec<taktlight_engine::show::AutoZoneDef>, String> {
+    state.detect_auto_zones(
+        &timeline_id,
+        &cache_key,
+        audio_clip_start_sec,
+        profile_id.as_deref(),
+        beats_per_bar,
+        phrase_bars,
+    )
+}
+
+#[tauri::command]
+fn generate_auto_timeline_command(
+    state: State<'_, AppState>,
+    timeline_id: String,
+    cache_key: String,
+    audio_clip_start_sec: f64,
+) -> Result<AutoTimelineResultDto, String> {
+    state.generate_auto_timeline(&timeline_id, &cache_key, audio_clip_start_sec)
+}
+
+#[tauri::command]
 fn resolve_split_fixtures_command(state: State<'_, AppState>) -> Result<ShowSnapshotDto, String> {
     state.resolve_split_fixtures()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AutoTimelineResultDto {
+    pub snapshot: ShowSnapshotDto,
+    pub report: taktlight_engine::show::auto_timeline::AutoTimelineReport,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -4385,6 +4654,9 @@ pub fn run() {
             set_timeline_transport_command,
             set_latency_offset_ms_command,
             analyze_audio_command,
+            analyze_track_energy_command,
+            detect_auto_zones_command,
+            generate_auto_timeline_command,
             resolve_split_fixtures_command,
             pick_audio_file_command,
             pick_audio_folder_command,
@@ -4919,6 +5191,19 @@ mod tests {
             .unwrap();
         assert_eq!(a1, a2);
         assert_eq!(state.audio_cache.lock().cache_hits, 1);
+
+        let pcm: Vec<f32> = taktlight_engine::audio::generate_synthetic_sectioned_track_chunks(
+            44_100,
+            128.0,
+            &[(4.0, 0.2, false), (4.0, 1.0, true)],
+        )
+        .into_iter()
+        .flatten()
+        .collect();
+        let te1 = state.analyze_track_energy(pcm.clone(), 44_100, 0.65).unwrap();
+        let te2 = state.analyze_track_energy(pcm, 44_100, 0.65).unwrap();
+        assert_eq!(te1, te2);
+        assert_eq!(state.audio_cache.lock().track_energy_cache_hits, 1);
 
         state.undo().unwrap();
         assert!(state.show_state.read().timelines.is_empty());
@@ -5755,5 +6040,84 @@ mod tests {
             "expected timeline_playhead_sec ~72.0s, got {}",
             tc_snap.timeline_playhead_sec
         );
+    }
+
+    #[test]
+    fn generate_auto_timeline_command_is_one_undo_step_and_recompiles_plan() {
+        let state = AppState::new(false);
+        // Patch one fixture so procedural starter scenes can be generated
+        let (first_id, first_mode) = {
+            let lib = state.fixture_library.read();
+            let first = lib.list_summaries().into_iter().next().expect("fixture");
+            (first.id, first.modes[0].name.clone())
+        };
+        let _ = state
+            .patch_fixtures(&first_id, &first_mode, "Tube", 1, 1, 1, true)
+            .unwrap();
+        let pcm: Vec<f32> = taktlight_engine::audio::generate_synthetic_sectioned_track_chunks(
+            44_100,
+            120.0,
+            &[(8.0, 0.2, false), (8.0, 1.0, true), (8.0, 0.2, false)],
+        )
+        .into_iter()
+        .flatten()
+        .collect();
+        let analysis = state.analyze_track_energy(pcm, 44_100, 0.65).unwrap();
+
+        let tl = TimelineDef {
+            id: "tl_auto".into(),
+            name: "Auto Song".into(),
+            duration_sec: analysis.duration_sec,
+            grid_offset_sec: 0.0,
+            tempo_map: vec![taktlight_engine::show::xml::TempoPointDef {
+                at_sec: 0.0,
+                bpm: 120.0,
+            }],
+            tracks: vec![taktlight_engine::show::xml::TrackDef {
+                id: "trk_music".into(),
+                name: "Music".into(),
+                track_type: taktlight_engine::show::xml::TrackType::Music,
+                target_group: None,
+                clips: vec![taktlight_engine::show::xml::ClipDef {
+                    audio_file: Some("song.wav".into()),
+                    start_sec: 0.0,
+                    duration_sec: analysis.duration_sec,
+                    ..Default::default()
+                }],
+            }],
+            ..Default::default()
+        };
+        let _ = state.upsert_timeline(tl.clone(), None).unwrap();
+        let zones = state
+            .detect_auto_zones("tl_auto", &analysis.cache_key, 0.0, None, 4, 8)
+            .unwrap();
+        assert!(!zones.is_empty());
+
+        let mut tl_with_zones = tl;
+        tl_with_zones.auto_zones = zones;
+        let _ = state.upsert_timeline(tl_with_zones, None).unwrap();
+
+        let rev_before = state.plan.load().revision;
+        let res = state
+            .generate_auto_timeline("tl_auto", &analysis.cache_key, 0.0)
+            .unwrap();
+        assert!(res.report.clips_created > 0);
+        assert!(state.plan.load().revision > rev_before);
+        let tracks_after = state.show_state.read().timelines[0].tracks.len();
+        assert!(tracks_after > 1);
+
+        // Single undo restores pre-generation state
+        let _ = state.undo().unwrap();
+        assert_eq!(state.show_state.read().timelines[0].tracks.len(), 1);
+    }
+
+    #[test]
+    fn generate_without_analysis_returns_error_and_does_not_touch_history() {
+        let state = AppState::new(false);
+        let rev_before = state.plan.load().revision;
+        let err = state.generate_auto_timeline("tl_missing", "no_such_key", 0.0);
+        assert!(err.is_err());
+        assert_eq!(state.plan.load().revision, rev_before);
+        assert!(!state.undo_history.lock().can_undo());
     }
 }

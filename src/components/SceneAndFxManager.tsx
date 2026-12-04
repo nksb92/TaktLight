@@ -905,6 +905,9 @@ export function SceneAndFxManager({
       setFxStaticStart(el.value_start ?? 0);
       setFxStaticEnd(el.value_end ?? 1);
       if (el.order) setFxOrder(el.order);
+      setActiveShaderGizmoBlockId(null);
+    } else {
+      setActiveShaderGizmoBlockId(null);
     }
   };
 
@@ -918,6 +921,7 @@ export function SceneAndFxManager({
       (el) => !isStaticDockElement(el),
     );
     if (procEls.length === 0) {
+      setActiveShaderGizmoBlockId(null);
       setActiveElementIdx(0);
       setFxPickerMode(true);
     } else if (selectedScenePrimaryBlock) {
@@ -1900,6 +1904,7 @@ export function SceneAndFxManager({
                 (el) => !isStaticDockElement(el),
               );
               if (procEls.length === 0) {
+      setActiveShaderGizmoBlockId(null);
                 setActiveElementIdx(0);
                 setFxPickerMode(true);
               } else {

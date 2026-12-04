@@ -129,6 +129,10 @@ pub enum ShowCommand {
         before: Box<ShowState>,
         after: Box<ShowState>,
     },
+    Batch {
+        label: String,
+        commands: Vec<ShowCommand>,
+    },
 }
 
 impl ShowCommand {
@@ -446,6 +450,17 @@ impl ShowCommand {
                 *state = (**after).clone();
                 Ok(())
             }
+            Self::Batch { commands, .. } => {
+                for (i, cmd) in commands.iter().enumerate() {
+                    if let Err(err) = cmd.apply(state) {
+                        for prev in commands[..i].iter().rev() {
+                            let _ = prev.revert(state);
+                        }
+                        return Err(err);
+                    }
+                }
+                Ok(())
+            }
         }
     }
 
@@ -694,6 +709,12 @@ impl ShowCommand {
             }
             Self::ReplaceShowState { before, .. } => {
                 *state = (**before).clone();
+                Ok(())
+            }
+            Self::Batch { commands, .. } => {
+                for cmd in commands.iter().rev() {
+                    cmd.revert(state)?;
+                }
                 Ok(())
             }
         }
@@ -1395,5 +1416,160 @@ mod tests {
         assert!(history.undo(&mut show).unwrap().is_some());
         assert_eq!(show.fx_library[0].duration_beats, 4.0);
         assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn batch_applies_in_order_and_reverts_in_reverse() {
+        let mut show = ShowState::default();
+        let pal = ColorPaletteDef {
+            id: "pal_b1".into(),
+            name: "Batch Pal".into(),
+            hex_start: "#FF0000".into(),
+            hex_end: "#0000FF".into(),
+            colors: vec!["#FF0000".into(), "#0000FF".into()],
+        };
+        let blk = FxBlockDef {
+            id: "blk_b1".into(),
+            name: "Batch Blk".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: Vec::new(),
+        };
+        let mut blk_v2 = blk.clone();
+        blk_v2.duration_beats = 8.0;
+
+        let batch = ShowCommand::Batch {
+            label: "Auto Timeline".into(),
+            commands: vec![
+                ShowCommand::UpsertColorPalette {
+                    before: None,
+                    after: pal.clone(),
+                },
+                ShowCommand::UpsertFxBlock {
+                    before: None,
+                    after: blk.clone(),
+                    coalesce_key: None,
+                },
+                ShowCommand::UpsertFxBlock {
+                    before: Some(blk.clone()),
+                    after: blk_v2.clone(),
+                    coalesce_key: None,
+                },
+            ],
+        };
+
+        let original = show.clone();
+        batch.apply(&mut show).unwrap();
+        assert_eq!(show.color_palettes.len(), 1);
+        assert_eq!(show.fx_library.len(), 1);
+        assert_eq!(show.fx_library[0].duration_beats, 8.0);
+
+        batch.revert(&mut show).unwrap();
+        assert_eq!(show, original);
+    }
+
+    #[test]
+    fn batch_failure_rolls_back_partial_application() {
+        let mut show = ShowState::default();
+        let original = show.clone();
+        let pal = ColorPaletteDef {
+            id: "pal_rollback".into(),
+            name: "Rollback Pal".into(),
+            hex_start: "#FF5500".into(),
+            hex_end: "#2255AA".into(),
+            colors: vec!["#FF5500".into(), "#2255AA".into()],
+        };
+
+        let batch = ShowCommand::Batch {
+            label: "Failing Batch".into(),
+            commands: vec![
+                ShowCommand::UpsertColorPalette {
+                    before: None,
+                    after: pal,
+                },
+                ShowCommand::UpdateFixtureGridPos {
+                    fixture_id: "non_existent_fixture".into(),
+                    before: GridPos {
+                        x: 0.0,
+                        y: 0.0,
+                        rotation: 0.0,
+                        scale_x: 1.0,
+                        scale_y: 1.0,
+                    },
+                    after: GridPos {
+                        x: 0.5,
+                        y: 0.5,
+                        rotation: 0.0,
+                        scale_x: 1.0,
+                        scale_y: 1.0,
+                    },
+                    coalesce_key: None,
+                },
+            ],
+        };
+
+        let err = batch.apply(&mut show);
+        assert!(err.is_err());
+        assert_eq!(show, original);
+    }
+
+    #[test]
+    fn batch_counts_as_single_undo_entry() {
+        let mut show = ShowState::default();
+        let original = show.clone();
+        let mut history = UndoHistory::default();
+
+        let pal = ColorPaletteDef {
+            id: "pal_u1".into(),
+            name: "Undo Pal".into(),
+            hex_start: "#FF5500".into(),
+            hex_end: "#2255AA".into(),
+            colors: vec!["#FF5500".into(), "#2255AA".into()],
+        };
+        let scene = SceneDef {
+            id: "sc_u1".into(),
+            name: "Undo Scene".into(),
+            bank: Some("Auto Timeline".into()),
+            target_group: Some("all".into()),
+            priority: 100,
+            fade_in_sec: 0.5,
+            fade_out_sec: 0.5,
+            duration_value: 4.0,
+            duration_unit: super::super::xml::DurationUnit::Beats,
+            block_refs: Vec::new(),
+            timeline_ref: None,
+        };
+
+        let batch = ShowCommand::Batch {
+            label: "Auto Timeline".into(),
+            commands: vec![
+                ShowCommand::UpsertColorPalette {
+                    before: None,
+                    after: pal,
+                },
+                ShowCommand::UpsertScene {
+                    before: None,
+                    after: scene,
+                },
+            ],
+        };
+
+        assert_eq!(batch.coalesce_key(), None);
+        history.execute(&mut show, batch).unwrap();
+        assert_eq!(history.undo_len(), 1);
+        assert_eq!(show.color_palettes.len(), 1);
+        assert_eq!(show.scenes.len(), 1);
+
+        let after_apply = show.clone();
+        history.undo(&mut show).unwrap();
+        assert_eq!(show, original);
+        assert_eq!(history.undo_len(), 0);
+        assert!(history.can_redo());
+
+        history.redo(&mut show).unwrap();
+        assert_eq!(show, after_apply);
+        assert_eq!(history.undo_len(), 1);
     }
 }

@@ -233,7 +233,31 @@ pub fn compile_render_plan(
                 .filter(|s| !s.is_empty())
                 .is_some();
             for clip in &track.clips {
-                if let Some(ref block_id) = clip.ref_block {
+                if let Some(ref scene_id) = clip.ref_scene {
+                    let Some(scene) = show.scenes.iter().find(|s| &s.id == scene_id) else {
+                        continue;
+                    };
+                    let scene_has_target = scene
+                        .target_group
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .is_some();
+                    for block_id in &scene.block_refs {
+                        let Some(block) = show.fx_library.iter().find(|b| &b.id == block_id) else {
+                            continue;
+                        };
+                        let block_has_target = block
+                            .target_group
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .is_some();
+                        if !track_has_target && !scene_has_target && !block_has_target {
+                            return Err(ShowError::MissingTargetGroup(block.id.clone()));
+                        }
+                    }
+                } else if let Some(ref block_id) = clip.ref_block {
                     let Some(block) = show.fx_library.iter().find(|b| &b.id == block_id) else {
                         continue;
                     };
@@ -393,5 +417,56 @@ mod tests {
         assert!((plan.groups[0].cells[0].1 - 0.0).abs() < 1e-6);
         assert_eq!(plan.groups[0].cells[7].0, 0);
         assert!((plan.groups[0].cells[7].1 - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn compile_rejects_ref_scene_clip_without_any_target_group() {
+        use crate::show::xml::{ClipDef, DurationUnit, FxBlockDef, SceneDef, TimelineDef, TrackDef, TrackType};
+
+        let lib = FixtureLibrary::load_with_test_fixtures();
+        let mut show = ShowState::default();
+        show.fx_library.push(FxBlockDef {
+            id: "blk_no_target".into(),
+            name: "No Target".into(),
+            target_group: None,
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![],
+        });
+        show.scenes.push(SceneDef {
+            id: "sc_no_target".into(),
+            name: "No Target Scene".into(),
+            bank: None,
+            target_group: None,
+            priority: 10,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: vec!["blk_no_target".into()],
+            timeline_ref: None,
+        });
+        show.timelines.push(TimelineDef {
+            id: "tl_1".into(),
+            name: "Timeline".into(),
+            duration_sec: 10.0,
+            tracks: vec![TrackDef {
+                id: "tr_1".into(),
+                name: "FX".into(),
+                track_type: TrackType::Effect,
+                target_group: None,
+                clips: vec![ClipDef {
+                    ref_scene: Some("sc_no_target".into()),
+                    start_sec: 0.0,
+                    duration_sec: 4.0,
+                    ..ClipDef::default()
+                }],
+            }],
+            ..TimelineDef::default()
+        });
+
+        let err = compile_render_plan(1, &show, &lib).unwrap_err();
+        assert!(matches!(err, ShowError::MissingTargetGroup(ref id) if id == "blk_no_target"));
     }
 }

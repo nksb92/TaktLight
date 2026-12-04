@@ -861,4 +861,56 @@ describe("Batch 4 Coverage — TimelineEditor", () => {
       getContextSpy.mockRestore();
     }
   });
+
+  it("clamps zoomed playhead scrubbing at the track header boundary instead of scrubbing left into the scene stack", () => {
+    render(<TimelineEditor />);
+    const ruler = screen.getByTestId("timeline-ruler");
+    const scroller = screen.getByTestId("timeline-scroll-container");
+    const viewport = ruler.parentElement as HTMLDivElement;
+    const trackHeaderCol = viewport.previousElementSibling as HTMLDivElement;
+
+    // Simulate zoomed-in & scrolled-right layout:
+    // Scene stack is to the left of trackHeaderCol (x < 100),
+    // trackHeaderCol spans [100, 244], and lanesViewport is scrolled 200px left (left = 44, width = 800).
+    Object.defineProperty(scroller, "scrollLeft", {
+      value: 200,
+      writable: true,
+      configurable: true,
+    });
+    vi.spyOn(trackHeaderCol, "getBoundingClientRect").mockReturnValue({
+      x: 100,
+      y: 0,
+      left: 100,
+      right: 244,
+      top: 0,
+      bottom: 400,
+      width: 144,
+      height: 400,
+      toJSON: () => ({}),
+    } as DOMRect);
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue({
+      x: 44,
+      y: 0,
+      left: 44,
+      right: 844,
+      top: 0,
+      bottom: 400,
+      width: 800,
+      height: 400,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    // Start scrubbing inside the visible lanes (clientX = 444 => 400px into 800px viewport = 50% of 32s = 16.0s)
+    ptr(ruler, "pointerdown", { clientX: 444 });
+    expect(useTaktStore.getState().timelinePlayheadSec).toBeCloseTo(16.0, 2);
+
+    // Drag far left into the track header / scene stack area (clientX = 20 < headerRect.right = 244)
+    ptr(window, "pointermove", { clientX: 20 });
+    ptr(window, "pointerup", { clientX: 20 });
+
+    // Playhead must clamp to the visible left edge (headerRect.right = 244 => (244 - 44)/800 = 25% of 32s = 8.0s),
+    // NOT scrub behind the header toward 0s, and scroller should gently scroll left.
+    expect(useTaktStore.getState().timelinePlayheadSec).toBeCloseTo(8.0, 2);
+    expect(scroller.scrollLeft).toBeLessThan(200);
+  });
 });
