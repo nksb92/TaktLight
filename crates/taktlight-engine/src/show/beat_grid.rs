@@ -152,6 +152,25 @@ pub fn build_bar_grid(tl: &TimelineDef, show_bpm: f32, beats_per_bar: u8) -> Bar
     }
 }
 
+/// All individual beat start times covering `[0, duration_sec]` for beat-level zone editing.
+pub fn build_beat_grid(tl: &TimelineDef, show_bpm: f32) -> BarGrid {
+    let duration = tl.duration_sec.max(0.0);
+    let offset = tl.grid_offset_sec;
+    let first_beat = beat_at_time(&tl.tempo_map, show_bpm, offset, 0.0).floor() as i64;
+    let last_beat = beat_at_time(&tl.tempo_map, show_bpm, offset, duration).ceil() as i64;
+    let mut bar_starts_sec = Vec::with_capacity(((last_beat - first_beat).max(0) as usize) + 2);
+    for b in first_beat..=last_beat {
+        bar_starts_sec.push(time_at_beat(&tl.tempo_map, show_bpm, offset, b as f64));
+    }
+    if bar_starts_sec.is_empty() {
+        bar_starts_sec.push(offset);
+    }
+    BarGrid {
+        bar_starts_sec,
+        beats_per_bar: 1,
+    }
+}
+
 /// Snaps `t_sec` to the nearest bar start in `grid`.
 pub fn snap_to_nearest_bar(grid: &BarGrid, t_sec: f64) -> f64 {
     if grid.bar_starts_sec.is_empty() {

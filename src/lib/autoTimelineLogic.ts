@@ -172,6 +172,19 @@ export function buildBarGrid(
   return { barStartsSec, beatsPerBar: bpb };
 }
 
+export function buildBeatGrid(tl: TimelineDef, showBpm: number): BarGrid {
+  const dur = Math.max(0, tl.duration_sec);
+  const offset = tl.grid_offset_sec ?? 0;
+  const minBeat = Math.floor(beatAtTime(tl.tempo_map, showBpm, offset, 0));
+  const maxBeat = Math.ceil(beatAtTime(tl.tempo_map, showBpm, offset, dur));
+  const barStartsSec: number[] = [];
+  for (let b = minBeat; b <= maxBeat; b++) {
+    barStartsSec.push(timeAtBeat(tl.tempo_map, showBpm, offset, b));
+  }
+  if (barStartsSec.length === 0) barStartsSec.push(offset);
+  return { barStartsSec, beatsPerBar: 1 };
+}
+
 export function snapToNearestBar(grid: BarGrid, tSec: number): number {
   const bars = grid.barStartsSec;
   if (bars.length === 0) return tSec;

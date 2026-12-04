@@ -80,7 +80,7 @@ import {
 } from "../lib/timelineLogic";
 import { isTauriEnvironment, useTaktStore } from "../store/useTaktStore";
 import {
-  buildBarGrid,
+  buildBeatGrid,
   classifyEnergyTier,
   deleteZone,
   mergeWithNextZone,
@@ -590,8 +590,7 @@ export function TimelineEditor({
       if (rect.width <= 0) return;
       const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
       const rawSec = frac * viewportDurationSec;
-      const bpb = currentTimeline.auto_settings?.beats_per_bar ?? 4;
-      const grid = buildBarGrid(currentTimeline, showState.bpm || 120, bpb);
+      const grid = buildBeatGrid(currentTimeline, showState.bpm || 120);
       const next = moveZoneBoundary(
         currentTimeline.auto_zones ?? [],
         draggingZoneBoundary.leftZoneId,
@@ -3782,7 +3781,7 @@ export function TimelineEditor({
                               e.stopPropagation();
                               setDraggingZoneBoundary({ leftZoneId: z.id });
                             }}
-                            title="Drag to move zone boundary (bar snapped)"
+                            title="Drag to move zone boundary (beat snapped)"
                             className="pointer-events-auto absolute right-0 top-0 bottom-0 w-[6px] translate-x-1/2 cursor-ew-resize hover:bg-frost/40 z-10"
                           />
                         )}
@@ -4727,8 +4726,7 @@ export function TimelineEditor({
           <button
             type="button"
             onClick={() => {
-              const bpb = currentTimeline.auto_settings?.beats_per_bar ?? 4;
-              const grid = buildBarGrid(currentTimeline, showState.bpm || 120, bpb);
+              const grid = buildBeatGrid(currentTimeline, showState.bpm || 120);
               void updateAutoZones(
                 currentTimeline.id,
                 splitZone(

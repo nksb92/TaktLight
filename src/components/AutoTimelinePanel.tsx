@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
-  buildBarGrid,
+  buildBeatGrid,
   deleteZone,
   mergeWithNextZone,
   SECTION_COLORS,
@@ -130,7 +130,7 @@ export function AutoTimelinePanel({
     timeline.loop_in_sec != null &&
     timeline.loop_out_sec != null &&
     timeline.loop_out_sec > timeline.loop_in_sec + 0.25;
-  const barGrid = buildBarGrid(timeline, showState.bpm || 120, settings.beats_per_bar);
+  const beatGrid = buildBeatGrid(timeline, showState.bpm || 120);
 
   const handleAnalyze = async () => {
     setErrorMsg(null);
@@ -444,12 +444,12 @@ export function AutoTimelinePanel({
                       zones,
                       target.id,
                       timelinePlayheadSec,
-                      barGrid,
+                      beatGrid,
                     );
                     void updateAutoZones(timelineId, next);
                   }}
                   className="px-2 py-1 rounded border border-steel bg-ink text-mist hover:bg-slate disabled:opacity-40 font-mono text-[10px]"
-                  title="Split the zone under the playhead at the nearest bar"
+                  title="Split the zone under the playhead at the nearest beat"
                 >
                   Split at playhead
                 </button>

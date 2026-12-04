@@ -1,4 +1,9 @@
 import { describe, expect, it } from "vitest";
+import {
+  buildBeatGrid,
+  moveZoneBoundary,
+  splitZone,
+} from "../../lib/autoTimelineLogic";
 import { useTaktStore } from "../useTaktStore";
 
 function seedAutoTimelineShow() {
@@ -138,5 +143,33 @@ describe("Drop 3 Phase 9: useTaktStore Auto Timeline Actions (Browser Fallback)"
     expect(tl.grid_offset_sec).toBeCloseTo(0.25, 5);
     expect(tl.tempo_map[0].bpm).toBeCloseTo(60, 2);
     expect(tl.tempo_map[1].bpm).toBeCloseTo(70, 2);
+  });
+
+  it("splitZone and moveZoneBoundary snap to every individual beat via buildBeatGrid", () => {
+    seedAutoTimelineShow();
+    const tl = useTaktStore.getState().showState.timelines[0];
+    // At 120 BPM, each beat is 0.5s (bars are 2.0s)
+    const beatGrid = buildBeatGrid(tl, 120);
+    const initial = [
+      {
+        id: "z_1",
+        start_sec: 0,
+        end_sec: 8,
+        section: "intro" as const,
+        detected_tier: "low" as const,
+        tier_override: null,
+        user_edited: false,
+      },
+    ];
+    // Split near beat 1 (0.5s) -> snaps to 0.5s, NOT 0 or 2.0s
+    const split = splitZone(initial, "z_1", 0.48, beatGrid);
+    expect(split).toHaveLength(2);
+    expect(split[0].end_sec).toBeCloseTo(0.5, 5);
+    expect(split[1].start_sec).toBeCloseTo(0.5, 5);
+
+    // Move boundary near beat 3 (1.5s) -> snaps to 1.5s
+    const moved = moveZoneBoundary(split, "z_1", 1.52, beatGrid);
+    expect(moved[0].end_sec).toBeCloseTo(1.5, 5);
+    expect(moved[1].start_sec).toBeCloseTo(1.5, 5);
   });
 });
