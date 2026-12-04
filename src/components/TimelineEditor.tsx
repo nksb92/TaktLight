@@ -39,7 +39,6 @@ import {
   decodeAudioFile,
   extractAudioFileName,
   getDecodedAudioAsset,
-  timelineAudioPlayer,
 } from "../lib/audioEngine";
 import {
   buildCurveSvgPoints,
@@ -523,12 +522,6 @@ export function TimelineEditor({
   const scrubLastIpcMsRef = useRef<number>(0);
   const scrubLatestSecRef = useRef<number | null>(null);
   const activeSnapGuideRef = useRef<SnapTarget | null>(null);
-  const audioPlayingStateRef = useRef<{
-    playing: boolean;
-    timelineId: string | null;
-    anchorHeadSec: number;
-    anchorMs: number;
-  }>({ playing: false, timelineId: null, anchorHeadSec: 0, anchorMs: 0 });
   const [, setClipDragTick] = useState(0);
 
   const currentTimeline: TimelineDef | null = useMemo(() => {
@@ -799,63 +792,6 @@ export function TimelineEditor({
     timelinePlaying,
     viewportDurationSec,
   ]);
-
-  // Sync Web Audio playback without double-start jitter:
-  // only restart when play-state transitions, timeline changes, or playhead jumps > 150ms
-  useEffect(() => {
-    const prev = audioPlayingStateRef.current;
-    const nowMs =
-      typeof performance !== "undefined" ? performance.now() : Date.now();
-    const shouldPlay = Boolean(
-      currentTimeline && timelinePlaying && activeTimelineId === currentTimeline.id,
-    );
-
-    if (!shouldPlay || !currentTimeline) {
-      if (prev.playing) {
-        timelineAudioPlayer.stop();
-      }
-      audioPlayingStateRef.current = {
-        playing: false,
-        timelineId: currentTimeline?.id ?? null,
-        anchorHeadSec: timelinePlayheadSec,
-        anchorMs: nowMs,
-      };
-      return;
-    }
-
-    const expectedStoreHead =
-      timelinePlayheadSec + Math.max(0, (nowMs - timelinePlayheadAnchorMs) / 1000);
-    const predictedSec = prev.playing
-      ? prev.anchorHeadSec + Math.max(0, (nowMs - prev.anchorMs) / 1000)
-      : -1;
-    const drift = Math.abs(predictedSec - expectedStoreHead);
-
-    if (
-      !prev.playing ||
-      prev.timelineId !== currentTimeline.id ||
-      drift > 0.15
-    ) {
-      timelineAudioPlayer.startFrom(expectedStoreHead, currentTimeline.tracks);
-      audioPlayingStateRef.current = {
-        playing: true,
-        timelineId: currentTimeline.id,
-        anchorHeadSec: expectedStoreHead,
-        anchorMs: nowMs,
-      };
-    }
-  }, [
-    activeTimelineId,
-    currentTimeline,
-    timelinePlayheadAnchorMs,
-    timelinePlayheadSec,
-    timelinePlaying,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      timelineAudioPlayer.stop();
-    };
-  }, []);
 
   const effectiveBlockRef = useMemo(() => {
     if (resolvedSelectedClip?.clip.ref_block) {

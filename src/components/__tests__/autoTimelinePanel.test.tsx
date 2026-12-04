@@ -1,6 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { timelineAudioPlayer } from "../../lib/audioEngine";
 import { AutoTimelinePanel } from "../AutoTimelinePanel";
+import { TimelineEditor } from "../TimelineEditor";
 import { useTaktStore } from "../../store/useTaktStore";
 
 function setupTimeline(withMusic: boolean, withLoop = false) {
@@ -127,5 +129,31 @@ describe("Drop 3 Phase 10: AutoTimelinePanel Component", () => {
     const tracks = useTaktStore.getState().showState.timelines[0].tracks;
     expect(tracks.some((t) => t.id === "auto_color")).toBe(true);
     expect(tracks.some((t) => t.id === "auto_fx")).toBe(true);
+  });
+
+  it("keeps timeline Web Audio playing when TimelineEditor unmounts on tab switch and stops when transport stops", async () => {
+    setupTimeline(true, false);
+    const startSpy = vi.spyOn(timelineAudioPlayer, "startFrom").mockImplementation(() => {});
+    const stopSpy = vi.spyOn(timelineAudioPlayer, "stop").mockImplementation(() => {});
+
+    const { unmount } = render(<TimelineEditor timelineId="tl_ui" />);
+    await act(async () => {
+      await useTaktStore.getState().setTimelineTransport("tl_ui", true, 0);
+    });
+    expect(startSpy).toHaveBeenCalledTimes(1);
+    stopSpy.mockClear();
+
+    // Switching tabs unmounts TimelineEditor — audio must NOT be stopped
+    unmount();
+    expect(stopSpy).not.toHaveBeenCalled();
+
+    // Explicitly stopping transport stops audio even while TimelineEditor is unmounted
+    await act(async () => {
+      await useTaktStore.getState().setTimelineTransport("tl_ui", false, 0);
+    });
+    expect(stopSpy).toHaveBeenCalledTimes(1);
+
+    startSpy.mockRestore();
+    stopSpy.mockRestore();
   });
 });

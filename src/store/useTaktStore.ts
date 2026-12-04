@@ -8532,3 +8532,53 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     set(createInitialState());
   },
 }));
+
+// Global Web Audio timeline playback sync (persists across workspace tab switches)
+const _globalAudioSyncState = {
+  playing: false,
+  timelineId: null as string | null,
+  anchorHeadSec: 0,
+  anchorMs: 0,
+};
+
+useTaktStore.subscribe((state) => {
+  const nowMs =
+    typeof performance !== "undefined" ? performance.now() : Date.now();
+  const activeTl = state.activeTimelineId
+    ? state.showState.timelines.find((t) => t.id === state.activeTimelineId) ??
+      null
+    : null;
+  const shouldPlay = Boolean(activeTl && state.timelinePlaying);
+
+  if (!shouldPlay || !activeTl) {
+    if (_globalAudioSyncState.playing) {
+      timelineAudioPlayer.stop();
+    }
+    _globalAudioSyncState.playing = false;
+    _globalAudioSyncState.timelineId = activeTl?.id ?? null;
+    _globalAudioSyncState.anchorHeadSec = state.timelinePlayheadSec;
+    _globalAudioSyncState.anchorMs = nowMs;
+    return;
+  }
+
+  const expectedStoreHead =
+    state.timelinePlayheadSec +
+    Math.max(0, (nowMs - state.timelinePlayheadAnchorMs) / 1000);
+  const predictedSec = _globalAudioSyncState.playing
+    ? _globalAudioSyncState.anchorHeadSec +
+      Math.max(0, (nowMs - _globalAudioSyncState.anchorMs) / 1000)
+    : -1;
+  const drift = Math.abs(predictedSec - expectedStoreHead);
+
+  if (
+    !_globalAudioSyncState.playing ||
+    _globalAudioSyncState.timelineId !== activeTl.id ||
+    drift > 0.15
+  ) {
+    timelineAudioPlayer.startFrom(expectedStoreHead, activeTl.tracks);
+    _globalAudioSyncState.playing = true;
+    _globalAudioSyncState.timelineId = activeTl.id;
+    _globalAudioSyncState.anchorHeadSec = expectedStoreHead;
+    _globalAudioSyncState.anchorMs = nowMs;
+  }
+});
