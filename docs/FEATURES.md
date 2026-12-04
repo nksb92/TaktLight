@@ -115,6 +115,11 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 * **A/B Loop Regions & Section Markers:**
   * Persisted A/B loop brackets (`I` / `O` shortcuts or draggable ruler handles) that override full-timeline looping to rehearse specific drops or transitions continuously.
   * Persisted color-coded section markers (`Intro`, `Build`, `Drop`, `Breakdown`) with snap targets and keyboard navigation (`M` to add, `[` / `]` to jump).
+* **Auto Timeline (Offline Energy Analysis & Automated Lightshow Generation):**
+  * **Analyze:** Runs whole-track offline energy, downbeat, and phrase-offset analysis (`audio/track_energy.rs`) over the selected music clip with global p5/p95 normalization, zero-phase smoothing, and FIFO-cached results, displaying an energy polyline and 4-tier color ribbon directly over the clip waveform.
+  * **Verify Beat Grid:** Pre-generation BPM scaling (`×0.5` / `×2`), downbeat shift (`−1/+1 beat`), fine nudge (`−10/+10 ms`), and multi-point `TempoMap` sync with low-confidence warnings.
+  * **Detect & Edit Zones:** Automatically segments the song into bar-snapped structural zones (`Intro`, `Build`, `Drop`, `Breakdown`, `Outro`) rendered as interactive ruler bands with draggable bar-snapped boundaries, right-click split/merge/delete/label actions, and persisted manual overrides (`.takt.xml` v1.3 `<AutoTimeline>` / `<Zone>`).
+  * **Generate & Re-Roll:** Deterministically bakes editable `ref_scene` clips onto Color underlay tracks (`TrackType::Color` with per-fixture dimmer stripping), generic and per-role FX tracks (`Wash`, `PixelBar`, `Blinder`, `Strobe`), Speed/Dimmer automation curves, section markers, and optional kick/snare accents and Build-to-Drop impact hits. Supports deterministic seed re-rolling, tier exclusion, Full Track vs. A/B Loop Region scope, Replace vs. New Tracks (Take N) mode, Tier 3 starter scene materialization (`at_*`), and single-step atomic Undo (`ShowCommand::Batch`).
 
 ---
 

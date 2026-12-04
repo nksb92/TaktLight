@@ -10,8 +10,10 @@ Features are grouped into focused, themed drops rather than mixed incremental pa
 | :--- | :--- | :--- | :--- | :--- |
 | **Drop 1** | **Timeline Pro** | Implemented | Clip keyframe automation (speed + dimmer), loop regions, section markers | `RenderPlan` phase LUTs, `.takt.xml` clip curves, Timeline canvas |
 | **Drop 2** | **Live Control & Energy Auto-Pilot** | Implemented | Switchable Tempo/Sync Tap, busking speed master, MIDI controllers, live audio input, 4-tier Energy Auto-Pilot, external sync | `RuntimeControl` phase anchor & `palette_override`, `midir`, live `cpal` input + FFT, `audio/energy.rs`, `audio/autopilot.rs`, sync clocks |
-| **Drop 3** | **Automation & Ecosystem** | Planned | Local HTTP/WebSocket API, MCP server wrapper, portable `.takt.zip` bundles | Local `127.0.0.1` API bridge, MCP stdio/HTTP server, archive packager |
-| **Drop 4** | **Moving Heads (M7)** | Planned | 16-bit Pan/Tilt, XY Pad, motion FX, per-fixture stage bounds, Art-Net RDM | 16-bit trait quantizer, `<StageBounds>` schema, RDM packet handler |
+| **Drop 3** | **Auto Timeline** | Implemented | Offline whole-track energy analysis, BPM/downbeat verification, editable section zones, automated scene/color/role/transient clip & curve generation | `audio/mod.rs` offline analyzer & cache, `audio/autopilot.rs` resolver, `ClipDef`/`TrackType` color underlay & palette override, `fx/scene.rs`, `TimelineDef` generator, `ShowCommand` undo, Timeline canvas |
+| **Drop 4** | **Automation & Ecosystem** | Planned | Local HTTP/WebSocket API, MCP server wrapper, portable `.takt.zip` bundles | Local `127.0.0.1` API bridge, MCP stdio/HTTP server, archive packager |
+| **Drop 5** | **Linux Support** | Planned | Native Linux builds (`.deb`, `AppImage`), `ubuntu-latest` CI/release pipeline, PipeWire/PulseAudio loopback parity, optional RT thread priority | `tauri.conf.json`, `.github/workflows/`, `audio/live.rs`, `engine/runner.rs` |
+| **Drop 6** | **Moving Heads (M7)** | Planned | 16-bit Pan/Tilt, XY Pad, motion FX, per-fixture stage bounds, Art-Net RDM | 16-bit trait quantizer, `<StageBounds>` schema, RDM packet handler |
 
 ---
 
@@ -59,7 +61,38 @@ Focuses on hands-on live performance, tight beat alignment, and external hardwar
 
 ---
 
-## Drop 3: Automation & Ecosystem
+## Drop 3: Auto Timeline
+
+Bridges Drop 1 (Timeline Pro) and Drop 2 (Energy Auto-Pilot) by automatically building an editable, music-synced lightshow directly onto a timeline from an analyzed audio track.
+
+### 1. Offline Energy Analysis, Grid Alignment & Caching
+* **Whole-Track Energy Curve:** Extend the offline audio analyzer (`audio/mod.rs`) and `AudioAnalysisCache` to compute and cache a full-track 4-tier energy profile (`Silence`, `Low`, `Medium`, `High`) using global track normalization and full lookahead, eliminating the causal rolling AGC lag of real-time capture.
+* **BPM & Downbeat Verification:** Provide a pre-generation beat-grid check (`0.5x`/`2x` tempo scaling, downbeat `grid_offset_sec` shift, and `tempo_map` sync) so bar and phrase snapping stays locked to musical downbeats.
+* **Bar-Snapped Structural Zones:** Automatically segment the song into named musical zones (`Intro`, `Build`, `Drop`, `Breakdown`, `Outro`) snapped to verified bar and phrase boundaries, with matching `TimelineMarkerDef` section markers.
+* **Waveform Energy Overlay:** Display the analyzed energy curve and color-coded tier ribbon directly over the audio waveform in the Timeline editor both before and after generation.
+
+### 2. Pre-Generation Zone Editor & Tier Controls
+* **Interactive Zone Editing:** Before baking clips, allow the user to drag zone boundaries, split, merge, or delete zones, rename section types (`Intro`, `Build`, `Drop`, `Breakdown`, `Outro`), and manually override the assigned energy tier for any zone.
+* **Zone Persistence:** Persist user-edited zone boundaries, labels, and tier overrides in `.takt.xml` so later re-generations preserve manual structural edits.
+* **Tier Exclusion:** Allow excluding specific energy tiers prior to generation (for example, disabling `Silence` so quiet passages stay mapped to `Low` instead of blacking out).
+
+### 3. Engine Primitives, Scene/Palette Resolution & Multi-Track Baking
+* **Timeline Color Underlay & Per-Clip Palette Override:** Extend `TrackType` with a dedicated `Color` underlay mode (matching Live Auto-Pilot's `__autopilot_color__` dimmer-stripping behavior when an FX clip is active so static color dimmers do not clamp FX dimmer chases under HTP mixing) and add optional `palette_override` support on `ClipDef` in `fx/scene.rs` so phrase-rotated OKLAB palettes re-skin FX clips without duplicating `FxBlockDef` entries.
+* **Scene-to-Clip Resolution:** Support multi-block `SceneDef` placement on timeline clips (via `ref_scene` on `ClipDef` or deterministic block expansion across tracks) so `audio/autopilot.rs` scene picks map cleanly onto editable timeline clips.
+* **Shared Auto-Pilot Resolver:** Reuse Live Auto-Pilot's named Energy Profiles, Studio Bank tier tags (`Idle`, `Low`, `Med`, `High`, and `Color`), phrase-quantized shuffle bags, OKLAB palette mood scoring, and 3-tier scene resolver (`audio/autopilot.rs`).
+* **Color & Role-Aware Track Layout:** Bake editable `ClipDef` items onto a dedicated **Color** underlay track plus **FX** track(s), automatically splitting FX into per-`FixtureRole` tracks (`Wash`, `PixelBar`, `Blinder`, `Strobe`) whenever fixture roles are assigned.
+* **Drop 1 Automation Curves & Crossfades:** Automatically generate `AutomationTarget::Speed` and `AutomationTarget::Dimmer` curves (such as accelerating speed ramps and rising dimmer builds into drops, easing out on breakdowns/outros, and enforcing per-tier dimmer ceilings) alongside tier-appropriate `fade_in_sec` and `fade_out_sec` transitions.
+* **Transient-Aligned Accents & Drop Hits:** Optionally bake short kick/snare accent and `Build` to `Drop` impact clips onto `Blinder`/`Strobe` tracks from offline `TransientMarker` detections, with user-configurable enable and density controls.
+* **Tier 3 Starter Materialization:** When a patched project has zero usable authored scenes, materialize the procedural Tier 3 starter scenes into `ShowState` during generation so all generated timeline clips remain valid, editable, and cleanly persisted in `.takt.xml`.
+
+### 4. Scoping, Re-Generation & Undo Safety
+* **Full-Track or Loop-Region Scope:** Generate across the entire audio track or constrain generation to the active A/B loop region (`loop_in_sec`..`loop_out_sec`) to iterate on a single drop or bridge.
+* **Deterministic Re-Rolling:** Expose a random seed control so users can re-roll scene and color combinations reproducibly.
+* **Non-Destructive Track Options & Single-Step Undo:** Allow choosing between replacing existing clips in the target scope or generating onto new tracks without overwriting manually edited tracks, with the entire generation committed as a single reversible `ShowCommand` undo transaction.
+
+---
+
+## Drop 4: Automation & Ecosystem
 
 Focuses on external scripting, AI-assisted show authoring, and portable show sharing.
 
@@ -82,7 +115,24 @@ Focuses on external scripting, AI-assisted show authoring, and portable show sha
 
 ---
 
-## Drop 4: Moving Heads (Roadmap M7)
+## Drop 5: Linux Support
+
+Brings native desktop builds and CI/release automation to Linux, leveraging the already cross-platform Rust engine and frontend.
+
+### 1. Packaging & CI/CD Pipeline
+* **Tauri Bundle Targets:** Extend `src-tauri/tauri.conf.json` (or per-OS `--bundles` overrides) to produce Linux packages (`.deb`, `AppImage`, and optionally `.rpm`) alongside Windows NSIS builds.
+* **Ubuntu Build & Release Jobs:** Add `ubuntu-latest` jobs to `.github/workflows/ci.yml` and `.github/workflows/release.yml` with Tauri v2 Linux system dependencies (`libwebkit2gtk-4.1-dev`, `libasound2-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, `libssl-dev`, `pkg-config`).
+
+### 2. Linux Audio & Realtime Parity
+* **System Audio Loopback:** Because `cpal` on Linux (ALSA) does not expose output devices as loopback inputs like Windows WASAPI, document and optionally surface PipeWire/PulseAudio monitor sources in `audio/live.rs` so Auto-Pilot and audio-reactive modes work out of the box.
+* **DMX Thread Priority (Optional):** Add a `#[cfg(target_os = "linux")]` counterpart to `WindowsRealtimeGuard` in `engine/runner.rs` (such as `pthread_setschedparam` / `SCHED_FIFO` or `nice` fallback) if bench testing shows 44 Hz frame jitter under CPU load.
+
+### 3. Desktop & Network Verification
+* **Runtime QA:** Verify WebKitGTK UI rendering, `rfd` native file dialogs under X11 and Wayland, and Art-Net/sACN UDP broadcast and multicast socket behavior on Linux.
+
+---
+
+## Drop 6: Moving Heads (Roadmap M7)
 
 Extends TaktLight from static LED, pixel-bar, tube, par, and strobe rigs to automated moving fixtures.
 

@@ -39,13 +39,13 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
 * **Multi-Track Timelines, Keyframe Automation & Offline Transient Detection:**
   * DAW-style multi-track Timeline synchronized to `.wav` (16/24-bit PCM, 32-bit float), `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aac`, and `.opus` audio via Web Audio API playback locked to the Rust engine's `InterpolatedAudioClock`.
   * Drag-and-drop audio and scene/FX clips, automatic track creation, beat/seconds grids, time-stretch resizing, **per-clip Speed & Dimmer keyframe automation** (with precomputed cumulative phase LUTs), **A/B loop regions**, named **section markers**, and missing-audio relinking with folder scan and SHA-256 verification.
-  * **Offline Spectral-Flux Transient Detection:** Streaming radix-2 FFT dual-band analyzer (`40–140 Hz` kick and `1.5–8 kHz` snare) with autocorrelation BPM estimation and kick auto-fill snapping.
+  * **Offline Spectral-Flux Transient Detection & Auto Timeline:** Streaming radix-2 FFT dual-band analyzer (`40–140 Hz` kick and `1.5–8 kHz` snare), whole-track offline energy and downbeat analysis with waveform energy/tier overlay, interactive bar-snapped structural zone editing (`Intro`, `Build`, `Drop`, `Breakdown`, `Outro`), and deterministic one-click Auto Timeline generation (Color underlay, generic and per-role FX tracks, Speed/Dimmer curves, transient accents, drop hits, and single-step atomic Undo).
 * **Reliability, Autosave & Diagnostics:**
   * Automatic `.autosave` snapshots triggered every 20 edits or 60 seconds with one-click crash recovery on startup.
   * Rolling production log file (`%APPDATA%\TaktLight\logs\taktlight.log`, 2 MiB rotation), Rust panic hook, React `ErrorBoundary`, and global frontend error reporting.
 * **Future Roadmap:**
-  * Local HTTP/WebSocket API, MCP server wrapper, and portable `.takt.zip` bundles (Drop 3).
-  * Moving-light expansion: 16-bit `Pan/Tilt` traits, XY Pad, Lissajous motion curves, per-fixture `<StageBounds>`, and Art-Net RDM (Drop 4).
+  * Local HTTP/WebSocket API, MCP server wrapper, and portable `.takt.zip` bundles (Drop 4).
+  * Moving-light expansion: 16-bit `Pan/Tilt` traits, XY Pad, Lissajous motion curves, per-fixture `<StageBounds>`, and Art-Net RDM (Drop 5).
 
 ---
 
