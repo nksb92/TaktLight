@@ -1101,7 +1101,7 @@ fn build_generic_procedural_autopilot_assets(
     (blocks, scenes, fallback_palettes)
 }
 
-fn classify_scene_intensity_and_kind(
+pub(crate) fn classify_scene_intensity_and_kind(
     scene: &crate::show::xml::SceneDef,
     fx_library: &[crate::show::xml::FxBlockDef],
 ) -> (f32, bool, bool) {
@@ -1900,20 +1900,20 @@ pub struct EnergyAutoPilotStatus {
 
 /// Deterministic xorshift64 shuffle bag ensuring fair playback with zero immediate repeats.
 #[derive(Debug, Clone)]
-struct ShuffleBag {
+pub(crate) struct ShuffleBag {
     remaining: Vec<String>,
     last_picked: Option<String>,
 }
 
 impl ShuffleBag {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             remaining: Vec::new(),
             last_picked: None,
         }
     }
 
-    fn next_item(&mut self, pool: &[String], rng_state: &mut u64) -> Option<String> {
+    pub(crate) fn next_item(&mut self, pool: &[String], rng_state: &mut u64) -> Option<String> {
         if pool.is_empty() {
             self.remaining.clear();
             return None;
@@ -1945,7 +1945,7 @@ impl ShuffleBag {
         Some(picked)
     }
 
-    fn next_weighted_item(
+    pub(crate) fn next_weighted_item(
         &mut self,
         pool: &[String],
         rng_state: &mut u64,
@@ -2016,7 +2016,7 @@ impl ShuffleBag {
     }
 }
 
-fn next_u64(state: &mut u64) -> u64 {
+pub(crate) fn next_u64(state: &mut u64) -> u64 {
     let mut x = if *state == 0 { 0x9E37_79B9_7F4A_7C15 } else { *state };
     x ^= x << 13;
     x ^= x >> 7;
@@ -2025,11 +2025,51 @@ fn next_u64(state: &mut u64) -> u64 {
     x
 }
 
-fn fisher_yates_shuffle<T>(slice: &mut [T], rng_state: &mut u64) {
+pub(crate) fn fisher_yates_shuffle<T>(slice: &mut [T], rng_state: &mut u64) {
     for i in (1..slice.len()).rev() {
         let j = (next_u64(rng_state) as usize) % (i + 1);
         slice.swap(i, j);
     }
+}
+
+pub(crate) fn role_rotation_scale(role: FixtureRole) -> f64 {
+    match role {
+        FixtureRole::Wash => 2.0,
+        FixtureRole::PixelBar => 1.0,
+        FixtureRole::Blinder => 1.0,
+        FixtureRole::Strobe => 0.5,
+    }
+}
+
+pub(crate) fn palette_mood_weight_ex(
+    tier: EnergyTier,
+    mood: &PaletteMoodScore,
+    beatless: bool,
+    want_bright: f32,
+    allow_alert: bool,
+) -> f32 {
+    if mood.is_alert_strobe && !allow_alert {
+        return 0.02;
+    }
+    if beatless || tier <= EnergyTier::Low {
+        (0.4 + 1.2 * mood.warmth + 0.4 * (1.0 - mood.contrast)).max(0.05)
+    } else if tier == EnergyTier::High {
+        (0.3 + 1.0 * mood.chroma + 0.8 * mood.contrast).max(0.05)
+    } else {
+        (0.5 + 0.5 * mood.chroma + 0.5 * (1.0 - (mood.warmth - (1.0 - want_bright)).abs()))
+            .max(0.05)
+    }
+}
+
+pub(crate) fn palette_mood_weight(tier: EnergyTier, score: &PaletteMoodScore) -> f32 {
+    let allow_alert = tier == EnergyTier::High;
+    let want_bright = match tier {
+        EnergyTier::Silence => 0.1,
+        EnergyTier::Low => 0.3,
+        EnergyTier::Medium => 0.55,
+        EnergyTier::High => 0.9,
+    };
+    palette_mood_weight_ex(tier, score, false, want_bright, allow_alert)
 }
 
 fn compute_next_switch_beat(switch_beat: f64, interval: f64) -> Option<f64> {
@@ -2551,12 +2591,7 @@ impl EnergyAutoPilotController {
     }
 
     fn role_rotation_scale(role: FixtureRole) -> f64 {
-        match role {
-            FixtureRole::Wash => 2.0,
-            FixtureRole::PixelBar => 1.0,
-            FixtureRole::Blinder => 1.0,
-            FixtureRole::Strobe => 0.5,
-        }
+        role_rotation_scale(role)
     }
 
     fn drain_role_release_actions(&mut self, fade_sec: Option<f32>) -> Vec<RoleLaneAction> {
@@ -3668,19 +3703,7 @@ impl EnergyAutoPilotController {
             let allow_alert =
                 tier == EnergyTier::High && !beatless && reading.normalized_energy > 0.72;
             let score_mood = |mood: PaletteMoodScore| -> f32 {
-                if mood.is_alert_strobe && !allow_alert {
-                    return 0.02;
-                }
-                if beatless || tier <= EnergyTier::Low {
-                    (0.4 + 1.2 * mood.warmth + 0.4 * (1.0 - mood.contrast)).max(0.05)
-                } else if tier == EnergyTier::High {
-                    (0.3 + 1.0 * mood.chroma + 0.8 * mood.contrast).max(0.05)
-                } else {
-                    (0.5
-                        + 0.5 * mood.chroma
-                        + 0.5 * (1.0 - (mood.warmth - (1.0 - want_bright)).abs()))
-                    .max(0.05)
-                }
+                palette_mood_weight_ex(tier, &mood, beatless, want_bright, allow_alert)
             };
 
             if rule.keep_baked_scene_colors || scene_preserves_colors {

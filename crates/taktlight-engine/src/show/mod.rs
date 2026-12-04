@@ -1,3 +1,4 @@
+pub mod auto_timeline;
 pub mod auto_timeline_def;
 pub mod beat_grid;
 pub mod compiler;
