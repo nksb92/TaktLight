@@ -521,7 +521,7 @@ export function generateAutoTimelineFallback(
     }
   });
 
-  const applyCrossfadeOverlaps = (clips: ClipDef[]) => {
+  const applyCrossfadeOverlaps = (clips: ClipDef[], isColorTrack: boolean) => {
     clips.sort((a, b) => a.start_sec - b.start_sec);
     for (let i = 0; i + 1 < clips.length; i++) {
       const cur = clips[i];
@@ -531,13 +531,15 @@ export function generateAutoTimelineFallback(
         const xfade = Math.min(next.fade_in_sec, next.duration_sec * 0.5);
         if (xfade > 1e-4) {
           cur.duration_sec = next.start_sec + xfade - cur.start_sec;
+          cur.fade_out_sec = isColorTrack ? 0 : xfade;
+        } else {
+          cur.fade_out_sec = 0;
         }
-        cur.fade_out_sec = 0;
       }
     }
   };
-  applyCrossfadeOverlaps(colorClips);
-  applyCrossfadeOverlaps(fxClips);
+  applyCrossfadeOverlaps(colorClips, true);
+  applyCrossfadeOverlaps(fxClips, false);
 
   const existingIds = new Set(tl.tracks.map((t) => t.id));
   const suffix =

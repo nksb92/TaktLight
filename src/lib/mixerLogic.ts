@@ -1658,8 +1658,12 @@ export function computeClipAlphaAt(
   if (tTimelineSec < clip.start_sec || tTimelineSec >= clipEnd) return 0;
   const dtIn = Math.max(0, tTimelineSec - clip.start_sec);
   const dtRem = Math.max(0, clipEnd - tTimelineSec);
-  const inAlpha = clip.fade_in_sec <= 1e-6 ? 1 : clamp01(dtIn / clip.fade_in_sec);
-  const outAlpha = clip.fade_out_sec <= 1e-6 ? 1 : clamp01(dtRem / clip.fade_out_sec);
+  const smoothstep = (u: number) => {
+    const t = clamp01(u);
+    return t * t * (3 - 2 * t);
+  };
+  const inAlpha = clip.fade_in_sec <= 1e-6 ? 1 : smoothstep(dtIn / clip.fade_in_sec);
+  const outAlpha = clip.fade_out_sec <= 1e-6 ? 1 : smoothstep(dtRem / clip.fade_out_sec);
   return Math.min(inAlpha, outAlpha);
 }
 
@@ -2455,16 +2459,16 @@ export function evaluateSimulationLayersToDmx(args: {
       return Math.max(0.25, val) * (60 / Math.max(1, showBpm));
     };
 
-    const hasActiveFxClip = activeTimeline.tracks.some(
-      (track) =>
-        track.track_type !== "color" &&
-        track.track_type !== "music" &&
-        track.clips.some(
-          (clip) =>
-            Boolean(clip.ref_scene || clip.ref_block || clip.inline_fx.length > 0) &&
-            computeClipAlphaAt(clip, effectiveTimelineSec) > 0,
-        ),
-    );
+    let maxFxAlpha = 0;
+    for (const track of activeTimeline.tracks) {
+      if (track.track_type === "color" || track.track_type === "music") continue;
+      for (const clip of track.clips) {
+        if (!clip.ref_scene && !clip.ref_block && clip.inline_fx.length === 0) continue;
+        const a = computeClipAlphaAt(clip, effectiveTimelineSec);
+        if (a > maxFxAlpha) maxFxAlpha = a;
+      }
+    }
+    const hasActiveFxClip = maxFxAlpha > 0;
 
     const preFxDimmers = hasActiveFxClip
       ? fxStates.map((fs) => ({
@@ -2630,6 +2634,7 @@ export function evaluateSimulationLayersToDmx(args: {
       }
     }
 
+    const keepWeight = clamp01(1 - maxFxAlpha);
     const colorFxDimmers = hasActiveFxClip
       ? fxStates.map((fs, i) => {
           const snap = {
@@ -2637,7 +2642,9 @@ export function evaluateSimulationLayersToDmx(args: {
             masterTouched: fs.masterTouched,
             anyCellDimmerTouched: fs.anyCellDimmerTouched,
           };
-          fs.masterDimmer = preFxDimmers[i].masterDimmer;
+          fs.masterDimmer =
+            preFxDimmers[i].masterDimmer +
+            (fs.masterDimmer - preFxDimmers[i].masterDimmer) * keepWeight;
           fs.masterTouched = preFxDimmers[i].masterTouched;
           fs.anyCellDimmerTouched = preFxDimmers[i].anyCellDimmerTouched;
           return snap;
@@ -2649,7 +2656,9 @@ export function evaluateSimulationLayersToDmx(args: {
             dimmer: cs.dimmer,
             dimmerTouched: cs.dimmerTouched,
           };
-          cs.dimmer = preCellDimmers[i].dimmer;
+          cs.dimmer =
+            preCellDimmers[i].dimmer +
+            (cs.dimmer - preCellDimmers[i].dimmer) * keepWeight;
           cs.dimmerTouched = preCellDimmers[i].dimmerTouched;
           return snap;
         })

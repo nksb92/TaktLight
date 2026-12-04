@@ -1361,15 +1361,19 @@ pub fn clip_alpha_at(clip: &ClipDef, t_timeline_sec: f64) -> f32 {
     }
     let dt_in = (t_timeline_sec - clip.start_sec).max(0.0) as f32;
     let dt_rem = (clip_end - t_timeline_sec).max(0.0) as f32;
+    let smoothstep = |u: f32| -> f32 {
+        let t = u.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
     let in_alpha = if clip.fade_in_sec <= 1e-6 {
         1.0
     } else {
-        (dt_in / clip.fade_in_sec).clamp(0.0, 1.0)
+        smoothstep(dt_in / clip.fade_in_sec)
     };
     let out_alpha = if clip.fade_out_sec <= 1e-6 {
         1.0
     } else {
-        (dt_rem / clip.fade_out_sec).clamp(0.0, 1.0)
+        smoothstep(dt_rem / clip.fade_out_sec)
     };
     in_alpha.min(out_alpha)
 }
@@ -1443,17 +1447,22 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                 }
             };
 
-            let has_active_fx_clip = timeline.tracks.iter().any(|track| {
-                !matches!(track.track_type, TrackType::Color | TrackType::Music)
-                    && track.clips.iter().any(|clip| {
-                        matches!(
-                            clip.source_kind(),
-                            ClipSourceKind::Scene(_)
-                                | ClipSourceKind::Block(_)
-                                | ClipSourceKind::Inline
-                        ) && clip_alpha_at(clip, t_tl) > 0.0
-                    })
-            });
+            let max_fx_alpha: f32 = timeline
+                .tracks
+                .iter()
+                .filter(|track| !matches!(track.track_type, TrackType::Color | TrackType::Music))
+                .flat_map(|track| track.clips.iter())
+                .filter(|clip| {
+                    matches!(
+                        clip.source_kind(),
+                        ClipSourceKind::Scene(_)
+                            | ClipSourceKind::Block(_)
+                            | ClipSourceKind::Inline
+                    )
+                })
+                .map(|clip| clip_alpha_at(clip, t_tl))
+                .fold(0.0f32, f32::max);
+            let has_active_fx_clip = max_fx_alpha > 0.0;
 
             let pre_fx_dimmers: Vec<(f32, bool, bool)> = if has_active_fx_clip {
                 fixture_states
@@ -1694,12 +1703,13 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
             }
 
             let color_fx_dimmers: Vec<(f32, bool, bool)> = if has_active_fx_clip {
+                let keep_weight = (1.0 - max_fx_alpha).clamp(0.0, 1.0);
                 let captured: Vec<(f32, bool, bool)> = fixture_states
                     .iter()
                     .map(|fs| (fs.master_dimmer, fs.master_dimmer_touched, fs.any_cell_dimmer_touched))
                     .collect();
                 for (fs, (md, mdt, acdt)) in fixture_states.iter_mut().zip(pre_fx_dimmers) {
-                    fs.master_dimmer = md;
+                    fs.master_dimmer = md + (fs.master_dimmer - md) * keep_weight;
                     fs.master_dimmer_touched = mdt;
                     fs.any_cell_dimmer_touched = acdt;
                 }
@@ -1708,12 +1718,13 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                 Vec::new()
             };
             let color_cell_dimmers: Vec<(f32, bool)> = if has_active_fx_clip {
+                let keep_weight = (1.0 - max_fx_alpha).clamp(0.0, 1.0);
                 let captured: Vec<(f32, bool)> = cell_states
                     .iter()
                     .map(|cs| (cs.dimmer, cs.dimmer_touched))
                     .collect();
                 for (cs, (dim, dt)) in cell_states.iter_mut().zip(pre_cell_dimmers) {
-                    cs.dimmer = dim;
+                    cs.dimmer = dim + (cs.dimmer - dim) * keep_weight;
                     cs.dimmer_touched = dt;
                 }
                 captured

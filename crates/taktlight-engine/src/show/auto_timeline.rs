@@ -243,7 +243,7 @@ fn trim_clips_outside_scope(clips: &[ClipDef], scope_start: f64, scope_end: f64)
     out
 }
 
-fn apply_crossfade_overlaps(clips: &mut Vec<ClipDef>) {
+fn apply_crossfade_overlaps(clips: &mut Vec<ClipDef>, is_color_track: bool) {
     clips.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec));
     let mut i = 0usize;
     while i + 1 < clips.len() {
@@ -253,16 +253,20 @@ fn apply_crossfade_overlaps(clips: &mut Vec<ClipDef>) {
         let cur_end = clips[i].start_sec + clips[i].duration_sec;
 
         if (next_start - cur_end).abs() <= 1e-3 {
-            // Abutting clips: extend outgoing clip underneath incoming fade-in so
-            // brightness never dips to black during the transition.
+            // Abutting clips: extend outgoing clip across the incoming fade-in window.
+            // - Color tracks (LTP): hold outgoing at full (fade_out = 0) so LTP blends A->B at 100% brightness.
+            // - FX tracks (HTP dimmers): fade outgoing down (fade_out = xfade) so HTP dimmers crossfade without snapping off.
             if next_fade_in > 1e-4 {
                 clips[i].duration_sec = (next_start + next_fade_in) - clips[i].start_sec;
-                clips[i].fade_out_sec = 0.0;
+                clips[i].fade_out_sec = if is_color_track {
+                    0.0
+                } else {
+                    next_fade_in as f32
+                };
             } else {
                 clips[i].fade_out_sec = 0.0;
             }
         } else if cur_end > next_start + next_fade_in + 1e-4 {
-            // Excessive overlap (e.g. from scope merge): clamp to incoming fade_in end
             let max_end = next_start + next_fade_in;
             let new_dur = (max_end - clips[i].start_sec).max(0.0);
             if new_dur < 1e-4 {
@@ -270,7 +274,11 @@ fn apply_crossfade_overlaps(clips: &mut Vec<ClipDef>) {
                 continue;
             }
             clips[i].duration_sec = new_dur;
-            clips[i].fade_out_sec = 0.0;
+            clips[i].fade_out_sec = if is_color_track {
+                0.0
+            } else {
+                next_fade_in as f32
+            };
         }
         i += 1;
     }
@@ -775,7 +783,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 });
             }
         }
-        apply_crossfade_overlaps(&mut clips);
+        apply_crossfade_overlaps(&mut clips, true);
         clips
     };
 
@@ -993,7 +1001,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 });
             }
         }
-        apply_crossfade_overlaps(&mut clips);
+        apply_crossfade_overlaps(&mut clips, false);
         clips
     };
 
@@ -1447,7 +1455,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                         if tr.id.starts_with("auto_accents") {
                             enforce_non_overlapping(&mut kept);
                         } else {
-                            apply_crossfade_overlaps(&mut kept);
+                            apply_crossfade_overlaps(&mut kept, tr.track_type == TrackType::Color);
                         }
                         report.tracks_updated.push(tr.id.clone());
                         existing_updated.insert(tr.id.clone());
@@ -2158,10 +2166,17 @@ mod tests {
                         allowed_end
                     );
                     if w[0].start_sec + w[0].duration_sec > w[1].start_sec + 1e-4 {
-                        assert_eq!(
-                            w[0].fade_out_sec, 0.0,
-                            "overlapping outgoing clip must hold full brightness (fade_out_sec == 0)"
-                        );
+                        if tr.track_type == TrackType::Color {
+                            assert_eq!(
+                                w[0].fade_out_sec, 0.0,
+                                "overlapping outgoing Color clip must hold full brightness (fade_out_sec == 0)"
+                            );
+                        } else {
+                            assert!(
+                                (w[0].fade_out_sec - w[1].fade_in_sec).abs() < 1e-3,
+                                "overlapping outgoing FX clip must symmetrically crossfade out"
+                            );
+                        }
                     }
                 }
             }
