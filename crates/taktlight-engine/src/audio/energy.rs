@@ -3,7 +3,8 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 const ONSET_WINDOW_SEC: f64 = 2.5;
-const MAX_ONSETS_PER_SEC: f32 = 5.0;
+pub(crate) const MAX_ONSETS_PER_SEC: f32 = 5.0;
+pub(crate) const BASE_COMPOSITE_WEIGHTS: [f32; 5] = [0.34, 0.22, 0.12, 0.14, 0.18];
 const AGC_SAMPLE_INTERVAL_SEC: f64 = 0.1;
 const STYLE_WINDOW_SEC: f64 = 16.0;
 const STYLE_SAMPLE_INTERVAL_SEC: f64 = 0.1;
@@ -359,11 +360,11 @@ impl MusicEnergyEstimator {
         let t_drive = adapt * driving_4_4 * 0.7;
         let t_sub = adapt * syncopated_sub * 0.7;
         let t_base = (1.0 - t_drive - t_sub).max(0.0);
-        let w_rms_r = t_base * 0.34 + t_drive * 0.36 + t_sub * 0.38;
-        let w_bass_r = t_base * 0.22 + t_drive * 0.18 + t_sub * 0.30;
-        let w_mid_r = t_base * 0.12 + t_drive * 0.10 + t_sub * 0.10;
-        let w_high_r = t_base * 0.14 + t_drive * 0.22 + t_sub * 0.10;
-        let w_onset_r = t_base * 0.18 + t_drive * 0.14 + t_sub * 0.12;
+        let w_rms_r = t_base * BASE_COMPOSITE_WEIGHTS[0] + t_drive * 0.36 + t_sub * 0.38;
+        let w_bass_r = t_base * BASE_COMPOSITE_WEIGHTS[1] + t_drive * 0.18 + t_sub * 0.30;
+        let w_mid_r = t_base * BASE_COMPOSITE_WEIGHTS[2] + t_drive * 0.10 + t_sub * 0.10;
+        let w_high_r = t_base * BASE_COMPOSITE_WEIGHTS[3] + t_drive * 0.22 + t_sub * 0.10;
+        let w_onset_r = t_base * BASE_COMPOSITE_WEIGHTS[4] + t_drive * 0.14 + t_sub * 0.12;
 
         let b_fac = self.beatless_smooth;
         let w_rms = w_rms_r + b_fac * (0.45 - w_rms_r);

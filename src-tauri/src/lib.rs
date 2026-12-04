@@ -3125,6 +3125,42 @@ impl AppState {
         self.audio_cache.lock().insert(sens, res.clone());
         Ok(res)
     }
+
+    pub fn analyze_track_energy(
+        &self,
+        mono_pcm: Vec<f32>,
+        sample_rate: u32,
+        transient_sensitivity: f32,
+    ) -> Result<taktlight_engine::audio::track_energy::TrackEnergyAnalysis, String> {
+        if mono_pcm.is_empty() {
+            return Err("PCM buffer is empty".to_string());
+        }
+        if sample_rate < 8000 {
+            return Err(format!("invalid sample rate {sample_rate}: must be >= 8000"));
+        }
+        let sens = transient_sensitivity.clamp(0.0, 1.0);
+        let mut raw_bytes = Vec::with_capacity(mono_pcm.len() * 4);
+        for &s in &mono_pcm {
+            raw_bytes.extend_from_slice(&s.to_le_bytes());
+        }
+        let cache_key = format!(
+            "{}:{}:{}",
+            compute_sha256_hex(&raw_bytes),
+            sample_rate,
+            (sens * 1000.0).round() as u32
+        );
+        if let Some(hit) = self.audio_cache.lock().get_track_energy(&cache_key) {
+            return Ok(hit);
+        }
+        let mut result = taktlight_engine::audio::track_energy::analyze_track_energy(
+            &mono_pcm,
+            sample_rate,
+            sens,
+        );
+        result.cache_key = cache_key;
+        self.audio_cache.lock().insert_track_energy(result.clone());
+        Ok(result)
+    }
 }
 
 #[tauri::command]
@@ -4028,6 +4064,61 @@ fn analyze_audio_command(
 }
 
 #[tauri::command]
+async fn analyze_track_energy_command(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<taktlight_engine::audio::track_energy::TrackEnergyAnalysis, String> {
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(b) => b.as_slice(),
+        _ => return Err("analyze_track_energy_command requires a raw binary body".to_string()),
+    };
+    if bytes.is_empty() || bytes.len() % 4 != 0 {
+        return Err("PCM body must be non-empty and a multiple of 4 bytes".to_string());
+    }
+    let sample_rate: u32 = request
+        .headers()
+        .get("x-sample-rate")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .ok_or_else(|| "missing or invalid x-sample-rate header".to_string())?;
+    if sample_rate < 8000 {
+        return Err(format!("invalid sample rate {sample_rate}: must be >= 8000"));
+    }
+    let sensitivity: f32 = request
+        .headers()
+        .get("x-transient-sensitivity")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<f32>().ok())
+        .unwrap_or(0.65)
+        .clamp(0.0, 1.0);
+
+    let cache_key = format!(
+        "{}:{}:{}",
+        compute_sha256_hex(bytes),
+        sample_rate,
+        (sensitivity * 1000.0).round() as u32
+    );
+    if let Some(hit) = state.audio_cache.lock().get_track_energy(&cache_key) {
+        return Ok(hit);
+    }
+
+    let pcm: Vec<f32> = bytes
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect();
+    let cache_key_clone = cache_key.clone();
+    let mut result = tauri::async_runtime::spawn_blocking(move || {
+        taktlight_engine::audio::track_energy::analyze_track_energy(&pcm, sample_rate, sensitivity)
+    })
+    .await
+    .map_err(|e| format!("track energy analysis task failed: {e}"))?;
+
+    result.cache_key = cache_key_clone;
+    state.audio_cache.lock().insert_track_energy(result.clone());
+    Ok(result)
+}
+
+#[tauri::command]
 fn resolve_split_fixtures_command(state: State<'_, AppState>) -> Result<ShowSnapshotDto, String> {
     state.resolve_split_fixtures()
 }
@@ -4385,6 +4476,7 @@ pub fn run() {
             set_timeline_transport_command,
             set_latency_offset_ms_command,
             analyze_audio_command,
+            analyze_track_energy_command,
             resolve_split_fixtures_command,
             pick_audio_file_command,
             pick_audio_folder_command,
@@ -4919,6 +5011,19 @@ mod tests {
             .unwrap();
         assert_eq!(a1, a2);
         assert_eq!(state.audio_cache.lock().cache_hits, 1);
+
+        let pcm: Vec<f32> = taktlight_engine::audio::generate_synthetic_sectioned_track_chunks(
+            44_100,
+            128.0,
+            &[(4.0, 0.2, false), (4.0, 1.0, true)],
+        )
+        .into_iter()
+        .flatten()
+        .collect();
+        let te1 = state.analyze_track_energy(pcm.clone(), 44_100, 0.65).unwrap();
+        let te2 = state.analyze_track_energy(pcm, 44_100, 0.65).unwrap();
+        assert_eq!(te1, te2);
+        assert_eq!(state.audio_cache.lock().track_energy_cache_hits, 1);
 
         state.undo().unwrap();
         assert!(state.show_state.read().timelines.is_empty());

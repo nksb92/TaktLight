@@ -1,8 +1,9 @@
 pub mod autopilot;
 pub mod energy;
 pub mod live;
+pub mod track_energy;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::f32::consts::PI;
 
 use arc_swap::ArcSwap;
@@ -137,6 +138,9 @@ impl AudioClock for MockAudioClock {
 pub struct AudioAnalysisCache {
     entries: HashMap<String, AudioAnalysisResult>,
     pub cache_hits: u64,
+    track_energy_entries: HashMap<String, track_energy::TrackEnergyAnalysis>,
+    track_energy_order: VecDeque<String>,
+    pub track_energy_cache_hits: u64,
 }
 
 impl AudioAnalysisCache {
@@ -167,6 +171,28 @@ impl AudioAnalysisCache {
         }
         let key = Self::key(&result.sha256, transient_sensitivity);
         self.entries.insert(key, result);
+    }
+
+    pub fn get_track_energy(&mut self, cache_key: &str) -> Option<track_energy::TrackEnergyAnalysis> {
+        if let Some(hit) = self.track_energy_entries.get(cache_key).cloned() {
+            self.track_energy_cache_hits += 1;
+            return Some(hit);
+        }
+        None
+    }
+
+    pub fn insert_track_energy(&mut self, analysis: track_energy::TrackEnergyAnalysis) {
+        const MAX_TRACK_ENERGY_ENTRIES: usize = 8;
+        let key = analysis.cache_key.clone();
+        if !self.track_energy_entries.contains_key(&key) {
+            while self.track_energy_order.len() >= MAX_TRACK_ENERGY_ENTRIES {
+                if let Some(oldest) = self.track_energy_order.pop_front() {
+                    self.track_energy_entries.remove(&oldest);
+                }
+            }
+            self.track_energy_order.push_back(key.clone());
+        }
+        self.track_energy_entries.insert(key, analysis);
     }
 }
 
@@ -892,6 +918,87 @@ pub fn generate_synthetic_drum_track_chunks(
     chunks
 }
 
+/// Generate a synthetic multi-section track in `STREAM_CHUNK_FRAMES` mono chunks.
+/// Each section is `(duration_sec, level 0..1, drums_enabled)`.
+/// Quiet sections use a 220 Hz pad without drums; loud sections add kicks (80 Hz),
+/// snares (3 kHz), and deterministic pseudo-noise hi-hats.
+pub fn generate_synthetic_sectioned_track_chunks(
+    sample_rate: u32,
+    bpm: f32,
+    sections: &[(f64, f32, bool)],
+) -> Vec<Vec<f32>> {
+    let sr = sample_rate.max(8000) as f64;
+    let total_dur: f64 = sections.iter().map(|s| s.0.max(0.0)).sum();
+    let total_frames = (total_dur * sr).round() as usize;
+    let beat_period = 60.0 / (bpm.max(20.0) as f64);
+
+    // Precompute section boundaries: (start_sec, end_sec, level, drums)
+    let mut bounds: Vec<(f64, f64, f32, bool)> = Vec::with_capacity(sections.len());
+    let mut acc = 0.0;
+    for &(dur, level, drums) in sections {
+        let d = dur.max(0.0);
+        bounds.push((acc, acc + d, level.clamp(0.0, 1.0), drums));
+        acc += d;
+    }
+
+    let mut chunks = Vec::new();
+    let mut noise_state: u64 = 0x9E37_79B9_7F4A_7C15;
+    for start in (0..total_frames).step_by(STREAM_CHUNK_FRAMES) {
+        let end = (start + STREAM_CHUNK_FRAMES).min(total_frames);
+        let mut chunk = vec![0.0f32; end - start];
+        for (i, slot) in chunk.iter_mut().enumerate() {
+            let sample_idx = start + i;
+            let cur_t = (sample_idx as f64) / sr;
+            let Some(&(_, _, level, drums)) = bounds
+                .iter()
+                .find(|&&(s, e, _, _)| cur_t >= s && cur_t < e)
+                .or_else(|| bounds.last())
+            else {
+                continue;
+            };
+            if level <= 1e-6 {
+                *slot = 0.0;
+                continue;
+            }
+            let lvl = level as f64;
+            let mut val = 0.25 * lvl * (2.0 * std::f64::consts::PI * 220.0 * cur_t).sin();
+            if drums {
+                let beat_pos = cur_t / beat_period;
+                let beat_idx = beat_pos.floor() as usize;
+                let dt_beat = (beat_pos - beat_pos.floor()) * beat_period;
+                let bar_slot = beat_idx % 4;
+                // Kick on 1 & 3 (stronger on beat 1 for downbeat clarity)
+                if bar_slot == 0 || bar_slot == 2 {
+                    if dt_beat < 0.090 {
+                        let env = (-dt_beat / 0.032).exp();
+                        let boost = if bar_slot == 0 { 1.0 } else { 0.72 };
+                        val += 0.9 * lvl * boost * env * (2.0 * std::f64::consts::PI * 80.0 * dt_beat).sin();
+                    }
+                } else if dt_beat < 0.060 {
+                    // Snare on 2 & 4
+                    let env = (-dt_beat / 0.025).exp();
+                    val += 0.65 * lvl * env * (2.0 * std::f64::consts::PI * 3000.0 * dt_beat).sin();
+                }
+                // Eighth-note noise hats
+                let eighth_pos = cur_t / (beat_period * 0.5);
+                let dt_eighth = (eighth_pos - eighth_pos.floor()) * (beat_period * 0.5);
+                if dt_eighth < 0.025 {
+                    noise_state ^= noise_state << 13;
+                    noise_state ^= noise_state >> 7;
+                    noise_state ^= noise_state << 17;
+                    let n = ((noise_state as f64) / (u64::MAX as f64)) * 2.0 - 1.0;
+                    let env = (-dt_eighth / 0.010).exp();
+                    val += 0.28 * lvl * env * n;
+                }
+            }
+            *slot = val.clamp(-1.0, 1.0) as f32;
+        }
+        chunks.push(chunk);
+    }
+
+    chunks
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1071,5 +1178,37 @@ mod tests {
         assert_eq!(hit, first);
         assert_eq!(cache.cache_hits, 1);
         assert!(cache.get("different_sha256", 0.65).is_none());
+    }
+
+    #[test]
+    fn track_energy_cache_tracks_hits_and_evicts_oldest_on_9th_entry() {
+        let mut cache = AudioAnalysisCache::new();
+        let make = |k: &str| track_energy::TrackEnergyAnalysis {
+            cache_key: k.to_string(),
+            sample_rate: 44100,
+            duration_sec: 1.0,
+            frame_hop_sec: 0.1,
+            energy: vec![0.5; 10],
+            rms_dbfs: vec![-20.0; 10],
+            estimated_bpm: 120.0,
+            grid_offset_sec: 0.0,
+            downbeat_confidence: 0.5,
+            phrase_offset_bars: 0,
+            transients: Vec::new(),
+            waveform_peaks: Vec::new(),
+        };
+
+        for i in 1..=8 {
+            cache.insert_track_energy(make(&format!("k_{i}")));
+        }
+        assert!(cache.get_track_energy("k_1").is_some());
+        assert_eq!(cache.track_energy_cache_hits, 1);
+
+        // 9th entry evicts oldest insertion ("k_1")
+        cache.insert_track_energy(make("k_9"));
+        assert!(cache.get_track_energy("k_1").is_none());
+        assert!(cache.get_track_energy("k_2").is_some());
+        assert!(cache.get_track_energy("k_9").is_some());
+        assert_eq!(cache.track_energy_cache_hits, 3);
     }
 }
