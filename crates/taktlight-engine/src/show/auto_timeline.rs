@@ -243,6 +243,39 @@ fn trim_clips_outside_scope(clips: &[ClipDef], scope_start: f64, scope_end: f64)
     out
 }
 
+fn apply_crossfade_overlaps(clips: &mut Vec<ClipDef>) {
+    clips.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec));
+    let mut i = 0usize;
+    while i + 1 < clips.len() {
+        let next_start = clips[i + 1].start_sec;
+        let next_dur = clips[i + 1].duration_sec;
+        let next_fade_in = (clips[i + 1].fade_in_sec as f64).clamp(0.0, next_dur * 0.5);
+        let cur_end = clips[i].start_sec + clips[i].duration_sec;
+
+        if (next_start - cur_end).abs() <= 1e-3 {
+            // Abutting clips: extend outgoing clip underneath incoming fade-in so
+            // brightness never dips to black during the transition.
+            if next_fade_in > 1e-4 {
+                clips[i].duration_sec = (next_start + next_fade_in) - clips[i].start_sec;
+                clips[i].fade_out_sec = 0.0;
+            } else {
+                clips[i].fade_out_sec = 0.0;
+            }
+        } else if cur_end > next_start + next_fade_in + 1e-4 {
+            // Excessive overlap (e.g. from scope merge): clamp to incoming fade_in end
+            let max_end = next_start + next_fade_in;
+            let new_dur = (max_end - clips[i].start_sec).max(0.0);
+            if new_dur < 1e-4 {
+                clips.remove(i);
+                continue;
+            }
+            clips[i].duration_sec = new_dur;
+            clips[i].fade_out_sec = 0.0;
+        }
+        i += 1;
+    }
+}
+
 fn enforce_non_overlapping(clips: &mut Vec<ClipDef>) {
     clips.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec));
     let mut i = 0usize;
@@ -742,7 +775,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 });
             }
         }
-        enforce_non_overlapping(&mut clips);
+        apply_crossfade_overlaps(&mut clips);
         clips
     };
 
@@ -960,7 +993,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 });
             }
         }
-        enforce_non_overlapping(&mut clips);
+        apply_crossfade_overlaps(&mut clips);
         clips
     };
 
@@ -1411,7 +1444,11 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                             tr.target_group = tg;
                         }
                         kept.extend(new_clips);
-                        enforce_non_overlapping(&mut kept);
+                        if tr.id.starts_with("auto_accents") {
+                            enforce_non_overlapping(&mut kept);
+                        } else {
+                            apply_crossfade_overlaps(&mut kept);
+                        }
                         report.tracks_updated.push(tr.id.clone());
                         existing_updated.insert(tr.id.clone());
                     }
@@ -2102,14 +2139,31 @@ mod tests {
             .iter()
             .all(|s| s.bank.as_deref() == Some("Auto Timeline")));
 
-        // Verify non-overlapping across all tracks
+        // Verify clips only overlap within incoming crossfade windows (and never dip to black)
         for tr in &working.timelines[0].tracks {
             for w in tr.clips.windows(2) {
-                assert!(
-                    w[0].start_sec + w[0].duration_sec <= w[1].start_sec + 1e-4,
-                    "overlap on track {}",
-                    tr.id
-                );
+                if tr.id.starts_with("auto_accents") {
+                    assert!(
+                        w[0].start_sec + w[0].duration_sec <= w[1].start_sec + 1e-4,
+                        "overlap on accent track {}",
+                        tr.id
+                    );
+                } else {
+                    let allowed_end = w[1].start_sec + (w[1].fade_in_sec as f64) + 1e-3;
+                    assert!(
+                        w[0].start_sec + w[0].duration_sec <= allowed_end,
+                        "excessive overlap on track {}: {} > {}",
+                        tr.id,
+                        w[0].start_sec + w[0].duration_sec,
+                        allowed_end
+                    );
+                    if w[0].start_sec + w[0].duration_sec > w[1].start_sec + 1e-4 {
+                        assert_eq!(
+                            w[0].fade_out_sec, 0.0,
+                            "overlapping outgoing clip must hold full brightness (fade_out_sec == 0)"
+                        );
+                    }
+                }
             }
         }
 

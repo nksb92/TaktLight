@@ -3288,4 +3288,127 @@ mod tests {
         assert_eq!(frame.universes[0].dmx[2], 0);
         assert!(frame.universes[0].dmx[4] > 200);
     }
+
+    #[test]
+    fn overlapping_same_track_crossfade_clips_blend_without_dipping_to_black() {
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::xml::{ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType};
+
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
+        let mut show = build_two_tube_timeline_show();
+        show.fx_library = vec![
+            FxBlockDef {
+                id: "blk_red".into(),
+                name: "Red".into(),
+                target_group: Some("grp_1".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![
+                    FxElementDef::StaticTrait {
+                        trait_name: "dimmer".into(),
+                        op: "ltp".into(),
+                        value_start: Some(1.0),
+                        value_end: Some(1.0),
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: None,
+                        order: None,
+                    },
+                    FxElementDef::StaticTrait {
+                        trait_name: "color".into(),
+                        op: "ltp".into(),
+                        value_start: None,
+                        value_end: None,
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: Some("pal_red".into()),
+                        order: None,
+                    },
+                ],
+            },
+            FxBlockDef {
+                id: "blk_blue".into(),
+                name: "Blue".into(),
+                target_group: Some("grp_1".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![
+                    FxElementDef::StaticTrait {
+                        trait_name: "dimmer".into(),
+                        op: "ltp".into(),
+                        value_start: Some(1.0),
+                        value_end: Some(1.0),
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: None,
+                        order: None,
+                    },
+                    FxElementDef::StaticTrait {
+                        trait_name: "color".into(),
+                        op: "ltp".into(),
+                        value_start: None,
+                        value_end: None,
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: Some("pal_blue".into()),
+                        order: None,
+                    },
+                ],
+            },
+        ];
+        show.timelines.push(TimelineDef {
+            id: "tl_xfade".into(),
+            name: "Xfade".into(),
+            duration_sec: 10.0,
+            tracks: vec![TrackDef {
+                id: "auto_color".into(),
+                name: "Color".into(),
+                track_type: TrackType::Color,
+                target_group: None,
+                clips: vec![
+                    ClipDef {
+                        ref_block: Some("blk_red".into()),
+                        start_sec: 0.0,
+                        duration_sec: 4.5, // extended by 0.5s incoming fade_in
+                        fade_in_sec: 0.0,
+                        fade_out_sec: 0.0,
+                        ..ClipDef::default()
+                    },
+                    ClipDef {
+                        ref_block: Some("blk_blue".into()),
+                        start_sec: 4.0,
+                        duration_sec: 4.0,
+                        fade_in_sec: 0.5,
+                        fade_out_sec: 0.0,
+                        ..ClipDef::default()
+                    },
+                ],
+            }],
+            ..TimelineDef::default()
+        });
+
+        let plan = compile_render_plan(1, &show, &lib).unwrap();
+        let mut rt = RuntimeControl::new();
+        rt.active_timeline_id = Some("tl_xfade".into());
+        let mut qs = QuantizerState::default();
+
+        // At exact boundary t=4.0: still full Red (no blackout!)
+        rt.timeline_playhead_sec = 4.0;
+        let f_start = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 4.0, frame_index: 1 }, &rt, &mut qs);
+        assert!(f_start.universes[0].dmx[2] > 230, "expected full red at boundary, got {}", f_start.universes[0].dmx[2]);
+
+        // At midpoint t=4.25: both Red and Blue lit (smooth blend, zero blackout)
+        rt.timeline_playhead_sec = 4.25;
+        let f_mid = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 4.25, frame_index: 2 }, &rt, &mut qs);
+        assert!(f_mid.universes[0].dmx[2] > 100, "expected red component at midpoint, got {}", f_mid.universes[0].dmx[2]);
+        assert!(f_mid.universes[0].dmx[4] > 100, "expected blue component at midpoint, got {}", f_mid.universes[0].dmx[4]);
+
+        // After overlap t=4.6: full Blue
+        rt.timeline_playhead_sec = 4.6;
+        let f_end = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 4.6, frame_index: 3 }, &rt, &mut qs);
+        assert_eq!(f_end.universes[0].dmx[2], 0);
+        assert!(f_end.universes[0].dmx[4] > 230);
+    }
 }
