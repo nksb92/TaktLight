@@ -145,6 +145,7 @@ describe("Batch 3 Coverage — FixtureGrid2D", () => {
     useTaktStore.setState({
       cellPreviewRgbd: rgbd,
       activeGroupFilterId: "grp_front",
+      selectedSceneId: curScene.id,
       selectedFixtureInstanceId: fx0.id,
       selectedFixtureIds: [fx0.id],
       canUndo: true,
@@ -356,6 +357,7 @@ describe("Batch 3 Coverage — FixtureGrid2D", () => {
       ],
     });
 
+    useTaktStore.setState({ activeShaderGizmoBlockId: "blk_shader_letterbox" });
     render(<FixtureGrid2D />);
     const canvas = screen.getByTestId("fixture-grid-canvas") as HTMLCanvasElement;
     // 1000x400 container for 840x480 canvas => scale = 400/480, drawn width = 700, left offset = 150
@@ -405,6 +407,81 @@ describe("Batch 3 Coverage — FixtureGrid2D", () => {
     }));
     render(<FixtureGrid2D />);
     expect(screen.getByText(/No fixtures patched/i)).toBeInTheDocument();
+  });
+
+  it("does not display or activate shader gizmo when no 2D shader effect is selected or playing", async () => {
+    await useTaktStore.getState().upsertFxBlock({
+      id: "blk_shader_idle",
+      name: "Idle 2D Shader",
+      target_group: "all",
+      duration_beats: 4,
+      duration_sec: null,
+      loop_block: true,
+      elements: [
+        {
+          kind: "spatial_shader_2d",
+          trait: "color",
+          shader: "linear_sweep",
+          op: "ltp",
+          palette_ref: "pal_rgb",
+          direction_deg: 0,
+          center_x: 0.5,
+          center_y: 0.5,
+          spatial_freq: 1.0,
+          speed_hz: null,
+          rate_beats: null,
+          rate_cycles: 1,
+          phase_offset: 0,
+          color_width: 1,
+          gradient: 1,
+          grayscale: false,
+          transform: "",
+        },
+      ],
+    });
+
+    // Ensure no scene is selected, no gizmo block is focused, and no scene is playing
+    useTaktStore.setState({
+      selectedSceneId: null,
+      activeShaderGizmoBlockId: null,
+      activeScenes: [],
+      shaderGizmoActive: false,
+      lastAutoGizmoBlockId: null,
+    });
+
+    render(<FixtureGrid2D />);
+    const canvas = screen.getByTestId("fixture-grid-canvas") as HTMLCanvasElement & {
+      __taktGridGeometry?: { shaderGizmo: unknown };
+    };
+
+    await waitFor(() => {
+      expect(useTaktStore.getState().shaderGizmoActive).toBe(false);
+      expect(canvas.__taktGridGeometry?.shaderGizmo ?? null).toBeNull();
+    });
+
+    // Selecting a static scene without a 2D shader must also keep the gizmo hidden
+    const nonShaderSceneId = "scene_static_only";
+    await act(async () => {
+      await useTaktStore.getState().upsertScene({
+        id: nonShaderSceneId,
+        name: "Static Only",
+        bank: "Bank 1",
+        priority: 2,
+        fade_in_sec: 0,
+        fade_out_sec: 0,
+        block_refs: [],
+        timeline_ref: null,
+        duration_value: 4,
+        duration_unit: "beats",
+        target_group: null,
+      });
+      useTaktStore.setState({ selectedSceneId: nonShaderSceneId });
+    });
+
+    await waitFor(() => {
+      expect(useTaktStore.getState().shaderGizmoActive).toBe(false);
+      expect(canvas.__taktGridGeometry?.shaderGizmo ?? null).toBeNull();
+    });
   });
 });
 

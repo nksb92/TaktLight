@@ -1208,8 +1208,20 @@ export function TimelineEditor({
 
       if (clipDragState.mode === "scrub") {
         const rect = lanesViewportRef.current?.getBoundingClientRect();
+        const headerRect = trackHeaderColRef.current?.getBoundingClientRect();
         const left = rect?.left ?? 0;
-        const frac = Math.max(0, Math.min(1, (e.clientX - left) / vw));
+        let effectiveClientX = e.clientX;
+        if (headerRect && headerRect.width > 0 && e.clientX < headerRect.right) {
+          const scroller = lanesScrollRef.current;
+          if (scroller && scroller.scrollLeft > 0) {
+            const delta = Math.max(4, Math.min(24, (headerRect.right - e.clientX) * 0.25));
+            scroller.scrollLeft = Math.max(0, scroller.scrollLeft - delta);
+          }
+          effectiveClientX = headerRect.right;
+        }
+        const refreshedLeft =
+          lanesViewportRef.current?.getBoundingClientRect().left ?? left;
+        const frac = Math.max(0, Math.min(1, (effectiveClientX - refreshedLeft) / vw));
         const rawSec = frac * viewportDurationSec;
         const snapRes = magneticSnap
           ? snapTimeSecToTargets(rawSec, baseSnapTargets, scrubSnapThresholdSec)
@@ -2545,9 +2557,14 @@ export function TimelineEditor({
   const scrubFromClientX = (clientX: number) => {
     if (!currentTimeline || !Number.isFinite(clientX)) return;
     const rect = lanesViewportRef.current?.getBoundingClientRect();
+    const headerRect = trackHeaderColRef.current?.getBoundingClientRect();
     const vw = rect && rect.width > 10 ? rect.width : viewportWidthPx;
     const left = rect?.left ?? 0;
-    const frac = Math.max(0, Math.min(1, (clientX - left) / vw));
+    const effectiveClientX =
+      headerRect && headerRect.width > 0
+        ? Math.max(clientX, headerRect.right)
+        : clientX;
+    const frac = Math.max(0, Math.min(1, (effectiveClientX - left) / vw));
     const rawSec = frac * viewportDurationSec;
     const sec = magneticSnap
       ? snapTimeSecToTargets(rawSec, baseSnapTargets, scrubSnapThresholdSec).time_sec
@@ -3558,7 +3575,7 @@ export function TimelineEditor({
               width: `${viewportWidthPx}px`,
               minWidth: `${viewportWidthPx}px`,
             }}
-            className="relative grow shrink-0 flex flex-col"
+            className="relative grow shrink-0 flex flex-col overflow-x-clip"
           >
               {/* Full-Height Vertical Playhead Cursor */}
               <div

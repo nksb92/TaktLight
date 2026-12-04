@@ -309,18 +309,21 @@ export function FixtureGrid2D({
   const activeShaderBlock = useMemo(() => {
     const hasShader = (b: { elements: { kind: string }[] } | undefined | null) =>
       Boolean(b && b.elements.some((el) => el.kind === "spatial_shader_2d"));
-    if (selectedSceneId) {
-      const selScene = showState.scenes.find((s) => s.id === selectedSceneId);
-      for (const refId of selScene?.block_refs ?? []) {
-        const blk = showState.fx_library.find((b) => b.id === refId);
-        if (hasShader(blk)) return blk!;
-      }
-    }
     if (activeShaderGizmoBlockId) {
       const found = showState.fx_library.find(
         (b) => b.id === activeShaderGizmoBlockId,
       );
       if (hasShader(found)) return found!;
+    }
+    if (selectedSceneId) {
+      const selScene = showState.scenes.find((s) => s.id === selectedSceneId);
+      if (selScene) {
+        for (const refId of selScene.block_refs) {
+          const blk = showState.fx_library.find((b) => b.id === refId);
+          if (hasShader(blk)) return blk!;
+        }
+        return null;
+      }
     }
     for (const inst of activeScenes) {
       const actScene = showState.scenes.find((s) => s.id === inst.scene_id);
@@ -329,11 +332,7 @@ export function FixtureGrid2D({
         if (hasShader(blk)) return blk!;
       }
     }
-    return (
-      showState.fx_library.find((b) =>
-        b.elements.some((el) => el.kind === "spatial_shader_2d"),
-      ) ?? null
-    );
+    return null;
   }, [
     activeScenes,
     activeShaderGizmoBlockId,
@@ -364,12 +363,18 @@ export function FixtureGrid2D({
         setLastAutoGizmoBlockId(activeShaderBlock.id);
         setShaderGizmoActive(true);
       }
-    } else if (lastAutoGizmoBlockId !== null) {
-      setLastAutoGizmoBlockId(null);
+    } else {
+      if (lastAutoGizmoBlockId !== null) {
+        setLastAutoGizmoBlockId(null);
+      }
+      if (shaderGizmoActive) {
+        setShaderGizmoActive(false);
+      }
     }
   }, [
     activeShaderBlock,
     lastAutoGizmoBlockId,
+    shaderGizmoActive,
     setLastAutoGizmoBlockId,
     setShaderGizmoActive,
   ]);
@@ -934,7 +939,7 @@ export function FixtureGrid2D({
     }
 
     // Interactive 2D Shader Gizmo
-    if (shaderGizmoActive) {
+    if (shaderGizmoActive && activeShaderBlock) {
       const tl = toScreenPx(
         gizmoState.centerX - gizmoState.boxHalfX,
         gizmoState.centerY - gizmoState.boxHalfY,
@@ -1079,7 +1084,7 @@ export function FixtureGrid2D({
       });
 
       let shaderGizmo = null;
-      if (shaderGizmoActive) {
+      if (shaderGizmoActive && activeShaderBlock) {
         const center = toClient(gizmoState.centerX, gizmoState.centerY);
         const scaleHandle = toClient(
           gizmoState.centerX + gizmoState.boxHalfX,
@@ -1245,7 +1250,7 @@ export function FixtureGrid2D({
 
     const pos = toNormalizedCanvasPos(e);
 
-    if (shaderGizmoActive) {
+    if (shaderGizmoActive && activeShaderBlock) {
       const scaleHandleX = gizmoState.centerX + gizmoState.boxHalfX;
       const scaleHandleY = gizmoState.centerY + gizmoState.boxHalfY;
       const angRad = (gizmoState.directionDeg * Math.PI) / 180;
