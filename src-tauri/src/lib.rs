@@ -3193,12 +3193,12 @@ impl AppState {
         if let Some(hit) = self.audio_cache.lock().get_track_energy(&cache_key) {
             return Ok(hit);
         }
-        let mut result = taktlight_engine::audio::track_energy::analyze_track_energy(
+        let result = taktlight_engine::audio::track_energy::analyze_track_energy_with_key(
             &mono_pcm,
             sample_rate,
             sens,
+            cache_key,
         );
-        result.cache_key = cache_key;
         self.audio_cache.lock().insert_track_energy(result.clone());
         Ok(result)
     }
@@ -4245,13 +4245,17 @@ async fn analyze_track_energy_command(
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect();
     let cache_key_clone = cache_key.clone();
-    let mut result = tauri::async_runtime::spawn_blocking(move || {
-        taktlight_engine::audio::track_energy::analyze_track_energy(&pcm, sample_rate, sensitivity)
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        taktlight_engine::audio::track_energy::analyze_track_energy_with_key(
+            &pcm,
+            sample_rate,
+            sensitivity,
+            cache_key_clone,
+        )
     })
     .await
     .map_err(|e| format!("track energy analysis task failed: {e}"))?;
 
-    result.cache_key = cache_key_clone;
     state.audio_cache.lock().insert_track_energy(result.clone());
     Ok(result)
 }

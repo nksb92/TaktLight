@@ -2,12 +2,27 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::energy::{BASE_COMPOSITE_WEIGHTS, MAX_ONSETS_PER_SEC};
-use super::live::LiveAudioAnalyzer;
 use super::{
-    analyze_streaming_chunks, TransientBand, TransientMarker, WaveformPeak, STREAM_CHUNK_FRAMES,
+    build_hann_window, estimate_bpm_autocorrelation, fft_real_1024, pick_transients, Complex,
+    TransientBand, TransientMarker, WaveformPeak, FFT_SIZE, HIGH_HOP_SAMPLES,
+    LOW_DECIMATION_FACTOR,
 };
 
 pub const ENERGY_FRAME_HOP_SEC: f64 = 0.1;
+
+#[inline]
+fn soft_knee_limit(x: f32) -> f32 {
+    if !x.is_finite() {
+        return 0.0;
+    }
+    let a = x.abs();
+    if a <= 0.75 {
+        x
+    } else {
+        let limited = 0.75 + 0.25 * ((a - 0.75) / 0.25).tanh();
+        x.signum() * limited
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackEnergyAnalysis {
@@ -68,8 +83,12 @@ fn percentile_sorted(sorted: &[f32], p: f32) -> f32 {
 
 fn compute_pcm_cache_key(mono_pcm: &[f32], sample_rate: u32, sensitivity: f32) -> String {
     let mut hasher = Sha256::new();
-    for &s in mono_pcm {
-        hasher.update(s.to_le_bytes());
+    let mut buf = [0u8; 4096];
+    for chunk in mono_pcm.chunks(1024) {
+        for (i, &s) in chunk.iter().enumerate() {
+            buf[i * 4..i * 4 + 4].copy_from_slice(&s.to_le_bytes());
+        }
+        hasher.update(&buf[..chunk.len() * 4]);
     }
     let digest = hasher.finalize();
     let mut hex = String::with_capacity(digest.len() * 2 + 20);
@@ -89,7 +108,22 @@ pub fn analyze_track_energy(
     let sr = sample_rate.max(8000);
     let sensitivity = transient_sensitivity.clamp(0.0, 1.0);
     let cache_key = compute_pcm_cache_key(mono_pcm, sr, sensitivity);
-    let duration_sec = (mono_pcm.len() as f64) / (sr as f64);
+    analyze_track_energy_with_key(mono_pcm, sr, sensitivity, cache_key)
+}
+
+/// Fused single-pass offline track energy, transient, BPM, downbeat, and phrase analysis.
+/// Reuses a precomputed `cache_key` to avoid redundant SHA-256 passes over large PCM buffers.
+pub fn analyze_track_energy_with_key(
+    mono_pcm: &[f32],
+    sample_rate: u32,
+    transient_sensitivity: f32,
+    cache_key: String,
+) -> TrackEnergyAnalysis {
+    let sr = sample_rate.max(8000);
+    let sr_f64 = sr as f64;
+    let sr_f32 = sr as f32;
+    let sensitivity = transient_sensitivity.clamp(0.0, 1.0);
+    let duration_sec = (mono_pcm.len() as f64) / sr_f64;
     let num_frames = (duration_sec / ENERGY_FRAME_HOP_SEC).ceil().max(1.0) as usize;
 
     if mono_pcm.is_empty() {
@@ -109,19 +143,91 @@ pub fn analyze_track_energy(
         };
     }
 
-    // 1. Transients, BPM, peaks
-    let streaming = analyze_streaming_chunks(
-        sr,
-        1,
-        cache_key.clone(),
-        sensitivity,
-        mono_pcm.chunks(STREAM_CHUNK_FRAMES).map(|c| c.to_vec()),
-    );
-    let estimated_bpm = streaming.estimated_bpm.clamp(60.0, 230.0);
+    // 1. Fused single-pass dual-rate R2C FFT (transients + waveform peaks + RMS/bass/mid/high)
+    const HALF_FFT: usize = FFT_SIZE / 2;
+    const AA_TAPS: [f32; 7] = [0.04, 0.11, 0.21, 0.28, 0.21, 0.11, 0.04];
+    const BLOCK_LEN: usize = 1024;
+    const REACTION_SPEED: f32 = 0.35;
 
-    // 2. Band features via LiveAudioAnalyzer (1024-sample blocks, zero per-block allocs)
-    let mut analyzer = LiveAudioAnalyzer::new(sr);
-    let group_delay = analyzer.dsp_group_delay_sec();
+    let window = build_hann_window();
+    let low_sr_f64 = sr_f64 / (LOW_DECIMATION_FACTOR as f64);
+    let low_sr_f32 = low_sr_f64 as f32;
+
+    // Bin ranges for transient spectral flux (identical to StreamingBandAnalyzer)
+    let low_bin_hz_f64 = low_sr_f64 / (FFT_SIZE as f64);
+    let kick_bin_lo = ((40.0 / low_bin_hz_f64).floor() as usize).max(1);
+    let kick_bin_hi = ((140.0 / low_bin_hz_f64).ceil() as usize).min(HALF_FFT - 1);
+
+    let high_bin_hz_f64 = sr_f64 / (FFT_SIZE as f64);
+    let snare_bin_lo = ((1500.0 / high_bin_hz_f64).floor() as usize).max(1);
+    let snare_bin_hi = ((8000.0 / high_bin_hz_f64).ceil() as usize).min(HALF_FFT - 1);
+
+    // Bin ranges for band energy extraction (identical to LiveAudioAnalyzer)
+    let low_hz_per_bin = low_sr_f32 / (FFT_SIZE as f32);
+    let sub_lo = ((30.0 / low_hz_per_bin).floor() as usize).clamp(1, HALF_FFT - 2);
+    let sub_hi = ((130.0 / low_hz_per_bin).ceil() as usize).clamp(sub_lo + 1, HALF_FFT - 1);
+    let low_bins_f = (sub_hi - sub_lo + 1) as f32;
+
+    let hz_per_bin = sr_f32 / (FFT_SIZE as f32);
+    let lm_lo = ((130.0 / hz_per_bin).floor() as usize).clamp(1, HALF_FFT - 4);
+    let lm_hi = ((500.0 / hz_per_bin).ceil() as usize).clamp(lm_lo + 1, HALF_FFT - 3);
+    let mid_lo = ((500.0 / hz_per_bin).floor() as usize).clamp(lm_hi, HALF_FFT - 3);
+    let mid_hi = ((2500.0 / hz_per_bin).ceil() as usize).clamp(mid_lo + 1, HALF_FFT - 2);
+    let hi_lo = ((2500.0 / hz_per_bin).floor() as usize).clamp(mid_hi, HALF_FFT - 2);
+    let hi_hi = ((12000.0 / hz_per_bin).ceil() as usize).clamp(hi_lo + 1, HALF_FFT - 1);
+    let lm_bins_f = (lm_hi - lm_lo + 1) as f32;
+    let mid_bins_f = (mid_hi - mid_lo + 1) as f32;
+    let hi_bins_f = (hi_hi - hi_lo + 1) as f32;
+
+    let low_scan_lo = kick_bin_lo.min(sub_lo);
+    let low_scan_hi = kick_bin_hi.max(sub_hi);
+    let high_scan_lo = snare_bin_lo.min(lm_lo).min(mid_lo).min(hi_lo);
+    let high_scan_hi = snare_bin_hi.max(lm_hi).max(mid_hi).max(hi_hi);
+
+    let norm_scale = (FFT_SIZE as f32) * 0.25;
+    let inv_norm_scale = 1.0 / norm_scale;
+
+    let hop_dur = (HIGH_HOP_SAMPLES as f64) / sr_f64;
+    let band_up_alpha = (1.0 - (-hop_dur / 0.010).exp()).clamp(0.0, 1.0) as f32;
+    let band_down_alpha = (1.0 - (-hop_dur / 0.045).exp()).clamp(0.0, 1.0) as f32;
+
+    let tau_attack = (0.11 - (REACTION_SPEED as f64) * 0.095).clamp(0.012, 0.14);
+    let tau_release = (0.30 - (REACTION_SPEED as f64) * 0.255).clamp(0.035, 0.35);
+
+    let full_half_win = (FFT_SIZE as f64 * 0.5) / sr_f64;
+    let low_half_win = (FFT_SIZE as f64 * (LOW_DECIMATION_FACTOR as f64) * 0.5) / sr_f64;
+    let group_delay =
+        0.50 * low_half_win + 0.50 * full_half_win + (HIGH_HOP_SAMPLES as f64) / sr_f64;
+
+    let mut high_ring = [0.0f32; FFT_SIZE];
+    let mut high_write_pos = 0usize;
+    let mut high_filled = 0usize;
+    let mut high_total_samples: u64 = 0;
+
+    let mut low_ring = [0.0f32; FFT_SIZE];
+    let mut low_write_pos = 0usize;
+    let mut low_filled = 0usize;
+    let mut low_total_samples: u64 = 0;
+
+    let mut aa_hist = [0.0f32; 7];
+    let mut aa_phase = 0usize;
+
+    let mut prev_low_mag = [0.0f32; HALF_FFT];
+    let mut prev_high_mag = [0.0f32; HALF_FFT];
+    let mut real_buf = [0.0f32; FFT_SIZE];
+    let mut fft_out = [Complex { re: 0.0, im: 0.0 }; HALF_FFT];
+
+    let est_hops = mono_pcm.len() / HIGH_HOP_SAMPLES + 1;
+    let mut low_flux = Vec::with_capacity(est_hops);
+    let mut low_times = Vec::with_capacity(est_hops);
+    let mut high_flux = Vec::with_capacity(est_hops);
+    let mut high_times = Vec::with_capacity(est_hops);
+
+    let samples_per_peak = ((sr as usize) / 100).max(1);
+    let mut cur_min = f32::INFINITY;
+    let mut cur_max = f32::NEG_INFINITY;
+    let mut cur_peak_count = 0usize;
+    let mut waveform_peaks = Vec::with_capacity(mono_pcm.len() / samples_per_peak + 2);
 
     let mut rms_sum = vec![0.0f64; num_frames];
     let mut bass_sum = vec![0.0f64; num_frames];
@@ -129,24 +235,256 @@ pub fn analyze_track_energy(
     let mut high_sum = vec![0.0f64; num_frames];
     let mut block_count = vec![0u32; num_frames];
 
-    const BLOCK_LEN: usize = 1024;
-    let mut block_end_idx = 0usize;
-    for block in mono_pcm.chunks(BLOCK_LEN) {
-        block_end_idx += block.len();
-        let t_block_end_sec = (block_end_idx as f64) / (sr as f64);
-        let m = analyzer.process_samples_ex(block, 1.0, false, sensitivity, 0.35, t_block_end_sec);
+    let mut rms_smooth = 0.0f32;
+    let mut bass_energy = 0.0f32;
+    let mut mid_energy = 0.0f32;
+    let mut high_energy = 0.0f32;
+
+    let mut samples_since_hop = 0usize;
+    let mut block_sum_sq = 0.0f32;
+    let mut block_samples = 0usize;
+    let mut sample_idx = 0usize;
+
+    for &raw in mono_pcm {
+        sample_idx += 1;
+        let s = if raw.is_finite() { raw } else { 0.0 };
+
+        // Waveform peaks (raw PCM)
+        cur_min = cur_min.min(s);
+        cur_max = cur_max.max(s);
+        cur_peak_count += 1;
+        if cur_peak_count >= samples_per_peak {
+            waveform_peaks.push(WaveformPeak {
+                min: cur_min,
+                max: cur_max,
+            });
+            cur_min = f32::INFINITY;
+            cur_max = f32::NEG_INFINITY;
+            cur_peak_count = 0;
+        }
+
+        // Soft-knee limited RMS accumulation (matches LiveAudioAnalyzer gain=1.0)
+        let s_lim = soft_knee_limit(s);
+        block_sum_sq += s_lim * s_lim;
+        block_samples += 1;
+
+        // Full-rate ring
+        high_ring[high_write_pos] = s;
+        high_write_pos = (high_write_pos + 1) & (FFT_SIZE - 1);
+        if high_filled < FFT_SIZE {
+            high_filled += 1;
+        }
+        high_total_samples += 1;
+
+        // Anti-aliased 4:1 decimator feeding low-rate ring
+        aa_hist.copy_within(1.., 0);
+        aa_hist[6] = s;
+        aa_phase += 1;
+        if aa_phase >= LOW_DECIMATION_FACTOR {
+            aa_phase = 0;
+            let decimated = AA_TAPS[0] * aa_hist[0]
+                + AA_TAPS[1] * aa_hist[1]
+                + AA_TAPS[2] * aa_hist[2]
+                + AA_TAPS[3] * aa_hist[3]
+                + AA_TAPS[4] * aa_hist[4]
+                + AA_TAPS[5] * aa_hist[5]
+                + AA_TAPS[6] * aa_hist[6];
+            low_ring[low_write_pos] = decimated;
+            low_write_pos = (low_write_pos + 1) & (FFT_SIZE - 1);
+            if low_filled < FFT_SIZE {
+                low_filled += 1;
+            }
+            low_total_samples += 1;
+        }
+
+        samples_since_hop += 1;
+        if samples_since_hop >= HIGH_HOP_SAMPLES {
+            samples_since_hop = 0;
+
+            // --- Low-band R2C FFT (bass energy + kick transient flux) ---
+            let low_start = low_write_pos;
+            let low_first = FFT_SIZE - low_start;
+            for i in 0..low_first {
+                real_buf[i] = low_ring[low_start + i] * window[i];
+            }
+            for i in 0..low_start {
+                real_buf[low_first + i] = low_ring[i] * window[low_first + i];
+            }
+            fft_real_1024(&real_buf, &mut fft_out);
+
+            let mut low_mag_sum = 0.0f32;
+            let mut kick_pos_flux = 0.0f32;
+            let emit_low_flux = low_filled == FFT_SIZE;
+            for bin in low_scan_lo..=low_scan_hi {
+                let c = fft_out[bin];
+                let mag_raw = (c.re * c.re + c.im * c.im).sqrt();
+                if bin >= sub_lo && bin <= sub_hi {
+                    low_mag_sum += mag_raw * inv_norm_scale;
+                }
+                if emit_low_flux && bin >= kick_bin_lo && bin <= kick_bin_hi {
+                    let diff = mag_raw - prev_low_mag[bin];
+                    if diff > 0.0 {
+                        kick_pos_flux += diff;
+                    }
+                    prev_low_mag[bin] = mag_raw;
+                }
+            }
+            if emit_low_flux {
+                let center_sample = low_total_samples.saturating_sub(HALF_FFT as u64);
+                low_flux.push(kick_pos_flux);
+                low_times.push((center_sample as f64) / low_sr_f64);
+            }
+
+            // --- Full-rate R2C FFT (mid/high energy + snare transient flux) ---
+            let high_start = high_write_pos;
+            let high_first = FFT_SIZE - high_start;
+            for i in 0..high_first {
+                real_buf[i] = high_ring[high_start + i] * window[i];
+            }
+            for i in 0..high_start {
+                real_buf[high_first + i] = high_ring[i] * window[high_first + i];
+            }
+            fft_real_1024(&real_buf, &mut fft_out);
+
+            let mut lm_mag_sum = 0.0f32;
+            let mut mid_mag_sum = 0.0f32;
+            let mut hi_mag_sum = 0.0f32;
+            let mut snare_pos_flux = 0.0f32;
+            let emit_high_flux = high_filled == FFT_SIZE;
+            for bin in high_scan_lo..=high_scan_hi {
+                let c = fft_out[bin];
+                let mag_raw = (c.re * c.re + c.im * c.im).sqrt();
+                let mag_norm = mag_raw * inv_norm_scale;
+                if bin >= lm_lo && bin <= lm_hi {
+                    lm_mag_sum += mag_norm;
+                } else if bin >= mid_lo && bin <= mid_hi {
+                    mid_mag_sum += mag_norm;
+                }
+                if bin >= hi_lo && bin <= hi_hi {
+                    hi_mag_sum += mag_norm;
+                }
+                if emit_high_flux && bin >= snare_bin_lo && bin <= snare_bin_hi {
+                    let diff = mag_raw - prev_high_mag[bin];
+                    if diff > 0.0 {
+                        snare_pos_flux += diff;
+                    }
+                    prev_high_mag[bin] = mag_raw;
+                }
+            }
+            if emit_high_flux {
+                let center_sample = high_total_samples.saturating_sub(HALF_FFT as u64);
+                high_flux.push(snare_pos_flux);
+                high_times.push((center_sample as f64) / sr_f64);
+            }
+
+            // Band energy attack/release smoothing (identical to LiveAudioAnalyzer)
+            let bass_inst = (low_mag_sum / low_bins_f * 2.5).clamp(0.0, 1.0);
+            let mid_inst = (0.35 * (lm_mag_sum / lm_bins_f * 3.5)
+                + 0.65 * (mid_mag_sum / mid_bins_f * 5.0))
+                .clamp(0.0, 1.0);
+            let high_inst = (hi_mag_sum / hi_bins_f * 9.0).clamp(0.0, 1.0);
+
+            let bass_alpha = if bass_inst > bass_energy {
+                band_up_alpha
+            } else {
+                band_down_alpha
+            };
+            let mid_alpha = if mid_inst > mid_energy {
+                band_up_alpha
+            } else {
+                band_down_alpha
+            };
+            let high_alpha = if high_inst > high_energy {
+                band_up_alpha
+            } else {
+                band_down_alpha
+            };
+            bass_energy = (bass_energy + bass_alpha * (bass_inst - bass_energy)).clamp(0.0, 1.0);
+            mid_energy = (mid_energy + mid_alpha * (mid_inst - mid_energy)).clamp(0.0, 1.0);
+            high_energy = (high_energy + high_alpha * (high_inst - high_energy)).clamp(0.0, 1.0);
+        }
+
+        if block_samples >= BLOCK_LEN {
+            let chunk_dur = (block_samples as f64) / sr_f64;
+            let rms_raw = (block_sum_sq / (block_samples as f32))
+                .sqrt()
+                .clamp(0.0, 1.0);
+            let tau_rms = if rms_raw > rms_smooth {
+                tau_attack
+            } else {
+                tau_release
+            };
+            let alpha = (1.0 - (-chunk_dur / tau_rms).exp()).clamp(0.0, 1.0) as f32;
+            rms_smooth += alpha * (rms_raw - rms_smooth);
+
+            let t_block_end_sec = (sample_idx as f64) / sr_f64;
+            let t_shifted = (t_block_end_sec - group_delay).max(0.0);
+            let f_idx = ((t_shifted / ENERGY_FRAME_HOP_SEC).floor() as usize).min(num_frames - 1);
+            rms_sum[f_idx] += rms_smooth.clamp(0.0, 1.0) as f64;
+            bass_sum[f_idx] += bass_energy as f64;
+            mid_sum[f_idx] += mid_energy as f64;
+            high_sum[f_idx] += high_energy as f64;
+            block_count[f_idx] += 1;
+
+            block_sum_sq = 0.0;
+            block_samples = 0;
+        }
+    }
+
+    if block_samples > 0 {
+        let chunk_dur = (block_samples as f64) / sr_f64;
+        let rms_raw = (block_sum_sq / (block_samples as f32))
+            .sqrt()
+            .clamp(0.0, 1.0);
+        let tau_rms = if rms_raw > rms_smooth {
+            tau_attack
+        } else {
+            tau_release
+        };
+        let alpha = (1.0 - (-chunk_dur / tau_rms).exp()).clamp(0.0, 1.0) as f32;
+        rms_smooth += alpha * (rms_raw - rms_smooth);
+
+        let t_block_end_sec = (sample_idx as f64) / sr_f64;
         let t_shifted = (t_block_end_sec - group_delay).max(0.0);
         let f_idx = ((t_shifted / ENERGY_FRAME_HOP_SEC).floor() as usize).min(num_frames - 1);
-        rms_sum[f_idx] += m.rms_level as f64;
-        bass_sum[f_idx] += m.bass_energy as f64;
-        mid_sum[f_idx] += m.mid_energy as f64;
-        high_sum[f_idx] += m.high_energy as f64;
+        rms_sum[f_idx] += rms_smooth.clamp(0.0, 1.0) as f64;
+        bass_sum[f_idx] += bass_energy as f64;
+        mid_sum[f_idx] += mid_energy as f64;
+        high_sum[f_idx] += high_energy as f64;
         block_count[f_idx] += 1;
     }
 
+    if cur_peak_count > 0 {
+        waveform_peaks.push(WaveformPeak {
+            min: cur_min,
+            max: cur_max,
+        });
+    }
+
+    // 2. Transients & BPM from single-pass spectral flux
+    let mut kicks_vec = pick_transients(&low_flux, &low_times, TransientBand::Kick, sensitivity);
+    let mut snares_vec =
+        pick_transients(&high_flux, &high_times, TransientBand::Snare, sensitivity);
+    let first_kick_sec = kicks_vec.first().map(|k| k.time_sec).unwrap_or(0.0);
+
+    let estimated_bpm = estimate_bpm_autocorrelation(
+        &low_flux,
+        &low_times,
+        &high_flux,
+        &high_times,
+        duration_sec,
+        hop_dur,
+    )
+    .clamp(60.0, 230.0);
+
+    let mut transients = Vec::with_capacity(kicks_vec.len() + snares_vec.len());
+    transients.append(&mut kicks_vec);
+    transients.append(&mut snares_vec);
+    transients.sort_by(|a, b| a.time_sec.total_cmp(&b.time_sec));
+
     // 3. Frame binning + onset density
     let mut onset_counts = vec![0u32; num_frames];
-    for tr in &streaming.transients {
+    for tr in &transients {
         if tr.time_sec >= 0.0 {
             let idx = ((tr.time_sec / ENERGY_FRAME_HOP_SEC).floor() as usize).min(num_frames - 1);
             onset_counts[idx] += 1;
@@ -226,8 +564,7 @@ pub fn analyze_track_energy(
 
     // 8. Downbeat estimation
     let beat_period = 60.0 / (estimated_bpm as f64);
-    let kicks: Vec<&TransientMarker> = streaming
-        .transients
+    let kicks: Vec<&TransientMarker> = transients
         .iter()
         .filter(|t| t.band == TransientBand::Kick)
         .collect();
@@ -238,19 +575,19 @@ pub fn analyze_track_energy(
         let mut scores = [0.0f64; 4];
         for k in 0..4usize {
             let mut score = 0.0f64;
-            for beat_idx in 0..max_beats {
-                if beat_idx % 4 != k {
-                    continue;
-                }
+            let mut beat_idx = k;
+            while beat_idx < max_beats {
                 let t_beat = anchor + (beat_idx as f64) * beat_period;
                 if t_beat > duration_sec {
                     break;
                 }
-                // Sum kick strengths within 70 ms
-                for kick in &kicks {
-                    if (kick.time_sec - t_beat).abs() <= 0.070 {
-                        score += kick.strength as f64;
+                // Sum kick strengths within 70 ms using sorted binary search
+                let start = kicks.partition_point(|kick| kick.time_sec < t_beat - 0.070);
+                for kick in &kicks[start..] {
+                    if kick.time_sec > t_beat + 0.070 {
+                        break;
                     }
+                    score += kick.strength as f64;
                 }
                 // Plus 0.5 * positive energy rise at those beats
                 let f_idx = ((t_beat / ENERGY_FRAME_HOP_SEC).floor() as usize).min(num_frames - 1);
@@ -258,6 +595,7 @@ pub fn analyze_track_energy(
                     let rise = (energy[f_idx] - energy[f_idx - 1]).max(0.0) as f64;
                     score += 0.5 * rise;
                 }
+                beat_idx += 4;
             }
             scores[k] = score;
         }
@@ -283,7 +621,7 @@ pub fn analyze_track_energy(
         };
         (wrapped, conf)
     } else {
-        (streaming.grid_offset_sec.max(0.0), 0.0)
+        (first_kick_sec.max(0.0), 0.0)
     };
 
     // 9. Phrase offset (0..8)
@@ -327,8 +665,8 @@ pub fn analyze_track_energy(
         grid_offset_sec,
         downbeat_confidence,
         phrase_offset_bars: best_p,
-        transients: streaming.transients,
-        waveform_peaks: streaming.waveform_peaks,
+        transients,
+        waveform_peaks,
     }
 }
 
@@ -449,5 +787,24 @@ mod tests {
         let a = analyze_track_energy(&pcm, sr, 0.65);
         let b = analyze_track_energy(&pcm, sr, 0.65);
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn analyze_track_energy_with_key_matches_and_runs_fast_on_long_track() {
+        let sr = 44100;
+        // 60-second synthetic track at 128 BPM (2.65M samples)
+        let pcm = flatten(generate_synthetic_sectioned_track_chunks(
+            sr,
+            128.0,
+            &[(15.0, 0.25, false), (30.0, 1.0, true), (15.0, 0.3, false)],
+        ));
+        let t0 = std::time::Instant::now();
+        let res = analyze_track_energy_with_key(&pcm, sr, 0.65, "bench_key".into());
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        eprintln!("analyze_track_energy_with_key (60s @ 44.1kHz): {elapsed_ms:.1} ms");
+        assert_eq!(res.cache_key, "bench_key");
+        assert!((res.estimated_bpm - 128.0).abs() <= 1.0);
+        assert!(res.energy.len() >= 599);
+        assert!(!res.transients.is_empty());
     }
 }
