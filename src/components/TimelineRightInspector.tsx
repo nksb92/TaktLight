@@ -302,29 +302,129 @@ export function TimelineRightInspector({
               </div>
 
               {!resolvedClip.clip.audio_file ? (
-                <label
-                  className="flex flex-col gap-1"
-                  title="FX Block or Scene Look played by this timeline clip"
-                >
-                  <span className="text-fog">FX Block</span>
-                  <select
-                    aria-label="Selected Clip Block Ref"
-                    value={resolvedClip.clip.ref_block ?? ""}
-                    onChange={(e) =>
-                      updateSelectedClip((c) => ({
-                        ...c,
-                        ref_block: e.target.value || null,
-                      }))
-                    }
-                    className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-fog flex items-center gap-1">
+                      <span>Source</span>
+                      <HelpTooltip text="Scene clips play all blocks in a Scene; Block clips play a single FX Block." />
+                    </span>
+                    <select
+                      aria-label="Selected Clip Source Mode"
+                      value={resolvedClip.clip.ref_scene ? "scene" : "block"}
+                      onChange={(e) => {
+                        const mode = e.target.value;
+                        if (mode === "scene") {
+                          const matchingScene =
+                            showState.scenes.find(
+                              (s) =>
+                                resolvedClip.clip.ref_block &&
+                                s.block_refs.includes(resolvedClip.clip.ref_block),
+                            ) ?? showState.scenes[0];
+                          updateSelectedClip((c) => ({
+                            ...c,
+                            ref_scene: matchingScene?.id ?? null,
+                            ref_block: null,
+                          }));
+                        } else {
+                          const curScene = showState.scenes.find(
+                            (s) => s.id === resolvedClip.clip.ref_scene,
+                          );
+                          const fallbackBlock =
+                            curScene?.block_refs[0] ?? showState.fx_library[0]?.id ?? null;
+                          updateSelectedClip((c) => ({
+                            ...c,
+                            ref_scene: null,
+                            ref_block: fallbackBlock,
+                          }));
+                        }
+                      }}
+                      className="bg-ink border border-steel rounded px-1.5 py-0.5 text-[10px] text-frost"
+                    >
+                      <option value="scene">Scene</option>
+                      <option value="block">Block</option>
+                    </select>
+                  </div>
+
+                  {resolvedClip.clip.ref_scene ? (
+                    <label
+                      className="flex flex-col gap-1"
+                      title="Scene played by this timeline clip"
+                    >
+                      <span className="text-fog">Scene</span>
+                      <select
+                        aria-label="Selected Clip Scene Ref"
+                        value={resolvedClip.clip.ref_scene ?? ""}
+                        onChange={(e) =>
+                          updateSelectedClip((c) => ({
+                            ...c,
+                            ref_scene: e.target.value || null,
+                            ref_block: null,
+                          }))
+                        }
+                        className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                      >
+                        {showState.scenes.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <label
+                      className="flex flex-col gap-1"
+                      title="FX Block or Scene Look played by this timeline clip"
+                    >
+                      <span className="text-fog">FX Block</span>
+                      <select
+                        aria-label="Selected Clip Block Ref"
+                        value={resolvedClip.clip.ref_block ?? ""}
+                        onChange={(e) =>
+                          updateSelectedClip((c) => ({
+                            ...c,
+                            ref_scene: null,
+                            ref_block: e.target.value || null,
+                          }))
+                        }
+                        className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                      >
+                        {showState.fx_library.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  <label
+                    className="flex flex-col gap-1"
+                    title="Re-skin palette_ref elements on this clip without editing the underlying FX block"
                   >
-                    {showState.fx_library.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <span className="text-fog flex items-center gap-1">
+                      <span>Palette Override</span>
+                      <HelpTooltip text="Re-skins palette references on this clip while leaving explicit hex colors untouched." />
+                    </span>
+                    <select
+                      aria-label="Selected Clip Palette Override"
+                      value={resolvedClip.clip.palette_override ?? ""}
+                      onChange={(e) =>
+                        updateSelectedClip((c) => ({
+                          ...c,
+                          palette_override: e.target.value || null,
+                        }))
+                      }
+                      className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                    >
+                      <option value="">None</option>
+                      {showState.color_palettes.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               ) : (
                 <div
                   className="flex flex-col gap-1"

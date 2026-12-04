@@ -719,7 +719,7 @@ mod tests {
             TempoPointDef, TimelineDef, TrackDef,
         };
 
-        let lib = FixtureLibrary::load_with_test_fixtures();
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut show = ShowState::default();
         show.color_palettes.push(ColorPaletteDef {
             id: "pal_orange".into(),
@@ -950,7 +950,7 @@ mod tests {
             ColorPaletteDef, DurationUnit, FxBlockDef, FxElementDef, SceneDef, ShowState,
         };
 
-        let lib = FixtureLibrary::load_with_test_fixtures();
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut show = ShowState::default();
         show.color_palettes.push(ColorPaletteDef {
             id: "pal_o".into(),
@@ -1056,7 +1056,7 @@ mod tests {
             ColorPaletteDef, DurationUnit, FxBlockDef, FxElementDef, SceneDef, ShowState,
         };
 
-        let lib = FixtureLibrary::load_with_test_fixtures();
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut show = ShowState::default();
         show.color_palettes.push(ColorPaletteDef {
             id: "pal_red".into(),
@@ -1187,7 +1187,7 @@ mod tests {
         use crate::show::spatial::GridPos;
         use crate::show::xml::{DurationUnit, FxBlockDef, FxElementDef, SceneDef, ShowState};
 
-        let lib = FixtureLibrary::load_with_test_fixtures();
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut show = ShowState::default();
         show.bpm = 60.0; // 1 beat = 1.0 sec
         show.patch.push(FixtureInstance {
@@ -1303,7 +1303,7 @@ mod tests {
         use crate::show::spatial::{GridPos, OrderRule};
         use crate::show::xml::{DurationUnit, FxBlockDef, FxElementDef, SceneDef, ShowState};
 
-        let lib = FixtureLibrary::load_with_test_fixtures();
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let eval_elements = |elements: Vec<FxElementDef>, t_sec: f64| -> EvaluatedFrame {
             let mut show = ShowState::default();
             show.bpm = 120.0;
@@ -1777,7 +1777,7 @@ mod tests {
         use crate::show::spatial::{GridPos, OrderRule};
         use crate::show::xml::{DurationUnit, FxBlockDef, FxElementDef, SceneDef, ShowState};
 
-        let lib = FixtureLibrary::load_with_test_fixtures();
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
 
         // 1. 0-fixture show with active FX scene + dangling palette_ref & target_group -> zero panic, zero DMX
         let mut empty_show = ShowState::default();
@@ -1988,7 +1988,7 @@ mod tests {
             calibration: FixtureCalibration::default(),
             role: None,
         });
-        let lib = FixtureLibrary::load_with_test_fixtures();
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut q = QuantizerState::default();
 
         let mut eval_elements = |elements: Vec<FxElementDef>, t_sec: f64| -> EvaluatedFrame {
@@ -2297,7 +2297,7 @@ mod tests {
             FxElementDef, KeyframeInterpolation, ShowState, TempoPointDef, TimelineDef, TrackDef,
         };
 
-        let lib = FixtureLibrary::load_with_test_fixtures();
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let make_show = |speed_val: Option<f32>, dimmer_val: Option<f32>| {
             let mut show = ShowState::default();
             show.bpm = 120.0;
@@ -2514,7 +2514,7 @@ mod tests {
         use crate::show::xml::ShowState;
         use crate::state::runtime::PaletteOverrideRuntime;
 
-        let lib = FixtureLibrary::load_with_test_fixtures();
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let make_fx = |id: &str, addr: u16, role: Option<FixtureRole>| FixtureInstance {
             id: id.into(),
             profile: "user/test_tube_8seg.json".into(),
@@ -2655,5 +2655,637 @@ mod tests {
         let strobe_r = f_high.universes[0].dmx[104];
         assert!(blinder_r > 100, "Blinder must keep warm white R>100 despite ocean palette, got {blinder_r}");
         assert!(strobe_r > 100, "Strobe must keep crisp white R>100 despite ocean palette, got {strobe_r}");
+    }
+
+    fn build_two_tube_timeline_show() -> crate::show::xml::ShowState {
+        use crate::show::patch::{FixtureCalibration, FixtureInstance, FixtureRole};
+        use crate::show::spatial::{GridPos, OrderRule};
+        use crate::show::xml::{ColorPaletteDef, FixtureGroupDef, ShowState};
+
+        let mut show = ShowState::default();
+        show.bpm = 120.0;
+        show.color_palettes = vec![
+            ColorPaletteDef {
+                id: "pal_red".into(),
+                name: "Red".into(),
+                hex_start: "#FF0000".into(),
+                hex_end: "#FF0000".into(),
+                colors: vec!["#FF0000".into(), "#FF0000".into()],
+            },
+            ColorPaletteDef {
+                id: "pal_blue".into(),
+                name: "Blue".into(),
+                hex_start: "#0000FF".into(),
+                hex_end: "#0000FF".into(),
+                colors: vec!["#0000FF".into(), "#0000FF".into()],
+            },
+        ];
+        show.patch = vec![
+            FixtureInstance {
+                id: "fx_1".into(),
+                profile: "user/test_tube_8seg.json".into(),
+                mode: "34ch Pixel Mode".into(),
+                name: "Tube 1".into(),
+                universe: 1,
+                address: 1,
+                channel_count: 34,
+                grid_pos: GridPos { x: 0.25, y: 0.5, rotation: 0.0, scale_x: 0.4, scale_y: 0.05 },
+                calibration: FixtureCalibration::default(),
+                role: Some(FixtureRole::Wash),
+            },
+            FixtureInstance {
+                id: "fx_2".into(),
+                profile: "user/test_tube_8seg.json".into(),
+                mode: "34ch Pixel Mode".into(),
+                name: "Tube 2".into(),
+                universe: 1,
+                address: 35,
+                channel_count: 34,
+                grid_pos: GridPos { x: 0.75, y: 0.5, rotation: 0.0, scale_x: 0.4, scale_y: 0.05 },
+                calibration: FixtureCalibration::default(),
+                role: Some(FixtureRole::PixelBar),
+            },
+        ];
+        show.groups = vec![
+            FixtureGroupDef {
+                id: "grp_1".into(),
+                name: "Tube 1".into(),
+                order: OrderRule::Linear,
+                targets: vec!["fx_1:0..7".into()],
+            },
+            FixtureGroupDef {
+                id: "grp_2".into(),
+                name: "Tube 2".into(),
+                order: OrderRule::Linear,
+                targets: vec!["fx_2:0..7".into()],
+            },
+        ];
+        show
+    }
+
+    #[test]
+    fn timeline_ref_scene_clip_folds_all_scene_blocks_with_track_scene_block_target_precedence() {
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::xml::{ClipDef, DurationUnit, FxBlockDef, FxElementDef, SceneDef, TimelineDef, TrackDef, TrackType};
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
+        let mut show = build_two_tube_timeline_show();
+        show.fx_library = vec![
+            FxBlockDef {
+                id: "blk_dim".into(),
+                name: "Dim".into(),
+                target_group: Some("grp_2".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![FxElementDef::StaticTrait {
+                    trait_name: "dimmer".into(),
+                    op: "ltp".into(),
+                    value_start: Some(1.0),
+                    value_end: Some(1.0),
+                    hex_start: None,
+                    hex_end: None,
+                    palette_ref: None,
+                    order: None,
+                }],
+            },
+            FxBlockDef {
+                id: "blk_red".into(),
+                name: "Red".into(),
+                target_group: None,
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![FxElementDef::StaticTrait {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    value_start: None,
+                    value_end: None,
+                    hex_start: None,
+                    hex_end: None,
+                    palette_ref: Some("pal_red".into()),
+                    order: None,
+                }],
+            },
+        ];
+        show.scenes.push(SceneDef {
+            id: "sc_dual".into(),
+            name: "Dual".into(),
+            bank: Some("FX".into()),
+            target_group: Some("grp_1".into()),
+            priority: 10,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: vec!["blk_dim".into(), "blk_red".into()],
+            timeline_ref: None,
+        });
+        show.timelines.push(TimelineDef {
+            id: "tl_1".into(),
+            name: "Test".into(),
+            duration_sec: 10.0,
+            grid_offset_sec: 0.0,
+            tempo_map: vec![],
+            audio_track: None,
+            loop_timeline: false,
+            loop_region_enabled: false,
+            loop_in_sec: None,
+            loop_out_sec: None,
+            markers: vec![],
+            auto_zones: vec![],
+            auto_settings: None,
+            tracks: vec![TrackDef {
+                id: "tr_1".into(),
+                name: "FX".into(),
+                track_type: TrackType::Effect,
+                target_group: None, // Scene target grp_1 beats block target grp_2
+                clips: vec![ClipDef {
+                    ref_scene: Some("sc_dual".into()),
+                    start_sec: 0.0,
+                    duration_sec: 4.0,
+                    ..ClipDef::default()
+                }],
+            }],
+        });
+
+        let plan = compile_render_plan(1, &show, &lib).unwrap();
+        let mut rt = RuntimeControl::new();
+        rt.active_timeline_id = Some("tl_1".into());
+        rt.timeline_playhead_sec = 1.0;
+        let mut qs = QuantizerState::default();
+        let frame = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
+        // Tube 1 cell 0 Red (ch 3 -> index 2) lit, Tube 2 (index 36) dark because scene target grp_1 wins over block target grp_2
+        assert!(frame.universes[0].dmx[2] > 200);
+        assert_eq!(frame.universes[0].dmx[36], 0);
+
+        // Now set track target_group = grp_2 -> track target beats scene target
+        show.timelines[0].tracks[0].target_group = Some("grp_2".into());
+        let plan2 = compile_render_plan(2, &show, &lib).unwrap();
+        let frame2 = Engine::evaluate_frame(&plan2, &ClockInput { t_sec: 1.0, frame_index: 2 }, &rt, &mut qs);
+        assert_eq!(frame2.universes[0].dmx[2], 0);
+        assert!(frame2.universes[0].dmx[36] > 200);
+    }
+
+    #[test]
+    fn timeline_clip_palette_override_reskins_palette_ref_but_not_inline_hex() {
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::xml::{ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType};
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
+        let mut show = build_two_tube_timeline_show();
+        show.fx_library = vec![
+            FxBlockDef {
+                id: "blk_pal".into(),
+                name: "Pal".into(),
+                target_group: Some("grp_1".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![
+                    FxElementDef::StaticTrait {
+                        trait_name: "dimmer".into(),
+                        op: "ltp".into(),
+                        value_start: Some(1.0),
+                        value_end: Some(1.0),
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: None,
+                        order: None,
+                    },
+                    FxElementDef::StaticTrait {
+                        trait_name: "color".into(),
+                        op: "ltp".into(),
+                        value_start: None,
+                        value_end: None,
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: Some("pal_red".into()),
+                        order: None,
+                    },
+                ],
+            },
+            FxBlockDef {
+                id: "blk_hex".into(),
+                name: "Hex".into(),
+                target_group: Some("grp_2".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![
+                    FxElementDef::StaticTrait {
+                        trait_name: "dimmer".into(),
+                        op: "ltp".into(),
+                        value_start: Some(1.0),
+                        value_end: Some(1.0),
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: None,
+                        order: None,
+                    },
+                    FxElementDef::StaticTrait {
+                        trait_name: "color".into(),
+                        op: "ltp".into(),
+                        value_start: None,
+                        value_end: None,
+                        hex_start: Some("#FF0000".into()),
+                        hex_end: Some("#FF0000".into()),
+                        palette_ref: None,
+                        order: None,
+                    },
+                ],
+            },
+        ];
+        show.timelines.push(TimelineDef {
+            id: "tl_1".into(),
+            name: "PalTest".into(),
+            duration_sec: 10.0,
+            tracks: vec![
+                TrackDef {
+                    id: "tr_1".into(),
+                    name: "PalRef".into(),
+                    track_type: TrackType::Effect,
+                    target_group: None,
+                    clips: vec![ClipDef {
+                        ref_block: Some("blk_pal".into()),
+                        palette_override: Some("pal_blue".into()),
+                        start_sec: 0.0,
+                        duration_sec: 4.0,
+                        ..ClipDef::default()
+                    }],
+                },
+                TrackDef {
+                    id: "tr_2".into(),
+                    name: "InlineHex".into(),
+                    track_type: TrackType::Effect,
+                    target_group: None,
+                    clips: vec![ClipDef {
+                        ref_block: Some("blk_hex".into()),
+                        palette_override: Some("pal_blue".into()),
+                        start_sec: 0.0,
+                        duration_sec: 4.0,
+                        ..ClipDef::default()
+                    }],
+                },
+            ],
+            ..TimelineDef::default()
+        });
+
+        let plan = compile_render_plan(1, &show, &lib).unwrap();
+        let mut rt = RuntimeControl::new();
+        rt.active_timeline_id = Some("tl_1".into());
+        rt.timeline_playhead_sec = 1.0;
+        let mut qs = QuantizerState::default();
+        let frame = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
+        // Tube 1 (palette_ref) reskinned to Blue (R=0, B>200)
+        assert_eq!(frame.universes[0].dmx[2], 0);
+        assert!(frame.universes[0].dmx[4] > 200);
+        // Tube 2 (inline hex #FF0000) stays Red (R>200, B=0)
+        assert!(frame.universes[0].dmx[36] > 200);
+        assert_eq!(frame.universes[0].dmx[38], 0);
+    }
+
+    #[test]
+    fn timeline_color_track_dimmer_is_stripped_only_while_fx_clip_active() {
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::xml::{ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType};
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
+        let mut show = build_two_tube_timeline_show();
+        show.fx_library = vec![
+            FxBlockDef {
+                id: "blk_col_bed".into(),
+                name: "Red Bed 100%".into(),
+                target_group: Some("all".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![
+                    FxElementDef::StaticTrait {
+                        trait_name: "dimmer".into(),
+                        op: "htp".into(),
+                        value_start: Some(1.0),
+                        value_end: Some(1.0),
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: None,
+                        order: None,
+                    },
+                    FxElementDef::StaticTrait {
+                        trait_name: "color".into(),
+                        op: "ltp".into(),
+                        value_start: None,
+                        value_end: None,
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: Some("pal_red".into()),
+                        order: None,
+                    },
+                ],
+            },
+            FxBlockDef {
+                id: "blk_dim_low".into(),
+                name: "Dim 20%".into(),
+                target_group: Some("all".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![FxElementDef::StaticTrait {
+                    trait_name: "dimmer".into(),
+                    op: "htp".into(),
+                    value_start: Some(0.2),
+                    value_end: Some(0.2),
+                    hex_start: None,
+                    hex_end: None,
+                    palette_ref: None,
+                    order: None,
+                }],
+            },
+        ];
+        show.timelines.push(TimelineDef {
+            id: "tl_1".into(),
+            name: "StripTest".into(),
+            duration_sec: 10.0,
+            tracks: vec![
+                TrackDef {
+                    id: "auto_color".into(),
+                    name: "Color".into(),
+                    track_type: TrackType::Color,
+                    target_group: None,
+                    clips: vec![ClipDef {
+                        ref_block: Some("blk_col_bed".into()),
+                        start_sec: 0.0,
+                        duration_sec: 8.0,
+                        ..ClipDef::default()
+                    }],
+                },
+                TrackDef {
+                    id: "auto_fx".into(),
+                    name: "FX".into(),
+                    track_type: TrackType::Effect,
+                    target_group: None,
+                    clips: vec![ClipDef {
+                        ref_block: Some("blk_dim_low".into()),
+                        start_sec: 4.0,
+                        duration_sec: 4.0,
+                        ..ClipDef::default()
+                    }],
+                },
+            ],
+            ..TimelineDef::default()
+        });
+
+        let plan = compile_render_plan(1, &show, &lib).unwrap();
+        let mut rt = RuntimeControl::new();
+        rt.active_timeline_id = Some("tl_1".into());
+        let mut qs = QuantizerState::default();
+
+        // At t=1.0 (no FX clip active): Color bed dimmer 100% is preserved -> Red ~ 255
+        rt.timeline_playhead_sec = 1.0;
+        let f_no_fx = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
+        assert!(f_no_fx.universes[0].dmx[2] > 230, "expected full red without FX, got {}", f_no_fx.universes[0].dmx[2]);
+
+        // At t=5.0 (FX clip active with HTP dimmer 0.2): Color bed 1.0 dimmer is stripped -> NOT clamped to 255!
+        rt.timeline_playhead_sec = 5.0;
+        let f_with_fx = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 5.0, frame_index: 2 }, &rt, &mut qs);
+        assert!(
+            f_with_fx.universes[0].dmx[2] > 0 && f_with_fx.universes[0].dmx[2] < 160,
+            "expected unclamped dimmed red under FX, got {}",
+            f_with_fx.universes[0].dmx[2]
+        );
+    }
+
+    #[test]
+    fn timeline_color_track_dimmer_preserved_for_color_only_fx_and_untouched_fixtures() {
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::xml::{ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType};
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
+        let mut show = build_two_tube_timeline_show();
+        show.fx_library = vec![
+            FxBlockDef {
+                id: "blk_col_bed".into(),
+                name: "Red Bed 100%".into(),
+                target_group: Some("all".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![
+                    FxElementDef::StaticTrait {
+                        trait_name: "dimmer".into(),
+                        op: "htp".into(),
+                        value_start: Some(1.0),
+                        value_end: Some(1.0),
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: None,
+                        order: None,
+                    },
+                    FxElementDef::StaticTrait {
+                        trait_name: "color".into(),
+                        op: "ltp".into(),
+                        value_start: None,
+                        value_end: None,
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: Some("pal_red".into()),
+                        order: None,
+                    },
+                ],
+            },
+            FxBlockDef {
+                id: "blk_blue_only".into(),
+                name: "Color Only Blue".into(),
+                target_group: Some("grp_1".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![FxElementDef::StaticTrait {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    value_start: None,
+                    value_end: None,
+                    hex_start: None,
+                    hex_end: None,
+                    palette_ref: Some("pal_blue".into()),
+                    order: None,
+                }],
+            },
+            FxBlockDef {
+                id: "blk_partial_dim".into(),
+                name: "Partial Dim grp_2".into(),
+                target_group: Some("grp_2".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![FxElementDef::StaticTrait {
+                    trait_name: "dimmer".into(),
+                    op: "htp".into(),
+                    value_start: Some(0.2),
+                    value_end: Some(0.2),
+                    hex_start: None,
+                    hex_end: None,
+                    palette_ref: None,
+                    order: None,
+                }],
+            },
+        ];
+        show.timelines.push(TimelineDef {
+            id: "tl_1".into(),
+            name: "FallbackTest".into(),
+            duration_sec: 10.0,
+            tracks: vec![
+                TrackDef {
+                    id: "auto_color".into(),
+                    name: "Color".into(),
+                    track_type: TrackType::Color,
+                    target_group: None,
+                    clips: vec![ClipDef {
+                        ref_block: Some("blk_col_bed".into()),
+                        start_sec: 0.0,
+                        duration_sec: 8.0,
+                        ..ClipDef::default()
+                    }],
+                },
+                TrackDef {
+                    id: "auto_fx_1".into(),
+                    name: "FX Color Only".into(),
+                    track_type: TrackType::Effect,
+                    target_group: None,
+                    clips: vec![ClipDef {
+                        ref_block: Some("blk_blue_only".into()),
+                        start_sec: 0.0,
+                        duration_sec: 8.0,
+                        ..ClipDef::default()
+                    }],
+                },
+                TrackDef {
+                    id: "auto_fx_2".into(),
+                    name: "FX Partial Dim".into(),
+                    track_type: TrackType::Effect,
+                    target_group: None,
+                    clips: vec![ClipDef {
+                        ref_block: Some("blk_partial_dim".into()),
+                        start_sec: 0.0,
+                        duration_sec: 8.0,
+                        ..ClipDef::default()
+                    }],
+                },
+            ],
+            ..TimelineDef::default()
+        });
+
+        let plan = compile_render_plan(1, &show, &lib).unwrap();
+        let mut rt = RuntimeControl::new();
+        rt.active_timeline_id = Some("tl_1".into());
+        rt.timeline_playhead_sec = 1.0;
+        let mut qs = QuantizerState::default();
+        let frame = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
+        // Tube 1: color-only FX (blue) did not touch dimmer -> Pass A dimmer (1.0) restored -> Blue ~ 255
+        assert!(frame.universes[0].dmx[4] > 230, "Tube 1 should stay lit blue, got {}", frame.universes[0].dmx[4]);
+        // Tube 2: partial dimmer FX (0.2) touched dimmer -> Pass A dimmer stayed stripped -> Red dimmed
+        assert!(
+            frame.universes[0].dmx[36] > 0 && frame.universes[0].dmx[36] < 160,
+            "Tube 2 should use FX dimmer 0.2, got {}",
+            frame.universes[0].dmx[36]
+        );
+    }
+
+    #[test]
+    fn timeline_color_track_is_evaluated_below_fx_even_when_listed_last() {
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::xml::{ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType};
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
+        let mut show = build_two_tube_timeline_show();
+        show.fx_library = vec![
+            FxBlockDef {
+                id: "blk_fx_blue".into(),
+                name: "FX Blue".into(),
+                target_group: Some("grp_1".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![
+                    FxElementDef::StaticTrait {
+                        trait_name: "dimmer".into(),
+                        op: "ltp".into(),
+                        value_start: Some(1.0),
+                        value_end: Some(1.0),
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: None,
+                        order: None,
+                    },
+                    FxElementDef::StaticTrait {
+                        trait_name: "color".into(),
+                        op: "ltp".into(),
+                        value_start: None,
+                        value_end: None,
+                        hex_start: None,
+                        hex_end: None,
+                        palette_ref: Some("pal_blue".into()),
+                        order: None,
+                    },
+                ],
+            },
+            FxBlockDef {
+                id: "blk_col_red".into(),
+                name: "Color Red".into(),
+                target_group: Some("grp_1".into()),
+                duration_beats: 4.0,
+                duration_sec: None,
+                loop_block: true,
+                elements: vec![FxElementDef::StaticTrait {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    value_start: None,
+                    value_end: None,
+                    hex_start: None,
+                    hex_end: None,
+                    palette_ref: Some("pal_red".into()),
+                    order: None,
+                }],
+            },
+        ];
+        show.timelines.push(TimelineDef {
+            id: "tl_1".into(),
+            name: "OrderTest".into(),
+            duration_sec: 10.0,
+            tracks: vec![
+                // FX track listed FIRST
+                TrackDef {
+                    id: "tr_fx".into(),
+                    name: "FX".into(),
+                    track_type: TrackType::Effect,
+                    target_group: None,
+                    clips: vec![ClipDef {
+                        ref_block: Some("blk_fx_blue".into()),
+                        start_sec: 0.0,
+                        duration_sec: 4.0,
+                        ..ClipDef::default()
+                    }],
+                },
+                // Color track listed LAST — must still evaluate underneath FX!
+                TrackDef {
+                    id: "tr_color".into(),
+                    name: "Color".into(),
+                    track_type: TrackType::Color,
+                    target_group: None,
+                    clips: vec![ClipDef {
+                        ref_block: Some("blk_col_red".into()),
+                        start_sec: 0.0,
+                        duration_sec: 4.0,
+                        ..ClipDef::default()
+                    }],
+                },
+            ],
+            ..TimelineDef::default()
+        });
+
+        let plan = compile_render_plan(1, &show, &lib).unwrap();
+        let mut rt = RuntimeControl::new();
+        rt.active_timeline_id = Some("tl_1".into());
+        rt.timeline_playhead_sec = 1.0;
+        let mut qs = QuantizerState::default();
+        let frame = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
+        // FX Blue wins over Color Red even though Color track is listed last
+        assert_eq!(frame.universes[0].dmx[2], 0);
+        assert!(frame.universes[0].dmx[4] > 200);
     }
 }

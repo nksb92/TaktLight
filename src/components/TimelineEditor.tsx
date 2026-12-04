@@ -1004,7 +1004,11 @@ export function TimelineEditor({
         if (!srcTrack || !dstTrack || !srcClip) return;
         const clipType: TrackType = srcClip.audio_file ? "music" : "effect";
         const dstType: TrackType = dstTrack.track_type ?? "untyped";
-        if (dstType !== "untyped" && dstType !== clipType) {
+        const isCompatible =
+          dstType === "untyped" ||
+          dstType === clipType ||
+          (clipType === "effect" && dstType === "color");
+        if (!isCompatible) {
           setTimelineNotice(`Cannot move ${clipType} clip onto a ${dstType} track.`);
           pendingCommitTimelineRef.current = null;
           localClipOverrideRef.current = null;
@@ -1263,7 +1267,11 @@ export function TimelineEditor({
             (t) => t.id === hoveredTrackId,
           );
           const dstType: TrackType = targetTrk?.track_type ?? "untyped";
-          if (dstType !== "untyped" && dstType !== clipType) {
+          const isCompatible =
+            dstType === "untyped" ||
+            dstType === clipType ||
+            (clipType === "effect" && dstType === "color");
+          if (!isCompatible) {
             resolvedTarget = trackId;
           }
         }
@@ -1774,10 +1782,17 @@ export function TimelineEditor({
         ? trailingEmptyTrack
         : currentTimeline.tracks.find((t) => t.id === trackId) ?? null;
 
-    if (!targetTrack || (targetTrack.track_type ?? "untyped") === "effect") {
-      if (targetTrack && targetTrack.track_type === "effect") {
+    if (
+      !targetTrack ||
+      (targetTrack.track_type ?? "untyped") === "effect" ||
+      (targetTrack.track_type ?? "untyped") === "color"
+    ) {
+      if (
+        targetTrack &&
+        (targetTrack.track_type === "effect" || targetTrack.track_type === "color")
+      ) {
         setTimelineNotice(
-          "Effect track cannot hold Music clips; created a new Music track.",
+          `${targetTrack.track_type === "color" ? "Color" : "Effect"} track cannot hold Music clips; created a new Music track.`,
         );
       }
       const newTrackId = `trk_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
@@ -1886,7 +1901,7 @@ export function TimelineEditor({
               clips:
                 nextType === "music"
                   ? tr.clips.filter((c) => Boolean(c.audio_file))
-                  : nextType === "effect"
+                  : nextType === "effect" || nextType === "color"
                     ? tr.clips.filter((c) => !c.audio_file)
                     : tr.clips,
             }
@@ -3369,13 +3384,21 @@ export function TimelineEditor({
             {currentTimeline.tracks.map((track) => {
               const tType = track.track_type ?? "untyped";
               const typeBadge =
-                tType === "music" ? "MUSIC" : tType === "effect" ? "FX" : "ANY";
+                tType === "music"
+                  ? "MUSIC"
+                  : tType === "color"
+                    ? "Color"
+                    : tType === "effect"
+                      ? "FX"
+                      : "ANY";
               const typeClass =
                 tType === "music"
                   ? "text-cobalt border-cobalt/60 bg-cobalt/15"
-                  : tType === "effect"
-                    ? "text-ember border-ember/60 bg-ember/15"
-                    : "text-fog border-steel bg-ink";
+                  : tType === "color"
+                    ? "text-plum border-plum/60 bg-plum/15"
+                    : tType === "effect"
+                      ? "text-ember border-ember/60 bg-ember/15"
+                      : "text-fog border-steel bg-ink";
               return (
                 <div
                   key={track.id}
@@ -3389,11 +3412,21 @@ export function TimelineEditor({
                       y: e.clientY,
                     });
                   }}
-                  title="Right-click to switch track type (Effect / Music / Untyped)"
+                  title="Right-click to switch track type (Effect / Color / Music / Untyped)"
                   className="h-14 shrink-0 border-b border-steel/70 px-2 py-1 flex items-center justify-between gap-1 cursor-context-menu"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
+                      {tType === "color" && (
+                        <span
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 rounded-sm shrink-0 border border-frost/30"
+                          style={{
+                            background:
+                              "linear-gradient(135deg, #FF5500 0%, #8833AA 50%, #2255AA 100%)",
+                          }}
+                        />
+                      )}
                       <span className="font-sans text-[11px] font-semibold text-frost truncate">
                         {track.name}
                       </span>
@@ -3714,11 +3747,16 @@ export function TimelineEditor({
                     const clipAudioAnalysis = clip.audio_file
                       ? audioAnalysisByClipKey[clip.audio_file]
                       : undefined;
-                    const colors = getBlockColors(clip.ref_block);
-                    const ownerScene =
-                      !isMusicClip && clip.ref_block
-                        ? ownerSceneByBlockId.get(clip.ref_block)
-                        : undefined;
+                    const ownerScene = !isMusicClip
+                      ? clip.ref_scene
+                        ? showState.scenes.find((s) => s.id === clip.ref_scene)
+                        : clip.ref_block
+                          ? ownerSceneByBlockId.get(clip.ref_block)
+                          : undefined
+                      : undefined;
+                    const primaryBlockId =
+                      clip.ref_block ?? ownerScene?.block_refs[0] ?? null;
+                    const colors = getBlockColors(primaryBlockId);
                     const bankColor = ownerScene?.bank
                       ? bankColors[ownerScene.bank.trim()]
                       : undefined;
@@ -4201,6 +4239,7 @@ export function TimelineEditor({
                                 const label =
                                   ownerScene?.name ??
                                   clipBlock?.name ??
+                                  clip.ref_scene ??
                                   clip.ref_block ??
                                   "Inline";
                                 const cycleBadge =
@@ -4516,6 +4555,16 @@ export function TimelineEditor({
             className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
           >
             Set Type: Effect Track
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void switchTrackType(trackContextMenu.trackId, "color");
+              setTrackContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
+          >
+            Set Type: Color Track
           </button>
           <button
             type="button"
