@@ -80,6 +80,23 @@ import {
   snapTimeSecToTargets,
 } from "../lib/timelineLogic";
 import { isTauriEnvironment, useTaktStore } from "../store/useTaktStore";
+import {
+  buildBarGrid,
+  classifyEnergyTier,
+  deleteZone,
+  mergeWithNextZone,
+  moveZoneBoundary,
+  SECTION_COLORS,
+  SECTION_LABELS,
+  splitZone,
+  TIER_COLORS,
+} from "../lib/autoTimelineLogic";
+import {
+  createDefaultEnergyProfile,
+  type EnergyProfileDef,
+  type EnergyTier,
+} from "../lib/liveControlLogic";
+import { AutoTimelinePanel } from "./AutoTimelinePanel";
 import { ClipAutomationDrawer } from "./ClipAutomationDrawer";
 import { classifySceneMode } from "./SceneAndFxManager";
 import { TimelineRightInspector } from "./TimelineRightInspector";
@@ -124,6 +141,10 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   showTransients,
   showKicks = true,
   showSnares = true,
+  energyAnalysis,
+  activeProfile,
+  showEnergyOverlay = true,
+  clipStartSec = 0,
   testId,
 }: {
   audioFile: string;
@@ -133,6 +154,10 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   showTransients: boolean;
   showKicks?: boolean;
   showSnares?: boolean;
+  energyAnalysis?: import("../lib/mixerLogic").TrackEnergyAnalysis;
+  activeProfile?: EnergyProfileDef;
+  showEnergyOverlay?: boolean;
+  clipStartSec?: number;
   testId: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -275,6 +300,55 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
         ctx.fill();
       }
     }
+
+    // Whole-track energy curve polyline + 4px tier ribbon
+    if (
+      showEnergyOverlay &&
+      energyAnalysis &&
+      energyAnalysis.energy.length > 0 &&
+      clipDurationSec > 0.05
+    ) {
+      const hop = Math.max(0.01, energyAnalysis.frame_hop_sec || 0.1);
+      const ribbonH = Math.max(2, Math.round(4 * dpr));
+      const curveTop = Math.round(3 * dpr);
+      const curveH = Math.max(4, backingH - ribbonH - curveTop - Math.round(2 * dpr));
+      const prof = activeProfile ?? createDefaultEnergyProfile("ep_disp", "Display");
+
+      // 4px tier ribbon along the bottom
+      const frameCount = energyAnalysis.energy.length;
+      for (let i = 0; i < frameCount; i++) {
+        const tAudio = i * hop;
+        if (tAudio > clipDurationSec) break;
+        const x0 = Math.floor((tAudio / clipDurationSec) * backingW);
+        const x1 = Math.max(x0 + 1, Math.ceil(((tAudio + hop) / clipDurationSec) * backingW));
+        const tier = classifyEnergyTier(
+          energyAnalysis.energy[i],
+          energyAnalysis.rms_dbfs[i] ?? -20,
+          prof,
+        );
+        ctx.fillStyle = TIER_COLORS[tier];
+        ctx.fillRect(x0, backingH - ribbonH, x1 - x0, ribbonH);
+      }
+
+      // Energy polyline (mist #E8EEF6 at 70% opacity)
+      ctx.strokeStyle = "rgba(232, 238, 246, 0.7)";
+      ctx.lineWidth = Math.max(1, Math.round(1.5 * dpr));
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < frameCount; i++) {
+        const tAudio = i * hop;
+        if (tAudio > clipDurationSec) break;
+        const x = (tAudio / clipDurationSec) * backingW;
+        const y = curveTop + (1 - Math.max(0, Math.min(1, energyAnalysis.energy[i]))) * curveH;
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+    }
   }, [
     audioFile,
     analysis,
@@ -283,6 +357,10 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     showTransients,
     showKicks,
     showSnares,
+    energyAnalysis,
+    activeProfile,
+    showEnergyOverlay,
+    clipStartSec,
   ]);
 
   return (
@@ -330,6 +408,20 @@ export function TimelineEditor({
   const setShowKicks = useTaktStore((s) => s.setTimelineShowKicks);
   const showSnares = useTaktStore((s) => s.timelineShowSnares);
   const setShowSnares = useTaktStore((s) => s.setTimelineShowSnares);
+  const showEnergyOverlay = useTaktStore((s) => s.timelineShowEnergyOverlay);
+  const setShowEnergyOverlay = useTaktStore((s) => s.setTimelineShowEnergyOverlay);
+  const trackEnergyByTimeline = useTaktStore((s) => s.trackEnergyByTimeline);
+  const updateAutoZones = useTaktStore((s) => s.updateAutoZones);
+  const [autoPanelOpen, setAutoPanelOpen] = useState(false);
+  const [zoneContextMenu, setZoneContextMenu] = useState<{
+    zoneId: string;
+    atSec: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [draggingZoneBoundary, setDraggingZoneBoundary] = useState<{
+    leftZoneId: string;
+  } | null>(null);
   const automationDrawerOpen = useTaktStore(
     (s) => s.timelineAutomationDrawerOpen,
   );
@@ -495,6 +587,44 @@ export function TimelineEditor({
   timelineZoomRef.current = timelineZoom;
   const viewportDurationSecRef = useRef(viewportDurationSec);
   viewportDurationSecRef.current = viewportDurationSec;
+
+  useEffect(() => {
+    if (!draggingZoneBoundary || !currentTimeline) return;
+    const handleMove = (e: PointerEvent) => {
+      const viewportEl = lanesViewportRef.current;
+      if (!viewportEl) return;
+      const rect = viewportEl.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const rawSec = frac * viewportDurationSec;
+      const bpb = currentTimeline.auto_settings?.beats_per_bar ?? 4;
+      const grid = buildBarGrid(currentTimeline, showState.bpm || 120, bpb);
+      const next = moveZoneBoundary(
+        currentTimeline.auto_zones ?? [],
+        draggingZoneBoundary.leftZoneId,
+        rawSec,
+        grid,
+      );
+      void updateAutoZones(
+        currentTimeline.id,
+        next,
+        `auto-zone-drag-${draggingZoneBoundary.leftZoneId}`,
+      );
+    };
+    const handleUp = () => setDraggingZoneBoundary(null);
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    return () => {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+    };
+  }, [
+    draggingZoneBoundary,
+    currentTimeline,
+    viewportDurationSec,
+    showState.bpm,
+    updateAutoZones,
+  ]);
   const viewportWidthPxRef = useRef(viewportWidthPx);
   viewportWidthPxRef.current = viewportWidthPx;
   const pendingZoomAnchorRef = useRef<{
@@ -2693,6 +2823,22 @@ export function TimelineEditor({
 
             <button
               type="button"
+              data-testid="timeline-auto-panel-toggle"
+              aria-pressed={autoPanelOpen}
+              onClick={() => setAutoPanelOpen((v) => !v)}
+              title="Auto Timeline"
+              className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+                autoPanelOpen
+                  ? "border-ember bg-ember/25 text-frost font-semibold"
+                  : "border-steel bg-ink text-fog hover:text-mist hover:border-ember/60"
+              }`}
+            >
+              <Sparkles className="w-3 h-3 text-ember" />
+              <span>Auto</span>
+            </button>
+
+            <button
+              type="button"
               data-testid="timeline-split-clip-btn"
               onClick={() => void handleSplitClipAtPlayhead()}
               title="Split selected or hovered clip at the playhead"
@@ -3070,6 +3216,19 @@ export function TimelineEditor({
                         }`}
                       >
                         Snares
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="timeline-toggle-energy-overlay"
+                        aria-pressed={showEnergyOverlay}
+                        onClick={() => setShowEnergyOverlay(!showEnergyOverlay)}
+                        className={`px-1.5 py-0.5 rounded border transition-colors ${
+                          showEnergyOverlay
+                            ? "bg-ember/20 border-ember text-frost font-semibold"
+                            : "bg-ink border-steel text-fog hover:text-mist"
+                        }`}
+                      >
+                        Energy overlay
                       </button>
                     </div>
                   </div>
@@ -3630,6 +3789,73 @@ export function TimelineEditor({
                 </div>
               </div>
 
+              {/* Auto Timeline Structural Zone Band Strip (below ruler, non-interfering with playhead scrub) */}
+              {(currentTimeline.auto_zones?.length ?? 0) > 0 && (
+                <div
+                  data-testid="timeline-auto-zones-strip"
+                  className="relative h-4 shrink-0 border-b border-steel/60 bg-pitch/80 select-none pointer-events-none"
+                >
+                  {(currentTimeline.auto_zones ?? []).map((z, idx, arr) => {
+                    const leftPct = (z.start_sec / viewportDurationSec) * 100;
+                    const widthPct = Math.max(
+                      0.2,
+                      ((z.end_sec - z.start_sec) / viewportDurationSec) * 100,
+                    );
+                    const color = SECTION_COLORS[z.section];
+                    return (
+                      <div
+                        key={z.id}
+                        data-testid={`timeline-zone-band-${z.id}`}
+                        style={{
+                          left: `${leftPct}%`,
+                          width: `${widthPct}%`,
+                          backgroundColor: `${color}38`,
+                          borderColor: color,
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const viewportEl = lanesViewportRef.current;
+                          let atSec = (z.start_sec + z.end_sec) * 0.5;
+                          if (viewportEl) {
+                            const rect = viewportEl.getBoundingClientRect();
+                            if (rect.width > 0) {
+                              atSec =
+                                Math.max(
+                                  0,
+                                  Math.min(1, (e.clientX - rect.left) / rect.width),
+                                ) * viewportDurationSec;
+                            }
+                          }
+                          setZoneContextMenu({
+                            zoneId: z.id,
+                            atSec,
+                            x: e.clientX,
+                            y: e.clientY,
+                          });
+                        }}
+                        className="pointer-events-auto absolute top-0 bottom-0 border-l-2 px-1 flex items-center overflow-hidden"
+                      >
+                        <span className="font-mono text-[8px] font-semibold text-frost truncate">
+                          {SECTION_LABELS[z.section]}
+                        </span>
+                        {idx + 1 < arr.length && (
+                          <div
+                            data-testid={`timeline-zone-handle-${z.id}`}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              setDraggingZoneBoundary({ leftZoneId: z.id });
+                            }}
+                            title="Drag to move zone boundary (bar snapped)"
+                            className="pointer-events-auto absolute right-0 top-0 bottom-0 w-[6px] translate-x-1/2 cursor-ew-resize hover:bg-frost/40 z-10"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {/* Track Clip Lanes + Shared Full-Height Beat & Transient Backdrop */}
               <div className="relative flex flex-col bg-void">
                 {(showBeats || projectTransients) && (
@@ -3847,6 +4073,14 @@ export function TimelineEditor({
                             showTransients={showTransients}
                             showKicks={showKicks}
                             showSnares={showSnares}
+                            energyAnalysis={trackEnergyByTimeline[currentTimeline.id]}
+                            activeProfile={
+                              (showState.energy_profiles ?? []).find(
+                                (p) => p.id === currentTimeline.auto_settings?.profile_id,
+                              ) ?? showState.energy_profiles?.[0]
+                            }
+                            showEnergyOverlay={showEnergyOverlay}
+                            clipStartSec={clip.start_sec}
                             testId={`clip-waveform-${track.id}-${idx}`}
                           />
                         )}
@@ -4466,6 +4700,13 @@ export function TimelineEditor({
           <TimelineRightInspector timelineId={currentTimeline.id} />
         </aside>
       )}
+
+      {autoPanelOpen && (
+        <AutoTimelinePanel
+          timelineId={currentTimeline.id}
+          onClose={() => setAutoPanelOpen(false)}
+        />
+      )}
       </div>
 
       {clipContextMenu && (
@@ -4536,6 +4777,117 @@ export function TimelineEditor({
           >
             Delete Clip
           </button>
+        </div>
+      )}
+
+      {zoneContextMenu && currentTimeline && (
+        <div
+          data-testid={`zone-context-menu-${zoneContextMenu.zoneId}`}
+          onClick={(e) => e.stopPropagation()}
+          onMouseLeave={() => setZoneContextMenu(null)}
+          style={{ left: zoneContextMenu.x, top: zoneContextMenu.y }}
+          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[180px] font-mono text-[10px]"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const bpb = currentTimeline.auto_settings?.beats_per_bar ?? 4;
+              const grid = buildBarGrid(currentTimeline, showState.bpm || 120, bpb);
+              void updateAutoZones(
+                currentTimeline.id,
+                splitZone(
+                  currentTimeline.auto_zones ?? [],
+                  zoneContextMenu.zoneId,
+                  zoneContextMenu.atSec,
+                  grid,
+                ),
+              );
+              setZoneContextMenu(null);
+            }}
+            className="w-full px-3 py-1 text-left text-mist hover:bg-ink"
+          >
+            Split here
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void updateAutoZones(
+                currentTimeline.id,
+                mergeWithNextZone(
+                  currentTimeline.auto_zones ?? [],
+                  zoneContextMenu.zoneId,
+                ),
+              );
+              setZoneContextMenu(null);
+            }}
+            className="w-full px-3 py-1 text-left text-mist hover:bg-ink"
+          >
+            Merge with next
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void updateAutoZones(
+                currentTimeline.id,
+                deleteZone(
+                  currentTimeline.auto_zones ?? [],
+                  zoneContextMenu.zoneId,
+                ),
+              );
+              setZoneContextMenu(null);
+            }}
+            className="w-full px-3 py-1 text-left text-signal hover:bg-ink border-b border-steel/60"
+          >
+            Delete
+          </button>
+          <div className="px-2 py-1 text-[9px] text-fog">Section</div>
+          <div className="px-2 pb-1 flex flex-wrap gap-1">
+            {(["intro", "build", "drop", "breakdown", "outro"] as const).map(
+              (sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => {
+                    const next = (currentTimeline.auto_zones ?? []).map((z) =>
+                      z.id === zoneContextMenu.zoneId
+                        ? { ...z, section: sec, user_edited: true }
+                        : z,
+                    );
+                    void updateAutoZones(currentTimeline.id, next);
+                    setZoneContextMenu(null);
+                  }}
+                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-frost hover:bg-slate"
+                >
+                  {SECTION_LABELS[sec]}
+                </button>
+              ),
+            )}
+          </div>
+          <div className="px-2 py-1 text-[9px] text-fog border-t border-steel/60">
+            Tier
+          </div>
+          <div className="px-2 pb-1 flex flex-wrap gap-1">
+            {(["silence", "low", "medium", "high"] as EnergyTier[]).map(
+              (tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  onClick={() => {
+                    const next = (currentTimeline.auto_zones ?? []).map((z) =>
+                      z.id === zoneContextMenu.zoneId
+                        ? { ...z, tier_override: tier, user_edited: true }
+                        : z,
+                    );
+                    void updateAutoZones(currentTimeline.id, next);
+                    setZoneContextMenu(null);
+                  }}
+                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-frost hover:bg-slate capitalize"
+                >
+                  {tier}
+                </button>
+              ),
+            )}
+          </div>
         </div>
       )}
 

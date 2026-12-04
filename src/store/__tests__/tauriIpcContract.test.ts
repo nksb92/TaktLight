@@ -108,6 +108,59 @@ describe("Tauri IPC Contract — useTaktStore ↔ src-tauri/src/lib.rs", () => {
             return ["C:\\Shows\\demo.takt.xml"];
           case "save_project_as_command":
             return true;
+          case "analyze_track_energy_command":
+            return {
+              cache_key: "ipc_cache_key",
+              sample_rate: 44100,
+              duration_sec: 16.0,
+              frame_hop_sec: 0.1,
+              energy: [0.2, 0.8],
+              rms_dbfs: [-20, -6],
+              estimated_bpm: 128,
+              grid_offset_sec: 0,
+              downbeat_confidence: 0.9,
+              phrase_offset_bars: 0,
+              transients: [],
+              waveform_peaks: [],
+            };
+          case "detect_auto_zones_command":
+            return [
+              {
+                id: "z_1",
+                start_sec: 0,
+                end_sec: 16,
+                section: "drop",
+                detected_tier: "high",
+                tier_override: null,
+                user_edited: false,
+              },
+            ];
+          case "upsert_timeline_command": {
+            const tl = args?.timeline as { id: string } | undefined;
+            const curShow = useTaktStore.getState().showState;
+            const timelines = tl
+              ? [
+                  ...curShow.timelines.filter((t) => t.id !== tl.id),
+                  tl as (typeof curShow.timelines)[number],
+                ]
+              : curShow.timelines;
+            return {
+              ...baseSnapshot,
+              show: { ...curShow, timelines },
+            };
+          }
+          case "generate_auto_timeline_command":
+            return {
+              snapshot: baseSnapshot,
+              report: {
+                zones_used: 1,
+                clips_created: 2,
+                tracks_created: ["auto_color", "auto_fx"],
+                tracks_updated: [],
+                materialized_scene_ids: [],
+                warnings: [],
+              },
+            };
           default:
             return baseSnapshot;
         }
@@ -249,6 +302,80 @@ describe("Tauri IPC Contract — useTaktStore ↔ src-tauri/src/lib.rs", () => {
     });
     expect(findCall("pick_audio_folder_command")?.args).toEqual({
       title: "Select Folder",
+    });
+  });
+
+  it("invokes analyze_track_energy_command, detect_auto_zones_command, and generate_auto_timeline_command with exact IPC contracts", async () => {
+    const store = useTaktStore.getState();
+    useTaktStore.setState((s) => ({
+      showState: {
+        ...s.showState,
+        timelines: [
+          {
+            id: "tl_ipc",
+            name: "IPC Song",
+            duration_sec: 16,
+            grid_offset_sec: 0,
+            tempo_map: [{ at_sec: 0, bpm: 128 }],
+            audio_track: null,
+            tracks: [
+              {
+                id: "trk_m",
+                name: "Music",
+                track_type: "music",
+                target_group: null,
+                clips: [
+                  {
+                    ref_block: null,
+                    audio_file: "ipc_song.wav",
+                    start_sec: 0,
+                    duration_sec: 16,
+                    fade_in_sec: 0,
+                    fade_out_sec: 0,
+                    inline_fx: [],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      trackEnergyByTimeline: {
+        tl_ipc: {
+          cache_key: "ipc_cache_key",
+          sample_rate: 44100,
+          duration_sec: 16,
+          frame_hop_sec: 0.1,
+          energy: [0.5],
+          rms_dbfs: [-12],
+          estimated_bpm: 128,
+          grid_offset_sec: 0,
+          downbeat_confidence: 0.9,
+          phrase_offset_bars: 0,
+          transients: [],
+          waveform_peaks: [],
+        },
+      },
+    }));
+
+    const zones = await store.detectAutoZones("tl_ipc");
+    expect(zones).toHaveLength(1);
+    const detectCall = calls.find((c) => c.cmd === "detect_auto_zones_command");
+    expect(detectCall?.args).toMatchObject({
+      timelineId: "tl_ipc",
+      cacheKey: "ipc_cache_key",
+      audioClipStartSec: 0,
+      beatsPerBar: 4,
+      phraseBars: 8,
+    });
+
+    const report = await useTaktStore.getState().generateAutoTimeline("tl_ipc");
+    expect(report?.clips_created).toBe(2);
+    const genCall = calls.find((c) => c.cmd === "generate_auto_timeline_command");
+    expect(genCall?.args).toEqual({
+      timelineId: "tl_ipc",
+      cacheKey: "ipc_cache_key",
+      audioClipStartSec: 0,
     });
   });
 });

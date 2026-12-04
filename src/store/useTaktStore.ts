@@ -25,6 +25,11 @@ import {
   validateAndExpandOflLocally,
 } from "../lib/oflBuilder";
 import {
+  buildFallbackTrackEnergyAnalysis,
+  detectAutoZonesFallback,
+  generateAutoTimelineFallback,
+} from "../lib/autoTimelineLogic";
+import {
   type ActiveSceneInstance,
   analyzeSyntheticTimelineAudio,
   type AudioAnalysisResult,
@@ -33,6 +38,7 @@ import {
   type AutomationKeyframeDef,
   type AutomationTarget,
   type AutoScope,
+  type AutoTimelineReport,
   type AutoTimelineSettingsDef,
   type AutoTrackMode,
   type AutoZoneDef,
@@ -60,6 +66,7 @@ import {
   type TimelineDef,
   type TimelineMarkerDef,
   type TrackDef,
+  type TrackEnergyAnalysis,
   type TrackType,
   type Waveform1D,
 } from "../lib/mixerLogic";
@@ -709,6 +716,10 @@ function createInitialState() {
     _simTimelineAnchorTSec: 0,
     audioAnalysisByTimeline: {} as Record<string, AudioAnalysisResult>,
     audioAnalysisByClipKey: {} as Record<string, AudioAnalysisResult>,
+    trackEnergyByTimeline: {} as Record<string, TrackEnergyAnalysis>,
+    autoTimelineBusy: false,
+    autoTimelineReport: null as AutoTimelineReport | null,
+    timelineShowEnergyOverlay: true,
     selectedTimelineClip: null as { trackId: string; clipIndex: number } | null,
     timelineTimeUnit: "beats" as "beats" | "seconds",
     timelineSensitivity: 0.65,
@@ -2638,6 +2649,10 @@ export interface TaktStoreState {
   _simTimelineAnchorTSec: number;
   audioAnalysisByTimeline: Record<string, AudioAnalysisResult>;
   audioAnalysisByClipKey: Record<string, AudioAnalysisResult>;
+  trackEnergyByTimeline: Record<string, TrackEnergyAnalysis>;
+  autoTimelineBusy: boolean;
+  autoTimelineReport: AutoTimelineReport | null;
+  timelineShowEnergyOverlay: boolean;
   selectedTimelineClip: { trackId: string; clipIndex: number } | null;
   timelineTimeUnit: "beats" | "seconds";
   timelineSensitivity: number;
@@ -2911,6 +2926,29 @@ export interface TaktStoreState {
   setTimelineShowBeats: (enabled: boolean) => void;
   setTimelineShowKicks: (enabled: boolean) => void;
   setTimelineShowSnares: (enabled: boolean) => void;
+  setTimelineShowEnergyOverlay: (enabled: boolean) => void;
+  analyzeTrackEnergy: (
+    timelineId: string,
+    audioKey?: string,
+  ) => Promise<TrackEnergyAnalysis | null>;
+  detectAutoZones: (timelineId: string) => Promise<AutoZoneDef[]>;
+  updateAutoZones: (
+    timelineId: string,
+    zones: AutoZoneDef[],
+    coalesceKey?: string,
+  ) => Promise<void>;
+  updateAutoTimelineSettings: (
+    timelineId: string,
+    patch: Partial<AutoTimelineSettingsDef>,
+    coalesceKey?: string,
+  ) => Promise<void>;
+  applyBeatGridCorrection: (
+    timelineId: string,
+    opts: { bpm: number; gridOffsetSec: number },
+  ) => Promise<void>;
+  generateAutoTimeline: (
+    timelineId: string,
+  ) => Promise<AutoTimelineReport | null>;
   resolveSplitFixtures: () => Promise<void>;
   selectFixtureInstance: (id: string | null) => void;
   setFocusedPatchUniverse: (universeId: number) => void;
@@ -7130,6 +7168,252 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   setTimelineShowBeats: (enabled) => set({ timelineShowBeats: enabled }),
   setTimelineShowKicks: (enabled) => set({ timelineShowKicks: enabled }),
   setTimelineShowSnares: (enabled) => set({ timelineShowSnares: enabled }),
+  setTimelineShowEnergyOverlay: (enabled) =>
+    set({ timelineShowEnergyOverlay: enabled }),
+
+  analyzeTrackEnergy: async (timelineId, explicitAudioKey) => {
+    const state = get();
+    const tl = state.showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return null;
+
+    // Resolve target music clip (selected music clip or first audio clip on a Music track)
+    let resolvedKey = explicitAudioKey ?? null;
+    let clipDuration = tl.duration_sec;
+    if (!resolvedKey && state.selectedTimelineClip) {
+      const selTrk = tl.tracks.find((t) => t.id === state.selectedTimelineClip?.trackId);
+      const selClip = selTrk?.clips[state.selectedTimelineClip.clipIndex];
+      if (selClip?.audio_file) {
+        resolvedKey = selClip.audio_file;
+        clipDuration = selClip.duration_sec;
+      }
+    }
+    if (!resolvedKey) {
+      for (const tr of tl.tracks) {
+        if ((tr.track_type ?? "untyped") === "music") {
+          const c = tr.clips.find((cl) => Boolean(cl.audio_file));
+          if (c?.audio_file) {
+            resolvedKey = c.audio_file;
+            clipDuration = c.duration_sec;
+            break;
+          }
+        }
+      }
+    }
+    if (!resolvedKey) return null;
+
+    set({ autoTimelineBusy: true });
+    try {
+      const sens = state.timelineSensitivity ?? 0.65;
+      let result: TrackEnergyAnalysis;
+      if (isTauriEnvironment()) {
+        const asset = getDecodedAudioAsset(resolvedKey);
+        if (!asset) {
+          throw new Error("Audio buffer not in memory. Re-drop or reload the music file.");
+        }
+        const rawBytes = new Uint8Array(
+          asset.monoPcm.buffer,
+          asset.monoPcm.byteOffset,
+          asset.monoPcm.byteLength,
+        );
+        result = await invoke<TrackEnergyAnalysis>(
+          "analyze_track_energy_command",
+          rawBytes,
+          {
+            headers: {
+              "x-sample-rate": String(asset.sampleRate),
+              "x-transient-sensitivity": String(sens),
+            },
+          },
+        );
+      } else {
+        const existing =
+          state.audioAnalysisByClipKey[resolvedKey] ??
+          state.audioAnalysisByTimeline[timelineId];
+        const bpm = tl.tempo_map[0]?.bpm ?? state.showState.bpm ?? 120;
+        result = buildFallbackTrackEnergyAnalysis(
+          existing,
+          resolvedKey,
+          clipDuration,
+          bpm,
+        );
+      }
+      set((s) => ({
+        trackEnergyByTimeline: {
+          ...s.trackEnergyByTimeline,
+          [timelineId]: result,
+        },
+        autoTimelineBusy: false,
+      }));
+      return result;
+    } catch (err) {
+      set({ autoTimelineBusy: false });
+      reportError("analyzeTrackEnergy", err);
+      throw err;
+    }
+  },
+
+  detectAutoZones: async (timelineId) => {
+    const state = get();
+    const tl = state.showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return [];
+    const analysis = state.trackEnergyByTimeline[timelineId];
+    if (!analysis) {
+      throw new Error("Analyze the track first");
+    }
+
+    let audioClipStartSec = 0;
+    if (state.selectedTimelineClip) {
+      const selTrk = tl.tracks.find((t) => t.id === state.selectedTimelineClip?.trackId);
+      const selClip = selTrk?.clips[state.selectedTimelineClip.clipIndex];
+      if (selClip?.audio_file) audioClipStartSec = selClip.start_sec;
+    }
+    if (audioClipStartSec === 0) {
+      for (const tr of tl.tracks) {
+        if ((tr.track_type ?? "untyped") === "music") {
+          const c = tr.clips.find((cl) => Boolean(cl.audio_file));
+          if (c) {
+            audioClipStartSec = c.start_sec;
+            break;
+          }
+        }
+      }
+    }
+
+    const settings: AutoTimelineSettingsDef = {
+      ...DEFAULT_AUTO_TIMELINE_SETTINGS,
+      ...(tl.auto_settings ?? {}),
+    };
+
+    let zones: AutoZoneDef[];
+    if (isTauriEnvironment()) {
+      zones = await invoke<AutoZoneDef[]>("detect_auto_zones_command", {
+        timelineId,
+        cacheKey: analysis.cache_key,
+        audioClipStartSec,
+        profileId: settings.profile_id ?? null,
+        beatsPerBar: settings.beats_per_bar,
+        phraseBars: settings.phrase_bars,
+      });
+    } else {
+      const profiles = state.showState.energy_profiles ?? [];
+      const activeProf =
+        profiles.find((p) => p.id === settings.profile_id) ??
+        profiles[0] ??
+        createDefaultEnergyProfile("ep_default", "Default");
+      zones = detectAutoZonesFallback(
+        analysis,
+        tl,
+        state.showState.bpm || 120,
+        audioClipStartSec,
+        activeProf,
+        settings.beats_per_bar,
+        settings.phrase_bars,
+      );
+    }
+
+    await get().upsertTimeline({
+      ...tl,
+      auto_zones: zones,
+    });
+    return zones;
+  },
+
+  updateAutoZones: async (timelineId, zones, coalesceKey) => {
+    const tl = get().showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return;
+    await get().upsertTimeline({ ...tl, auto_zones: zones }, coalesceKey);
+  },
+
+  updateAutoTimelineSettings: async (timelineId, patch, coalesceKey) => {
+    const tl = get().showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return;
+    const merged: AutoTimelineSettingsDef = {
+      ...DEFAULT_AUTO_TIMELINE_SETTINGS,
+      ...(tl.auto_settings ?? {}),
+      ...patch,
+    };
+    await get().upsertTimeline({ ...tl, auto_settings: merged }, coalesceKey);
+  },
+
+  applyBeatGridCorrection: async (timelineId, { bpm, gridOffsetSec }) => {
+    const tl = get().showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return;
+    const clampedBpm = Math.max(20, Math.min(300, bpm));
+    const clampedOffset = Math.max(0, gridOffsetSec);
+    let nextTempoMap: TempoPointDef[];
+    if (tl.tempo_map.length <= 1) {
+      nextTempoMap = [{ at_sec: 0, bpm: clampedBpm }];
+    } else {
+      const baseBpm = Math.max(20, tl.tempo_map[0].bpm);
+      const scale = clampedBpm / baseBpm;
+      nextTempoMap = tl.tempo_map.map((pt) => ({
+        ...pt,
+        bpm: Math.max(20, Math.min(300, Number((pt.bpm * scale).toFixed(3)))),
+      }));
+    }
+    await get().upsertTimeline({
+      ...tl,
+      grid_offset_sec: clampedOffset,
+      tempo_map: nextTempoMap,
+    });
+  },
+
+  generateAutoTimeline: async (timelineId) => {
+    const state = get();
+    const tl = state.showState.timelines.find((t) => t.id === timelineId);
+    if (!tl) return null;
+    const analysis = state.trackEnergyByTimeline[timelineId];
+
+    let audioClipStartSec = 0;
+    for (const tr of tl.tracks) {
+      if ((tr.track_type ?? "untyped") === "music") {
+        const c = tr.clips.find((cl) => Boolean(cl.audio_file));
+        if (c) {
+          audioClipStartSec = c.start_sec;
+          break;
+        }
+      }
+    }
+
+    set({ autoTimelineBusy: true });
+    try {
+      if (isTauriEnvironment()) {
+        if (!analysis) {
+          throw new Error("Analyze the track first");
+        }
+        const dto = await invoke<{
+          snapshot: ShowSnapshotDto;
+          report: AutoTimelineReport;
+        }>("generate_auto_timeline_command", {
+          timelineId,
+          cacheKey: analysis.cache_key,
+          audioClipStartSec,
+        });
+        get().applyShowSnapshot(dto.snapshot);
+        set({ autoTimelineReport: dto.report, autoTimelineBusy: false });
+        return dto.report;
+      }
+
+      const profiles = state.showState.energy_profiles ?? [];
+      const settings = tl.auto_settings ?? DEFAULT_AUTO_TIMELINE_SETTINGS;
+      const activeProf =
+        profiles.find((p) => p.id === settings.profile_id) ??
+        profiles[0] ??
+        createDefaultEnergyProfile("ep_default", "Default");
+      const { timeline: nextTl, report } = generateAutoTimelineFallback(
+        state.showState,
+        tl,
+        activeProf,
+      );
+      await get().upsertTimeline(nextTl);
+      set({ autoTimelineReport: report, autoTimelineBusy: false });
+      return report;
+    } catch (err) {
+      set({ autoTimelineBusy: false });
+      reportError("generateAutoTimeline", err);
+      throw err;
+    }
+  },
 
   setFocusedPatchUniverse: (universeId) =>
     set({ focusedPatchUniverse: Math.max(1, universeId) }),
