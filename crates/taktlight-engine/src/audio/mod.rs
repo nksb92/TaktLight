@@ -1,3 +1,4 @@
+pub mod auto_zones;
 pub mod autopilot;
 pub mod energy;
 pub mod live;

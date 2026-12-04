@@ -206,6 +206,47 @@ fn build_cached_energy_profiles(show: &ShowState, cell_count: usize) -> Vec<Ener
     )]
 }
 
+fn resolve_energy_profile_for_id(
+    show: &ShowState,
+    cell_count: usize,
+    cached_profiles: &[EnergyProfileDef],
+    profile_id: Option<&str>,
+) -> EnergyProfileDef {
+    if let Some(id) = profile_id.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(p) = show.energy_profiles.iter().find(|ep| ep.id == id) {
+            if cached_profiles.first().map(|c| c.id.as_str()) != Some(id) {
+                return resolve_show_autopilot_profile_with_show(
+                    &[p.clone()],
+                    &show.scenes,
+                    &show.fx_library,
+                    &show.color_palettes,
+                    &show.bank_energy_tiers,
+                    &show.autopilot_color_banks,
+                    &show.patch,
+                    &show.groups,
+                    cell_count,
+                );
+            }
+        }
+    }
+    cached_profiles
+        .first()
+        .cloned()
+        .unwrap_or_else(|| {
+            resolve_show_autopilot_profile_with_show(
+                &show.energy_profiles,
+                &show.scenes,
+                &show.fx_library,
+                &show.color_palettes,
+                &show.bank_energy_tiers,
+                &show.autopilot_color_banks,
+                &show.patch,
+                &show.groups,
+                cell_count,
+            )
+        })
+}
+
 fn resolve_active_energy_profile(
     profiles: &[EnergyProfileDef],
     active_id: Option<&str>,
@@ -3161,6 +3202,43 @@ impl AppState {
         self.audio_cache.lock().insert_track_energy(result.clone());
         Ok(result)
     }
+
+    pub fn detect_auto_zones(
+        &self,
+        timeline_id: &str,
+        cache_key: &str,
+        audio_clip_start_sec: f64,
+        profile_id: Option<&str>,
+        beats_per_bar: u8,
+        phrase_bars: u8,
+    ) -> Result<Vec<taktlight_engine::show::AutoZoneDef>, String> {
+        let analysis = self
+            .audio_cache
+            .lock()
+            .get_track_energy(cache_key)
+            .ok_or_else(|| "Analyze the track first".to_string())?;
+        let show = self.show_state.read();
+        let timeline = show
+            .timelines
+            .iter()
+            .find(|t| t.id == timeline_id)
+            .ok_or_else(|| format!("timeline '{timeline_id}' not found"))?;
+        let cell_count = self.plan.load().cell_count as usize;
+        let cached = self.energy_profiles_cache.load();
+        let profile = resolve_energy_profile_for_id(&show, cell_count, &cached, profile_id);
+        let zones = taktlight_engine::audio::auto_zones::detect_auto_zones(
+            &taktlight_engine::audio::auto_zones::ZoneDetectInput {
+                analysis: &analysis,
+                timeline,
+                show_bpm: show.bpm,
+                audio_clip_start_sec,
+                profile: &profile,
+                beats_per_bar,
+                phrase_bars,
+            },
+        );
+        Ok(zones)
+    }
 }
 
 #[tauri::command]
@@ -4119,6 +4197,26 @@ async fn analyze_track_energy_command(
 }
 
 #[tauri::command]
+fn detect_auto_zones_command(
+    state: State<'_, AppState>,
+    timeline_id: String,
+    cache_key: String,
+    audio_clip_start_sec: f64,
+    profile_id: Option<String>,
+    beats_per_bar: u8,
+    phrase_bars: u8,
+) -> Result<Vec<taktlight_engine::show::AutoZoneDef>, String> {
+    state.detect_auto_zones(
+        &timeline_id,
+        &cache_key,
+        audio_clip_start_sec,
+        profile_id.as_deref(),
+        beats_per_bar,
+        phrase_bars,
+    )
+}
+
+#[tauri::command]
 fn resolve_split_fixtures_command(state: State<'_, AppState>) -> Result<ShowSnapshotDto, String> {
     state.resolve_split_fixtures()
 }
@@ -4477,6 +4575,7 @@ pub fn run() {
             set_latency_offset_ms_command,
             analyze_audio_command,
             analyze_track_energy_command,
+            detect_auto_zones_command,
             resolve_split_fixtures_command,
             pick_audio_file_command,
             pick_audio_folder_command,
