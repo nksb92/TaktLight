@@ -245,4 +245,94 @@ describe("JS ↔ Rust .takt.xml Parity & Validation", () => {
       feedback_enabled: false,
     });
   });
+
+  it("round-trips v1.3 Color tracks, ref_scene clips, palette_override, and AutoTimeline zones/settings", async () => {
+    await useTaktStore.getState().loadFixtures();
+    const v13Xml = `<?xml version="1.0" encoding="UTF-8"?>
+<TaktLightShow version="1.3" name="V13 Parity" bpm="128">
+  <NetworkOutputs frame_rate_hz="44" adapter="auto" offline_fallback="true" artsync="true">
+    <Universe id="1" protocol="artnet" mode="broadcast" net="0" subnet="0" uni="0" />
+  </NetworkOutputs>
+  <Palettes>
+    <ColorPalette id="pal_sunset" name="Sunset" hex_start="#FF2200" hex_end="#2200FF" colors="#FF2200,#2200FF" />
+  </Palettes>
+  <Patch>
+    <FixtureInstance id="fx_001" profile="age/rlcv3_8_segment_tube.json" mode="34ch Pixel Mode" name="Tube 1" universe="1" address="1" channel_count="34">
+      <GridPos x="0.25" y="0.5" rotation="0" scale_x="0.3" scale_y="0.05" />
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1" />
+    </FixtureInstance>
+  </Patch>
+  <Groups>
+    <Group id="grp_1" name="Front" order="linear">
+      <Target ref="fx_001:0..7" />
+    </Group>
+  </Groups>
+  <FxLibrary>
+    <FxBlock id="blk_1" name="Wash" target_group="grp_1" duration_beats="4" loop_block="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_sunset" />
+    </FxBlock>
+  </FxLibrary>
+  <Scenes>
+    <Scene id="sc_1" name="Red Bed" bank="Color" priority="10" fade_in_sec="0.2" fade_out_sec="0.2" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_1" />
+    </Scene>
+  </Scenes>
+  <Timelines>
+    <Timeline id="tl_1" name="Song" duration_sec="60" grid_offset_sec="0.12">
+      <TempoMap>
+        <Tempo at_sec="0" bpm="128" />
+      </TempoMap>
+      <AutoTimeline seed="42" profile_id="ep_default" excluded_tiers="silence" scope="full" track_mode="replace_generated" beats_per_bar="4" phrase_bars="8" color_underlay="true" role_split="true" markers="true" curves="true" accents="false" accent_density="0.5" snare_accents="false" drop_hits="true">
+        <Zone id="z_1" start_sec="0" end_sec="15.12" section="intro" detected_tier="low" />
+        <Zone id="z_2" start_sec="15.12" end_sec="30.12" section="build" detected_tier="medium" tier_override="high" user_edited="true" />
+      </AutoTimeline>
+      <Track id="auto_color" name="Auto Color" track_type="color">
+        <Clip ref_scene="sc_1" palette_override="pal_sunset" start_sec="0" duration_sec="7.5" fade_in_sec="0.2" fade_out_sec="0.2" />
+      </Track>
+    </Timeline>
+  </Timelines>
+</TaktLightShow>`;
+
+    await useTaktStore.getState().importShowXml(v13Xml);
+    const tl = useTaktStore.getState().showState.timelines[0];
+    expect(tl.auto_zones).toHaveLength(2);
+    expect(tl.auto_zones?.[0]).toMatchObject({
+      id: "z_1",
+      section: "intro",
+      detected_tier: "low",
+      user_edited: false,
+    });
+    expect(tl.auto_zones?.[1]).toMatchObject({
+      id: "z_2",
+      section: "build",
+      detected_tier: "medium",
+      tier_override: "high",
+      user_edited: true,
+    });
+    expect(tl.auto_settings).toMatchObject({
+      seed: 42,
+      profile_id: "ep_default",
+      excluded_tiers: ["silence"],
+      scope: "full",
+      track_mode: "replace_generated",
+    });
+    expect(tl.tracks[0].track_type).toBe("color");
+    expect(tl.tracks[0].clips[0].ref_scene).toBe("sc_1");
+    expect(tl.tracks[0].clips[0].palette_override).toBe("pal_sunset");
+
+    const exported = await useTaktStore.getState().exportShowXml();
+    expect(exported).toContain('version="1.3"');
+    expect(exported).toContain("<AutoTimeline");
+    expect(exported).toContain('track_type="color"');
+    expect(exported).toContain('ref_scene="sc_1"');
+    expect(exported).toContain('palette_override="pal_sunset"');
+
+    await useTaktStore.getState().importShowXml(exported);
+    const tl2 = useTaktStore.getState().showState.timelines[0];
+    expect(tl2.auto_zones).toEqual(tl.auto_zones);
+    expect(tl2.auto_settings).toEqual(tl.auto_settings);
+    expect(tl2.tracks[0].track_type).toBe("color");
+    expect(tl2.tracks[0].clips[0].ref_scene).toBe("sc_1");
+    expect(tl2.tracks[0].clips[0].palette_override).toBe("pal_sunset");
+  });
 });

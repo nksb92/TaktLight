@@ -1,9 +1,14 @@
+pub mod auto_timeline_def;
 pub mod compiler;
 pub mod patch;
 pub mod spatial;
 pub mod targets;
 pub mod undo;
 pub mod xml;
+
+pub use auto_timeline_def::{
+    AutoScope, AutoTimelineSettingsDef, AutoTrackMode, AutoZoneDef, SectionKind,
+};
 
 use thiserror::Error;
 
@@ -40,8 +45,11 @@ pub enum ShowError {
     #[error("missing target_group on both container and FX block '{0}'")]
     MissingTargetGroup(String),
 
-    #[error("show file is read-only (schema version '{0}' is newer than supported '1.1')")]
+    #[error("show file is read-only (schema version '{0}' is newer than supported '1.3')")]
     ReadOnlyNewerSchema(String),
+
+    #[error("auto timeline error: {0}")]
+    AutoTimeline(String),
 
     #[error("XML error: {0}")]
     Xml(String),

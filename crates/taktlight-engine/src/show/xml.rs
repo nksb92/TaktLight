@@ -15,11 +15,14 @@ use crate::audio::energy::EnergyTier;
 use crate::midi::{MidiBindingDef, MidiMessageKind, MidiTarget, MIDI_CHANNEL_OMNI};
 use crate::state::plan::{ArtNetOutputMode, ProtocolKind, SacnOutputMode, UniverseConfig};
 
+use super::auto_timeline_def::{
+    AutoScope, AutoTimelineSettingsDef, AutoTrackMode, AutoZoneDef, SectionKind,
+};
 use super::patch::{validate_patch_no_collisions, FixtureCalibration, FixtureInstance, FixtureRole, WhiteMode};
 use super::spatial::{GridPos, OrderRule};
 use super::ShowError;
 
-pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.2";
+pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.3";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColorPaletteDef {
@@ -309,6 +312,7 @@ pub enum TrackType {
     Untyped,
     Effect,
     Music,
+    Color,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -362,10 +366,23 @@ fn default_marker_color() -> String {
     "#38bdf8".to_string()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipSourceKind<'a> {
+    Scene(&'a str),
+    Block(&'a str),
+    Inline,
+    Audio(&'a str),
+    Empty,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ClipDef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ref_scene: Option<String>,
     #[serde(default)]
     pub ref_block: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette_override: Option<String>,
     pub start_sec: f64,
     pub duration_sec: f64,
     #[serde(default)]
@@ -382,6 +399,37 @@ pub struct ClipDef {
     pub source_duration_sec: Option<f64>,
     #[serde(default)]
     pub automation_curves: Vec<AutomationCurveDef>,
+}
+
+impl ClipDef {
+    pub fn source_kind(&self) -> ClipSourceKind<'_> {
+        if let Some(id) = self
+            .ref_scene
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            ClipSourceKind::Scene(id)
+        } else if let Some(id) = self
+            .ref_block
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            ClipSourceKind::Block(id)
+        } else if !self.inline_fx.is_empty() {
+            ClipSourceKind::Inline
+        } else if let Some(f) = self
+            .audio_file
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            ClipSourceKind::Audio(f)
+        } else {
+            ClipSourceKind::Empty
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -417,6 +465,10 @@ pub struct TimelineDef {
     pub loop_out_sec: Option<f64>,
     #[serde(default)]
     pub markers: Vec<TimelineMarkerDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auto_zones: Vec<AutoZoneDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_settings: Option<AutoTimelineSettingsDef>,
     #[serde(default)]
     pub tracks: Vec<TrackDef>,
 }
@@ -1488,10 +1540,70 @@ struct TimelineXml {
         skip_serializing_if = "Option::is_none"
     )]
     audio_track: Option<AudioTrackXml>,
+    #[serde(
+        rename = "AutoTimeline",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    auto_timeline: Option<AutoTimelineXml>,
     #[serde(rename = "Markers", default, skip_serializing_if = "MarkersXml::is_empty")]
     markers: MarkersXml,
     #[serde(rename = "Track", default)]
     tracks: Vec<TrackXml>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct AutoTimelineXml {
+    #[serde(rename = "@seed", default)]
+    seed: Option<u64>,
+    #[serde(rename = "@profile_id", default, skip_serializing_if = "Option::is_none")]
+    profile_id: Option<String>,
+    #[serde(rename = "@excluded_tiers", default, skip_serializing_if = "Option::is_none")]
+    excluded_tiers: Option<String>,
+    #[serde(rename = "@scope", default, skip_serializing_if = "Option::is_none")]
+    scope: Option<String>,
+    #[serde(rename = "@track_mode", default, skip_serializing_if = "Option::is_none")]
+    track_mode: Option<String>,
+    #[serde(rename = "@beats_per_bar", default, skip_serializing_if = "Option::is_none")]
+    beats_per_bar: Option<u8>,
+    #[serde(rename = "@phrase_bars", default, skip_serializing_if = "Option::is_none")]
+    phrase_bars: Option<u8>,
+    #[serde(rename = "@color_underlay", default, skip_serializing_if = "Option::is_none")]
+    color_underlay: Option<bool>,
+    #[serde(rename = "@role_split", default, skip_serializing_if = "Option::is_none")]
+    role_split: Option<bool>,
+    #[serde(rename = "@markers", default, skip_serializing_if = "Option::is_none")]
+    markers: Option<bool>,
+    #[serde(rename = "@curves", default, skip_serializing_if = "Option::is_none")]
+    curves: Option<bool>,
+    #[serde(rename = "@accents", default, skip_serializing_if = "Option::is_none")]
+    accents: Option<bool>,
+    #[serde(rename = "@accent_density", default, skip_serializing_if = "Option::is_none")]
+    accent_density: Option<f32>,
+    #[serde(rename = "@snare_accents", default, skip_serializing_if = "Option::is_none")]
+    snare_accents: Option<bool>,
+    #[serde(rename = "@drop_hits", default, skip_serializing_if = "Option::is_none")]
+    drop_hits: Option<bool>,
+    #[serde(rename = "Zone", default)]
+    zones: Vec<ZoneXml>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ZoneXml {
+    #[serde(rename = "@id")]
+    id: String,
+    #[serde(rename = "@start_sec")]
+    start_sec: f64,
+    #[serde(rename = "@end_sec")]
+    end_sec: f64,
+    #[serde(rename = "@section")]
+    section: String,
+    #[serde(rename = "@detected_tier")]
+    detected_tier: String,
+    #[serde(rename = "@tier_override", default, skip_serializing_if = "Option::is_none")]
+    tier_override: Option<String>,
+    #[serde(rename = "@user_edited", default, skip_serializing_if = "is_false")]
+    user_edited: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -1575,11 +1687,23 @@ struct TrackXml {
 #[derive(Debug, Serialize, Deserialize)]
 struct ClipXml {
     #[serde(
+        rename = "@ref_scene",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    ref_scene: Option<String>,
+    #[serde(
         rename = "@ref_block",
         default,
         skip_serializing_if = "Option::is_none"
     )]
     ref_block: Option<String>,
+    #[serde(
+        rename = "@palette_override",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    palette_override: Option<String>,
     #[serde(rename = "@start_sec")]
     start_sec: f64,
     #[serde(rename = "@duration_sec")]
@@ -2232,6 +2356,56 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                 offset_sec: a.offset_sec,
                 transient_sensitivity: a.transient_sensitivity,
             }),
+            auto_timeline: if tl.auto_settings.is_some() || !tl.auto_zones.is_empty() {
+                let s = tl
+                    .auto_settings
+                    .as_ref()
+                    .map(AutoTimelineSettingsDef::sanitized)
+                    .unwrap_or_default();
+                let excluded = if s.excluded_tiers.is_empty() {
+                    None
+                } else {
+                    Some(
+                        s.excluded_tiers
+                            .iter()
+                            .map(|t| t.as_str())
+                            .collect::<Vec<_>>()
+                            .join(","),
+                    )
+                };
+                Some(AutoTimelineXml {
+                    seed: Some(s.seed),
+                    profile_id: s.profile_id,
+                    excluded_tiers: excluded,
+                    scope: Some(s.scope.as_str().to_string()),
+                    track_mode: Some(s.track_mode.as_str().to_string()),
+                    beats_per_bar: Some(s.beats_per_bar),
+                    phrase_bars: Some(s.phrase_bars),
+                    color_underlay: Some(s.color_underlay),
+                    role_split: Some(s.role_split),
+                    markers: Some(s.generate_markers),
+                    curves: Some(s.automation_curves),
+                    accents: Some(s.accents_enabled),
+                    accent_density: Some(s.accent_density),
+                    snare_accents: Some(s.snare_accents),
+                    drop_hits: Some(s.drop_hits),
+                    zones: tl
+                        .auto_zones
+                        .iter()
+                        .map(|z| ZoneXml {
+                            id: z.id.clone(),
+                            start_sec: z.start_sec.max(0.0),
+                            end_sec: z.end_sec.max(z.start_sec.max(0.0)),
+                            section: z.section.as_str().to_string(),
+                            detected_tier: z.detected_tier.as_str().to_string(),
+                            tier_override: z.tier_override.map(|t| t.as_str().to_string()),
+                            user_edited: z.user_edited,
+                        })
+                        .collect(),
+                })
+            } else {
+                None
+            },
             markers: MarkersXml {
                 markers: tl
                     .markers
@@ -2254,6 +2428,7 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                         TrackType::Untyped => "untyped".to_string(),
                         TrackType::Effect => "effect".to_string(),
                         TrackType::Music => "music".to_string(),
+                        TrackType::Color => "color".to_string(),
                     }),
                     target_group: tr.target_group.clone(),
                     clips: tr
@@ -2298,7 +2473,9 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                                 });
                             }
                             ClipXml {
+                                ref_scene: c.ref_scene.clone(),
                                 ref_block: c.ref_block.clone(),
+                                palette_override: c.palette_override.clone(),
                                 start_sec: c.start_sec,
                                 duration_sec: c.duration_sec,
                                 fade_in_sec: c.fade_in_sec,
@@ -2796,11 +2973,17 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                         }
                     }
                 }
-                if c.ref_block.is_none() && tr.target_group.is_none() && !inline_fx.is_empty() {
+                if c.ref_scene.is_none()
+                    && c.ref_block.is_none()
+                    && tr.target_group.is_none()
+                    && !inline_fx.is_empty()
+                {
                     return Err(ShowError::MissingTargetGroup(tr.id.clone()));
                 }
                 clips.push(ClipDef {
+                    ref_scene: c.ref_scene,
                     ref_block: c.ref_block,
+                    palette_override: c.palette_override,
                     start_sec: c.start_sec,
                     duration_sec: c.duration_sec,
                     fade_in_sec: c.fade_in_sec,
@@ -2815,6 +2998,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
             let inferred_type = match tr.track_type.as_deref() {
                 Some("music") => TrackType::Music,
                 Some("effect") => TrackType::Effect,
+                Some("color") => TrackType::Color,
                 Some("untyped") => TrackType::Untyped,
                 _ => {
                     if clips.iter().any(|c| c.audio_file.is_some()) {
@@ -2875,6 +3059,69 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 ms.sort_by(|a, b| a.time_sec.total_cmp(&b.time_sec));
                 ms
             },
+            auto_zones: tl
+                .auto_timeline
+                .as_ref()
+                .map(|at| {
+                    at.zones
+                        .iter()
+                        .map(|z| AutoZoneDef {
+                            id: z.id.clone(),
+                            start_sec: z.start_sec.max(0.0),
+                            end_sec: z.end_sec.max(z.start_sec.max(0.0)),
+                            section: SectionKind::parse_lossy(&z.section),
+                            detected_tier: EnergyTier::parse_lossy(&z.detected_tier),
+                            tier_override: z
+                                .tier_override
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(EnergyTier::parse_lossy),
+                            user_edited: z.user_edited,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            auto_settings: tl.auto_timeline.map(|at| {
+                let defaults = AutoTimelineSettingsDef::default();
+                let excluded_tiers: Vec<EnergyTier> = at
+                    .excluded_tiers
+                    .as_deref()
+                    .map(|raw| {
+                        raw.split(',')
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(EnergyTier::parse_lossy)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                AutoTimelineSettingsDef {
+                    profile_id: at.profile_id,
+                    seed: at.seed.unwrap_or(defaults.seed),
+                    excluded_tiers,
+                    scope: at
+                        .scope
+                        .as_deref()
+                        .map(AutoScope::parse_lossy)
+                        .unwrap_or(defaults.scope),
+                    track_mode: at
+                        .track_mode
+                        .as_deref()
+                        .map(AutoTrackMode::parse_lossy)
+                        .unwrap_or(defaults.track_mode),
+                    beats_per_bar: at.beats_per_bar.unwrap_or(defaults.beats_per_bar),
+                    phrase_bars: at.phrase_bars.unwrap_or(defaults.phrase_bars),
+                    color_underlay: at.color_underlay.unwrap_or(defaults.color_underlay),
+                    role_split: at.role_split.unwrap_or(defaults.role_split),
+                    generate_markers: at.markers.unwrap_or(defaults.generate_markers),
+                    automation_curves: at.curves.unwrap_or(defaults.automation_curves),
+                    accents_enabled: at.accents.unwrap_or(defaults.accents_enabled),
+                    accent_density: at.accent_density.unwrap_or(defaults.accent_density),
+                    snare_accents: at.snare_accents.unwrap_or(defaults.snare_accents),
+                    drop_hits: at.drop_hits.unwrap_or(defaults.drop_hits),
+                }
+                .sanitized()
+            }),
             tracks,
         });
     }
@@ -3698,5 +3945,105 @@ mod tests {
         assert!(xml_out.contains("role=\"pixel_bar\""));
         let parsed = deserialize_show_xml(&xml_out).expect("deserialize fixture role");
         assert_eq!(parsed.patch[0].role, Some(FixtureRole::PixelBar));
+    }
+
+    #[test]
+    fn round_trips_v1_3_auto_zones_settings_color_tracks_and_scene_clips() {
+        let mut show = deserialize_show_xml(ARCHITECTURE_REFERENCE_XML).expect("parse base");
+        show.timelines[0].auto_settings = Some(AutoTimelineSettingsDef {
+            profile_id: Some("ep_default".into()),
+            seed: 42,
+            excluded_tiers: vec![EnergyTier::Silence],
+            scope: AutoScope::LoopRegion,
+            track_mode: AutoTrackMode::NewTracks,
+            beats_per_bar: 4,
+            phrase_bars: 8,
+            color_underlay: true,
+            role_split: false,
+            generate_markers: true,
+            automation_curves: true,
+            accents_enabled: true,
+            accent_density: 0.75,
+            snare_accents: true,
+            drop_hits: false,
+        });
+        show.timelines[0].auto_zones = vec![
+            AutoZoneDef {
+                id: "z_1".into(),
+                start_sec: 0.0,
+                end_sec: 15.12,
+                section: SectionKind::Intro,
+                detected_tier: EnergyTier::Low,
+                tier_override: None,
+                user_edited: false,
+            },
+            AutoZoneDef {
+                id: "z_2".into(),
+                start_sec: 15.12,
+                end_sec: 30.12,
+                section: SectionKind::Build,
+                detected_tier: EnergyTier::Medium,
+                tier_override: Some(EnergyTier::High),
+                user_edited: true,
+            },
+        ];
+        show.timelines[0].tracks.push(TrackDef {
+            id: "auto_color".into(),
+            name: "Auto Color".into(),
+            track_type: TrackType::Color,
+            target_group: None,
+            clips: vec![ClipDef {
+                ref_scene: Some("sc_cyber_wave".into()),
+                ref_block: None,
+                palette_override: Some("pal_cyber".into()),
+                start_sec: 0.0,
+                duration_sec: 7.5,
+                fade_in_sec: 0.2,
+                fade_out_sec: 0.2,
+                inline_fx: Vec::new(),
+                audio_file: None,
+                time_stretch: false,
+                source_duration_sec: None,
+                automation_curves: Vec::new(),
+            }],
+        });
+
+        let xml_out = serialize_show_xml(&show).expect("serialize v1.3");
+        assert!(xml_out.contains("version=\"1.3\""));
+        assert!(xml_out.contains("<AutoTimeline"));
+        assert!(xml_out.contains("track_type=\"color\""));
+        assert!(xml_out.contains("ref_scene=\"sc_cyber_wave\""));
+        assert!(xml_out.contains("palette_override=\"pal_cyber\""));
+
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize v1.3");
+        assert_eq!(parsed.timelines[0].auto_settings, show.timelines[0].auto_settings);
+        assert_eq!(parsed.timelines[0].auto_zones, show.timelines[0].auto_zones);
+        let color_trk = parsed.timelines[0]
+            .tracks
+            .iter()
+            .find(|t| t.id == "auto_color")
+            .expect("color track");
+        assert_eq!(color_trk.track_type, TrackType::Color);
+        assert_eq!(
+            color_trk.clips[0].source_kind(),
+            ClipSourceKind::Scene("sc_cyber_wave")
+        );
+        assert_eq!(
+            color_trk.clips[0].palette_override.as_deref(),
+            Some("pal_cyber")
+        );
+    }
+
+    #[test]
+    fn loads_v1_2_show_without_auto_timeline_fields() {
+        let v12_xml = ARCHITECTURE_REFERENCE_XML.replace("version=\"1.0\"", "version=\"1.2\"");
+        let parsed = deserialize_show_xml(&v12_xml).expect("deserialize v1.2");
+        assert!(!parsed.read_only_newer_version);
+        assert!(parsed.timelines[0].auto_zones.is_empty());
+        assert!(parsed.timelines[0].auto_settings.is_none());
+        assert!(parsed.timelines[0].tracks[0].clips[0].ref_scene.is_none());
+        assert!(parsed.timelines[0].tracks[0].clips[0]
+            .palette_override
+            .is_none());
     }
 }

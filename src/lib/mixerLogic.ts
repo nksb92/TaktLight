@@ -15,6 +15,7 @@ import {
   transformCellUv,
   type WhiteMode,
 } from "./patchLogic";
+import type { EnergyTier } from "./liveControlLogic";
 import type { UniverseConfig } from "../store/useTaktStore";
 
 export type Waveform1D = "sine" | "triangle" | "saw" | "square" | "pulse";
@@ -299,7 +300,82 @@ export interface AudioTrackDef {
   transient_sensitivity: number;
 }
 
-export type TrackType = "untyped" | "effect" | "music";
+export type TrackType = "untyped" | "effect" | "music" | "color";
+
+export type SectionKind = "intro" | "build" | "drop" | "breakdown" | "outro";
+
+export interface AutoZoneDef {
+  id: string;
+  start_sec: number;
+  end_sec: number;
+  section: SectionKind;
+  detected_tier: EnergyTier;
+  tier_override?: EnergyTier | null;
+  user_edited?: boolean;
+}
+
+export type AutoScope = "full" | "loop_region";
+export type AutoTrackMode = "replace_generated" | "new_tracks";
+
+export interface AutoTimelineSettingsDef {
+  profile_id?: string | null;
+  seed: number;
+  excluded_tiers: EnergyTier[];
+  scope: AutoScope;
+  track_mode: AutoTrackMode;
+  beats_per_bar: number;
+  phrase_bars: number;
+  color_underlay: boolean;
+  role_split: boolean;
+  generate_markers: boolean;
+  automation_curves: boolean;
+  accents_enabled: boolean;
+  accent_density: number;
+  snare_accents: boolean;
+  drop_hits: boolean;
+}
+
+export const DEFAULT_AUTO_TIMELINE_SETTINGS: AutoTimelineSettingsDef = {
+  profile_id: null,
+  seed: 1,
+  excluded_tiers: [],
+  scope: "full",
+  track_mode: "replace_generated",
+  beats_per_bar: 4,
+  phrase_bars: 8,
+  color_underlay: true,
+  role_split: true,
+  generate_markers: true,
+  automation_curves: true,
+  accents_enabled: false,
+  accent_density: 0.5,
+  snare_accents: false,
+  drop_hits: true,
+};
+
+export interface TrackEnergyAnalysis {
+  cache_key: string;
+  sample_rate: number;
+  duration_sec: number;
+  frame_hop_sec: number;
+  energy: number[];
+  rms_dbfs: number[];
+  estimated_bpm: number;
+  grid_offset_sec: number;
+  downbeat_confidence: number;
+  phrase_offset_bars: number;
+  transients: TransientMarker[];
+  waveform_peaks: WaveformPeak[];
+}
+
+export interface AutoTimelineReport {
+  zones_used: number;
+  clips_created: number;
+  tracks_created: string[];
+  tracks_updated: string[];
+  materialized_scene_ids: string[];
+  warnings: string[];
+}
 
 export type AutomationTarget = "speed" | "dimmer";
 
@@ -331,7 +407,9 @@ export interface TimelineMarkerDef {
 }
 
 export interface ClipDef {
+  ref_scene?: string | null;
   ref_block: string | null;
+  palette_override?: string | null;
   start_sec: number;
   duration_sec: number;
   fade_in_sec: number;
@@ -363,6 +441,8 @@ export interface TimelineDef {
   loop_in_sec?: number | null;
   loop_out_sec?: number | null;
   markers?: TimelineMarkerDef[];
+  auto_zones?: AutoZoneDef[];
+  auto_settings?: AutoTimelineSettingsDef | null;
   tracks: TrackDef[];
 }
 

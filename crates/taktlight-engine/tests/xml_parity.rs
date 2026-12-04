@@ -660,3 +660,73 @@ fn demo_show_autopilot_drives_both_tube_and_spot_role_lanes_concurrently() {
         "Spots must animate under Auto-Pilot"
     );
 }
+
+#[test]
+fn rust_parses_v1_3_auto_timeline_fixture_parity() {
+    use taktlight_engine::audio::energy::EnergyTier;
+    use taktlight_engine::show::xml::{ClipSourceKind, TrackType};
+    use taktlight_engine::show::{AutoScope, AutoTrackMode, SectionKind};
+
+    let xml = r##"<?xml version="1.0" encoding="UTF-8"?>
+<TaktLightShow version="1.3" name="V13 Parity" bpm="128">
+  <NetworkOutputs frame_rate_hz="44" adapter="auto" offline_fallback="true" artsync="true">
+    <Universe id="1" protocol="artnet" mode="broadcast" net="0" subnet="0" uni="0" />
+  </NetworkOutputs>
+  <Palettes>
+    <ColorPalette id="pal_sunset" name="Sunset" hex_start="#FF2200" hex_end="#2200FF" colors="#FF2200,#2200FF" />
+  </Palettes>
+  <Patch>
+    <FixtureInstance id="fx_001" profile="age/rlcv3_8_segment_tube.json" mode="34ch Pixel Mode" name="Tube 1" universe="1" address="1" channel_count="34">
+      <GridPos x="0.25" y="0.5" rotation="0" scale_x="0.3" scale_y="0.05" />
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1" />
+    </FixtureInstance>
+  </Patch>
+  <Groups>
+    <Group id="grp_1" name="Front" order="linear">
+      <Target ref="fx_001:0..7" />
+    </Group>
+  </Groups>
+  <FxLibrary>
+    <FxBlock id="blk_1" name="Wash" target_group="grp_1" duration_beats="4" loop_block="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_sunset" />
+    </FxBlock>
+  </FxLibrary>
+  <Scenes>
+    <Scene id="sc_1" name="Red Bed" bank="Color" priority="10" fade_in_sec="0.2" fade_out_sec="0.2" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_1" />
+    </Scene>
+  </Scenes>
+  <Timelines>
+    <Timeline id="tl_1" name="Song" duration_sec="60" grid_offset_sec="0.12">
+      <TempoMap>
+        <Tempo at_sec="0" bpm="128" />
+      </TempoMap>
+      <AutoTimeline seed="42" profile_id="ep_default" excluded_tiers="silence" scope="full" track_mode="replace_generated" beats_per_bar="4" phrase_bars="8" color_underlay="true" role_split="true" markers="true" curves="true" accents="false" accent_density="0.5" snare_accents="false" drop_hits="true">
+        <Zone id="z_1" start_sec="0" end_sec="15.12" section="intro" detected_tier="low" />
+        <Zone id="z_2" start_sec="15.12" end_sec="30.12" section="build" detected_tier="medium" tier_override="high" user_edited="true" />
+      </AutoTimeline>
+      <Track id="auto_color" name="Auto Color" track_type="color">
+        <Clip ref_scene="sc_1" palette_override="pal_sunset" start_sec="0" duration_sec="7.5" fade_in_sec="0.2" fade_out_sec="0.2" />
+      </Track>
+    </Timeline>
+  </Timelines>
+</TaktLightShow>"##;
+
+    let show = deserialize_show_xml(xml).expect("parse v1.3 parity");
+    let tl = &show.timelines[0];
+    assert_eq!(tl.auto_zones.len(), 2);
+    assert_eq!(tl.auto_zones[0].section, SectionKind::Intro);
+    assert_eq!(tl.auto_zones[0].detected_tier, EnergyTier::Low);
+    assert_eq!(tl.auto_zones[1].section, SectionKind::Build);
+    assert_eq!(tl.auto_zones[1].tier_override, Some(EnergyTier::High));
+    assert!(tl.auto_zones[1].user_edited);
+    let settings = tl.auto_settings.as_ref().expect("settings");
+    assert_eq!(settings.seed, 42);
+    assert_eq!(settings.profile_id.as_deref(), Some("ep_default"));
+    assert_eq!(settings.excluded_tiers, vec![EnergyTier::Silence]);
+    assert_eq!(settings.scope, AutoScope::Full);
+    assert_eq!(settings.track_mode, AutoTrackMode::ReplaceGenerated);
+    assert_eq!(tl.tracks[0].track_type, TrackType::Color);
+    assert_eq!(tl.tracks[0].clips[0].source_kind(), ClipSourceKind::Scene("sc_1"));
+    assert_eq!(tl.tracks[0].clips[0].palette_override.as_deref(), Some("pal_sunset"));
+}
