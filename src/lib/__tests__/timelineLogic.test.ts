@@ -7,6 +7,7 @@ import {
   cleanBeatValue,
   clipsOverlap,
   computeEffectCycleBoundaries,
+  computeRolledCutPair,
   computeSnapGridMarkers,
   computeSnapThresholdSec,
   computeTimelineContentDurationSec,
@@ -20,6 +21,7 @@ import {
   secToGridBeats,
   selectAutoFillHitTimes,
   snapTimeSecToTargets,
+  type TimeInterval,
 } from "../timelineLogic";
 
 describe("timelineLogic", () => {
@@ -331,5 +333,47 @@ describe("timelineLogic", () => {
         minGapSec: 0.2,
       }),
     ).toEqual([2.0, 3.0, 4.0]);
+  });
+
+  it("rolls abutting cut points without overlap or gap while clamping crossfade & preserving stretch ratio", () => {
+    const prev: TimeInterval = {
+      start_sec: 1.0,
+      duration_sec: 4.0,
+      fade_in_sec: 0.5,
+      fade_out_sec: 0,
+      time_stretch: true,
+      source_duration_sec: 2.0,
+    };
+    const cur: TimeInterval = {
+      start_sec: 5.0,
+      duration_sec: 4.0,
+      fade_in_sec: 0,
+      fade_out_sec: 0.4,
+      transition_in_sec: 2.0,
+    };
+
+    // Roll left from 5.0s -> 3.5s: prev=2.5s, cur=5.5s, transition stays 2.0s
+    const r1 = computeRolledCutPair(prev, cur, 3.5, 2.0);
+    expect(r1.cutSec).toBeCloseTo(3.5, 4);
+    expect(r1.prev.start_sec).toBe(1.0);
+    expect(r1.prev.duration_sec).toBeCloseTo(2.5, 4);
+    expect(r1.prev.source_duration_sec).toBeCloseTo(1.25, 4); // preserves 0.5x phase scale
+    expect(r1.cur.start_sec).toBeCloseTo(3.5, 4);
+    expect(r1.cur.duration_sec).toBeCloseTo(5.5, 4);
+    expect(r1.cur.transition_in_sec).toBeCloseTo(2.0, 3);
+
+    // Roll near prev edge (1.8s): prev=0.8s -> transition clamps to 0.8s
+    const r2 = computeRolledCutPair(prev, cur, 1.8, 2.0);
+    expect(r2.prev.duration_sec).toBeCloseTo(0.8, 4);
+    expect(r2.cur.start_sec).toBeCloseTo(1.8, 4);
+    expect(r2.cur.duration_sec).toBeCloseTo(7.2, 4);
+    expect(r2.cur.transition_in_sec).toBeCloseTo(0.8, 3);
+
+    // Clamp to minDur (0.1s) when dragged past outer boundary
+    const r3 = computeRolledCutPair(prev, cur, 0.0, 2.0, 0.1);
+    expect(r3.cutSec).toBeCloseTo(1.1, 4);
+    expect(r3.prev.duration_sec).toBeCloseTo(0.1, 4);
+    expect(r3.cur.duration_sec).toBeCloseTo(7.9, 4);
+    expect(r3.cur.transition_in_sec).toBeCloseTo(0.1, 3);
   });
 });

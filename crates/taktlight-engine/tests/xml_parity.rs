@@ -132,6 +132,30 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
     assert_eq!(plan.fixtures.len(), 8);
     assert_eq!(plan.cell_count, 100);
 
+    // Every timeline track in the demo show must be non-overlapping and use Resolve-style transitions
+    let mut demo_xfade_count = 0usize;
+    for tl in &show.timelines {
+        for tr in &tl.tracks {
+            for w in tr.clips.windows(2) {
+                let end0 = w[0].start_sec + w[0].duration_sec;
+                assert!(
+                    end0 <= w[1].start_sec + 1e-3,
+                    "overlapping clips in demo timeline {} track {}: {} > {}",
+                    tl.id,
+                    tr.id,
+                    end0,
+                    w[1].start_sec
+                );
+                if w[1].transition_in_sec > 1e-4 {
+                    demo_xfade_count += 1;
+                    assert_eq!(w[0].fade_out_sec, 0.0);
+                    assert_eq!(w[1].fade_in_sec, 0.0);
+                }
+            }
+        }
+    }
+    assert_eq!(demo_xfade_count, 117);
+
     // Verify Beat Step Chase modulates dimmer on top of Tubes 100% and respects Color bank switches
     use taktlight_engine::engine::evaluator::{ClockInput, Engine, QuantizerState};
     use taktlight_engine::state::runtime::RuntimeControl;
