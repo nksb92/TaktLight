@@ -49,6 +49,10 @@ use taktlight_engine::protocol::artnet::TrackedArtNetNode;
 use taktlight_engine::protocol::nic::{
     enumerate_ipv4_interfaces, AdapterSelection, NetworkInterfaceInfo,
 };
+use taktlight_engine::show::bundle::{
+    export_show_bundle_to_path, import_show_bundle_from_path, BundleExportReport,
+    BundleImportSummary,
+};
 use taktlight_engine::show::compiler::compile_render_plan;
 use taktlight_engine::show::patch::{
     auto_patch_batch, find_placement, suggest_fixture_role, validate_patch_no_collisions,
@@ -128,6 +132,18 @@ pub struct MissingFixtureDto {
     pub fixture_ids: Vec<String>,
     pub fixture_names: Vec<String>,
     pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BundleExportResponseDto {
+    pub path: String,
+    pub report: BundleExportReport,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BundleImportResponseDto {
+    pub snapshot: ShowSnapshotDto,
+    pub summary: BundleImportSummary,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1467,6 +1483,114 @@ impl AppState {
         self.sync_midi_bindings_cache();
         self.sync_running_autopilot_with_profile();
         Ok(self.build_show_snapshot(Some("Redid change".to_string()), false))
+    }
+
+    pub fn export_show_bundle_to_path(
+        &self,
+        dest_path: &std::path::Path,
+    ) -> Result<BundleExportReport, String> {
+        let show = self.show_state.read().clone();
+        let lib = self.fixture_library.read();
+        let project_dir = self
+            .current_project_path
+            .lock()
+            .as_ref()
+            .and_then(|p| p.parent().map(PathBuf::from));
+        export_show_bundle_to_path(dest_path, &show, &lib, project_dir.as_deref())
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn import_show_bundle_from_path(
+        &self,
+        bundle_path: &std::path::Path,
+        extract_dir_override: Option<&std::path::Path>,
+    ) -> Result<BundleImportResponseDto, String> {
+        let default_extract_dir = {
+            let stem = bundle_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("bundle")
+                .trim_end_matches(".takt");
+            let clean_stem: String = stem
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                .collect();
+            let folder_name = if clean_stem.is_empty() {
+                "imported_bundle".to_string()
+            } else {
+                clean_stem
+            };
+            if let Some(app_data) = resolve_app_data_dir() {
+                app_data.join("bundles").join(folder_name)
+            } else {
+                bundle_path
+                    .parent()
+                    .unwrap_or_else(|| std::path::Path::new("."))
+                    .join(format!("{folder_name}_assets"))
+            }
+        };
+        let extract_dir = extract_dir_override.unwrap_or(default_extract_dir.as_path());
+
+        let imported = {
+            let mut lib = self.fixture_library.write();
+            import_show_bundle_from_path(bundle_path, &mut lib, Some(extract_dir))
+                .map_err(|e| e.to_string())?
+        };
+
+        let mut parsed = imported.show;
+        let mut missing_count: usize = 0;
+        {
+            let lib = self.fixture_library.read();
+            for fx in &mut parsed.patch {
+                if let Some(detail) = lib.get_entry(&fx.profile) {
+                    if let Some(mode) = detail.expanded_modes.iter().find(|m| m.name == fx.mode) {
+                        fx.channel_count = mode.channel_count as u16;
+                        continue;
+                    }
+                }
+                if fx.channel_count == 0 {
+                    fx.channel_count = 1;
+                }
+                missing_count += 1;
+            }
+        }
+        validate_patch_no_collisions(&parsed.patch).map_err(|e| e.to_string())?;
+
+        let before = Box::new(self.show_state.read().clone());
+        let after = Box::new(parsed);
+        let toast = if missing_count > 0 {
+            format!(
+                "Imported .takt.zip bundle ({} SHA-256 verified, {missing_count} fixture(s) missing OFL profiles)",
+                imported.summary.verified_sha256_count
+            )
+        } else {
+            format!(
+                "Imported .takt.zip bundle ({} SHA-256 verified, {} fixture(s), {} audio file(s))",
+                imported.summary.verified_sha256_count,
+                imported.summary.fixtures_imported.len(),
+                imported.summary.audio_extracted.len()
+            )
+        };
+        let snapshot = self.execute_show_command(
+            ShowCommand::ReplaceShowState { before, after },
+            Some(toast),
+            false,
+        )?;
+        self.autopilot.lock().reset_for_new_show();
+        self.sync_midi_bindings_cache();
+        self.update_runtime(|rt| {
+            rt.active_scenes.clear();
+            rt.palette_override = None;
+            rt.autopilot_managed_bank = None;
+            rt.autopilot_role_banks.clear();
+            rt.autopilot_dimmer_ceiling = None;
+        });
+        *self.current_project_path.lock() = None;
+
+        Ok(BundleImportResponseDto {
+            snapshot,
+            summary: imported.summary,
+        })
     }
 
     pub fn import_show_xml(&self, xml_str: &str) -> Result<ShowSnapshotDto, String> {
@@ -3697,6 +3821,87 @@ fn export_show_xml_command(state: State<'_, AppState>) -> Result<String, String>
 }
 
 #[tauri::command]
+async fn export_show_bundle_command(
+    state: State<'_, AppState>,
+    suggested_name: String,
+) -> Result<Option<BundleExportResponseDto>, String> {
+    let base_name = if suggested_name.trim().is_empty() {
+        "taktlight_show.takt.zip".to_string()
+    } else if suggested_name.ends_with(".takt.zip") {
+        suggested_name
+    } else {
+        format!("{}.takt.zip", suggested_name.trim_end_matches(".takt.xml").trim_end_matches(".zip"))
+    };
+    let picked = tokio::task::spawn_blocking(move || {
+        rfd::FileDialog::new()
+            .set_title("Export Portable Show Bundle (.takt.zip)")
+            .set_file_name(&base_name)
+            .add_filter("TaktLight Portable Bundle", &["zip"])
+            .save_file()
+    })
+    .await
+    .map_err(|e| format!("Failed to open export bundle dialog: {e}"))?;
+
+    let Some(mut target_path) = picked else {
+        return Ok(None);
+    };
+    if !target_path.to_string_lossy().ends_with(".takt.zip")
+        && target_path.extension().and_then(|e| e.to_str()) != Some("zip")
+    {
+        target_path.set_extension("takt.zip");
+    }
+
+    let report = state.export_show_bundle_to_path(&target_path)?;
+    Ok(Some(BundleExportResponseDto {
+        path: normalize_display_path(&target_path),
+        report,
+    }))
+}
+
+#[tauri::command]
+async fn import_show_bundle_command(
+    state: State<'_, AppState>,
+) -> Result<Option<BundleImportResponseDto>, String> {
+    let picked = tokio::task::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .set_title("Import Portable Show Bundle (.takt.zip)")
+            .add_filter("TaktLight Portable Bundle", &["zip"])
+            .pick_file()
+    })
+    .await
+    .map_err(|e| format!("Failed to open import bundle dialog: {e}"))?;
+
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+
+    let res = state.import_show_bundle_from_path(&path, None)?;
+    Ok(Some(res))
+}
+
+#[tauri::command]
+fn export_show_bundle_path_command(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<BundleExportResponseDto, String> {
+    let target = PathBuf::from(path.trim());
+    let report = state.export_show_bundle_to_path(&target)?;
+    Ok(BundleExportResponseDto {
+        path: normalize_display_path(&target),
+        report,
+    })
+}
+
+#[tauri::command]
+fn import_show_bundle_path_command(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<BundleImportResponseDto, String> {
+    let target = PathBuf::from(path.trim());
+    state.import_show_bundle_from_path(&target, None)
+}
+
+#[tauri::command]
 fn import_missing_fixture_json_command(
     state: State<'_, AppState>,
     profile_id: String,
@@ -4601,6 +4806,10 @@ pub fn run() {
             undo_command,
             redo_command,
             export_show_xml_command,
+            export_show_bundle_command,
+            import_show_bundle_command,
+            export_show_bundle_path_command,
+            import_show_bundle_path_command,
             import_show_xml_command,
             import_missing_fixture_json_command,
             remap_missing_fixture_command,
@@ -6119,5 +6328,85 @@ mod tests {
         assert!(err.is_err());
         assert_eq!(state.plan.load().revision, rev_before);
         assert!(!state.undo_history.lock().can_undo());
+    }
+
+    #[test]
+    fn app_state_exports_and_imports_portable_takt_zip_bundle_with_undo() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "taktlight_app_bundle_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let audio_path = temp_dir.join("set_opener.wav");
+        std::fs::write(&audio_path, b"RIFF0000WAVEfmt data1234").unwrap();
+
+        let custom_ofl = r#"{
+          "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+          "name": "Bundle Test Par",
+          "shortName": "BPar",
+          "categories": ["Color Changer"],
+          "meta": { "authors": ["Test"], "createDate": "2026-12-06", "lastModifyDate": "2026-12-06" },
+          "availableChannels": {
+            "Dimmer": { "defaultValue": 0, "capability": { "type": "Intensity" } },
+            "Red": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Red" } },
+            "Green": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Green" } },
+            "Blue": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Blue" } }
+          },
+          "modes": [
+            { "name": "4ch RGBD", "shortName": "4ch", "channels": ["Dimmer", "Red", "Green", "Blue"] }
+          ]
+        }"#;
+
+        let src_state = AppState::new_with_fixtures_dir(false, None);
+        let saved = src_state.save_fixture("bundle_test_par", custom_ofl).unwrap();
+        let _ = src_state
+            .patch_fixtures(&saved.summary.id, "4ch RGBD", "Par", 2, 1, 1, false)
+            .unwrap();
+        let _ = src_state
+            .upsert_timeline(
+                TimelineDef {
+                    id: "tl_b".into(),
+                    name: "Opener".into(),
+                    duration_sec: 45.0,
+                    audio_track: Some(taktlight_engine::show::xml::AudioTrackDef {
+                        file: audio_path.to_string_lossy().into_owned(),
+                        abs_fallback: None,
+                        sha256: None,
+                        offset_sec: 0.0,
+                        transient_sensitivity: 0.65,
+                    }),
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+
+        let bundle_path = temp_dir.join("tour_show.takt.zip");
+        let export_report = src_state.export_show_bundle_to_path(&bundle_path).unwrap();
+        assert_eq!(export_report.fixtures_bundled, 1);
+        assert_eq!(export_report.audio_files_bundled, 1);
+        assert!(bundle_path.is_file());
+
+        // Import into a clean AppState
+        let dst_state = AppState::new_with_fixtures_dir(false, None);
+        let extract_dir = temp_dir.join("extracted");
+        let imported = dst_state
+            .import_show_bundle_from_path(&bundle_path, Some(&extract_dir))
+            .unwrap();
+        assert_eq!(imported.snapshot.show.patch.len(), 2);
+        assert_eq!(imported.summary.fixtures_imported, vec!["user/bundle_test_par.json"]);
+        assert_eq!(imported.summary.audio_extracted.len(), 1);
+        assert!(dst_state
+            .fixture_library
+            .read()
+            .get_entry("user/bundle_test_par.json")
+            .is_some());
+
+        // Single undo reverts imported show
+        let _ = dst_state.undo().unwrap();
+        assert!(dst_state.show_state.read().patch.is_empty());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
