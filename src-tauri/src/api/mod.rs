@@ -418,6 +418,19 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::OK);
+
+        // DELETE /mcp enforces auth and returns 204 No Content when authorized
+        let (st, _) = send_json(&router, Method::DELETE, "/mcp", None, None).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        let (st, _) = send_json(
+            &router,
+            Method::DELETE,
+            "/mcp",
+            None,
+            Some("secret-token-42"),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
     }
 
     #[tokio::test]
@@ -627,6 +640,10 @@ mod tests {
         assert_eq!(rt_ev["event"], "runtime_updated");
         assert!((rt_ev["runtime"]["grand_master"].as_f64().unwrap() - 0.42).abs() < 1e-4);
 
+        // 4. Clean RFC 6455 close handshake returns a Close frame before closing
+        ws.close(None).await.unwrap();
+        let close_reply = ws.next().await.unwrap().unwrap();
+        assert!(close_reply.is_close());
         drop(ws);
         let stopped = app
             .configure_local_api(LocalApiConfigDto {

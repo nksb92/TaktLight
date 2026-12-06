@@ -247,6 +247,15 @@ pub async fn mcp_http_handler(
     }
 }
 
+/// Axum Streamable HTTP session-teardown handler for `DELETE /mcp`.
+pub async fn mcp_delete_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Pure JSON-RPC 2.0 MCP dispatcher (shared between HTTP `/mcp` and tests).
 pub fn handle_mcp_jsonrpc(app: &AppState, req: JsonRpcRequest) -> Option<Value> {
     if req.jsonrpc != "2.0" {
@@ -641,7 +650,8 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                                 "start_sec": { "type": "number", "minimum": 0.0 },
                                 "duration_sec": { "type": "number", "exclusiveMinimum": 0.0 },
                                 "fade_in_sec": { "type": "number", "minimum": 0.0, "default": 0.0 },
-                                "fade_out_sec": { "type": "number", "minimum": 0.0, "default": 0.0 }
+                                "fade_out_sec": { "type": "number", "minimum": 0.0, "default": 0.0 },
+                                "transition_in_sec": { "type": "number", "minimum": 0.0, "default": 0.0, "description": "Centered crossfade transition duration (seconds) between the immediately preceding abutting clip and this clip." }
                             }
                         }
                     }

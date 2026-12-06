@@ -145,7 +145,12 @@ async fn handle_socket(socket: WebSocket, ctx: ApiRouterState) {
                             break;
                         }
                     }
-                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Ok(Message::Close(frame))) => {
+                        let _ = sender.send(Message::Close(frame)).await;
+                        let _ = sender.close().await;
+                        break;
+                    }
+                    None => break,
                     Some(Err(_)) => break,
                     _ => {}
                 }

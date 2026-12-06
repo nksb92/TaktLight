@@ -716,6 +716,16 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                         json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} })
                     ),
                     "responses": ok_json("JSON-RPC 2.0 MCP response")
+                },
+                "delete": {
+                    "tags": ["MCP"],
+                    "operationId": "mcpCloseSession",
+                    "summary": "Close MCP Streamable HTTP session",
+                    "description": "Returns 204 No Content for Streamable HTTP clients terminating an MCP session.",
+                    "responses": {
+                        "204": { "description": "Session closed" },
+                        "401": { "$ref": "#/components/responses/ApiError" }
+                    }
                 }
             },
             "/api/v1/mcp/configs": {
