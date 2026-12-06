@@ -11,9 +11,10 @@ Features are grouped into focused, themed drops rather than mixed incremental pa
 | **Drop 1** | **Timeline Pro** | Implemented | Clip keyframe automation (speed + dimmer), loop regions, section markers | `RenderPlan` phase LUTs, `.takt.xml` clip curves, Timeline canvas |
 | **Drop 2** | **Live Control & Energy Auto-Pilot** | Implemented | Switchable Tempo/Sync Tap, busking speed master, MIDI controllers, live audio input, 4-tier Energy Auto-Pilot, external sync | `RuntimeControl` phase anchor & `palette_override`, `midir`, live `cpal` input + FFT, `audio/energy.rs`, `audio/autopilot.rs`, sync clocks |
 | **Drop 3** | **Auto Timeline** | Implemented | Offline whole-track energy analysis, BPM/downbeat verification, editable section zones, automated scene/color/role/transient clip & curve generation | `audio/mod.rs` offline analyzer & cache, `audio/autopilot.rs` resolver, `ClipDef`/`TrackType` color underlay & palette override, `fx/scene.rs`, `TimelineDef` generator, `ShowCommand` undo, Timeline canvas |
-| **Drop 4** | **Automation & Ecosystem** | Planned | Local HTTP/WebSocket API, MCP server wrapper, portable `.takt.zip` bundles | Local `127.0.0.1` API bridge, MCP stdio/HTTP server, archive packager |
+| **Drop 4** | **Automation & Ecosystem** | Planned | Local HTTP/WebSocket API (with OpenAPI spec), self-documenting MCP server wrapper, portable `.takt.zip` bundles | Local `127.0.0.1` API bridge & OpenAPI generator, MCP stdio/HTTP server, archive packager |
 | **Drop 5** | **Linux Support** | Planned | Native Linux builds (`.deb`, `AppImage`), `ubuntu-latest` CI/release pipeline, PipeWire/PulseAudio loopback parity, optional RT thread priority | `tauri.conf.json`, `.github/workflows/`, `audio/live.rs`, `engine/runner.rs` |
 | **Drop 6** | **Moving Heads (M7)** | Planned | 16-bit Pan/Tilt, XY Pad, motion FX, per-fixture stage bounds, Art-Net RDM | 16-bit trait quantizer, `<StageBounds>` schema, RDM packet handler |
+| **Drop 7** | **Documentation & How To** | Planned | User manual, task oriented How To guides, API & MCP developer docs, hardware/network setup recipes, troubleshooting FAQ, starter shows, in app help links | `docs/`, `examples/`, `README.md`, OpenAPI/MCP docs, in app Help links |
 
 ---
 
@@ -102,6 +103,7 @@ Focuses on external scripting, AI-assisted show authoring, and portable show sha
   * **Live Runtime Endpoints:** Trigger scenes, timelines, blackout, Grand Master, busking overrides, and Tempo/Sync Tap from Python scripts, Bitfocus Companion, Stream Deck, or DAWs.
   * **Show Authoring Endpoints:** Mutate `ShowState` (patch fixtures, edit palettes, create scenes, place timeline clips) through the same validated, undoable command pipeline used by the React UI.
 * **Real-Time Boundary:** External API calls mutate show state or runtime triggers only; the 44 Hz Rust engine continues owning all frame generation and DMX output.
+* **Self-Documenting OpenAPI & Event Schemas:** Generate and serve an OpenAPI 3.1 specification (with an interactive local API explorer) alongside versioned JSON Schemas for WebSocket events and error payloads so external scripts, Companion modules, and typed client generators integrate with minimal friction.
 
 ### 2. MCP Server for AI-Assisted Show Authoring
 * **Thin Wrapper Over the Local API:** Expose show-authoring tools over MCP so AI assistants can handle repetitive setup tasks:
@@ -109,6 +111,7 @@ Focuses on external scripting, AI-assisted show authoring, and portable show sha
   * Generating coordinated color and dimmer palettes.
   * Populating timeline clips aligned to detected BPM and transient markers.
   * Authoring and validating custom Open Fixture Library (OFL) `.json` profiles.
+* **Agent-Ready Tool Contracts & Client Configs:** Provide strict JSON Schema tool definitions with clear descriptions, parameter ranges, actionable validation errors, read-only inspection resources (current patch, palettes, scenes, timeline state), and copy-paste client configuration snippets for modern MCP hosts (Claude Desktop, Cursor, Antigravity, and generic stdio/HTTP clients).
 
 ### 3. Portable Show Bundles (`.takt.zip`)
 * **Self-Contained Export:** Bundle `.takt.xml`, referenced custom user OFL `.json` fixture profiles, and linked audio tracks into a single archive with SHA-256 verification for reliable transfer between studio and show machines.
@@ -145,3 +148,23 @@ Extends TaktLight from static LED, pixel-bar, tube, par, and strobe rigs to auto
 
 ### 3. Art-Net RDM (`ArtTodRequest` / `ArtRdm`)
 * **Remote Fixture Management:** Discover RDM-capable fixtures behind Art-Net nodes and inspect or reconfigure DMX start addresses and operating modes directly from the Patch View.
+
+---
+
+## Drop 7: Documentation & How To
+
+Focuses on making TaktLight approachable for new and returning lighting operators with structured user documentation, practical walkthroughs, and ready to run example projects.
+
+### 1. User Manual & Core Workflow Guides
+* **Quickstart Guide:** First launch walkthrough covering Art-Net and sACN network setup, patching fixtures from the Open Fixture Library (OFL), laying out the 2D stage grid, and triggering a first live look.
+* **Workspace Reference:** Concise documentation for every view (Patch, Stage Grid, Studio Bank, Live Busking, Timeline, Auto Timeline, and Settings), consolidating and graduating existing notes from `docs/usage_notes.md` into permanent user documentation.
+
+### 2. Task Oriented How To Guides
+* **Hardware & Network Recipes:** Step by step setup guides for common Ethernet DMX nodes (Art-Net unicast/broadcast, sACN multicast), static IP configuration, USB-MIDI controller mapping, and system audio loopback routing (Windows WASAPI and Linux PipeWire/PulseAudio).
+* **Show Programming Workflows:** Practical walkthroughs for building reusable color palettes and procedural FX scenes, tuning Energy Auto-Pilot profiles, generating and refining an Auto Timeline lightshow, and authoring custom OFL `.json` fixture profiles.
+* **API, MCP & Automation Guides:** Complete HTTP/WebSocket API and MCP tool reference with runnable examples (Python, curl, Bitfocus Companion), step by step MCP client setup recipes, AI-assisted show authoring workflow examples, and localhost security best practices.
+* **Troubleshooting & FAQ:** Diagnostic checklists for common setup issues (no DMX output, OS firewall blocking UDP ports 6454/5568, 0-based vs. 1-based universe numbering, beat-grid alignment, and audio input selection).
+
+### 3. Example Projects & In App Help
+* **Starter Show Files (`examples/`):** Curated `.takt.xml` demo projects showcasing static washes, pixel bars, Energy Auto-Pilot profiles, and timeline automation so users can explore TaktLight without a physical rig.
+* **Docs Site & In App Links:** Publish a clean, searchable documentation site generated from `docs/` (for example, via GitHub Pages) and add contextual help links inside the TaktLight UI pointing directly to the relevant guide sections.
