@@ -2,6 +2,7 @@
 members = [
   "crates/taktlight-engine",
   "crates/taktlight-bench",
+  "crates/taktlight-mcp",
   "src-tauri",
 ]
 resolver = "2"

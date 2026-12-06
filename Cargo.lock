@@ -4501,6 +4501,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "taktlight-mcp"
+version = "2026.12.6"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "tao"
 version = "0.37.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

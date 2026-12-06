@@ -17,6 +17,7 @@ use tauri::ipc::{Channel, InvokeResponseBody, Response as IpcResponse};
 use tauri::{Manager, RunEvent, State};
 use tokio::sync::watch;
 
+use api::mcp::{build_mcp_client_configs, McpClientConfigsBundleDto};
 use api::schemas::ApiEvent;
 use api::{LocalApiConfigDto, LocalApiManager, LocalApiStatusDto};
 use live_io::{load_local_live_io_config, save_local_live_io_config, LocalLiveIoConfig};
@@ -4982,6 +4983,12 @@ fn configure_local_api_command(
 }
 
 #[tauri::command]
+fn get_mcp_client_configs_command(state: State<'_, AppState>) -> McpClientConfigsBundleDto {
+    let status = state.local_api_status();
+    build_mcp_client_configs(status.port, status.auth_required)
+}
+
+#[tauri::command]
 fn close_splashscreen(app: tauri::AppHandle) {
     if let Some(splash) = app.get_webview_window("splashscreen") {
         let _ = splash.close();
@@ -5138,6 +5145,7 @@ pub fn run() {
             set_group_mixer_strip_command,
             get_local_api_status_command,
             configure_local_api_command,
+            get_mcp_client_configs_command,
             log_frontend_error,
             close_splashscreen,
         ])

@@ -63,7 +63,8 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
             { "name": "Show Authoring", "description": "Validated, undoable ShowState mutations (patch, universes, groups, palettes, FX, scenes, undo/redo)." },
             { "name": "Timelines", "description": "Timeline CRUD, offline audio analysis, and clip placement." },
             { "name": "OFL Fixtures", "description": "Open Fixture Library inspection, JSON Schema validation, and custom user profile authoring." },
-            { "name": "Bundles", "description": "Portable .takt.zip show archive export and SHA-256 verified import." }
+            { "name": "Bundles", "description": "Portable .takt.zip show archive export and SHA-256 verified import." },
+            { "name": "MCP", "description": "Model Context Protocol (JSON-RPC 2.0 Streamable HTTP) server and host configuration snippets." }
         ],
         "paths": {
             "/api/v1/health": {
@@ -702,6 +703,28 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                         json!({ "path": "C:/Shows/tour_rig.takt.zip" })
                     ),
                     "responses": ok_json("BundleImportResponseDto")
+                }
+            },
+            "/mcp": {
+                "post": {
+                    "tags": ["MCP"],
+                    "operationId": "mcpJsonRpc",
+                    "summary": "MCP Streamable HTTP JSON-RPC 2.0 endpoint",
+                    "description": "Accepts MCP initialize, tools/list, tools/call, resources/list, resources/read, and ping requests.",
+                    "requestBody": json_body(
+                        json!({ "type": "object", "required": ["jsonrpc", "method"] }),
+                        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} })
+                    ),
+                    "responses": ok_json("JSON-RPC 2.0 MCP response")
+                }
+            },
+            "/api/v1/mcp/configs": {
+                "get": {
+                    "tags": ["MCP"],
+                    "operationId": "getMcpClientConfigs",
+                    "summary": "Get copy-paste MCP client configuration snippets",
+                    "description": "Returns ready-to-paste client configs for Claude Desktop, Cursor, Antigravity, and generic stdio/HTTP MCP hosts.",
+                    "responses": ok_json("McpClientConfigsBundleDto")
                 }
             }
         },

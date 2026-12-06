@@ -30,6 +30,7 @@ use crate::{
     EngineSnapshotDto, FixtureValidationResult, ShowSnapshotDto,
 };
 
+use super::mcp::{mcp_configs_handler, mcp_http_handler};
 use super::openapi::openapi_3_1_spec;
 use super::schemas::{error_payload_json_schema, ws_events_json_schema, ApiError, API_VERSION};
 use super::ws::ws_handler;
@@ -145,6 +146,9 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
         // Portable .takt.zip Show Bundles
         .route("/api/v1/show/bundle/export", post(export_bundle_handler))
         .route("/api/v1/show/bundle/import", post(import_bundle_handler))
+        // MCP Streamable HTTP & Client Config Snippets
+        .route("/mcp", post(mcp_http_handler))
+        .route("/api/v1/mcp/configs", get(mcp_configs_handler))
         .with_state(ctx)
 }
 
