@@ -129,10 +129,28 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Live 512-channel byte table per universe displaying values in `DEC`, `HEX`, or `PCT` along with fixture/channel ownership.
   * Session-only `Channel Park` overrides that take precedence over all scenes, timelines, and blackout.
   * Real-time microsecond frame-time jitter histogram (mean, p99, max, dropped frames) and network error diagnostics.
-* **Versioned `.takt.xml` Project Format (v1.2):**
-  * Human-readable XML show format storing network outputs, palettes, patch, groups, FX library, scenes, timelines, automation curves, loop regions, markers, bank colors, key bindings, group mixer strips, MIDI mappings (`<MidiMappings>`), Energy Auto-Pilot profiles (`<EnergyProfiles>`), and embedded custom fixtures.
-  * Backward-compatible migration of older show versions (`v0.9`, `v1.0`, `v1.1` to `v1.2`) and read-only protection when opening files from newer schema versions.
+* **Versioned `.takt.xml` Project Format (v1.3):**
+  * Human-readable XML show format storing network outputs, palettes, patch, groups, FX library, scenes, timelines, automation curves, loop regions, markers, Auto Timeline zones/settings, bank colors, key bindings, group mixer strips, MIDI mappings (`<MidiMappings>`), Energy Auto-Pilot profiles (`<EnergyProfiles>`), and embedded custom fixtures.
+  * Backward-compatible migration of older show versions (`v0.9` through `v1.2` to `v1.3`) and read-only protection when opening files from newer schema versions.
 * **Undo/Redo, Autosave & Crash Recovery:**
   * Full command-based Undo/Redo history with gesture coalescing for continuous slider and drag edits.
   * Automatic `.autosave` snapshots every 20 revisions or 60 seconds with startup crash recovery, unsaved-changes close guard, and recent projects list.
   * Rolling production log file (`taktlight.log`), Rust panic hook, React error boundary, and global UI error reporting.
+
+---
+
+## 8. Automation, Local API, MCP & Portable Show Bundles
+
+* **Opt-In Localhost HTTP / WebSocket API (`127.0.0.1`):**
+  * Disabled by default for venue network safety; configurable port (`1024..65535`, default `8765`) and optional Bearer token authentication persisted per machine in `live_io_config.json`.
+  * **Live Runtime Control Surface (`/api/v1/runtime/*`):** Trigger/release scenes, toggle blackout and DMX output, adjust Grand Master, set BPM, trigger Tempo/Sync Tap, control Speed Master multiplier/freeze, flash/strobe, group dimmers, Channel Park, timeline transport, and Energy Auto-Pilot via `RuntimeControl` without dirtying `.takt.xml` or interrupting the 44 Hz DMX engine.
+  * **Show Authoring Control Surface (`/api/v1/show/*`, `/api/v1/fixtures/*`):** Configure universes, batch-patch fixtures with 2D stage layouts (`row`, `grid`, `arc`, `auto`), manage groups, palettes, FX blocks, scenes, timelines, beat/transient-snapped timeline clips, custom OFL `.json` profiles, and Undo/Redo through the same validated `ShowCommand` pipeline used by the UI, with automatic live UI resynchronization.
+  * **Bidirectional WebSocket Stream (`/api/v1/ws`):** Broadcasts versioned `hello`, `show_updated`, `runtime_updated`, and `fixtures_updated` events and accepts low-latency live runtime JSON commands.
+  * **Self-Documenting OpenAPI 3.1 & Offline Explorer:** Serves an OpenAPI 3.1.0 specification (`/openapi.json`), Draft 2020-12 JSON Schemas for WebSocket events (`/api/v1/schemas/ws-events.json`) and error envelopes (`/api/v1/schemas/error.json`), and a zero-CDN interactive local API explorer (`/docs`).
+* **MCP Server for AI-Assisted Show Authoring:**
+  * Exposes 18 validated JSON-Schema tools (`patch_fixture_grid`, `configure_universe`, `create_color_palette` with color harmony generation, `create_dimmer_palette`, `upsert_fx_block`, `upsert_scene`, `analyze_timeline_audio`, `place_timeline_clips` with beat/bar/transient snapping, `validate_ofl_fixture`, `save_ofl_fixture`, `control_runtime`, `undo_show`/`redo_show`, `export_show_bundle`) and 8 read-only `taktlight://` inspection resources.
+  * Supports both built-in **Streamable HTTP** (`POST /mcp`) and a standalone zero-bloat **stdio wrapper binary** (`taktlight-mcp`) restricted strictly to loopback connections.
+  * Generates copy-paste client configurations inside `View -> Automation & API...` and `GET /api/v1/mcp/configs` for Claude Desktop, Cursor, Antigravity, and generic stdio/HTTP MCP hosts.
+* **Portable Show Bundles (`.takt.zip`):**
+  * Packages `show.takt.xml`, referenced custom user OFL `.json` fixture profiles (`fixtures/`), deduplicated timeline audio tracks (`audio/`), and a SHA-256 `manifest.json` into a single transferable archive (`File -> Export Bundle / Import Bundle`).
+  * Verifies every archive entry path (blocking path traversal / zip-slip), validates every SHA-256 digest and OFL schema on import, extracts verified audio assets, and loads the imported show as a single undoable transaction.
