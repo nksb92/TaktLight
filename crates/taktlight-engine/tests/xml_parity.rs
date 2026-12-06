@@ -109,7 +109,7 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
     let show = deserialize_show_xml(demo_xml).expect("parse examples/live_control_demo.takt.xml");
     assert_eq!(show.patch.len(), 8);
     assert_eq!(show.groups.len(), 8);
-    assert_eq!(show.scenes.len(), 47);
+    assert_eq!(show.scenes.len(), 50);
     assert_eq!(show.midi_mappings.len(), 16);
     assert_eq!(
         show.patch
