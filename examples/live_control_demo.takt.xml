@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<TaktLightShow version="1.2" name="Live Control Demo Show" bpm="128">
+<TaktLightShow version="1.3" name="Live Control Demo Show" bpm="128">
   <NetworkOutputs frame_rate_hz="44" adapter="auto" offline_fallback="true" artsync="true">
     <Universe id="1" protocol="artnet" mode="broadcast" net="0" subnet="0" uni="0"/>
   </NetworkOutputs>
@@ -396,14 +396,1024 @@
     <Scene id="sc_spot_hit_pulse" name="Spots: Beat Punch" bank="Spot FX" priority="20" fade_in_sec="0.15" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
       <BlockRef ref="blk_spot_hit_pulse"/>
     </Scene>
+    <Scene id="sc_scene_48" name="Milky Chance" bank="Songs" priority="10" fade_in_sec="0" fade_out_sec="0" duration_value="4" duration_unit="beats" timeline_ref="tl_show_1"/>
+    <Scene id="sc_scene_49" name="Kobosil" bank="Songs" priority="10" fade_in_sec="0" fade_out_sec="0" duration_value="4" duration_unit="beats" timeline_ref="tl_show_2"/>
+    <Scene id="sc_scene_50" name="Scene 50" bank="Songs" priority="10" fade_in_sec="0" fade_out_sec="0" duration_value="4" duration_unit="beats" timeline_ref="tl_show_3"/>
   </Scenes>
-  <Timelines/>
+  <Timelines>
+    <Timeline id="tl_show_1" name="Scene 48" duration_sec="174.695" grid_offset_sec="0.12">
+      <TempoMap>
+        <Tempo at_sec="0" bpm="130"/>
+      </TempoMap>
+      <AutoTimeline seed="1" profile_id="ep_default" excluded_tiers="silence" scope="full" track_mode="replace_generated" beats_per_bar="4" phrase_bars="8" color_underlay="true" role_split="true" markers="true" curves="true" accents="true" accent_density="0.25" snare_accents="false" drop_hits="true">
+        <Zone id="z_1" start_sec="0" end_sec="24.12" section="intro" detected_tier="silence" tier_override="low" user_edited="true"/>
+        <Zone id="z_3" start_sec="24.12" end_sec="25.966153846153848" section="build" detected_tier="medium" user_edited="true"/>
+        <Zone id="z_4" start_sec="25.966153846153848" end_sec="77.65846153846154" section="drop" detected_tier="high" user_edited="true"/>
+        <Zone id="z_5" start_sec="77.65846153846154" end_sec="96.12" section="build" detected_tier="low" user_edited="true"/>
+        <Zone id="z_6" start_sec="96.12" end_sec="125.65846153846154" section="drop" detected_tier="high" user_edited="true"/>
+        <Zone id="z_7" start_sec="125.65846153846154" end_sec="147.81230769230768" section="build" detected_tier="low" tier_override="low" user_edited="true"/>
+        <Zone id="z_9" start_sec="147.81230769230768" end_sec="169.96615384615384" section="drop" detected_tier="high" user_edited="true"/>
+        <Zone id="z_10" start_sec="169.96615384615384" end_sec="174.695" section="outro" detected_tier="low" user_edited="true"/>
+      </AutoTimeline>
+      <Markers>
+        <Marker id="auto_mk_z_1" time_sec="0" label="Intro" color="#2255AA"/>
+        <Marker id="auto_mk_z_3" time_sec="24.12" label="Build" color="#8833AA"/>
+        <Marker id="auto_mk_z_4" time_sec="25.966153846153848" label="Drop" color="#FF5500"/>
+        <Marker id="auto_mk_z_5" time_sec="77.65846153846154" label="Build" color="#8833AA"/>
+        <Marker id="auto_mk_z_6" time_sec="96.12" label="Drop" color="#FF5500"/>
+        <Marker id="auto_mk_z_7" time_sec="125.65846153846154" label="Build" color="#8833AA"/>
+        <Marker id="auto_mk_z_9" time_sec="147.81230769230768" label="Drop" color="#FF5500"/>
+        <Marker id="auto_mk_z_10" time_sec="169.96615384615384" label="Outro" color="#4A5A6A"/>
+      </Markers>
+      <Track id="trk_1" name="Track 1" track_type="music" target_group="all">
+        <Clip start_sec="0" duration_sec="174.695" fade_in_sec="0" fade_out_sec="0" audio_file="Milky Chance - Living In A Haze (Official Music Video).mp3" time_stretch="false" source_duration_sec="174.695"/>
+      </Track>
+      <Track id="auto_color_wash" name="Auto Color Wash" track_type="color" target_group="__role_wash">
+        <Clip ref_scene="sc_spot_col_white" start_sec="0" duration_sec="24.58153846383095" fade_in_sec="1.8" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_ocean" start_sec="24.12" duration_sec="2.1961538401933822" fade_in_sec="0.46153846" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_fire" start_sec="25.966153846153848" duration_sec="29.713461535481304" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_warm" start_sec="55.504615384615384" duration_sec="23.953846106162437" fade_in_sec="0.175" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_neon" start_sec="77.65846153846154" duration_sec="18.811538455578003" fade_in_sec="1.8" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_cyber" start_sec="96.12" duration_sec="31.338461490777817" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_neon" start_sec="125.65846153846154" duration_sec="22.50384614788568" fade_in_sec="1.8" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_cyber" start_sec="147.81230769230768" duration_sec="23.33605767213382" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_white" start_sec="169.96615384615384" duration_sec="4.728846153846149" fade_in_sec="1.1822115" fade_out_sec="1.1822115" time_stretch="false"/>
+      </Track>
+      <Track id="auto_color_pixelbar" name="Auto Color PixelBar" track_type="color" target_group="__role_pixelbar">
+        <Clip ref_scene="sc_col_ocean" start_sec="0" duration_sec="24.58153846383095" fade_in_sec="1.8" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_arctic" start_sec="24.12" duration_sec="2.1961538401933822" fade_in_sec="0.46153846" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_synthwave" start_sec="25.966153846153848" duration_sec="29.713461535481304" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_neon" start_sec="55.504615384615384" duration_sec="23.953846106162437" fade_in_sec="0.175" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_gold" start_sec="77.65846153846154" duration_sec="18.811538455578003" fade_in_sec="1.8" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_cyber" start_sec="96.12" duration_sec="31.338461490777817" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_sunset" start_sec="125.65846153846154" duration_sec="22.50384614788568" fade_in_sec="1.8" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_acid" start_sec="147.81230769230768" duration_sec="23.33605767213382" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_fire" start_sec="169.96615384615384" duration_sec="4.728846153846149" fade_in_sec="1.1822115" fade_out_sec="1.1822115" time_stretch="false"/>
+      </Track>
+      <Track id="auto_fx_wash" name="Auto FX Wash" track_type="effect" target_group="__role_wash">
+        <Clip ref_scene="sc_spot_full" palette_override="pal_neon" start_sec="0" duration_sec="24.58153846383095" fade_in_sec="1.8" fade_out_sec="0.46153846" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="12.06" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="24.12" value="0.5" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="12.06" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="24.12" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_center_out" palette_override="pal_neon" start_sec="24.12" duration_sec="2.1961538401933822" fade_in_sec="0.46153846" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="0.9230769230769234" value="1.3153569" interpolation="linear"/>
+            <Keyframe time_sec="1.8461538461538467" value="2" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="0.9230769230769234" value="0.7261427" interpolation="linear"/>
+            <Keyframe time_sec="1.8461538461538467" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_alt" palette_override="pal_ocean" start_sec="25.966153846153848" duration_sec="29.713461535481304" fade_in_sec="0.35" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_hit_pulse" palette_override="pal_fire" start_sec="55.504615384615384" duration_sec="23.953846106162437" fade_in_sec="0.175" fade_out_sec="1.8" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_full" palette_override="pal_warm" start_sec="77.65846153846154" duration_sec="18.811538455578003" fade_in_sec="1.8" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="9.230769230769234" value="0.6576784" interpolation="linear"/>
+            <Keyframe time_sec="18.461538461538467" value="1" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="9.230769230769234" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="18.461538461538467" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_alt" palette_override="pal_neon" start_sec="96.12" duration_sec="31.338461490777817" fade_in_sec="0.35" fade_out_sec="1.8" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_full" palette_override="pal_cyber" start_sec="125.65846153846154" duration_sec="22.50384614788568" fade_in_sec="1.8" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="11.076923076923073" value="0.6576784" interpolation="linear"/>
+            <Keyframe time_sec="22.153846153846146" value="1" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="11.076923076923073" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="22.153846153846146" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_hit_pulse" palette_override="pal_neon" start_sec="147.81230769230768" duration_sec="23.33605767213382" fade_in_sec="0.35" fade_out_sec="1.1822115" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_full" palette_override="pal_cyber" start_sec="169.96615384615384" duration_sec="4.728846153846149" fade_in_sec="1.1822115" fade_out_sec="1.1822115" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="2.3644230769230745" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="4.728846153846149" value="0.5" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="2.3644230769230745" value="0.3153568" interpolation="linear"/>
+            <Keyframe time_sec="4.728846153846149" value="0" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+      </Track>
+      <Track id="auto_fx_pixelbar" name="Auto FX PixelBar" track_type="effect" target_group="__role_pixelbar">
+        <Clip ref_scene="sc_low_aurora_curtain" palette_override="pal_ocean" start_sec="0" duration_sec="15.269230769230768" fade_in_sec="1.8" fade_out_sec="0.5" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="7.384615384615384" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="14.769230769230768" value="0.5" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="7.384615384615384" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="14.769230769230768" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_pinwheel" palette_override="pal_ocean" start_sec="14.769230769230768" duration_sec="9.81230769460018" fade_in_sec="0.5" fade_out_sec="0.46153846" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="4.675384615384616" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="9.350769230769233" value="0.5" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="4.675384615384616" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="9.350769230769233" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_center_chase" palette_override="pal_ocean" start_sec="24.12" duration_sec="2.1961538401933822" fade_in_sec="0.46153846" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="0.9230769230769234" value="1.3153569" interpolation="linear"/>
+            <Keyframe time_sec="1.8461538461538467" value="2" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="0.9230769230769234" value="0.7261427" interpolation="linear"/>
+            <Keyframe time_sec="1.8461538461538467" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_hi_laser_sweep" palette_override="pal_arctic" start_sec="25.966153846153848" duration_sec="14.94423076625053" fade_in_sec="0.35" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_fast_pinwheel" palette_override="pal_synthwave" start_sec="40.73538461538461" duration_sec="14.944230766250541" fade_in_sec="0.175" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_shatter_pulse" palette_override="pal_synthwave" start_sec="55.504615384615384" duration_sec="14.944230766250548" fade_in_sec="0.175" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_saw_drop" palette_override="pal_neon" start_sec="70.27384615384616" duration_sec="9.184615336931657" fade_in_sec="0.175" fade_out_sec="1.8" time_stretch="false"/>
+        <Clip ref_scene="sc_plasma_2d" palette_override="pal_neon" start_sec="77.65846153846154" duration_sec="15.269230769230774" fade_in_sec="1.8" fade_out_sec="0.5" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="7.384615384615387" value="0.60743046" interpolation="linear"/>
+            <Keyframe time_sec="14.769230769230774" value="0.84581697" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="7.384615384615387" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="14.769230769230774" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_rainbow_sweep" palette_override="pal_gold" start_sec="92.42769230769231" duration_sec="4.042307686347229" fade_in_sec="0.5" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.84581697" interpolation="linear"/>
+            <Keyframe time_sec="1.8461538461538467" value="0.9197139" interpolation="linear"/>
+            <Keyframe time_sec="3.6923076923076934" value="1" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="1.8461538461538467" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="3.6923076923076934" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_hi_drop_wave" palette_override="pal_gold" start_sec="96.12" duration_sec="14.944230766250541" fade_in_sec="0.35" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_burst_chase" palette_override="pal_cyber" start_sec="110.88923076923078" duration_sec="16.569230721547044" fade_in_sec="0.175" fade_out_sec="1.8" time_stretch="false"/>
+        <Clip ref_scene="sc_low_horizon_swell" palette_override="pal_cyber" start_sec="125.65846153846154" duration_sec="15.269230769230788" fade_in_sec="1.8" fade_out_sec="0.5" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="7.384615384615394" value="0.5780819" interpolation="linear"/>
+            <Keyframe time_sec="14.769230769230788" value="0.75582546" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="7.384615384615394" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="14.769230769230788" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_radial_wave" palette_override="pal_sunset" start_sec="140.42769230769233" duration_sec="7.734615378654894" fade_in_sec="0.5" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.75582546" interpolation="linear"/>
+            <Keyframe time_sec="3.692307692307679" value="0.86982983" interpolation="linear"/>
+            <Keyframe time_sec="7.384615384615358" value="1" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="3.692307692307679" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="7.384615384615358" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_hi_plasma_surge" palette_override="pal_sunset" start_sec="147.81230769230768" duration_sec="14.944230766250541" fade_in_sec="0.35" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_drop_wave" palette_override="pal_acid" start_sec="162.58153846153846" duration_sec="8.566826902903045" fade_in_sec="0.175" fade_out_sec="1.1822115" time_stretch="false"/>
+        <Clip ref_scene="sc_low_horizon_swell" palette_override="pal_acid" start_sec="169.96615384615384" duration_sec="4.728846153846149" fade_in_sec="1.1822115" fade_out_sec="1.1822115" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="2.3644230769230745" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="4.728846153846149" value="0.5" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="2.3644230769230745" value="0.3153568" interpolation="linear"/>
+            <Keyframe time_sec="4.728846153846149" value="0" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+      </Track>
+      <Track id="auto_accents" name="Auto Accents" track_type="effect" target_group="all">
+        <Clip start_sec="25.966153846153848" duration_sec="0.4615384615384599" fade_in_sec="0" fade_out_sec="0.46153846" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="26.88923076923077" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="28.273846153846154" duration_sec="0.11538461538461586" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="30.58153846153846" duration_sec="0.11538461538461586" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="32.427692307692304" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="33.35076923076923" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="34.27384615384615" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="40.73538461538461" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="41.65846153846154" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="42.58153846153846" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="43.504615384615384" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="44.427692307692304" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="46.27384615384615" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="46.73538461538461" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="47.19692307692308" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="47.65846153846154" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="51.81230769230769" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="52.73538461538461" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="53.65846153846154" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="54.12" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="54.58153846153846" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="55.04307692307692" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="55.504615384615384" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="56.427692307692304" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="57.35076923076923" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="58.27384615384615" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="58.73538461538461" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="60.12" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="61.04307692307692" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="61.504615384615384" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="61.966153846153844" duration_sec="0.11538461538461497" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="62.889230769230764" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="64.73538461538462" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="66.12" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="67.96615384615384" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="68.88923076923078" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="69.35076923076923" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="70.27384615384616" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="72.12" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="74.42769230769231" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="74.88923076923078" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="96.12" duration_sec="0.461538461538467" fade_in_sec="0" fade_out_sec="0.46153846" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="97.04307692307692" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="98.42769230769231" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="102.12" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="102.58153846153847" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="103.50461538461539" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="104.42769230769231" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="105.35076923076923" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="105.8123076923077" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="106.73538461538462" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="107.19692307692308" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="108.12" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="111.8123076923077" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="112.73538461538462" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="113.65846153846154" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="114.12" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="114.58153846153847" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="115.04307692307692" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="115.50461538461539" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="115.96615384615384" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="116.42769230769231" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="116.88923076923078" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="117.35076923076923" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="117.8123076923077" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="118.27384615384616" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="120.12" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="121.04307692307692" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="122.88923076923078" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="123.8123076923077" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="124.27384615384616" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="124.73538461538462" duration_sec="0.11538461538461675" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="147.81230769230768" duration_sec="0.4615384615384812" fade_in_sec="0" fade_out_sec="0.46153846" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="148.73538461538462" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="152.42769230769233" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="155.19692307692307" duration_sec="0.1153846153846203" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="156.12" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="157.04307692307694" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="157.5046153846154" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="159.35076923076923" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="160.73538461538462" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="161.65846153846155" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="162.58153846153846" duration_sec="0.1153846153846203" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="164.42769230769233" duration_sec="0.1153846153846132" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="167.19692307692307" duration_sec="0.1153846153846203" fade_in_sec="0" fade_out_sec="0.08076923" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+      </Track>
+      <Track id="trk_8" name="Track 8" track_type="untyped" target_group="all"/>
+    </Timeline>
+    <Timeline id="tl_show_2" name="Scene 49" duration_sec="302.539" grid_offset_sec="0.22">
+      <TempoMap>
+        <Tempo at_sec="0" bpm="154"/>
+      </TempoMap>
+      <AutoTimeline seed="1" excluded_tiers="silence" scope="full" track_mode="replace_generated" beats_per_bar="4" phrase_bars="8" color_underlay="true" role_split="true" markers="true" curves="true" accents="true" accent_density="0.25" snare_accents="false" drop_hits="true">
+        <Zone id="z_1" start_sec="0" end_sec="12.687532467532469" section="intro" detected_tier="low" user_edited="true"/>
+        <Zone id="z_2" start_sec="12.687532467532469" end_sec="25.155064935064935" section="build" detected_tier="medium" user_edited="true"/>
+        <Zone id="z_3" start_sec="25.155064935064935" end_sec="43.46675324675324" section="drop" detected_tier="high" user_edited="true"/>
+        <Zone id="z_11" start_sec="43.46675324675324" end_sec="49.70051948051948" section="build" detected_tier="high" user_edited="true"/>
+        <Zone id="z_12" start_sec="49.70051948051948" end_sec="86.71350649350649" section="drop" detected_tier="high" user_edited="true"/>
+        <Zone id="z_4" start_sec="86.71350649350649" end_sec="123.33688311688312" section="breakdown" detected_tier="medium" user_edited="true"/>
+        <Zone id="z_5" start_sec="123.33688311688312" end_sec="136.58363636363637" section="build" detected_tier="medium" user_edited="true"/>
+        <Zone id="z_6" start_sec="136.58363636363637" end_sec="184.89532467532467" section="drop" detected_tier="high" user_edited="true"/>
+        <Zone id="z_7" start_sec="184.89532467532467" end_sec="210.6096103896104" section="breakdown" detected_tier="low" user_edited="true"/>
+        <Zone id="z_8" start_sec="210.6096103896104" end_sec="223.0771428571429" section="build" detected_tier="medium" user_edited="true"/>
+        <Zone id="z_9" start_sec="223.0771428571429" end_sec="296.3238961038961" section="drop" detected_tier="high" user_edited="true"/>
+        <Zone id="z_10" start_sec="296.3238961038961" end_sec="302.539" section="outro" detected_tier="high" user_edited="true"/>
+      </AutoTimeline>
+      <Markers>
+        <Marker id="auto_mk_z_1" time_sec="0" label="Intro" color="#2255AA"/>
+        <Marker id="auto_mk_z_2" time_sec="12.687532467532469" label="Build" color="#8833AA"/>
+        <Marker id="auto_mk_z_3" time_sec="25.155064935064935" label="Drop" color="#FF5500"/>
+        <Marker id="auto_mk_z_11" time_sec="43.46675324675324" label="Build" color="#8833AA"/>
+        <Marker id="auto_mk_z_12" time_sec="49.70051948051948" label="Drop" color="#FF5500"/>
+        <Marker id="auto_mk_z_4" time_sec="86.71350649350649" label="Breakdown" color="#1E6B35"/>
+        <Marker id="auto_mk_z_5" time_sec="123.33688311688312" label="Build" color="#8833AA"/>
+        <Marker id="auto_mk_z_6" time_sec="136.58363636363637" label="Drop" color="#FF5500"/>
+        <Marker id="auto_mk_z_7" time_sec="184.89532467532467" label="Breakdown" color="#1E6B35"/>
+        <Marker id="auto_mk_z_8" time_sec="210.6096103896104" label="Build" color="#8833AA"/>
+        <Marker id="auto_mk_z_9" time_sec="223.0771428571429" label="Drop" color="#FF5500"/>
+        <Marker id="auto_mk_z_10" time_sec="296.3238961038961" label="Outro" color="#4A5A6A"/>
+      </Markers>
+      <Track id="trk_1" name="Track 1" track_type="music" target_group="all">
+        <Clip start_sec="0" duration_sec="302.539" fade_in_sec="0" fade_out_sec="0" audio_file="Cryptic (Kobosil Hart Mix) 4.mp3" time_stretch="false" source_duration_sec="302.539"/>
+      </Track>
+      <Track id="auto_color_wash" name="Auto Color Wash" track_type="color" target_group="__role_wash">
+        <Clip ref_scene="sc_spot_col_white" start_sec="0" duration_sec="13.58753244369061" fade_in_sec="1.8" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_ocean" start_sec="12.687532467532469" duration_sec="12.817532461572002" fade_in_sec="0.9" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_fire" start_sec="25.155064935064935" duration_sec="18.661688305727843" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_warm" start_sec="43.46675324675324" duration_sec="6.583766227805775" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_neon" start_sec="49.70051948051948" duration_sec="25.110064932084704" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_cyber" start_sec="74.63558441558442" duration_sec="12.97792205408021" fade_in_sec="0.175" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_neon" start_sec="86.71350649350649" duration_sec="25.385064923144014" fade_in_sec="0.9" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_cyber" start_sec="111.64857142857143" duration_sec="12.588311664469828" fade_in_sec="0.45" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_white" start_sec="123.33688311688312" duration_sec="13.596753240792793" fade_in_sec="0.9" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_ocean" start_sec="136.58363636363637" duration_sec="25.110064932084697" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_warm" start_sec="161.5187012987013" duration_sec="25.176623328939655" fade_in_sec="0.175" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_fire" start_sec="184.89532467532467" duration_sec="25.129870125032085" fade_in_sec="1.8" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_cyber" start_sec="209.8303896103896" duration_sec="1.6792207553789353" fade_in_sec="0.19480519" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_fire" start_sec="210.6096103896104" duration_sec="12.817532461572029" fade_in_sec="0.9" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_warm" start_sec="223.0771428571429" duration_sec="25.110064932084725" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_ocean" start_sec="248.01220779220785" duration_sec="25.110064932084697" fade_in_sec="0.175" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_white" start_sec="272.9472727272728" duration_sec="23.726623370662878" fade_in_sec="0.175" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_col_neon" start_sec="296.3238961038961" duration_sec="6.215103896103869" fade_in_sec="0.35" fade_out_sec="0.35" time_stretch="false"/>
+      </Track>
+      <Track id="auto_color_pixelbar" name="Auto Color PixelBar" track_type="color" target_group="__role_pixelbar">
+        <Clip ref_scene="sc_col_ocean" start_sec="0" duration_sec="13.58753244369061" fade_in_sec="1.8" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_arctic" start_sec="12.687532467532469" duration_sec="12.817532461572002" fade_in_sec="0.9" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_synthwave" start_sec="25.155064935064935" duration_sec="18.661688305727843" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_neon" start_sec="43.46675324675324" duration_sec="6.583766227805775" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_gold" start_sec="49.70051948051948" duration_sec="25.110064932084704" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_cyber" start_sec="74.63558441558442" duration_sec="12.97792205408021" fade_in_sec="0.175" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_sunset" start_sec="86.71350649350649" duration_sec="25.385064923144014" fade_in_sec="0.9" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_acid" start_sec="111.64857142857143" duration_sec="12.588311664469828" fade_in_sec="0.45" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_fire" start_sec="123.33688311688312" duration_sec="13.596753240792793" fade_in_sec="0.9" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_aurora" start_sec="136.58363636363637" duration_sec="25.110064932084697" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_warm" start_sec="161.5187012987013" duration_sec="25.176623328939655" fade_in_sec="0.175" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_ultraviolet" start_sec="184.89532467532467" duration_sec="25.129870125032085" fade_in_sec="1.8" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_sunset" start_sec="209.8303896103896" duration_sec="1.6792207553789353" fade_in_sec="0.19480519" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_fire" start_sec="210.6096103896104" duration_sec="12.817532461572029" fade_in_sec="0.9" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_warm" start_sec="223.0771428571429" duration_sec="25.110064932084725" fade_in_sec="0.35" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_ultraviolet" start_sec="248.01220779220785" duration_sec="25.110064932084697" fade_in_sec="0.175" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_aurora" start_sec="272.9472727272728" duration_sec="23.726623370662878" fade_in_sec="0.175" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_col_synthwave" start_sec="296.3238961038961" duration_sec="6.215103896103869" fade_in_sec="0.35" fade_out_sec="0.35" time_stretch="false"/>
+      </Track>
+      <Track id="auto_fx_wash" name="Auto FX Wash" track_type="effect" target_group="__role_wash">
+        <Clip ref_scene="sc_spot_full" palette_override="pal_neon" start_sec="0" duration_sec="13.58753244369061" fade_in_sec="1.8" fade_out_sec="0.9" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="6.343766233766234" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="12.687532467532469" value="0.5" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="6.343766233766234" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="12.687532467532469" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_center_out" palette_override="pal_neon" start_sec="12.687532467532469" duration_sec="12.817532461572002" fade_in_sec="0.9" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766233" value="1.3153569" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532466" value="2" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766233" value="0.7261427" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532466" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_alt" palette_override="pal_ocean" start_sec="25.155064935064935" duration_sec="18.661688305727843" fade_in_sec="0.35" fade_out_sec="0.35" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_hit_pulse" palette_override="pal_fire" start_sec="43.46675324675324" duration_sec="6.583766227805775" fade_in_sec="0.35" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="3.1168831168831197" value="1.3153569" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766239" value="2" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="3.1168831168831197" value="0.7261427" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766239" value="1" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_alt" palette_override="pal_warm" start_sec="49.70051948051948" duration_sec="25.110064932084704" fade_in_sec="0.35" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_hit_pulse" palette_override="pal_neon" start_sec="74.63558441558442" duration_sec="12.97792205408021" fade_in_sec="0.175" fade_out_sec="0.9" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_chase" palette_override="pal_cyber" start_sec="86.71350649350649" duration_sec="25.385064923144014" fade_in_sec="0.9" fade_out_sec="0.45" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532472" value="0.5179574" interpolation="linear"/>
+            <Keyframe time_sec="24.935064935064943" value="0.5" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532472" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="24.935064935064943" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_center_out" palette_override="pal_neon" start_sec="111.64857142857143" duration_sec="12.588311664469828" fade_in_sec="0.45" fade_out_sec="0.9" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="5.844155844155843" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="11.688311688311686" value="0.5" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="5.844155844155843" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="11.688311688311686" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_chase" palette_override="pal_cyber" start_sec="123.33688311688312" duration_sec="13.596753240792793" fade_in_sec="0.9" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="6.623376623376629" value="1.3153569" interpolation="linear"/>
+            <Keyframe time_sec="13.246753246753258" value="2" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="6.623376623376629" value="0.7261427" interpolation="linear"/>
+            <Keyframe time_sec="13.246753246753258" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_alt" palette_override="pal_neon" start_sec="136.58363636363637" duration_sec="25.110064932084697" fade_in_sec="0.35" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_hit_pulse" palette_override="pal_ocean" start_sec="161.5187012987013" duration_sec="25.176623328939655" fade_in_sec="0.175" fade_out_sec="1.8" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_full" palette_override="pal_warm" start_sec="184.89532467532467" duration_sec="25.129870125032085" fade_in_sec="1.8" fade_out_sec="0.19480519" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532465" value="0.2589787" interpolation="linear"/>
+            <Keyframe time_sec="24.93506493506493" value="0.25" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532465" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="24.93506493506493" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_full" palette_override="pal_fire" start_sec="209.8303896103896" duration_sec="1.6792207553789353" fade_in_sec="0.19480519" fade_out_sec="0.9" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.25" interpolation="linear"/>
+            <Keyframe time_sec="0.3896103896103966" value="0.25" interpolation="linear"/>
+            <Keyframe time_sec="0.7792207792207932" value="0.25" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="0.3896103896103966" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="0.7792207792207932" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_center_out" palette_override="pal_cyber" start_sec="210.6096103896104" duration_sec="12.817532461572029" fade_in_sec="0.9" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="6.2337662337662465" value="1.3153569" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532493" value="2" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="6.2337662337662465" value="0.7261427" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532493" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_spot_alt" palette_override="pal_fire" start_sec="223.0771428571429" duration_sec="25.110064932084725" fade_in_sec="0.35" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_hit_pulse" palette_override="pal_warm" start_sec="248.01220779220785" duration_sec="25.110064932084697" fade_in_sec="0.175" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_alt" palette_override="pal_ocean" start_sec="272.9472727272728" duration_sec="23.726623370662878" fade_in_sec="0.175" fade_out_sec="0.35" time_stretch="false"/>
+        <Clip ref_scene="sc_spot_hit_pulse" palette_override="pal_neon" start_sec="296.3238961038961" duration_sec="6.215103896103869" fade_in_sec="0.35" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="3.1075519480519347" value="0.3153568" interpolation="linear"/>
+            <Keyframe time_sec="6.215103896103869" value="0" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+      </Track>
+      <Track id="auto_fx_pixelbar" name="Auto FX PixelBar" track_type="effect" target_group="__role_pixelbar">
+        <Clip ref_scene="sc_low_aurora_curtain" palette_override="pal_ocean" start_sec="0" duration_sec="13.58753244369061" fade_in_sec="1.8" fade_out_sec="0.9" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="6.343766233766234" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="12.687532467532469" value="0.5" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="6.343766233766234" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="12.687532467532469" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_center_chase" palette_override="pal_ocean" start_sec="12.687532467532469" duration_sec="12.817532461572002" fade_in_sec="0.9" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766233" value="1.3153569" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532466" value="2" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766233" value="0.7261427" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532466" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_hi_laser_sweep" palette_override="pal_arctic" start_sec="25.155064935064935" duration_sec="12.642532464552232" fade_in_sec="0.35" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_fast_pinwheel" palette_override="pal_synthwave" start_sec="37.6225974025974" duration_sec="6.194155838195378" fade_in_sec="0.175" fade_out_sec="0.35" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_shatter_pulse" palette_override="pal_synthwave" start_sec="43.46675324675324" duration_sec="6.583766227805775" fade_in_sec="0.35" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="3.1168831168831197" value="1.3153569" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766239" value="2" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="3.1168831168831197" value="0.7261427" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766239" value="1" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_saw_drop" palette_override="pal_neon" start_sec="49.70051948051948" duration_sec="12.642532464552232" fade_in_sec="0.35" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_drop_wave" palette_override="pal_gold" start_sec="62.16805194805195" duration_sec="12.64253246455224" fade_in_sec="0.175" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_burst_chase" palette_override="pal_gold" start_sec="74.63558441558442" duration_sec="12.97792205408021" fade_in_sec="0.175" fade_out_sec="0.9" time_stretch="false"/>
+        <Clip ref_scene="sc_step_chase" palette_override="pal_cyber" start_sec="86.71350649350649" duration_sec="12.917532455611536" fade_in_sec="0.9" fade_out_sec="0.45" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766232" value="0.69933164" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532465" value="0.5179574" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766232" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532465" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_pulse_gate" palette_override="pal_sunset" start_sec="99.18103896103895" duration_sec="12.91753245561155" fade_in_sec="0.45" fade_out_sec="0.45" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5179574" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766239" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532479" value="0.5" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766239" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532479" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_med_tube_wave" palette_override="pal_sunset" start_sec="111.64857142857143" duration_sec="12.588311664469828" fade_in_sec="0.45" fade_out_sec="0.9" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="5.844155844155843" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="11.688311688311686" value="0.5" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="5.844155844155843" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="11.688311688311686" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_med_vertical_lift" palette_override="pal_acid" start_sec="123.33688311688312" duration_sec="12.66233765749962" fade_in_sec="0.9" fade_out_sec="0.19480519" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766232" value="1.2843479" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532465" value="1.9036943" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766232" value="0.71373916" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532465" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_beat_pulse" palette_override="pal_fire" start_sec="135.80441558441558" duration_sec="1.1292207732603288" fade_in_sec="0.19480519" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1.9036943" interpolation="linear"/>
+            <Keyframe time_sec="0.3896103896103966" value="1.9510278" interpolation="linear"/>
+            <Keyframe time_sec="0.7792207792207932" value="2" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="0.3896103896103966" value="0.88" interpolation="linear"/>
+            <Keyframe time_sec="0.7792207792207932" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_hi_plasma_surge" palette_override="pal_fire" start_sec="136.58363636363637" duration_sec="12.642532464552232" fade_in_sec="0.35" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_drop_wave" palette_override="pal_aurora" start_sec="149.05116883116884" duration_sec="12.642532464552232" fade_in_sec="0.175" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_burst_chase" palette_override="pal_aurora" start_sec="161.5187012987013" duration_sec="12.642532464552232" fade_in_sec="0.175" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_fast_pinwheel" palette_override="pal_warm" start_sec="173.98623376623377" duration_sec="12.70909086140719" fade_in_sec="0.175" fade_out_sec="1.8" time_stretch="false"/>
+        <Clip ref_scene="sc_pinwheel" palette_override="pal_warm" start_sec="184.89532467532467" duration_sec="12.967532467532465" fade_in_sec="1.8" fade_out_sec="0.5" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.5" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766232" value="0.34966582" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532465" value="0.2589787" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766232" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532465" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_plasma_2d" palette_override="pal_ultraviolet" start_sec="197.36285714285714" duration_sec="12.66233765749962" fade_in_sec="0.5" fade_out_sec="0.19480519" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.2589787" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766232" value="0.25" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532465" value="0.25" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="6.233766233766232" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532465" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_rainbow_sweep" palette_override="pal_ultraviolet" start_sec="209.8303896103896" duration_sec="1.6792207553789353" fade_in_sec="0.19480519" fade_out_sec="0.9" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.25" interpolation="linear"/>
+            <Keyframe time_sec="0.3896103896103966" value="0.25" interpolation="linear"/>
+            <Keyframe time_sec="0.7792207792207932" value="0.25" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="0.3896103896103966" value="0.65" interpolation="linear"/>
+            <Keyframe time_sec="0.7792207792207932" value="0.65" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_med_vertical_lift" palette_override="pal_sunset" start_sec="210.6096103896104" duration_sec="12.817532461572029" fade_in_sec="0.9" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="6.2337662337662465" value="1.3153569" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532493" value="2" interpolation="linear"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.6" interpolation="linear"/>
+            <Keyframe time_sec="6.2337662337662465" value="0.7261427" interpolation="linear"/>
+            <Keyframe time_sec="12.467532467532493" value="0.88" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_hi_shatter_pulse" palette_override="pal_fire" start_sec="223.0771428571429" duration_sec="12.64253246455226" fade_in_sec="0.35" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_saw_drop" palette_override="pal_warm" start_sec="235.54467532467538" duration_sec="12.642532464552232" fade_in_sec="0.175" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_laser_sweep" palette_override="pal_warm" start_sec="248.01220779220785" duration_sec="12.642532464552232" fade_in_sec="0.175" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_plasma_surge" palette_override="pal_ultraviolet" start_sec="260.4797402597403" duration_sec="12.642532464552232" fade_in_sec="0.175" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_burst_chase" palette_override="pal_ultraviolet" start_sec="272.9472727272728" duration_sec="12.64253246455229" fade_in_sec="0.175" fade_out_sec="0.175" time_stretch="false"/>
+        <Clip ref_scene="sc_hi_fast_pinwheel" palette_override="pal_aurora" start_sec="285.4148051948053" duration_sec="11.259090903130357" fade_in_sec="0.175" fade_out_sec="0.35" time_stretch="false"/>
+        <Clip ref_scene="sc_saw_drop" palette_override="pal_aurora" start_sec="296.3238961038961" duration_sec="6.215103896103869" fade_in_sec="0.35" fade_out_sec="0.35" time_stretch="false">
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="1" interpolation="linear"/>
+            <Keyframe time_sec="3.1075519480519347" value="0.3153568" interpolation="linear"/>
+            <Keyframe time_sec="6.215103896103869" value="0" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+      </Track>
+      <Track id="auto_accents" name="Auto Accents" track_type="effect" target_group="all">
+        <Clip start_sec="25.013333333333332" duration_sec="0.09740259740259738" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="25.155064935064935" duration_sec="0.3896103896103895" fade_in_sec="0" fade_out_sec="0.38961038" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="28.106666666666666" duration_sec="0.09740259740259827" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="31.205333333333332" duration_sec="0.09740259740259738" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="34.29866666666667" duration_sec="0.09740259740259738" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="37.397333333333336" duration_sec="0.09740259740259738" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="40.49066666666667" duration_sec="0.09740259740259738" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="49.70051948051948" duration_sec="0.3896103896103895" fade_in_sec="0" fade_out_sec="0.38961038" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="55.934285714285714" duration_sec="0.09740259740259738" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="59.05116883116883" duration_sec="0.09740259740259738" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="62.16805194805195" duration_sec="0.09740259740259738" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="65.28493506493507" duration_sec="0.0974025974025956" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="68.40181818181819" duration_sec="0.0974025974025956" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="74.56" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="77.65333333333334" duration_sec="0.0974025974025956" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="83.84533333333333" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="136.58363636363637" duration_sec="0.3896103896103682" fade_in_sec="0" fade_out_sec="0.38961038" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="139.58933333333334" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="142.688" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="145.78133333333332" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="151.97866666666667" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="155.072" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="161.28" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="162.432" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="164.36266666666666" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="170.56" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="179.8303896103896" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="182.94727272727272" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="223.0771428571429" duration_sec="0.3896103896103966" fade_in_sec="0" fade_out_sec="0.38961038" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="229.39733333333334" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="235.54467532467532" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="251.1290909090909" duration_sec="0.09740259740259916" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="257.26933333333335" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="260.36266666666666" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="266.56" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="272.752" duration_sec="0.09740259740260626" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="275.85066666666665" duration_sec="0.09740259740260626" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="278.944" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="281.26933333333335" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="282.04266666666666" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="285.1413333333333" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="288.23466666666667" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="291.3333333333333" duration_sec="0.09740259740259205" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="294.37584415584416" duration_sec="0.09740259740260626" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+        <Clip start_sec="296.3238961038961" duration_sec="0.09740259740260626" fade_in_sec="0" fade_out_sec="0.06818182" time_stretch="false">
+          <StaticTrait trait="dimmer" op="htp" value_start="1" value_end="1"/>
+        </Clip>
+      </Track>
+      <Track id="trk_2" name="Track 2" track_type="untyped" target_group="all"/>
+    </Timeline>
+    <Timeline id="tl_show_3" name="Scene 50" duration_sec="128.131" grid_offset_sec="0.1">
+      <TempoMap>
+        <Tempo at_sec="0" bpm="140"/>
+      </TempoMap>
+      <AutoTimeline seed="1" profile_id="ep_default" excluded_tiers="silence" scope="full" track_mode="replace_generated" beats_per_bar="4" phrase_bars="8" color_underlay="true" role_split="true" markers="true" curves="true" accents="true" accent_density="0.25" snare_accents="false" drop_hits="true">
+        <Zone id="z_1" start_sec="0" end_sec="13.814285714285711" section="intro" detected_tier="low" user_edited="true"/>
+        <Zone id="z_2" start_sec="13.814285714285711" end_sec="41.24285714285715" section="build" detected_tier="medium" user_edited="true"/>
+        <Zone id="z_3" start_sec="41.24285714285715" end_sec="54.957142857142856" section="drop" detected_tier="high" user_edited="true"/>
+        <Zone id="z_4" start_sec="54.957142857142856" end_sec="68.67142857142856" section="breakdown" detected_tier="low" user_edited="true"/>
+        <Zone id="z_5" start_sec="68.67142857142856" end_sec="96.1" section="build" detected_tier="medium" user_edited="true"/>
+        <Zone id="z_6" start_sec="96.1" end_sec="123.52857142857142" section="drop" detected_tier="high" user_edited="true"/>
+        <Zone id="z_7" start_sec="123.52857142857142" end_sec="128.13060416666667" section="outro" detected_tier="low" user_edited="true"/>
+      </AutoTimeline>
+      <Track id="trk_1" name="Track 1" track_type="music" target_group="all">
+        <Clip start_sec="0" duration_sec="128.131" fade_in_sec="0" fade_out_sec="0" audio_file="CM_04 Take Whats Yours.mp3" time_stretch="false" source_duration_sec="128.131"/>
+      </Track>
+      <Track id="trk_2" name="Track 2" track_type="untyped" target_group="all"/>
+    </Timeline>
+  </Timelines>
   <BankColors>
-    <BankColor bank="Dimmer" color="#94A3B8"/>
-    <BankColor bank="Colors" color="#A855F7"/>
     <BankColor bank="Color FX" color="#3B82F6"/>
+    <BankColor bank="Colors" color="#A855F7"/>
+    <BankColor bank="Dimmer" color="#94A3B8"/>
     <BankColor bank="Dimmer FX" color="#FBBF24"/>
     <BankColor bank="High FX" color="#FF5500"/>
+    <BankColor bank="Songs" color="#22C55E"/>
     <BankColor bank="Spot Colors" color="#EC4899"/>
     <BankColor bank="Spot FX" color="#06B6D4"/>
   </BankColors>
