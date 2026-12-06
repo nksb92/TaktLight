@@ -2,16 +2,12 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  Download,
   Move,
-  Redo2,
   Sparkles,
   Sun,
   Trash2,
-  Undo2,
-  Upload,
 } from "lucide-react";
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   FIXTURE_ROLES,
   type FixtureCalibration,
@@ -26,7 +22,6 @@ import {
   suggestFixtureRole,
   type WhiteMode,
 } from "../lib/patchLogic";
-import { formatErrorMessage } from "../lib/errorReporting";
 import { type UniverseConfig, useTaktStore } from "../store/useTaktStore";
 import { HelpTooltip } from "./HelpTooltip";
 
@@ -59,8 +54,6 @@ export function PatchView() {
   const fixtureSummaries = useTaktStore((s) => s.fixtureSummaries);
   const fixtureDetailsCache = useTaktStore((s) => s.fixtureDetailsCache);
   const rolloverEnabled = useTaktStore((s) => s.rolloverEnabled);
-  const canUndo = useTaktStore((s) => s.canUndo);
-  const canRedo = useTaktStore((s) => s.canRedo);
   const crossProtocolWarning = useTaktStore((s) => s.crossProtocolWarning);
   const selectedFixtureInstanceId = useTaktStore(
     (s) => s.selectedFixtureInstanceId,
@@ -85,9 +78,6 @@ export function PatchView() {
   const configureUniverse = useTaktStore((s) => s.configureUniverse);
   const undoShow = useTaktStore((s) => s.undoShow);
   const redoShow = useTaktStore((s) => s.redoShow);
-  const exportShowXml = useTaktStore((s) => s.exportShowXml);
-  const importShowXml = useTaktStore((s) => s.importShowXml);
-  const openProjectFromFile = useTaktStore((s) => s.openProjectFromFile);
   const selectFixtureInstance = useTaktStore((s) => s.selectFixtureInstance);
   const setFocusedPatchUniverse = useTaktStore(
     (s) => s.setFocusedPatchUniverse,
@@ -125,9 +115,6 @@ export function PatchView() {
     x: number;
     y: number;
   } | null>(null);
-  const [exportedXml, setExportedXml] = useState<string | null>(null);
-  const [xmlError, setXmlError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [pendingDrag, setPendingDrag] = useState<{
     fixtureId: string;
@@ -384,55 +371,6 @@ export function PatchView() {
     );
   };
 
-  const handleExportXml = async () => {
-    setXmlError(null);
-    const xml = await exportShowXml();
-    setExportedXml(xml);
-    if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
-      try {
-        const blob = new Blob([xml], { type: "application/xml" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `${showState.name.toLowerCase().replace(/\s+/g, "_") || "show"}.takt.xml`;
-        link.click();
-        URL.revokeObjectURL(url);
-      } catch {
-        // Browser preview still renders the exported XML block
-      }
-    }
-  };
-
-  const handleImportClick = async () => {
-    setXmlError(null);
-    try {
-      const result = await openProjectFromFile();
-      if (result === "unsupported") {
-        fileInputRef.current?.click();
-      } else if (result === "opened") {
-        const xml = await exportShowXml();
-        setExportedXml(xml);
-      }
-    } catch (err) {
-      setXmlError(formatErrorMessage(err));
-    }
-  };
-
-  const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setXmlError(null);
-    try {
-      const content = await file.text();
-      await importShowXml(content);
-      setExportedXml(content);
-    } catch (err) {
-      setXmlError(formatErrorMessage(err));
-    } finally {
-      e.target.value = "";
-    }
-  };
-
   const updateCalField = (patch: Partial<FixtureCalibration>) => {
     if (!selectedFixture) return;
     const nextCal: FixtureCalibration = {
@@ -501,29 +439,6 @@ export function PatchView() {
               <span>{rolloverEnabled ? "Rollover: ON" : "Rollover: OFF"}</span>
             </button>
           </HelpTooltip>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={!canUndo}
-              onClick={() => void undoShow()}
-              aria-label="Undo"
-              title="Undo (Ctrl+Z)"
-              className="p-1.5 rounded-md bg-ink border border-steel text-mist hover:border-ember disabled:opacity-40"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={!canRedo}
-              onClick={() => void redoShow()}
-              aria-label="Redo"
-              title="Redo (Ctrl+Y)"
-              className="p-1.5 rounded-md bg-ink border border-steel text-mist hover:border-ember disabled:opacity-40"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -558,32 +473,6 @@ export function PatchView() {
               <span>Auto-Detect Categories</span>
             </button>
           )}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".xml,.takt.xml"
-            aria-label="Import Show XML File"
-            onChange={(e) => void handleImportFile(e)}
-            className="hidden"
-          />
-          <button
-            type="button"
-            aria-label="Import .takt.xml"
-            title="Import .takt.xml"
-            onClick={() => void handleImportClick()}
-            className="p-1.5 rounded-md bg-ink border border-steel text-mist hover:border-cobalt"
-          >
-            <Upload className="w-3.5 h-3.5 text-cobalt" />
-          </button>
-          <button
-            type="button"
-            aria-label="Export .takt.xml"
-            title="Export .takt.xml"
-            onClick={() => void handleExportXml()}
-            className="p-1.5 rounded-md bg-ink border border-steel text-mist hover:border-ember"
-          >
-            <Download className="w-3.5 h-3.5 text-ember" />
-          </button>
         </div>
       </section>
 
@@ -615,12 +504,6 @@ export function PatchView() {
               Move Split Fixtures to Valid Spot
             </button>
           </div>
-        </div>
-      )}
-
-      {xmlError && (
-        <div className="bg-signal/15 border border-signal rounded-panel px-3 py-2 text-xs text-signal font-mono">
-          {xmlError}
         </div>
       )}
 
@@ -1286,8 +1169,8 @@ export function PatchView() {
         })}
       </section>
 
-      {/* Per-Fixture Calibration Inspector & XML Export Preview */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* Per-Fixture Calibration Inspector */}
+      <section className="grid grid-cols-1 gap-4">
         <div className="bg-slate border border-steel rounded-panel p-3 flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h2 className="font-sans text-sm font-semibold text-frost">
@@ -1548,29 +1431,6 @@ export function PatchView() {
               </div>
               </div>
             </div>
-          )}
-        </div>
-
-        <div className="bg-slate border border-steel rounded-panel p-3 flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <h2 className="font-sans text-sm font-semibold text-frost">
-              Show XML Snapshot (.takt.xml)
-            </h2>
-            <span className="font-mono text-[11px] text-fog">
-              Schema v{showState.version} | {showState.patch.length} fixtures
-            </span>
-          </div>
-          {exportedXml ? (
-            <pre
-              data-testid="show-xml-preview"
-              className="bg-void border border-steel rounded p-2.5 text-[11px] font-mono text-mist overflow-auto max-h-40 whitespace-pre-wrap"
-            >
-              {exportedXml}
-            </pre>
-          ) : (
-            <p className="text-xs font-mono text-fog">
-              No XML snapshot exported.
-            </p>
           )}
         </div>
       </section>

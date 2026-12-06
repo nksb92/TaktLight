@@ -459,6 +459,7 @@ export interface ShowSnapshotDto {
   compiled_cells: CompiledCell[];
   can_undo: boolean;
   can_redo: boolean;
+  is_dirty?: boolean;
   rollover_enabled: boolean;
   toast: string | null;
   cross_protocol_warning: boolean;
@@ -667,6 +668,7 @@ function createInitialState() {
   for (const item of shipped) {
     detailsCache[item.summary.id] = item;
   }
+  const initialShow = createInitialShowState();
 
   return {
     activeTab: "patch" as WorkspaceTab,
@@ -702,7 +704,7 @@ function createInitialState() {
     fixtureDetailsCache: detailsCache,
     selectedFixtureId: shipped[0]?.summary.id ?? null,
 
-    showState: createInitialShowState(),
+    showState: initialShow,
     liveLayers: [] as SmartControlLayer[],
     activeScenes: [] as ActiveSceneInstance[],
     liveBpm: 120,
@@ -744,9 +746,13 @@ function createInitialState() {
     autoTimelineReport: null as AutoTimelineReport | null,
     timelineShowEnergyOverlay: true,
     selectedTimelineClip: null as { trackId: string; clipIndex: number } | null,
+    selectedTimelineTransition: null as {
+      trackId: string;
+      clipIndex: number;
+    } | null,
     timelineTimeUnit: "beats" as "beats" | "seconds",
     timelineSensitivity: 0.65,
-    timelineShowTransients: true,
+    timelineShowTransients: false,
     timelineAutomationDrawerOpen: false,
     timelineAutomationTarget: "speed" as AutomationTarget,
     timelineProjectTransients: false,
@@ -776,6 +782,7 @@ function createInitialState() {
     showRevision: 0,
     savedRevision: 0,
     isDirty: false,
+    _savedShowJson: JSON.stringify(initialShow) as string | null,
     closePromptOpen: false,
     pendingUnsavedAction: null as PendingUnsavedAction | null,
     currentProjectPath: null as string | null,
@@ -1449,6 +1456,10 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
                 ? ` palette_override="${esc(clip.palette_override)}"`
                 : "";
               const af = clip.audio_file ? ` audio_file="${esc(clip.audio_file)}"` : "";
+              const ti =
+                clip.transition_in_sec && clip.transition_in_sec > 1e-6
+                  ? ` transition_in_sec="${clip.transition_in_sec}"`
+                  : "";
               const ts = clip.time_stretch ? ` time_stretch="true"` : "";
               const sd =
                 clip.source_duration_sec != null
@@ -1477,9 +1488,9 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
                   : "";
               const childBlocks = [inlineXml, curvesXml].filter(Boolean).join("\n");
               if (!childBlocks) {
-                return `        <Clip${rs}${rb}${po}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ts}${sd} />`;
+                return `        <Clip${rs}${rb}${po}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ti}${ts}${sd} />`;
               }
-              return `        <Clip${rs}${rb}${po}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ts}${sd}>\n${childBlocks}\n        </Clip>`;
+              return `        <Clip${rs}${rb}${po}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ti}${ts}${sd}>\n${childBlocks}\n        </Clip>`;
             })
             .join("\n");
           return `      <Track id="${esc(trk.id)}" name="${esc(trk.name)}"${tt}${tg}>\n${clipLines}\n      </Track>`;
@@ -2183,6 +2194,7 @@ function parseShowXmlLocally(
         });
         const refSceneAttr = cEl.getAttribute("ref_scene");
         const palOverrideAttr = cEl.getAttribute("palette_override");
+        const transitionInNum = Number(cEl.getAttribute("transition_in_sec") ?? 0);
         clips.push({
           ...(refSceneAttr ? { ref_scene: refSceneAttr } : {}),
           ref_block: cEl.getAttribute("ref_block"),
@@ -2191,6 +2203,9 @@ function parseShowXmlLocally(
           duration_sec: Number(cEl.getAttribute("duration_sec") ?? 1),
           fade_in_sec: Number(cEl.getAttribute("fade_in_sec") ?? 0),
           fade_out_sec: Number(cEl.getAttribute("fade_out_sec") ?? 0),
+          ...(Number.isFinite(transitionInNum) && transitionInNum > 1e-6
+            ? { transition_in_sec: transitionInNum }
+            : {}),
           inline_fx: parseFxElementsXml(cEl),
           audio_file: cEl.getAttribute("audio_file") || null,
           time_stretch: cEl.getAttribute("time_stretch") === "true" ? true : undefined,
@@ -2682,6 +2697,7 @@ export interface TaktStoreState {
   autoTimelineReport: AutoTimelineReport | null;
   timelineShowEnergyOverlay: boolean;
   selectedTimelineClip: { trackId: string; clipIndex: number } | null;
+  selectedTimelineTransition: { trackId: string; clipIndex: number } | null;
   timelineTimeUnit: "beats" | "seconds";
   timelineSensitivity: number;
   timelineShowTransients: boolean;
@@ -2710,6 +2726,7 @@ export interface TaktStoreState {
   showRevision: number;
   savedRevision: number;
   isDirty: boolean;
+  _savedShowJson: string | null;
   identifiedFixtureId: string | null;
   autosaveEnabled: boolean;
   hasAutosaveRecovery: boolean;
@@ -2949,6 +2966,9 @@ export interface TaktStoreState {
   convertSceneToTimeline: (sceneId: string) => Promise<string | null>;
   setSelectedTimelineClip: (
     clip: { trackId: string; clipIndex: number } | null,
+  ) => void;
+  setSelectedTimelineTransition: (
+    transition: { trackId: string; clipIndex: number } | null,
   ) => void;
   setTimelineTimeUnit: (unit: "beats" | "seconds") => void;
   setTimelineSensitivity: (sens: number) => void;
@@ -3474,6 +3494,11 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       const nextRev = snapshot.revision;
       const markClean = Boolean(options?.markClean);
       const nextSavedRev = markClean ? nextRev : state.savedRevision;
+      const nextIsDirty = markClean
+        ? false
+        : snapshot.is_dirty !== undefined
+          ? snapshot.is_dirty
+          : nextRev !== nextSavedRev;
       const nextMissingFixtures = snapshot.missing_fixtures ?? [];
       const shouldOpenMissingModal =
         nextMissingFixtures.length > 0
@@ -3509,7 +3534,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         groupMixerStrips: nextGroupMixerStrips,
         showRevision: nextRev,
         savedRevision: nextSavedRev,
-        isDirty: nextRev !== nextSavedRev,
+        isDirty: nextIsDirty,
       };
     });
     if (options?.replaceBanks && isTauriEnvironment()) {
@@ -3531,6 +3556,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     set((state) => ({
       savedRevision: state.showRevision,
       isDirty: false,
+      _savedShowJson: JSON.stringify(state.showState),
     })),
 
   loadRecentProjects: async () => {
@@ -3638,6 +3664,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         selectedFixtureIds: [],
         selectedCellIndices: [],
         selectedTimelineClip: null,
+        selectedTimelineTransition: null,
         activeGroupFilterId: "all",
         parkedChannels: {},
         activeScenes: [],
@@ -5093,6 +5120,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       ...state._simRedo,
       { show: current, coalesceKey: null },
     ];
+    const nextIsDirty =
+      state._savedShowJson !== null
+        ? JSON.stringify(entry.show) !== state._savedShowJson
+        : nextUndo.length > 0;
     set({
       showState: entry.show,
       universes: entry.show.network_outputs.universes,
@@ -5104,7 +5135,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       _simUndo: nextUndo,
       _simRedo: nextRedo,
       showRevision: state.showRevision + 1,
-      isDirty: true,
+      isDirty: nextIsDirty,
       canUndo: nextUndo.length > 0,
       canRedo: nextRedo.length > 0,
     });
@@ -5132,6 +5163,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       ...state._simUndo,
       { show: current, coalesceKey: null },
     ];
+    const nextIsDirty =
+      state._savedShowJson !== null
+        ? JSON.stringify(entry.show) !== state._savedShowJson
+        : true;
     set({
       showState: entry.show,
       universes: entry.show.network_outputs.universes,
@@ -5143,7 +5178,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       _simUndo: nextUndo,
       _simRedo: nextRedo,
       showRevision: state.showRevision + 1,
-      isDirty: true,
+      isDirty: nextIsDirty,
       canUndo: nextUndo.length > 0,
       canRedo: nextRedo.length > 0,
     });
@@ -5169,7 +5204,6 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     }
 
     const state = get();
-    const prevShow = structuredClone(state.showState);
     const imported = parseShowXmlLocally(xmlStr, state.fixtureDetailsCache);
     savedProjectFileHandle = fileHandle;
     const nextRev = state.showRevision + 1;
@@ -5217,9 +5251,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       showRevision: nextRev,
       savedRevision: nextRev,
       isDirty: false,
-      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _savedShowJson: JSON.stringify(imported),
+      _simUndo: [],
       _simRedo: [],
-      canUndo: true,
+      canUndo: false,
       canRedo: false,
     });
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
@@ -7365,7 +7400,16 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     return timelineId;
   },
 
-  setSelectedTimelineClip: (clip) => set({ selectedTimelineClip: clip }),
+  setSelectedTimelineClip: (clip) =>
+    set({
+      selectedTimelineClip: clip,
+      ...(clip ? { selectedTimelineTransition: null } : {}),
+    }),
+  setSelectedTimelineTransition: (transition) =>
+    set({
+      selectedTimelineTransition: transition,
+      ...(transition ? { selectedTimelineClip: null } : {}),
+    }),
   setTimelineTimeUnit: (unit) => set({ timelineTimeUnit: unit }),
   setTimelineSensitivity: (sens) =>
     set({ timelineSensitivity: Math.max(0, Math.min(1, sens)) }),

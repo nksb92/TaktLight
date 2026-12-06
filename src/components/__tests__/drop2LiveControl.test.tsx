@@ -26,7 +26,9 @@ describe("Drop 2 Live Control UI", () => {
       fireEvent.click(syncModeBtn);
     });
     expect(useTaktStore.getState().tapSyncMode).toBe("sync_tap");
-    expect(screen.getByTestId("topbar-tap-btn").textContent).toBe("Sync Tap");
+    expect(screen.getByTestId("live-tap-pad").textContent).toBe(
+      "SYNC TAP (BEAT 1)",
+    );
 
     const tapPad = screen.getByTestId("live-tap-pad");
     await act(async () => {
@@ -50,9 +52,7 @@ describe("Drop 2 Live Control UI", () => {
     expect(useTaktStore.getState().speedFrozen).toBe(true);
 
     await act(async () => {
-      fireEvent.change(screen.getByTestId("topbar-speed-multiplier"), {
-        target: { value: "0.5" },
-      });
+      fireEvent.click(screen.getByTestId("live-speed-0.5x"));
     });
     expect(useTaktStore.getState().speedMultiplier).toBe(0.5);
     expect(useTaktStore.getState().speedFrozen).toBe(false);
@@ -68,7 +68,12 @@ describe("Drop 2 Live Control UI", () => {
     expect(screen.getByTestId("midi-learn-banner")).toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId("midi-sim-cc-btn"));
+      await useTaktStore.getState().simulateMidiEvent({
+        kind: "control_change",
+        channel: 0,
+        controller: 7,
+        value: 100,
+      });
     });
     const bindings = useTaktStore.getState().showState.midi_mappings ?? [];
     expect(bindings.length).toBeGreaterThanOrEqual(1);

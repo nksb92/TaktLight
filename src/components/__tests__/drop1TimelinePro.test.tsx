@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AutomationCurveDef, ClipDef, TimelineDef } from "../../lib/mixerLogic";
 import { useTaktStore } from "../../store/useTaktStore";
+import { seedTestFixturesInStore, TEST_TUBE_8SEG_ID } from "../../test/testFixtures";
 import { ClipAutomationDrawer } from "../ClipAutomationDrawer";
 import { FixtureGrid2D } from "../FixtureGrid2D";
 import { TimelineEditor } from "../TimelineEditor";
@@ -91,6 +92,10 @@ function seedDrop1Timeline(): TimelineDef {
 
 describe("Drop 1: Timeline Pro UI & Regression Tests", () => {
   beforeEach(() => {
+    if (typeof window.PointerEvent === "undefined") {
+      (window as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent =
+        MouseEvent;
+    }
     seedDrop1Timeline();
   });
 
@@ -115,7 +120,7 @@ describe("Drop 1: Timeline Pro UI & Regression Tests", () => {
         timeUnit="beats"
       />,
     );
-    expect(screen.getByText(/No Effect Clip Selected/i)).toBeInTheDocument();
+    expect(screen.getByText(/No Clip Selected/i)).toBeInTheDocument();
     expect(screen.getByTestId("automation-add-keyframe")).toBeDisabled();
 
     // 2. With effect clip selected in Beats mode
@@ -349,5 +354,278 @@ describe("Drop 1: Timeline Pro UI & Regression Tests", () => {
 
     // Gizmo must STAY off!
     expect(useTaktStore.getState().shaderGizmoActive).toBe(false);
+  });
+
+  it("supports DaVinci Resolve-style non-overlapping timeline crossfades between abutting clips", async () => {
+    seedTestFixturesInStore();
+    const state = useTaktStore.getState();
+    await state.patchFixtures(
+      TEST_TUBE_8SEG_ID,
+      "34ch Pixel Mode",
+      "Tube 1",
+      1,
+      1,
+      1,
+    );
+    await state.upsertFxBlock({
+      id: "blk_red_solid",
+      name: "Red Solid",
+      target_group: "all",
+      duration_beats: 4,
+      duration_sec: null,
+      loop_block: true,
+      elements: [
+        {
+          kind: "static_trait",
+          trait: "dimmer",
+          op: "htp",
+          value_start: 1,
+          value_end: 1,
+          palette_ref: null,
+          order: null,
+        },
+        {
+          kind: "static_trait",
+          trait: "color",
+          op: "ltp",
+          hex_start: "#FF0000",
+          hex_end: "#FF0000",
+          value_start: null,
+          value_end: null,
+          palette_ref: null,
+          order: null,
+        },
+      ],
+    });
+    await state.upsertFxBlock({
+      id: "blk_blue_solid",
+      name: "Blue Solid",
+      target_group: "all",
+      duration_beats: 4,
+      duration_sec: null,
+      loop_block: true,
+      elements: [
+        {
+          kind: "static_trait",
+          trait: "dimmer",
+          op: "htp",
+          value_start: 1,
+          value_end: 1,
+          palette_ref: null,
+          order: null,
+        },
+        {
+          kind: "static_trait",
+          trait: "color",
+          op: "ltp",
+          hex_start: "#0000FF",
+          hex_end: "#0000FF",
+          value_start: null,
+          value_end: null,
+          palette_ref: null,
+          order: null,
+        },
+      ],
+    });
+
+    await state.upsertTimeline({
+      id: "tl_xfade_ui",
+      name: "Resolve Xfade",
+      duration_sec: 16,
+      grid_offset_sec: 0,
+      tempo_map: [{ at_sec: 0, bpm: 120 }],
+      audio_track: null,
+      tracks: [
+        {
+          id: "trk_xf",
+          name: "FX 1",
+          track_type: "effect",
+          target_group: "all",
+          clips: [
+            {
+              ref_block: "blk_red_solid",
+              start_sec: 0,
+              duration_sec: 4,
+              fade_in_sec: 0,
+              fade_out_sec: 0,
+              inline_fx: [],
+            },
+            {
+              ref_block: "blk_blue_solid",
+              start_sec: 4,
+              duration_sec: 4,
+              fade_in_sec: 0,
+              fade_out_sec: 0,
+              inline_fx: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    render(<TimelineEditor timelineId="tl_xfade_ui" expanded />);
+
+    // 1. Abutting cut seam renders between clips 0 and 1 with zero overlap
+    const seam = screen.getByTestId("clip-seam-trk_xf-1");
+    expect(seam).toBeInTheDocument();
+
+    // 2. Double-clicking seam creates a centered crossfade without changing clip start/duration
+    //    and selects the crossfade independently (not tied to either clip!)
+    await act(async () => {
+      fireEvent.doubleClick(seam);
+    });
+    const transEl = await screen.findByTestId("clip-transition-trk_xf-1");
+    expect(transEl).toBeInTheDocument();
+    expect(transEl).toHaveClass("cursor-col-resize");
+    expect(transEl).toHaveClass("-translate-x-1/2");
+    expect(parseFloat(transEl.style.left)).toBeCloseTo((4 / 32) * 100, 2);
+    expect(
+      screen.getByTestId("transition-resize-left-trk_xf-1"),
+    ).toHaveClass("cursor-ew-resize");
+    expect(
+      screen.getByTestId("transition-resize-right-trk_xf-1"),
+    ).toHaveClass("cursor-ew-resize");
+
+    expect(useTaktStore.getState().selectedTimelineClip).toBeNull();
+    expect(useTaktStore.getState().selectedTimelineTransition).toEqual({
+      trackId: "trk_xf",
+      clipIndex: 1,
+    });
+    expect(screen.getByTestId("transition-inspector")).toBeInTheDocument();
+    expect(screen.queryByTestId("selected-clip-inspector")).not.toBeInTheDocument();
+
+    const tlAfterAdd = useTaktStore
+      .getState()
+      .showState.timelines.find((t) => t.id === "tl_xfade_ui")!;
+    expect(tlAfterAdd.tracks[0].clips[0].start_sec).toBe(0);
+    expect(tlAfterAdd.tracks[0].clips[0].duration_sec).toBe(4);
+    expect(tlAfterAdd.tracks[0].clips[1].start_sec).toBe(4);
+    expect(tlAfterAdd.tracks[0].clips[1].transition_in_sec).toBeGreaterThan(0);
+
+    // Selecting a clip opens Clip Inspector WITHOUT crossfade fields
+    fireEvent.click(screen.getByTestId("timeline-clip-trk_xf-1"));
+    expect(screen.getByTestId("selected-clip-inspector")).toBeInTheDocument();
+    expect(screen.queryByTestId("transition-inspector")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("transition-duration-input")).not.toBeInTheDocument();
+
+    // Clicking the crossfade re-opens its dedicated Transition Inspector
+    fireEvent.click(screen.getByTestId("clip-transition-trk_xf-1"));
+    expect(screen.getByTestId("transition-inspector")).toBeInTheDocument();
+    expect(useTaktStore.getState().selectedTimelineClip).toBeNull();
+
+    // 3. Edit Crossfade duration (2s) via dedicated Transition Inspector and verify XML round-trip
+    await act(async () => {
+      useTaktStore.setState({ timelineTimeUnit: "seconds" });
+    });
+    const xfadeDurInput = screen.getByTestId("transition-duration-input");
+    await act(async () => {
+      fireEvent.change(xfadeDurInput, { target: { value: "2" } });
+    });
+    const tl2 = useTaktStore
+      .getState()
+      .showState.timelines.find((t) => t.id === "tl_xfade_ui")!;
+    expect(tl2.tracks[0].clips[1].transition_in_sec).toBeCloseTo(2, 2);
+
+    const xml = await useTaktStore.getState().exportShowXml();
+    expect(xml).toContain('transition_in_sec="2"');
+
+    // 4. Live simulation at cut (t = 4.0s) blends Red & Blue with zero dimmer dip
+    await act(async () => {
+      await useTaktStore.getState().setTimelineTransport("tl_xfade_ui", false, 4.0);
+    });
+    const rgbd = useTaktStore.getState().cellPreviewRgbd;
+    expect(rgbd[0]).toBeGreaterThan(100); // Red present
+    expect(rgbd[2]).toBeGreaterThan(100); // Blue present
+    expect(rgbd[3]).toBeGreaterThan(240); // Dimmer stays full (~255)
+
+    // 5. Adjust Fade Start in Transition Inspector (from 3.0s -> 2.0s) rolls the cut point to 3.0s
+    const fadeStartInput = screen.getByTestId("transition-start-input");
+    await act(async () => {
+      fireEvent.change(fadeStartInput, { target: { value: "2" } });
+    });
+    const tlRolledInput = useTaktStore
+      .getState()
+      .showState.timelines.find((t) => t.id === "tl_xfade_ui")!;
+    expect(tlRolledInput.tracks[0].clips[0].duration_sec).toBeCloseTo(3, 2);
+    expect(tlRolledInput.tracks[0].clips[1].start_sec).toBeCloseTo(3, 2);
+    expect(tlRolledInput.tracks[0].clips[1].duration_sec).toBeCloseTo(5, 2);
+    expect(tlRolledInput.tracks[0].clips[1].transition_in_sec).toBeCloseTo(2, 2);
+
+    // 6. Dragging the crossfade body right rolls the cutting point between both clips
+    const transBody = screen.getByTestId("clip-transition-trk_xf-1");
+    await act(async () => {
+      fireEvent.pointerDown(transBody, { clientX: 100, button: 0 });
+    });
+    await act(async () => {
+      fireEvent.pointerMove(window, { clientX: 148 });
+      fireEvent.pointerUp(window);
+    });
+    const tlRolledDrag = useTaktStore
+      .getState()
+      .showState.timelines.find((t) => t.id === "tl_xfade_ui")!;
+    expect(tlRolledDrag.tracks[0].clips[0].duration_sec).toBeGreaterThan(3.5);
+    expect(tlRolledDrag.tracks[0].clips[1].start_sec).toBeCloseTo(
+      tlRolledDrag.tracks[0].clips[0].duration_sec,
+      3,
+    );
+    expect(
+      tlRolledDrag.tracks[0].clips[0].duration_sec +
+        tlRolledDrag.tracks[0].clips[1].duration_sec,
+    ).toBeCloseTo(8, 3);
+    expect(tlRolledDrag.tracks[0].clips[1].transition_in_sec).toBeCloseTo(2, 2);
+
+    // 7. Pressing Delete while transition is selected removes ONLY the transition (keeps both clips!)
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Delete" });
+    });
+    const tlAfterDel = useTaktStore
+      .getState()
+      .showState.timelines.find((t) => t.id === "tl_xfade_ui")!;
+    expect(tlAfterDel.tracks[0].clips).toHaveLength(2);
+    expect(tlAfterDel.tracks[0].clips[1].transition_in_sec ?? 0).toBe(0);
+    const seamAfterDel = screen.getByTestId("clip-seam-trk_xf-1");
+    expect(seamAfterDel).toBeInTheDocument();
+
+    // 8. Dragging the bare cut seam (no transition) also rolls the cutting point
+    const cutBeforeSeamDrag = tlAfterDel.tracks[0].clips[1].start_sec;
+    await act(async () => {
+      fireEvent.pointerDown(seamAfterDel, { clientX: 200, button: 0 });
+    });
+    await act(async () => {
+      fireEvent.pointerMove(window, { clientX: 152 });
+      fireEvent.pointerUp(window);
+    });
+    const tlAfterSeamDrag = useTaktStore
+      .getState()
+      .showState.timelines.find((t) => t.id === "tl_xfade_ui")!;
+    expect(tlAfterSeamDrag.tracks[0].clips[1].start_sec).toBeLessThan(
+      cutBeforeSeamDrag - 0.5,
+    );
+    expect(tlAfterSeamDrag.tracks[0].clips[0].duration_sec).toBeCloseTo(
+      tlAfterSeamDrag.tracks[0].clips[1].start_sec,
+      3,
+    );
+
+    // 9. Dragging clip fade-in & fade-out handles repositions the handles to the fade boundary
+    const fadeInHandle = screen.getByTestId("clip-fade-in-trk_xf-0");
+    const fadeOutHandle = screen.getByTestId("clip-fade-out-trk_xf-1");
+    expect(fadeInHandle.style.left).toBe("8px");
+    expect(fadeOutHandle.style.right).toBe("8px");
+    await act(async () => {
+      fireEvent.pointerDown(fadeInHandle, { clientX: 100, button: 0 });
+    });
+    await act(async () => {
+      fireEvent.pointerMove(window, { clientX: 124 }); // +1.0s fade in
+      fireEvent.pointerUp(window);
+    });
+    await act(async () => {
+      fireEvent.pointerDown(fadeOutHandle, { clientX: 200, button: 0 });
+    });
+    await act(async () => {
+      fireEvent.pointerMove(window, { clientX: 176 }); // +1.0s fade out
+      fireEvent.pointerUp(window);
+    });
+    expect(screen.getByTestId("clip-fade-in-trk_xf-0").style.left).toContain("%");
+    expect(screen.getByTestId("clip-fade-out-trk_xf-1").style.right).toContain("%");
   });
 });

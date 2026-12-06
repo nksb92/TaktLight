@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTaktStore } from "../store/useTaktStore";
 import { AGE_COLORS, AGE_FONTS } from "../styles/theme";
 
 const BUCKET_COUNT = 25;
 const TARGET_US = 22727.0;
 const HALF_SPAN_US = 250.0;
+const HISTOGRAM_CSS_HEIGHT = 150;
 
 export function buildHistogramBins(samples: number[]): {
   counts: number[];
@@ -28,9 +29,26 @@ export function buildHistogramBins(samples: number[]): {
 }
 
 export function JitterHistogram() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [resizeTick, setResizeTick] = useState(0);
   const telemetry = useTaktStore((s) => s.telemetry);
   const jitterSamplesUs = useTaktStore((s) => s.jitterSamplesUs);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const bump = () => setResizeTick((t) => t + 1);
+    let ro: ResizeObserver | null = null;
+    if (container && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(bump);
+      ro.observe(container);
+    }
+    window.addEventListener("resize", bump);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", bump);
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -38,8 +56,25 @@ export function JitterHistogram() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const width = canvas.width;
-    const height = canvas.height;
+    const dpr =
+      typeof window !== "undefined"
+        ? Math.min(3, Math.max(1, window.devicePixelRatio || 1))
+        : 1;
+    const measuredW = containerRef.current?.clientWidth ?? 0;
+    const width = Math.max(240, Math.round(measuredW > 0 ? measuredW : 960));
+    const height = HISTOGRAM_CSS_HEIGHT;
+
+    const backingW = Math.round(width * dpr);
+    const backingH = Math.round(height * dpr);
+    if (canvas.width !== backingW || canvas.height !== backingH) {
+      canvas.width = backingW;
+      canvas.height = backingH;
+    }
+
+    if (typeof ctx.setTransform === "function") {
+      ctx.setTransform(backingW / width, 0, 0, backingH / height, 0, 0);
+    }
+
     const padLeft = 40;
     const padRight = 16;
     const padTop = 14;
@@ -53,12 +88,12 @@ export function JitterHistogram() {
 
     const { counts, maxCount } = buildHistogramBins(jitterSamplesUs);
 
-    // Horizontal grid lines
+    // Horizontal grid lines (crisp pixel alignment)
     ctx.strokeStyle = AGE_COLORS.STEEL;
     ctx.lineWidth = 1;
     ctx.globalAlpha = 0.35;
     for (let i = 0; i <= 4; i++) {
-      const y = padTop + (plotH * i) / 4;
+      const y = Math.round(padTop + (plotH * i) / 4) + 0.5;
       ctx.beginPath();
       ctx.moveTo(padLeft, y);
       ctx.lineTo(width - padRight, y);
@@ -90,7 +125,7 @@ export function JitterHistogram() {
     });
 
     // Target 22,727 us center line
-    const centerX = padLeft + plotW / 2;
+    const centerX = Math.round(padLeft + plotW / 2) + 0.5;
     ctx.strokeStyle = AGE_COLORS.MIST;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
@@ -114,7 +149,7 @@ export function JitterHistogram() {
     ctx.textAlign = "right";
     ctx.fillText(String(maxCount), padLeft - 6, padTop + 9);
     ctx.fillText("0", padLeft - 6, padTop + plotH);
-  }, [jitterSamplesUs]);
+  }, [jitterSamplesUs, resizeTick]);
 
   return (
     <section className="bg-slate border-[1.5px] border-steel rounded-panel p-4">
@@ -170,11 +205,12 @@ export function JitterHistogram() {
         </div>
       </div>
 
-      <div className="rounded-md overflow-hidden border border-steel bg-pitch">
+      <div
+        ref={containerRef}
+        className="rounded-md overflow-hidden border border-steel bg-pitch"
+      >
         <canvas
           ref={canvasRef}
-          width={960}
-          height={150}
           className="w-full h-[150px] block"
         />
       </div>

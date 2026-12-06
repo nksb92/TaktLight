@@ -1,6 +1,4 @@
 import {
-  PanelBottom,
-  PanelRight,
   Plus,
   Trash2,
   Users,
@@ -9,7 +7,6 @@ import { useEffect, useRef, useState } from "react";
 import type { OrderRuleStr } from "../lib/patchLogic";
 import { DEFAULT_STUDIO_LAYOUT, useTaktStore } from "../store/useTaktStore";
 import { FixtureGrid2D } from "./FixtureGrid2D";
-import { HelpTooltip } from "./HelpTooltip";
 import { PalettesAndControls } from "./PalettesAndControls";
 import { SceneAndFxManager } from "./SceneAndFxManager";
 import { SplitHandle } from "./SplitHandle";
@@ -43,7 +40,6 @@ export function StudioWorkspace() {
   const upsertGroup = useTaktStore((s) => s.upsertGroup);
   const deleteGroup = useTaktStore((s) => s.deleteGroup);
   const bindKeyToTarget = useTaktStore((s) => s.bindKeyToTarget);
-  const bindMidiToTarget = useTaktStore((s) => s.bindMidiToTarget);
   const setActiveGroupFilterId = useTaktStore((s) => s.setActiveGroupFilterId);
   const triggerScene = useTaktStore((s) => s.triggerScene);
   const releaseScene = useTaktStore((s) => s.releaseScene);
@@ -165,35 +161,17 @@ export function StudioWorkspace() {
       ref={workspaceContainerRef}
       className="flex-1 min-h-0 flex flex-col gap-1.5"
     >
-      {/* Color-Coded Mapping Overlay Banner */}
-      {mappingOverlayMode !== "off" && (
+      {/* Key Mapping Overlay Banner (MIDI learn lives in Live Control -> MIDI) */}
+      {mappingOverlayMode === "key" && (
         <div
           data-testid="mapping-overlay-banner"
-          className={`shrink-0 rounded border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono ${
-            mappingOverlayMode === "key"
-              ? "bg-signal/15 border-signal text-frost"
-              : "bg-plum/15 border-plum text-frost"
-          }`}
+          className="shrink-0 rounded border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono bg-signal/15 border-signal text-frost"
         >
           <span>
-            {mappingOverlayMode === "key"
-              ? selectedMappingTarget
-                ? `Listening for key press to bind target "${selectedMappingTarget}"...`
-                : "KEY MAPPING OVERLAY ACTIVE: Click any Scene tile, then press a keyboard key."
-              : selectedMappingTarget
-                ? `Click "Assign Note 48" or send CC/Note for "${selectedMappingTarget}".`
-                : "MIDI MAPPING OVERLAY ACTIVE: Click any Scene tile to assign a MIDI note."}
+            {selectedMappingTarget
+              ? `Listening for key press to bind target "${selectedMappingTarget}"...`
+              : "KEY MAPPING OVERLAY ACTIVE: Click any Scene tile, then press a keyboard key."}
           </span>
-          {mappingOverlayMode === "midi" && selectedMappingTarget && (
-            <button
-              type="button"
-              data-testid="simulate-midi-bind-btn"
-              onClick={() => bindMidiToTarget(selectedMappingTarget, "Note 48")}
-              className="px-2.5 py-0.5 rounded bg-plum text-frost font-semibold"
-            >
-              Assign Note 48
-            </button>
-          )}
         </div>
       )}
 
@@ -375,44 +353,6 @@ export function StudioWorkspace() {
               </button>
             </div>
           </details>
-        </div>
-
-        {/* Pane Visibility Toggles */}
-        <div className="flex items-center gap-1">
-          <HelpTooltip text="Toggle Bottom Dock (2D Grid & Controls / Timeline)">
-            <button
-              type="button"
-              data-testid="toggle-bottom-dock-btn"
-              aria-pressed={showBottomDock}
-              onClick={() =>
-                setStudioLayout({ showBottomDock: !showBottomDock })
-              }
-              className={`p-1 rounded border transition-colors ${
-                showBottomDock
-                  ? "bg-ink border-ember text-frost"
-                  : "bg-pitch border-steel text-fog hover:text-mist"
-              }`}
-            >
-              <PanelBottom className="w-3.5 h-3.5" />
-            </button>
-          </HelpTooltip>
-          <HelpTooltip text="Toggle Right Scene FX Inspector">
-            <button
-              type="button"
-              data-testid="toggle-right-inspector-btn"
-              aria-pressed={showInspector}
-              onClick={() =>
-                setStudioLayout({ showInspector: !showInspector })
-              }
-              className={`p-1 rounded border transition-colors ${
-                showInspector
-                  ? "bg-ink border-ember text-frost"
-                  : "bg-pitch border-steel text-fog hover:text-mist"
-              }`}
-            >
-              <PanelRight className="w-3.5 h-3.5" />
-            </button>
-          </HelpTooltip>
         </div>
       </section>
 

@@ -1,15 +1,7 @@
 import {
   AlertTriangle,
-  Palette,
-  Play,
-  Plus,
   Power,
-  Redo2,
-  Sun,
-  SunMedium,
   Trash2,
-  Undo2,
-  Users,
   Zap,
 } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, useMemo, useRef, useState } from "react";
@@ -103,39 +95,10 @@ function rgbToHsv(r: number, g: number, b: number): { h: number; s: number; v: n
   return { h, s, v: max };
 }
 
-function PalettesLiveCellPreview() {
-  const compiledCells = useTaktStore((s) => s.compiledCells);
-  const cellPreviewRgbd = useTaktStore((s) => s.cellPreviewRgbd);
-  return (
-    <div
-      data-testid="scene-live-cell-preview"
-      className="bg-slate border border-steel rounded-panel p-2.5 flex flex-wrap gap-1.5"
-    >
-      {compiledCells.map((cell, idx) => {
-        const base = idx * 4;
-        const r = cellPreviewRgbd[base] ?? 0;
-        const g = cellPreviewRgbd[base + 1] ?? 0;
-        const b = cellPreviewRgbd[base + 2] ?? 0;
-        const d = cellPreviewRgbd[base + 3] ?? 0;
-        const scale = d / 255;
-        return (
-          <div
-            key={`${cell.fixture_id}-${cell.cell_index}`}
-            className="w-8 h-8 rounded border border-steel"
-            style={{
-              backgroundColor: `rgb(${Math.round(r * scale)}, ${Math.round(g * scale)}, ${Math.round(b * scale)})`,
-            }}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
 export function PalettesAndControls({
-  hideUndoRedo = false,
-  hideGroups = false,
-  daslightDock = false,
+  hideUndoRedo: _hideUndoRedo = false,
+  hideGroups: _hideGroups = false,
+  daslightDock: _daslightDock = true,
 }: {
   hideUndoRedo?: boolean;
   hideGroups?: boolean;
@@ -143,24 +106,16 @@ export function PalettesAndControls({
 }) {
   const showState = useTaktStore((s) => s.showState);
   const liveLayers = useTaktStore((s) => s.liveLayers);
-  const compiledCells = useTaktStore((s) => s.compiledCells);
   const fixtureDetailsCache = useTaktStore((s) => s.fixtureDetailsCache);
   const activeGroupFilterId = useTaktStore((s) => s.activeGroupFilterId);
   const selectedSceneId = useTaktStore((s) => s.selectedSceneId);
-  const canUndo = useTaktStore((s) => s.canUndo);
-  const canRedo = useTaktStore((s) => s.canRedo);
 
   const upsertColorPalette = useTaktStore((s) => s.upsertColorPalette);
-  const deleteColorPalette = useTaktStore((s) => s.deleteColorPalette);
   const upsertDimmerPalette = useTaktStore((s) => s.upsertDimmerPalette);
   const deleteDimmerPalette = useTaktStore((s) => s.deleteDimmerPalette);
-  const upsertGroup = useTaktStore((s) => s.upsertGroup);
   const setLiveLayers = useTaktStore((s) => s.setLiveLayers);
-  const undoShow = useTaktStore((s) => s.undoShow);
-  const redoShow = useTaktStore((s) => s.redoShow);
 
   const [traitCategory, setTraitCategory] = useState<TraitCategory>("dimmer");
-  const [autoWhite, setAutoWhite] = useState(false);
 
   const [colorName, setColorName] = useState("Neon Sunset");
   const [colorStartHex, setColorStartHex] = useState("#FF5500");
@@ -170,38 +125,10 @@ export function PalettesAndControls({
   const [dimmerStart, setDimmerStart] = useState(0.75);
   const [dimmerEnd, setDimmerEnd] = useState(0.75);
 
-  const [groupName, setGroupName] = useState("Stage Front");
-  const [groupOrder, setGroupOrder] = useState<OrderRuleStr>("center_out");
-  const [groupTargets, setGroupTargets] = useState(
-    showState.patch[0]?.id ?? "fx_001",
-  );
-
   const [layerSeq, setLayerSeq] = useState(1);
   const hsSquareRef = useRef<HTMLDivElement | null>(null);
   const [pickingHs, setPickingHs] = useState(false);
   const [paletteBuilderOpen, setPaletteBuilderOpen] = useState(false);
-
-  const paletteUsageCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const blk of showState.fx_library) {
-      for (const el of blk.elements) {
-        if (el.kind !== "scene_sequence" && el.palette_ref) {
-          counts[el.palette_ref] = (counts[el.palette_ref] ?? 0) + 1;
-        }
-      }
-    }
-    for (const l of liveLayers) {
-      if (
-        (l.trait_spec.trait_kind === "color" ||
-          l.trait_spec.trait_kind === "dimmer") &&
-        l.trait_spec.palette_ref
-      ) {
-        const pRef = l.trait_spec.palette_ref;
-        counts[pRef] = (counts[pRef] ?? 0) + 1;
-      }
-    }
-    return counts;
-  }, [liveLayers, showState.fx_library]);
 
   const activeShutterLayer = liveLayers.find(
     (l) => l.trait_spec.trait_kind === "shutter",
@@ -526,78 +453,6 @@ export function PalettesAndControls({
     void setLiveLayers([...liveLayers, created]);
   };
 
-  const linkPaletteToLiveLayer = (
-    kind: "color" | "dimmer",
-    paletteId: string,
-  ) => {
-    const existing = liveLayers.find((l) => l.trait_spec.trait_kind === kind);
-    if (existing) {
-      void setLiveLayers(
-        liveLayers.map((l) => {
-          if (l.id !== existing.id) return l;
-          if (kind === "color" && l.trait_spec.trait_kind === "color") {
-            return {
-              ...l,
-              enabled: true,
-              trait_spec: { ...l.trait_spec, palette_ref: paletteId },
-            };
-          }
-          if (kind === "dimmer" && l.trait_spec.trait_kind === "dimmer") {
-            return {
-              ...l,
-              enabled: true,
-              trait_spec: { ...l.trait_spec, palette_ref: paletteId },
-            };
-          }
-          return l;
-        }),
-      );
-      return;
-    }
-
-    const nextTrigger =
-      liveLayers.reduce((m, l) => Math.max(m, l.trigger_order), 0) + 1;
-    const seq = layerSeq;
-    setLayerSeq(seq + 1);
-    const created: SmartControlLayer =
-      kind === "color"
-        ? {
-            id: `layer_${seq}`,
-            name: `Linked Color ${seq}`,
-            enabled: true,
-            priority: 1,
-            trigger_order: nextTrigger,
-            alpha: 1,
-            target: activeGroupFilterId || "all",
-            order_override: null,
-            trait_spec: {
-              trait_kind: "color",
-              op: "ltp",
-              palette_ref: paletteId,
-              hex_start: "#FF5500",
-              hex_end: "#2255AA",
-            },
-          }
-        : {
-            id: `layer_${seq}`,
-            name: `Linked Dimmer ${seq}`,
-            enabled: true,
-            priority: 1,
-            trigger_order: nextTrigger,
-            alpha: 1,
-            target: activeGroupFilterId || "all",
-            order_override: null,
-            trait_spec: {
-              trait_kind: "dimmer",
-              op: "htp",
-              palette_ref: paletteId,
-              value_start: 1,
-              value_end: 1,
-            },
-          };
-    void setLiveLayers([...liveLayers, created]);
-  };
-
   const softwareStrobeWarning = useMemo(
     () => hasSoftwareStrobeOverCap(liveLayers, showState, fixtureDetailsCache),
     [fixtureDetailsCache, liveLayers, showState],
@@ -639,24 +494,6 @@ export function PalettesAndControls({
       name: dimmerName.trim() || "Dimmer Palette",
       value_start: clamp01(dimmerStart),
       value_end: clamp01(dimmerEnd),
-    });
-  };
-
-  const handleSaveGroup = async () => {
-    const id = slugId(
-      "grp",
-      groupName,
-      showState.groups.map((g) => g.id),
-    );
-    const targets = groupTargets
-      .split(",")
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0);
-    await upsertGroup({
-      id,
-      name: groupName.trim() || "Group",
-      order: groupOrder,
-      targets,
     });
   };
 
@@ -772,295 +609,6 @@ export function PalettesAndControls({
           "GROUP"
         ).toUpperCase();
 
-  // Standalone (non-docked) mode keeps full cards for Slice 4 standalone usage
-  if (!daslightDock) {
-    return (
-      <div className="flex flex-col gap-3">
-        {!hideUndoRedo && (
-          <section className="bg-slate border border-steel rounded-panel p-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <h2 className="font-sans text-sm font-semibold text-frost">
-                Trait Space Mixer &amp; Referenceable Palettes
-              </h2>
-              {softwareStrobeWarning && (
-                <span className="px-2.5 py-1 rounded bg-signal/15 border border-signal text-signal font-mono text-xs font-semibold flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>SOFTWARE STROBE CAPPED AT 11 HZ</span>
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={!canUndo}
-                onClick={() => void undoShow()}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-ink border border-steel text-xs font-sans text-mist hover:border-ember disabled:opacity-40"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-                <span>Undo</span>
-              </button>
-              <button
-                type="button"
-                disabled={!canRedo}
-                onClick={() => void redoShow()}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-ink border border-steel text-xs font-sans text-mist hover:border-ember disabled:opacity-40"
-              >
-                <Redo2 className="w-3.5 h-3.5" />
-                <span>Redo</span>
-              </button>
-            </div>
-          </section>
-        )}
-
-        <section
-          className={`grid grid-cols-1 ${hideGroups ? "lg:grid-cols-2" : "lg:grid-cols-3"} gap-3`}
-        >
-          {/* Color Palettes */}
-          <div className="bg-slate border border-steel rounded-panel p-2.5 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Palette className="w-4 h-4 text-ember" />
-                <h3 className="font-sans text-sm font-semibold text-frost">
-                  Color Palettes (OKLAB)
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleSaveColorPalette()}
-                className="flex items-center gap-1 px-2 py-1 rounded bg-ember hover:bg-burnt text-frost text-[11px] font-semibold shrink-0"
-              >
-                <Plus className="w-3 h-3" />
-                <span>Save Color Palette</span>
-              </button>
-            </div>
-
-            <div className="bg-pitch border border-steel rounded p-2 grid grid-cols-2 gap-2">
-              <div className="col-span-2 flex flex-col gap-1">
-                <label
-                  htmlFor="cp-name"
-                  className="text-[11px] font-mono uppercase text-fog"
-                >
-                  Color Palette Name
-                </label>
-                <input
-                  id="cp-name"
-                  aria-label="Color Palette Name"
-                  type="text"
-                  value={colorName}
-                  onChange={(e) => setColorName(e.target.value)}
-                  className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor="cp-start"
-                  className="text-[11px] font-mono uppercase text-fog"
-                >
-                  Color Start Hex
-                </label>
-                <input
-                  id="cp-start"
-                  aria-label="Color Start Hex"
-                  type="text"
-                  value={colorStartHex}
-                  onChange={(e) => setColorStartHex(e.target.value)}
-                  className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor="cp-end"
-                  className="text-[11px] font-mono uppercase text-fog"
-                >
-                  Color End Hex
-                </label>
-                <input
-                  id="cp-end"
-                  aria-label="Color End Hex"
-                  type="text"
-                  value={colorEndHex}
-                  onChange={(e) => setColorEndHex(e.target.value)}
-                  className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              {showState.color_palettes.map((pal) => (
-                <div
-                  key={pal.id}
-                  className="bg-ink border border-steel rounded px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs"
-                >
-                  <span className="font-sans font-medium text-frost truncate">
-                    {pal.name}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      data-testid={`link-palette-${pal.id}`}
-                      onClick={() => linkPaletteToLiveLayer("color", pal.id)}
-                      className="px-1.5 py-0.5 rounded bg-pitch border border-steel font-mono text-[10px] text-mist"
-                    >
-                      Link
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete palette ${pal.name}`}
-                      onClick={() => void deleteColorPalette(pal.id)}
-                      className="p-1 text-signal rounded"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Dimmer Palettes */}
-          <div className="bg-slate border border-steel rounded-panel p-2.5 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <SunMedium className="w-4 h-4 text-cobalt" />
-                <h3 className="font-sans text-sm font-semibold text-frost">
-                  Dimmer Palettes
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleSaveDimmerPalette()}
-                className="flex items-center gap-1 px-2 py-1 rounded bg-cobalt text-void text-[11px] font-semibold shrink-0"
-              >
-                <Plus className="w-3 h-3" />
-                <span>Save Dimmer Palette</span>
-              </button>
-            </div>
-            <div className="bg-pitch border border-steel rounded p-2 grid grid-cols-2 gap-2">
-              <div className="col-span-2 flex flex-col gap-1">
-                <label
-                  htmlFor="dp-name"
-                  className="text-[11px] font-mono uppercase text-fog"
-                >
-                  Dimmer Palette Name
-                </label>
-                <input
-                  id="dp-name"
-                  aria-label="Dimmer Palette Name"
-                  type="text"
-                  value={dimmerName}
-                  onChange={(e) => setDimmerName(e.target.value)}
-                  className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor="dp-start"
-                  className="text-[11px] font-mono uppercase text-fog"
-                >
-                  Dimmer Start Value
-                </label>
-                <input
-                  id="dp-start"
-                  aria-label="Dimmer Start Value"
-                  type="number"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={dimmerStart}
-                  onChange={(e) => setDimmerStart(Number(e.target.value) || 0)}
-                  className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor="dp-end"
-                  className="text-[11px] font-mono uppercase text-fog"
-                >
-                  Dimmer End Value
-                </label>
-                <input
-                  id="dp-end"
-                  aria-label="Dimmer End Value"
-                  type="number"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={dimmerEnd}
-                  onChange={(e) => setDimmerEnd(Number(e.target.value) || 0)}
-                  className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Target Groups */}
-          {!hideGroups && (
-            <div className="bg-slate border border-steel rounded-panel p-3 flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-plum" />
-                <h3 className="font-sans text-sm font-semibold text-frost">
-                  Target Groups
-                </h3>
-              </div>
-              <input
-                aria-label="Group Name"
-                type="text"
-                value={groupName}
-                onChange={(e) => setGroupName(e.target.value)}
-                className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
-              />
-              <select
-                aria-label="Group Order"
-                value={groupOrder}
-                onChange={(e) => setGroupOrder(e.target.value as OrderRuleStr)}
-                className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
-              >
-                <option value="linear">Linear</option>
-                <option value="center_out">Center Out</option>
-              </select>
-              <input
-                aria-label="Group Targets"
-                type="text"
-                value={groupTargets}
-                onChange={(e) => setGroupTargets(e.target.value)}
-                className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
-              />
-              <button
-                type="button"
-                onClick={() => void handleSaveGroup()}
-                className="px-3 py-1.5 rounded bg-ink border border-plum text-frost text-xs font-semibold"
-              >
-                Save Group
-              </button>
-            </div>
-          )}
-        </section>
-
-        <section className="bg-slate border border-steel rounded-panel p-3 flex flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => addLayer("dimmer")}
-              className="px-2 py-1 rounded bg-ink border border-steel text-xs font-mono"
-            >
-              Add Dimmer Layer
-            </button>
-            <button
-              type="button"
-              onClick={() => addLayer("color")}
-              className="px-2 py-1 rounded bg-ink border border-steel text-xs font-mono"
-            >
-              Add Color Layer
-            </button>
-          </div>
-        </section>
-
-        <PalettesLiveCellPreview />
-      </div>
-    );
-  }
-
-  // DASLIGHT 5 INTEGRATED BOTTOM-RIGHT DOCK
   return (
     <div className="h-full min-h-0 bg-slate-dark border border-steel rounded flex flex-col overflow-hidden">
       {/* Slim Dock Header: Active Scene Scope & Strobe Warning */}
@@ -1153,31 +701,6 @@ export function PalettesAndControls({
                         <span>MASTER</span>
                       </button>
 
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSceneMasterDimmerValue(
-                              currentMasterDimmerVal > 0 ? 0 : 1,
-                            )
-                          }
-                          title="Toggle Master Full / Off"
-                          className={`w-7 h-7 rounded flex items-center justify-center border transition-colors ${
-                            sceneControlsMasterDimmer &&
-                            currentMasterDimmerVal > 0
-                              ? "bg-amber-500 border-amber-400 text-void"
-                              : "bg-amber-500/20 border-amber-500/50 text-amber-400"
-                          }`}
-                        >
-                          <Sun className="w-4 h-4" />
-                        </button>
-                        <span className="font-mono text-[10px] text-fog w-7 text-right">
-                          {sceneControlsMasterDimmer
-                            ? `${Math.round(currentMasterDimmerVal * 100)}%`
-                            : "—"}
-                        </span>
-                      </div>
-
                       <NumericSlider
                         orientation="vertical"
                         ariaLabel="Master Dimmer Fader"
@@ -1197,22 +720,22 @@ export function PalettesAndControls({
                         inputClassName="w-11 text-[10px]"
                       />
 
-                      <div className="flex items-center justify-center gap-2 pt-1 text-fog">
+                      <div className="flex items-center justify-center gap-1 pt-0.5 font-mono text-[9px]">
                         <button
                           type="button"
                           onClick={() => setSceneMasterDimmerValue(0)}
                           title="Master 0%"
-                          className="p-0.5 hover:text-signal"
+                          className="px-1.5 py-0.5 rounded border border-steel bg-ink text-fog hover:text-signal"
                         >
-                          <Power className="w-3 h-3" />
+                          0%
                         </button>
                         <button
                           type="button"
                           onClick={() => setSceneMasterDimmerValue(1)}
                           title="Master 100%"
-                          className="p-0.5 hover:text-pine"
+                          className="px-1.5 py-0.5 rounded border border-steel bg-ink text-fog hover:text-pine"
                         >
-                          <Play className="w-3 h-3" />
+                          100%
                         </button>
                       </div>
                     </div>
@@ -1267,28 +790,6 @@ export function PalettesAndControls({
                       <span>{hasFixtureMasterDimmer ? "SEGMENT" : "DIMMER"}</span>
                     </button>
 
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSceneDimmerValue(currentDimmerVal > 0 ? 0 : 1)
-                        }
-                        title="Toggle Full / Off"
-                        className={`w-7 h-7 rounded flex items-center justify-center border transition-colors ${
-                          sceneControlsDimmer && currentDimmerVal > 0
-                            ? "bg-amber-500 border-amber-400 text-void"
-                            : "bg-amber-500/20 border-amber-500/50 text-amber-400"
-                        }`}
-                      >
-                        <Sun className="w-4 h-4" />
-                      </button>
-                      <span className="font-mono text-[10px] text-fog w-7 text-right">
-                        {sceneControlsDimmer
-                          ? `${Math.round(currentDimmerVal * 100)}%`
-                          : "—"}
-                      </span>
-                    </div>
-
                     <NumericSlider
                       orientation="vertical"
                       ariaLabel="Channel Dimmer Fader"
@@ -1308,22 +809,22 @@ export function PalettesAndControls({
                       inputClassName="w-11 text-[10px]"
                     />
 
-                    <div className="flex items-center justify-center gap-2 pt-1 text-fog">
+                    <div className="flex items-center justify-center gap-1 pt-0.5 font-mono text-[9px]">
                       <button
                         type="button"
                         onClick={() => setSceneDimmerValue(0)}
                         title="Off (0%)"
-                        className="p-0.5 hover:text-signal"
+                        className="px-1.5 py-0.5 rounded border border-steel bg-ink text-fog hover:text-signal"
                       >
-                        <Power className="w-3 h-3" />
+                        0%
                       </button>
                       <button
                         type="button"
                         onClick={() => setSceneDimmerValue(1)}
                         title="Full (100%)"
-                        className="p-0.5 hover:text-pine"
+                        className="px-1.5 py-0.5 rounded border border-steel bg-ink text-fog hover:text-pine"
                       >
-                        <Play className="w-3 h-3" />
+                        100%
                       </button>
                     </div>
                   </div>
@@ -1360,15 +861,7 @@ export function PalettesAndControls({
                       />
                       <span>COLOR</span>
                     </button>
-                    <label className="flex items-center gap-1 text-fog cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={autoWhite}
-                        onChange={(e) => setAutoWhite(e.target.checked)}
-                        className="accent-ember"
-                      />
-                      <span>Auto white</span>
-                    </label>
+                    <span className="text-mist">{currentColorHex}</span>
                   </div>
 
                   <div className="flex items-center gap-3 font-mono text-[10px] text-fog">
@@ -1376,7 +869,6 @@ export function PalettesAndControls({
                       Hue: {((curHsv.h / 360) * 100).toFixed(1)} %
                     </span>
                     <span>Sat: {(curHsv.s * 100).toFixed(1)} %</span>
-                    <span className="ml-auto text-mist">{currentColorHex}</span>
                   </div>
 
                   {/* 2D Hue-Saturation Square (no brightness/dimmer slider) */}
@@ -1931,179 +1423,6 @@ export function PalettesAndControls({
           </div>
         </div>
 
-      {/* Hidden Accessibility Bridge for Palette Usage Count & Slice 4/5 Compatibility */}
-      <div className="sr-only" data-testid="scene-live-cell-preview">
-        <div data-testid="live-cell-preview">
-          {compiledCells.map((c) => (
-            <span key={`${c.fixture_id}-${c.cell_index}`}>{c.pixel_key}</span>
-          ))}
-        </div>
-        {showState.color_palettes.map((pal) => (
-          <span key={pal.id}>
-            {pal.name} ({paletteUsageCounts[pal.id] ?? 0})
-          </span>
-        ))}
-        {traitCategory !== "fader" &&
-          showState.color_palettes.map((pal) => (
-            <span key={`name-${pal.id}`}>{pal.name}</span>
-          ))}
-        {traitCategory !== "fader" && (
-          <>
-            <input
-              aria-label="Color Palette Name"
-              type="text"
-              value={colorName}
-              onChange={(e) => setColorName(e.target.value)}
-            />
-            <input
-              aria-label="Color Start Hex"
-              type="text"
-              value={colorStartHex}
-              onChange={(e) => setColorStartHex(e.target.value)}
-            />
-            <input
-              aria-label="Color End Hex"
-              type="text"
-              value={colorEndHex}
-              onChange={(e) => setColorEndHex(e.target.value)}
-            />
-            <button type="button" onClick={() => void handleSaveColorPalette()}>
-              Save Color Palette
-            </button>
-            <input
-              aria-label="Dimmer Palette Name"
-              type="text"
-              value={dimmerName}
-              onChange={(e) => setDimmerName(e.target.value)}
-            />
-            <input
-              aria-label="Dimmer Start Value"
-              type="number"
-              value={dimmerStart}
-              onChange={(e) => setDimmerStart(Number(e.target.value) || 0)}
-            />
-            <input
-              aria-label="Dimmer End Value"
-              type="number"
-              value={dimmerEnd}
-              onChange={(e) => setDimmerEnd(Number(e.target.value) || 0)}
-            />
-            <button type="button" onClick={() => void handleSaveDimmerPalette()}>
-              Save Dimmer Palette
-            </button>
-            {showState.dimmer_palettes.map((d) => (
-              <span key={d.id}>{d.name}</span>
-            ))}
-            <button type="button" onClick={() => addLayer("dimmer")}>
-              Add Dimmer Layer
-            </button>
-            <button type="button" onClick={() => addLayer("color")}>
-              Add Color Layer
-            </button>
-            <button type="button" onClick={() => addLayer("master_dimmer")}>
-              Add Master Layer
-            </button>
-            <button type="button" onClick={() => addLayer("shutter")}>
-              Add Shutter Layer
-            </button>
-            {liveLayers.map((layer, idx) => {
-              const num = idx + 1;
-              const spec = layer.trait_spec;
-              return (
-                <div key={layer.id}>
-                  <select
-                    aria-label={`Layer ${num} Order`}
-                    value={layer.order_override ?? ""}
-                    onChange={(e) =>
-                      updateLayer(layer.id, (l) => ({
-                        ...l,
-                        order_override: e.target.value
-                          ? (e.target.value as OrderRuleStr)
-                          : null,
-                      }))
-                    }
-                  >
-                    <option value="">Group Default</option>
-                    <option value="linear">Linear</option>
-                    <option value="mirror">Mirror</option>
-                  </select>
-                  {(spec.trait_kind === "dimmer" ||
-                    spec.trait_kind === "color") && (
-                    <select
-                      aria-label={`Layer ${num} Palette`}
-                      value={spec.palette_ref ?? ""}
-                      onChange={(e) =>
-                        updateLayer(layer.id, (l) => ({
-                          ...l,
-                          trait_spec: {
-                            ...spec,
-                            palette_ref: e.target.value || null,
-                          },
-                        }))
-                      }
-                    >
-                      <option value="">Inline</option>
-                      {(spec.trait_kind === "dimmer"
-                        ? showState.dimmer_palettes
-                        : showState.color_palettes
-                      ).map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {spec.trait_kind === "shutter" && (
-                    <>
-                      <select
-                        aria-label={`Layer ${num} Shutter Mode`}
-                        value={spec.state.kind}
-                        onChange={(e) => {
-                          const kind = e.target.value as ShutterState["kind"];
-                          updateLayer(layer.id, (l) => ({
-                            ...l,
-                            trait_spec: {
-                              trait_kind: "shutter",
-                              state:
-                                kind === "strobe_hz"
-                                  ? { kind: "strobe_hz", hz: 6 }
-                                  : { kind: "open" },
-                            },
-                          }));
-                        }}
-                      >
-                        <option value="open">Open</option>
-                        <option value="closed">Closed</option>
-                        <option value="strobe_hz">Strobe Hz</option>
-                        <option value="random_strobe">Random Strobe</option>
-                      </select>
-                      <input
-                        aria-label={`Layer ${num} Strobe Hz`}
-                        type="number"
-                        value={
-                          spec.state.kind === "strobe_hz" ? spec.state.hz : 6
-                        }
-                        onChange={(e) =>
-                          updateLayer(layer.id, (l) => ({
-                            ...l,
-                            trait_spec: {
-                              trait_kind: "shutter",
-                              state: {
-                                kind: "strobe_hz",
-                                hz: Number(e.target.value) || 1,
-                              },
-                            },
-                          }))
-                        }
-                      />
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </>
-        )}
-      </div>
       <ColorPaletteBuilderModal
         open={paletteBuilderOpen}
         onClose={() => setPaletteBuilderOpen(false)}

@@ -25,7 +25,7 @@ async function setupStudioWithTube() {
     scale_y: 0.05,
   });
   render(<App />);
-  fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+  fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 }
 
 async function createAndSelectFreshScene() {
@@ -194,9 +194,9 @@ describe("FX Scene Creation, Parameter Adaptation & DMX Plausibility (All 6 UI T
     const litBefore = getTubeCellRgbw().filter((c) => c.w > 0 || c.r > 0).length;
     expect(litBefore).toBeGreaterThanOrEqual(1);
 
-    // Increase Nb pixels on -> 4, disable One Way Only, enable Chaser Fading, set order to reverse
+    // Increase Pixels On -> 4, disable One Way Only, enable Chaser Fading, set order to reverse
     await act(async () => {
-      const pxInput = screen.getByLabelText("Nb pixels on value");
+      const pxInput = screen.getByLabelText("Pixels On value");
       fireEvent.change(pxInput, { target: { value: "4" } });
       fireEvent.blur(pxInput);
       fireEvent.click(screen.getByLabelText("One Way Only"));

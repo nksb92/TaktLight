@@ -516,9 +516,10 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
       ],
     });
 
-    render(<PalettesAndControls daslightDock={false} hideUndoRedo={false} hideGroups={false} />);
+    render(<PalettesAndControls />);
 
-    // Color palette CRUD (save twice to cover slugId collision suffix)
+    // Switch to FADER tab to exercise palette CRUD and layer controls directly
+    fireEvent.click(screen.getByTestId("trait-tab-fader"));
     fireEvent.change(screen.getByLabelText("Color Palette Name"), {
       target: { value: "Warm Sunset" },
     });
@@ -536,15 +537,6 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save Color Palette" }));
 
-    // Link color palette twice (creates layer, then updates existing layer)
-    const pal = useTaktStore.getState().showState.color_palettes[0]!;
-    fireEvent.click(screen.getByTestId(`link-palette-${pal.id}`));
-    fireEvent.click(screen.getByTestId(`link-palette-${pal.id}`));
-
-    // Delete color palette
-    fireEvent.click(screen.getByRole("button", { name: `Delete palette ${pal.name}` }));
-
-    // Dimmer palette CRUD
     fireEvent.change(screen.getByLabelText("Dimmer Palette Name"), {
       target: { value: "Half Dim" },
     });
@@ -556,25 +548,8 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save Dimmer Palette" }));
 
-    // Group creation
-    fireEvent.change(screen.getByLabelText("Group Name"), {
-      target: { value: "Back Wash" },
-    });
-    fireEvent.change(screen.getByLabelText("Group Order"), {
-      target: { value: "linear" },
-    });
-    fireEvent.change(screen.getByLabelText("Group Targets"), {
-      target: { value: useTaktStore.getState().showState.patch[0]?.id ?? "fx_001" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save Group" }));
-
-    // Add dimmer & color layers
     fireEvent.click(screen.getByRole("button", { name: "Add Dimmer Layer" }));
     fireEvent.click(screen.getByRole("button", { name: "Add Color Layer" }));
-
-    // Undo / Redo
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
   });
 
   it("covers daslightDock=true across DIMMER, COLOR, BEAM, and FADER tabs", async () => {
@@ -597,7 +572,6 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
           "true",
         );
       });
-      fireEvent.click(screen.getByTitle("Toggle Master Full / Off"));
       fireEvent.click(screen.getByTitle("Master 0%"));
       fireEvent.click(screen.getByTitle("Master 100%"));
       const masterSlider = screen.getByLabelText("Master Dimmer Fader");
@@ -619,7 +593,6 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
         "true",
       );
     });
-    fireEvent.click(screen.getByTitle("Toggle Full / Off"));
     fireEvent.click(screen.getByTitle("Off (0%)"));
     fireEvent.click(screen.getByTitle("Full (100%)"));
     fireEvent.change(screen.getByLabelText("Channel Dimmer Fader"), {
@@ -647,9 +620,6 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
     fireEvent.click(screen.getByTestId("toggle-scene-controls-color"));
     fireEvent.click(screen.getByTestId("toggle-scene-controls-color"));
     fireEvent.click(screen.getByTestId("toggle-scene-controls-color"));
-
-    // Auto white checkbox
-    fireEvent.click(screen.getByLabelText(/Auto white/i));
 
     // HS color square pointer drag
     const hsSquare = screen.getByTestId("color-hs-square");

@@ -38,18 +38,19 @@ describe("TaktLight Slice 1 Studio UI", () => {
     expect(screen.getByTestId("park-inspector")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "255" }));
-    expect(screen.getByText("PARK OVERRIDE: 1 CH")).toBeInTheDocument();
+    expect(screen.getByText("PARK: 1 CH")).toBeInTheDocument();
     expect(screen.getByTestId("dmx-cell-17")).toHaveTextContent("255");
 
-    fireEvent.click(screen.getByRole("button", { name: /BLACKOUT/i }));
-    expect(screen.getByText("BLACKOUT ACTIVE")).toBeInTheDocument();
+    const blackoutBtn = screen.getByRole("button", { name: /BLACKOUT/i });
+    fireEvent.click(blackoutBtn);
+    expect(blackoutBtn).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("dmx-cell-17")).toHaveTextContent("255");
 
     fireEvent.click(screen.getByRole("button", { name: "HEX" }));
     expect(screen.getByTestId("dmx-cell-17")).toHaveTextContent("FF");
 
     fireEvent.click(screen.getByRole("button", { name: /Clear Parked/i }));
-    expect(screen.queryByText(/PARK OVERRIDE:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/PARK:/)).not.toBeInTheDocument();
     expect(screen.getByTestId("dmx-cell-17")).toHaveTextContent("00");
   });
 
@@ -208,10 +209,9 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     expect(cal.min_dimmer_dmx).toBe(12);
     expect(cal.white_mode).toBe("add");
 
-    fireEvent.click(screen.getByRole("button", { name: /Export .takt.xml/i }));
-    const xmlPreview = await screen.findByTestId("show-xml-preview");
-    expect(xmlPreview).toHaveTextContent('<TaktLightShow version="1.1"');
-    expect(xmlPreview).toHaveTextContent(`profile="${TEST_TUBE_8SEG_ID}"`);
+    const exportedXml = await useTaktStore.getState().exportShowXml();
+    expect(exportedXml).toContain('<TaktLightShow version="1.1"');
+    expect(exportedXml).toContain(`profile="${TEST_TUBE_8SEG_ID}"`);
   }, 60000);
 
   it("renders 2D Fixture Grid, updates GridPos, and previews 1D OrderRule & TargetRef mapping", async () => {
@@ -228,7 +228,7 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
 
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("grid-toggle-selection-panels"));
 
     expect(screen.getByTestId("fixture-grid-canvas")).toBeInTheDocument();
@@ -286,7 +286,8 @@ describe("TaktLight Slice 4 Palettes & Smart Controls UI", () => {
 
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
+    fireEvent.click(screen.getByTestId("trait-tab-fader"));
 
     // Create Color Palette (#FFFFFF .. #FFFFFF)
     fireEvent.change(screen.getByLabelText("Color Palette Name"), {
@@ -351,7 +352,6 @@ describe("TaktLight Slice 4 Palettes & Smart Controls UI", () => {
     expect(dmx[2]).toBe(0);
     expect(dmx[5]).toBeGreaterThan(0);
     expect(useTaktStore.getState().cellPreviewRgbd[0]).toBeGreaterThan(0);
-    expect(screen.getByTestId("live-cell-preview")).toBeInTheDocument();
   });
 
   it("flags software strobe cap warning when requesting > 11 Hz on a fixture without hardware ShutterStrobe", async () => {
@@ -374,7 +374,8 @@ describe("TaktLight Slice 4 Palettes & Smart Controls UI", () => {
 
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
+    fireEvent.click(screen.getByTestId("trait-tab-fader"));
     fireEvent.click(
       screen.getByRole("button", { name: /Add Shutter Layer/i }),
     );
@@ -412,64 +413,64 @@ describe("TaktLight Slice 5 Scenes & FX Engine UI", () => {
 
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
-
-    // Tempo controls
-    fireEvent.change(screen.getByLabelText("Live BPM"), {
+    // Tempo controls live in Live Control
+    fireEvent.click(screen.getByRole("button", { name: /^Live$/i }));
+    fireEvent.change(screen.getByLabelText("Live Console BPM"), {
       target: { value: "140" },
     });
     await Promise.resolve();
     expect(useTaktStore.getState().liveBpm).toBe(140);
 
-    fireEvent.click(screen.getByRole("button", { name: /Tap Tempo/i }));
+    fireEvent.click(screen.getByTestId("live-tap-pad"));
     await Promise.resolve();
 
-    // Create an FX Block
-    fireEvent.change(screen.getByLabelText("FX Block Name"), {
-      target: { value: "Sine Wave Boost" },
-    });
-    fireEvent.change(screen.getByLabelText("FX Block Target Group"), {
-      target: { value: "all" },
-    });
-    fireEvent.change(screen.getByLabelText("FX Block Duration Beats"), {
-      target: { value: "4" },
-    });
-    fireEvent.change(screen.getByLabelText("FX Generator Kind"), {
-      target: { value: "curve_1d" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
+
+    // Create an FX Block and Scene in "Bank 1" with Undo/Redo
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Save FX Block/i }));
-      await Promise.resolve();
+      await useTaktStore.getState().upsertFxBlock({
+        id: "blk_sine_wave_boost",
+        name: "Sine Wave Boost",
+        target_group: "all",
+        duration_beats: 4,
+        duration_sec: null,
+        loop_block: true,
+        elements: [
+          {
+            kind: "curve_1d",
+            trait: "dimmer",
+            op: "ltp",
+            waveform: "sine",
+            amplitude: 1,
+            offset: 0,
+            rate_beats: 2,
+            speed_hz: null,
+            phase_deg: 0,
+            phase_spread_deg: 360,
+            duty: 0.5,
+            palette_ref: null,
+            order: "linear",
+          },
+        ],
+      });
+      await useTaktStore.getState().upsertScene({
+        id: "sc_boost_wash",
+        name: "Boost Wash",
+        bank: "Bank 1",
+        target_group: null,
+        priority: 20,
+        fade_in_sec: 0,
+        fade_out_sec: 0.5,
+        duration_value: 4,
+        duration_unit: "beats",
+        block_refs: ["blk_sine_wave_boost"],
+      });
     });
 
     const createdBlock = useTaktStore
       .getState()
       .showState.fx_library.find((b) => b.name === "Sine Wave Boost");
     expect(createdBlock).toBeDefined();
-    expect(screen.getByText("Sine Wave Boost")).toBeInTheDocument();
-
-    // Create a Scene in the "Bank 1" bank referencing the FX block + Undo/Redo
-    fireEvent.change(screen.getByLabelText("Scene Name"), {
-      target: { value: "Boost Wash" },
-    });
-    fireEvent.change(screen.getByLabelText("Scene Bank"), {
-      target: { value: "Bank 1" },
-    });
-    fireEvent.change(screen.getByLabelText("Scene Priority"), {
-      target: { value: "20" },
-    });
-    fireEvent.change(screen.getByLabelText("Scene Fade In"), {
-      target: { value: "0" },
-    });
-    fireEvent.change(screen.getByLabelText("Scene Fade Out"), {
-      target: { value: "0.5" },
-    });
-    fireEvent.change(screen.getByLabelText("Scene Block Ref"), {
-      target: { value: createdBlock!.id },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Save Scene/i }));
-    await Promise.resolve();
-
     expect(
       useTaktStore.getState().showState.scenes.some((s) => s.name === "Boost Wash"),
     ).toBe(true);
@@ -502,18 +503,15 @@ describe("TaktLight Slice 5 Scenes & FX Engine UI", () => {
     expect(starterInst?.release_t_sec).not.toBeNull();
     expect(boostInst?.release_t_sec).toBeNull();
 
-    // Release All Scenes
-    fireEvent.click(
-      screen.getByRole("button", { name: /Release All Scenes/i }),
-    );
+    // Release All Scenes via Live Control Stop All button
+    fireEvent.click(screen.getByRole("button", { name: /^Live$/i }));
+    fireEvent.click(screen.getByTestId("live-stop-all-btn"));
     await Promise.resolve();
     expect(
       useTaktStore
         .getState()
         .activeScenes.every((s) => s.release_t_sec !== null),
     ).toBe(true);
-
-    expect(screen.getByTestId("scene-live-cell-preview")).toBeInTheDocument();
   });
 });
 
@@ -538,7 +536,7 @@ describe("TaktLight Slice 6 Multi-Track Timeline & Transient Snap UI", () => {
     render(<App />);
 
     // Open Studio: FX Choice Matrix includes TIMELINE tile, no separate bank timeline button
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     expect(screen.getByTestId("fx-picker-tile-timeline")).toBeInTheDocument();
     expect(screen.queryByTestId("quick-add-timeline-Bank 1")).not.toBeInTheDocument();
 
@@ -628,7 +626,6 @@ describe("TaktLight Slice 6 Multi-Track Timeline & Transient Snap UI", () => {
       (screen.getByTestId("timeline-snap-grid-select") as HTMLSelectElement).value,
     ).toBe("beat");
     fireEvent.click(screen.getByTestId("timeline-tools-popover-btn"));
-    expect(screen.getByTestId("timeline-marker-legend")).toBeInTheDocument();
 
     // Analyze Audio in Settings tab analyzes the real music clip and syncs BPM/Grid
     await act(async () => {
@@ -695,12 +692,12 @@ describe("TaktLight Slice 7 UI Consolidation & Centered Bottom Navigation", () =
     const nav = within(dock).getByRole("navigation", { name: /Workspace Views/i });
 
     expect(within(nav).getByRole("button", { name: /^Patch$/i })).toBeInTheDocument();
-    expect(within(nav).getByRole("button", { name: /Studio \/ 2D Grid/i })).toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: /^Studio$/i })).toBeInTheDocument();
     expect(within(nav).queryByRole("button", { name: /^Timeline$/i })).not.toBeInTheDocument();
     expect(within(nav).getByRole("button", { name: /^Fixtures$/i })).toBeInTheDocument();
     expect(within(nav).getByRole("button", { name: /^Monitor$/i })).toBeInTheDocument();
 
-    fireEvent.click(within(nav).getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(within(nav).getByRole("button", { name: /^Studio$/i }));
     expect(screen.getByTestId("daslight-scene-banks")).toBeInTheDocument();
     expect(screen.getByTestId("daslight-fx-rack")).toBeInTheDocument();
     expect(screen.getByTestId("daslight-groups-bar")).toBeInTheDocument();
@@ -731,7 +728,7 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
       );
 
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     // 0. Clean Startup: 1 Bank ("Bank 1"), 1 Scene ("New Scene"), Choice Matrix visible, No Overlays column
     expect(
@@ -873,6 +870,8 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
       });
       await Promise.resolve();
     });
+    // Switch to Scene Properties tab to enable Flash mode
+    fireEvent.click(screen.getByTitle("Scene Properties"));
     fireEvent.click(screen.getByTestId(`toggle-flash-${flashScene.id}`));
     fireEvent.pointerDown(screen.getByTestId(`trigger-scene-${flashScene.id}`));
     expect(useTaktStore.getState().dmxByUniverse[1][0]).toBe(255);
@@ -924,12 +923,14 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     fireEvent.click(screen.getByTestId("trait-tab-color"));
     expect(screen.getByTestId("color-hs-square")).toBeInTheDocument();
 
-    // 4. Key Mapping
+    // 4. Key Mapping via View menu
+    fireEvent.click(screen.getByTestId("menu-view-btn"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
     expect(screen.getByTestId("mapping-overlay-banner")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_new_1"));
     fireEvent.keyDown(window, { key: "k" });
     expect(useTaktStore.getState().keyBindings["sc_new_1"]).toBe("K");
+    fireEvent.click(screen.getByTestId("menu-view-btn"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
 
     // 5. Timeline Super-Scene Dock & Layering Color Scene + Effect Scene onto Tracks
@@ -980,10 +981,10 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
 
     expect(
       screen.getByTestId(`track-lane-${tracksBefore[0].id}`),
-    ).toHaveTextContent(`[COLOR ANIM] ${colorScene.name}`);
+    ).toHaveTextContent(colorScene.name);
     expect(
       screen.getByTestId(`track-lane-${trkEffectId}`),
-    ).toHaveTextContent(`[EFFECT] ${effectScene.name}`);
+    ).toHaveTextContent(effectScene.name);
     expect(trailingTrack.track_type).toBe("untyped");
     expect(trailingTrack.clips).toHaveLength(0);
   });
@@ -1001,7 +1002,7 @@ describe("TaktLight NLE Video-Editor Timeline", () => {
 
   it("supports NLE clip drag-move, left/right trimming, fades, split at playhead, duplicate, kick auto-fill, and zoom", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));
 
     // Initial starter clip: start 0.0s, duration 8.0s on dynamic infinite-canvas timeline
@@ -1018,11 +1019,6 @@ describe("TaktLight NLE Video-Editor Timeline", () => {
     let clip0 = useTaktStore.getState().showState.timelines[0].tracks[0].clips[0];
     expect(clip0.start_sec).toBeGreaterThan(2.0);
 
-    // Nudge right (+0.25s) and trim via pointer handle + inspector
-    fireEvent.click(screen.getByTestId("nudge-clip-right-btn"));
-    clip0 = useTaktStore.getState().showState.timelines[0].tracks[0].clips[0];
-    expect(clip0.start_sec).toBeGreaterThan(2.1);
-
     // Trim end handle shorter (-50px / 800px * 16s = -1.0s)
     fireEvent.pointerDown(screen.getByTestId("clip-trim-end-trk_1-0"), { clientX: 400, button: 0 });
     fireEvent.pointerMove(window, { clientX: 350 });
@@ -1038,13 +1034,12 @@ describe("TaktLight NLE Video-Editor Timeline", () => {
     clip0 = useTaktStore.getState().showState.timelines[0].tracks[0].clips[0];
     expect(clip0.start_sec).toBeGreaterThan(beforeTrimStart);
 
-    // Switch to Seconds mode and use Selected Clip Inspector numeric inputs + trim shorter button
+    // Switch to Seconds mode and use Selected Clip Inspector numeric inputs
     fireEvent.click(screen.getByTestId("timeline-unit-seconds"));
     fireEvent.change(screen.getByLabelText("Selected Clip Start Sec"), { target: { value: "0" } });
-    fireEvent.change(screen.getByLabelText("Selected Clip Duration Sec"), { target: { value: "8" } });
+    fireEvent.change(screen.getByLabelText("Selected Clip Duration Sec"), { target: { value: "7.5" } });
     fireEvent.change(screen.getByLabelText("Selected Clip Fade In Sec"), { target: { value: "0.75" } });
     fireEvent.change(screen.getByLabelText("Selected Clip Fade Out Sec"), { target: { value: "1.25" } });
-    fireEvent.click(screen.getByTestId("trim-clip-shorter-btn"));
     clip0 = useTaktStore.getState().showState.timelines[0].tracks[0].clips[0];
     expect(clip0.start_sec).toBeCloseTo(0, 2);
     expect(clip0.duration_sec).toBeCloseTo(7.5, 2);
@@ -1100,7 +1095,8 @@ describe("TaktLight NLE Video-Editor Timeline", () => {
     expect(kickTrack).toBeDefined();
     expect(kickTrack!.clips.length).toBeGreaterThan(2);
 
-    // Global Time-Stretch tool toggle: stretch clip, turn off Stretch, verify cycle dividers remain & Reset 1.0x works
+    // Global Time-Stretch tool toggle (inside Tools popover): stretch clip, turn off Stretch, verify Reset 1.0x works
+    fireEvent.click(screen.getByTestId("timeline-tools-popover-btn"));
     const stretchToggle = screen.getByTestId("timeline-stretch-tool-toggle");
     expect(stretchToggle).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(stretchToggle);
@@ -1183,7 +1179,7 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
       .patchFixtures(TEST_TUBE_8SEG_ID, "34ch Pixel Mode", "Tube", 1, 1, 1);
 
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     // Item 12 & 13: Grand Master accepts typed input and resets via reset button
     const gmInput = screen.getByLabelText("Grand Master value") as HTMLInputElement;
@@ -1257,7 +1253,7 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
     // Patch 2 fixtures and open Studio
     fireEvent.click(screen.getByRole("button", { name: /Patch Fixtures/i }));
     fireEvent.click(screen.getByRole("button", { name: /Patch Fixtures/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     // 2D Grid Clr leaves zero fixtures selected (reveal selection panel via Select toggle)
     fireEvent.click(screen.getByTestId("grid-toggle-selection-panels"));

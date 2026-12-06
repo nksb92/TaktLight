@@ -153,6 +153,7 @@ export function FixtureGrid2D({
   const gizmoDragSeqRef = useRef<number>(0);
   const rafIdRef = useRef<number | null>(null);
   const lastAutoFittedNonceRef = useRef<number | null>(null);
+  const canvasSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
 
   const fitAllFixtures = useCallback(
     (options?: { onlyIfOutOfView?: boolean }) => {
@@ -637,20 +638,21 @@ export function FixtureGrid2D({
       typeof window !== "undefined"
         ? Math.min(3, Math.max(1, window.devicePixelRatio || 1))
         : 1;
-    const rect = canvas.getBoundingClientRect();
+    const measuredW = canvasSizeRef.current.w || canvas.clientWidth || CANVAS_WIDTH;
+    const measuredH = canvasSizeRef.current.h || canvas.clientHeight || CANVAS_HEIGHT;
     const cssScale =
-      rect.width > 0 && rect.height > 0
-        ? Math.min(rect.width / CANVAS_WIDTH, rect.height / CANVAS_HEIGHT)
+      measuredW > 0 && measuredH > 0
+        ? Math.min(measuredW / CANVAS_WIDTH, measuredH / CANVAS_HEIGHT)
         : 1;
-    const renderScale = Math.max(1, Math.min(4, cssScale * dpr));
-    const targetW = Math.round(CANVAS_WIDTH * renderScale);
-    const targetH = Math.round(CANVAS_HEIGHT * renderScale);
+    const renderScale = Math.max(0.5, Math.min(4, cssScale * dpr));
+    const targetW = Math.max(1, Math.round(CANVAS_WIDTH * renderScale));
+    const targetH = Math.max(1, Math.round(CANVAS_HEIGHT * renderScale));
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;
     }
     if (typeof ctx.setTransform === "function") {
-      ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+      ctx.setTransform(targetW / CANVAS_WIDTH, 0, 0, targetH / CANVAS_HEIGHT, 0, 0);
     }
 
     const cellPreviewRgbd = useTaktStore.getState().cellPreviewRgbd;
@@ -1010,13 +1012,26 @@ export function FixtureGrid2D({
     drawCanvas();
   }, [drawCanvas]);
 
-  // Repaint at native HiDPI pixel density when canvas or split pane resizes
+  // Repaint at native HiDPI pixel density when canvas or split pane resizes (caches size to avoid 44 Hz layout reflow)
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => drawCanvasRef.current());
-    ro.observe(canvas);
-    return () => ro.disconnect();
+    if (!canvas) return;
+    const updateSize = () => {
+      const rect = canvas.getBoundingClientRect();
+      canvasSizeRef.current = { w: rect.width, h: rect.height };
+      drawCanvasRef.current();
+    };
+    updateSize();
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(updateSize);
+      ro.observe(canvas);
+    }
+    window.addEventListener("resize", updateSize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", updateSize);
+    };
   }, []);
 
   // Imperative 44 Hz live frame subscription: draws directly on canvas via rAF with 0 React re-renders

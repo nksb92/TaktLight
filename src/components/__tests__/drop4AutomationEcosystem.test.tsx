@@ -71,12 +71,8 @@ describe("Drop 4 — Automation, Local API, MCP & Portable Show Bundles UI", () 
     expect(claudeSnippet).toContain("taktlight-mcp");
     expect(claudeSnippet).toContain("TAKTLIGHT_API_TOKEN");
 
-    // Bundles tab triggers export flow
-    fireEvent.click(screen.getByTestId("automation-tab-bundles"));
-    fireEvent.click(screen.getByTestId("bundle-export-btn"));
-    await waitFor(() => {
-      expect(screen.getByTestId("bundle-last-activity")).toBeInTheDocument();
-    });
+    // Duplicate Bundles tab removed from Automation modal (File menu owns bundles)
+    expect(screen.queryByTestId("automation-tab-bundles")).not.toBeInTheDocument();
   });
 
   it("exposes Export Bundle and Import Bundle actions in the File menu", () => {

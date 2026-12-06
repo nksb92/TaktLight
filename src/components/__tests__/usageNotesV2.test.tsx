@@ -21,7 +21,6 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
     fireEvent.click(screen.getByTestId("menu-file-btn"));
     expect(screen.getByTestId("menu-file-new")).toBeInTheDocument();
     expect(screen.getByTestId("menu-file-open")).toBeInTheDocument();
-    expect(screen.getByTestId("menu-file-open-last")).toBeInTheDocument();
     expect(screen.getByTestId("menu-file-recent-trigger")).toBeInTheDocument();
     expect(screen.getByTestId("menu-file-save")).toBeInTheDocument();
     expect(screen.getByTestId("menu-file-save-as")).toBeInTheDocument();
@@ -73,7 +72,7 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
 
   it("2: Resizable Studio sub-windows persist to localStorage and View > Reset Layout restores defaults", () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     const verticalHandle = screen.getByTestId("split-studio-vertical");
     fireEvent.pointerDown(verticalHandle, { clientY: 400, button: 0 });
@@ -133,7 +132,7 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
     expect(nonInputEvt.defaultPrevented).toBe(true);
 
     // Switch to Studio and open 2D selection panel so text input (Group Name) is mounted
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("grid-toggle-selection-panels"));
     const groupInput = screen.getByLabelText("Quick Selection Group Name");
     const inputEvt = new MouseEvent("contextmenu", {
@@ -156,7 +155,7 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
         1,
       );
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     await act(async () => {
       fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
@@ -180,7 +179,7 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
         1,
       );
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     await act(async () => {
       fireEvent.click(screen.getByTestId("fx-picker-tile-color_mappings"));
@@ -242,7 +241,7 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
 
   it("8, 9, 10, 11: Timeline 2-row toolbar, independent Beats/Kicks/Snares toggles, Kicks popover, and playhead cursor", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     // Create a non-timeline FX scene so Kicks popover has an explicit scene to pick
     await act(async () => {
@@ -360,7 +359,7 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
         1,
       );
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("grid-toggle-selection-panels"));
 
     // 1/4 selects indices [0, 4]
@@ -425,7 +424,7 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
 
   it("15: Always creates one free empty track below the lowest used track when adding music or scenes", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     // Create a fresh timeline (starts with Track 1 empty)
     let tlId = "";
@@ -512,7 +511,7 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
 
   it("16: Snaps clips only to active Beats/Kicks/Snares toggles even without Project Transients enabled", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     await act(async () => {
       const fxSc = await useTaktStore
@@ -567,12 +566,13 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
         },
         tlId,
       );
-      // Confirm Project Transients defaults to false (should NOT be required for snapping)
-      useTaktStore.getState().setTimelineProjectTransients(false);
+      // Confirm both transient visibility flags start disabled by default -> no transient snapping
+      expect(useTaktStore.getState().timelineShowTransients).toBe(false);
+      expect(useTaktStore.getState().timelineProjectTransients).toBe(false);
       await Promise.resolve();
     });
 
-    // Open Tools popover and disable Beats and Kicks -> only Snares remain active
+    // Open Tools popover and disable Beats and Kicks -> only Snares toggle remains on
     fireEvent.click(screen.getByTestId("timeline-tools-popover-btn"));
     fireEvent.click(screen.getByTestId("timeline-toggle-beats"));
     fireEvent.click(screen.getByTestId("timeline-toggle-kicks"));
@@ -581,7 +581,7 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
       (screen.getByTestId("timeline-snap-grid-select") as HTMLSelectElement).disabled,
     ).toBe(true);
 
-    // Place a scene at 1.16s (close to both 1.0s beat if Beats were on, and 1.23s snare)
+    // With transients disabled, dropping at 1.16s must NOT snap to the hidden 1.23s snare
     const snareScene = useTaktStore
       .getState()
       .showState.scenes.find((s) => s.name === "Snare Flash")!;
@@ -611,7 +611,24 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
     await waitFor(() => {
       expect(getTrk1Clips()).toHaveLength(1);
     });
-    // Snapped to 1.23s Snare instead of 1.0s Beat
+    expect(getTrk1Clips()[0].start_sec).toBeCloseTo(1.16, 3);
+
+    // Enabling Show Transients in Music (without Project Transients) re-enables Snare snapping
+    await act(async () => {
+      await useTaktStore.getState().undoShow();
+      useTaktStore.getState().setTimelineShowTransients(true);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.drop(screen.getByTestId("track-lane-trk_1"), {
+        dataTransfer: {
+          files: [],
+          getData: (k: string) =>
+            k === "text/takt-scene-id" ? snareScene.id : "",
+        },
+      });
+      await Promise.resolve();
+    });
     expect(getTrk1Clips()[0].start_sec).toBeCloseTo(1.23, 3);
 
     // Drag the placed clip toward 2.30s -> should snap to 2.37s Snare (not 2.0s or 2.5s beat, nor stuck on 1.23s)
@@ -639,7 +656,7 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
 
   it("17: Kicks auto-fill supports cadence and hit count limits counted forward from playhead", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     await act(async () => {
       const fxSc = await useTaktStore

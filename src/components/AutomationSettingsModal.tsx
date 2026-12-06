@@ -1,9 +1,7 @@
 import {
-  Archive,
   Check,
   Copy,
   KeyRound,
-  PackageOpen,
   Plug,
   RefreshCw,
   ShieldCheck,
@@ -17,17 +15,14 @@ import {
 } from "../lib/automationEcosystemLogic";
 import { useTaktStore } from "../store/useTaktStore";
 
-type AutomationTab = "api" | "mcp" | "bundles";
+type AutomationTab = "api" | "mcp";
 
 export function AutomationSettingsModal() {
   const open = useTaktStore((s) => s.automationModalOpen);
   const setOpen = useTaktStore((s) => s.setAutomationModalOpen);
   const apiStatus = useTaktStore((s) => s.localApiStatus);
   const mcpConfigs = useTaktStore((s) => s.mcpClientConfigs);
-  const lastBundleActivity = useTaktStore((s) => s.lastBundleActivity);
   const configureLocalApi = useTaktStore((s) => s.configureLocalApi);
-  const exportShowBundle = useTaktStore((s) => s.exportShowBundle);
-  const importShowBundle = useTaktStore((s) => s.importShowBundle);
 
   const [tab, setTab] = useState<AutomationTab>("api");
   const [enabledDraft, setEnabledDraft] = useState(apiStatus.enabled);
@@ -157,19 +152,6 @@ export function AutomationSettingsModal() {
             <Terminal className="w-3.5 h-3.5" />
             <span>MCP Server</span>
           </button>
-          <button
-            type="button"
-            data-testid="automation-tab-bundles"
-            onClick={() => setTab("bundles")}
-            className={`px-3 py-1.5 rounded-t border-t border-x transition-colors flex items-center gap-1.5 ${
-              tab === "bundles"
-                ? "bg-pitch border-ember text-frost"
-                : "bg-ink/60 border-steel/60 text-fog hover:text-mist"
-            }`}
-          >
-            <Archive className="w-3.5 h-3.5" />
-            <span>Show Bundles (.takt.zip)</span>
-          </button>
         </div>
 
         {/* Body */}
@@ -276,49 +258,51 @@ export function AutomationSettingsModal() {
                 )}
               </div>
 
-              {/* Endpoints summary */}
-              <div className="rounded-md border border-steel bg-slate-dark p-3 flex flex-col gap-2 font-mono text-xs">
-                <span className="text-[11px] uppercase tracking-wider text-fog">
-                  Local Endpoints &amp; Self-Documenting Schemas
-                </span>
-                {[
-                  { key: "base", label: "REST Base", url: apiStatus.base_url },
-                  { key: "ws", label: "WebSocket", url: apiStatus.ws_url },
-                  { key: "docs", label: "API Explorer", url: apiStatus.docs_url },
-                  { key: "openapi", label: "OpenAPI 3.1", url: apiStatus.openapi_url },
-                  {
-                    key: "ws_schema",
-                    label: "WS Schema",
-                    url: `${apiStatus.base_url}/api/v1/schemas/ws-events.json`,
-                  },
-                  { key: "mcp", label: "MCP HTTP", url: apiStatus.mcp_url },
-                ].map((item) => (
-                  <div
-                    key={item.key}
-                    className="flex items-center justify-between gap-2 bg-pitch px-2.5 py-1.5 rounded border border-steel/60"
-                  >
-                    <span className="text-fog w-24 shrink-0">{item.label}</span>
-                    <span className="text-mist truncate flex-1">{item.url}</span>
-                    <button
-                      type="button"
-                      onClick={() => void copyText(item.key, item.url)}
-                      className="px-2 py-0.5 rounded border border-steel bg-ink text-[11px] text-mist hover:border-fog flex items-center gap-1"
+              {/* Endpoints summary (visible only when server is running) */}
+              {apiStatus.running && (
+                <div className="rounded-md border border-steel bg-slate-dark p-3 flex flex-col gap-2 font-mono text-xs">
+                  <span className="text-[11px] uppercase tracking-wider text-fog">
+                    Local Endpoints &amp; Schemas
+                  </span>
+                  {[
+                    { key: "base", label: "REST Base", url: apiStatus.base_url },
+                    { key: "ws", label: "WebSocket", url: apiStatus.ws_url },
+                    { key: "docs", label: "API Explorer", url: apiStatus.docs_url },
+                    { key: "openapi", label: "OpenAPI 3.1", url: apiStatus.openapi_url },
+                    {
+                      key: "ws_schema",
+                      label: "WS Schema",
+                      url: `${apiStatus.base_url}/api/v1/schemas/ws-events.json`,
+                    },
+                    { key: "mcp", label: "MCP HTTP", url: apiStatus.mcp_url },
+                  ].map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-2 bg-pitch px-2.5 py-1.5 rounded border border-steel/60"
                     >
-                      {copiedKey === item.key ? (
-                        <>
-                          <Check className="w-3 h-3 text-pine" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                ))}
-              </div>
+                      <span className="text-fog w-24 shrink-0">{item.label}</span>
+                      <span className="text-mist truncate flex-1">{item.url}</span>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(item.key, item.url)}
+                        className="px-2 py-0.5 rounded border border-steel bg-ink text-[11px] text-mist hover:border-fog flex items-center gap-1"
+                      >
+                        {copiedKey === item.key ? (
+                          <>
+                            <Check className="w-3 h-3 text-pine" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
 
@@ -383,61 +367,6 @@ export function AutomationSettingsModal() {
                     {activeSnippet.snippet_json}
                   </pre>
                   <span className="text-[11px] text-fog">{activeSnippet.notes}</span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {tab === "bundles" && (
-            <div className="rounded-md border border-steel bg-slate-dark p-3 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-                <button
-                  type="button"
-                  data-testid="bundle-export-btn"
-                  onClick={() => void exportShowBundle()}
-                  className="px-3 py-2 rounded bg-ember hover:bg-burnt text-frost font-semibold flex items-center gap-2"
-                >
-                  <Archive className="w-4 h-4" />
-                  <span>Export Portable Bundle (.takt.zip)</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="bundle-import-btn"
-                  onClick={() => void importShowBundle()}
-                  className="px-3 py-2 rounded border border-steel bg-ink hover:border-fog text-mist flex items-center gap-2"
-                >
-                  <PackageOpen className="w-4 h-4 text-cobalt" />
-                  <span>Import &amp; Verify Bundle (.takt.zip)</span>
-                </button>
-              </div>
-
-              <div className="rounded border border-steel/70 bg-pitch p-2.5 font-mono text-[11px] text-fog flex flex-col gap-1">
-                <span>
-                  Contents: <code className="text-mist">show.takt.xml</code>, custom user OFL{" "}
-                  <code className="text-mist">.json</code> profiles, linked timeline audio tracks, and{" "}
-                  <code className="text-mist">manifest.json</code> SHA-256 digests.
-                </span>
-              </div>
-
-              {lastBundleActivity && (
-                <div
-                  data-testid="bundle-last-activity"
-                  className="rounded border border-pine/70 bg-pine/10 p-2.5 font-mono text-xs flex flex-col gap-1"
-                >
-                  <span className="text-frost font-semibold uppercase text-[10px]">
-                    Last {lastBundleActivity.kind}
-                  </span>
-                  <span className="text-mist">{lastBundleActivity.summaryText}</span>
-                  {lastBundleActivity.sha256 && (
-                    <span className="text-[10px] text-fog break-all">
-                      SHA-256: {lastBundleActivity.sha256}
-                    </span>
-                  )}
-                  {lastBundleActivity.warnings.map((w, idx) => (
-                    <span key={idx} className="text-[11px] text-ember">
-                      Warning: {w}
-                    </span>
-                  ))}
                 </div>
               )}
             </div>

@@ -69,7 +69,7 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
       });
 
       render(<App />);
-      fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
       // Fixture name may be drawn, but numeric cell badges ("1".."8") must NOT be drawn
       const numericBadgeCalls = fillTextCalls.filter((t) => /^[1-8]$/.test(t));
@@ -81,7 +81,7 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
 
   it("L3: Alt-dragging a timeline clip creates exactly 1 copy (not 2) and releases cleanly", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));
 
     const beforeCount =
@@ -114,7 +114,7 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
         1,
       );
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     await act(async () => {
       fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
@@ -135,7 +135,7 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
 
   it("L5: double-clicking a timeline track lane does NOT add a new clip or scene", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));
 
     const scenesBefore = useTaktStore.getState().showState.scenes.length;
@@ -166,7 +166,7 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
         1,
       );
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     await act(async () => {
       fireEvent.click(screen.getByTestId("fx-picker-tile-color_mappings"));
@@ -349,7 +349,7 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
 
   it("Timeline empty-spot click deselects highlighted clip", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));
 
     // Select clip 0 -> selectedTimelineClip is set and Clip Inspector is shown
@@ -365,7 +365,7 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
     fireEvent.click(screen.getByTestId("track-lane-trk_1"));
     expect(useTaktStore.getState().selectedTimelineClip).toBeNull();
     expect(screen.queryByLabelText("Selected Clip Start Sec")).not.toBeInTheDocument();
-    expect(screen.getByText(/Click a clip on any timeline track/i)).toBeInTheDocument();
+    expect(screen.getByText(/Click a clip or crossfade on any timeline track/i)).toBeInTheDocument();
   });
 
   it("FX gizmo initially covers all selected fixtures and remembers per-scene adjustments", async () => {
@@ -398,7 +398,7 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
     useTaktStore.getState().setSelectedFixtureIds([fx1.id, fx2.id]);
 
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     // Scene 1: create color_mappings -> gizmo centers on (0.5, 0.5) and spans all selected fixtures
     await act(async () => {
@@ -457,7 +457,7 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
 
   it("Timeline clip drag holds optimistic position without snapping back to old position on release", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));
 
     const clipEl = screen.getByTestId("timeline-clip-trk_1-0");
@@ -472,5 +472,47 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
     const leftAfter = screen.getByTestId("timeline-clip-trk_1-0").style.left;
     expect(leftAfter).not.toBe(leftBefore);
     expect(parseFloat(leftAfter)).toBeGreaterThan(parseFloat(leftBefore));
+  });
+
+  it("importShowXml clears undo history so Ctrl+Z never unloads an opened project", async () => {
+    const store = useTaktStore.getState();
+    const xml = await store.exportShowXml();
+    await store.newProject();
+    expect(useTaktStore.getState().showState.scenes.length).toBeLessThan(3);
+
+    await useTaktStore.getState().importShowXml(xml);
+    expect(useTaktStore.getState().canUndo).toBe(false);
+    expect(useTaktStore.getState().canRedo).toBe(false);
+    expect(useTaktStore.getState().isDirty).toBe(false);
+    const loadedSceneCount = useTaktStore.getState().showState.scenes.length;
+
+    // Repeated undo after opening must keep the loaded project intact & clean
+    await useTaktStore.getState().undoShow();
+    await useTaktStore.getState().undoShow();
+    expect(useTaktStore.getState().showState.scenes.length).toBe(loadedSceneCount);
+    expect(useTaktStore.getState().canUndo).toBe(false);
+    expect(useTaktStore.getState().isDirty).toBe(false);
+
+    // Edit -> dirty; Undo all the way back -> clean again; Redo -> dirty
+    await useTaktStore.getState().upsertDimmerPalette({
+      id: "dp_dirty_check",
+      name: "Temp 50%",
+      value_start: 0.5,
+      value_end: 0.5,
+    });
+    expect(useTaktStore.getState().isDirty).toBe(true);
+    await useTaktStore.getState().undoShow();
+    expect(useTaktStore.getState().canUndo).toBe(false);
+    expect(useTaktStore.getState().isDirty).toBe(false);
+    await useTaktStore.getState().redoShow();
+    expect(useTaktStore.getState().isDirty).toBe(true);
+
+    // Save at edited state -> clean; Undo -> dirty; Redo back to saved -> clean
+    useTaktStore.getState().markShowSaved();
+    expect(useTaktStore.getState().isDirty).toBe(false);
+    await useTaktStore.getState().undoShow();
+    expect(useTaktStore.getState().isDirty).toBe(true);
+    await useTaktStore.getState().redoShow();
+    expect(useTaktStore.getState().isDirty).toBe(false);
   });
 });

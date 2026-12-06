@@ -44,7 +44,7 @@ export function BottomNavBar() {
           }`}
         >
           <LayoutGrid className="w-3.5 h-3.5" />
-          <span>Studio / 2D Grid</span>
+          <span>Studio</span>
         </button>
 
         <button
