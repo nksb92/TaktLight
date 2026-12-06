@@ -1,3 +1,6 @@
+#![recursion_limit = "256"]
+
+pub mod api;
 mod live_io;
 mod logging;
 
@@ -14,6 +17,8 @@ use tauri::ipc::{Channel, InvokeResponseBody, Response as IpcResponse};
 use tauri::{Manager, RunEvent, State};
 use tokio::sync::watch;
 
+use api::schemas::ApiEvent;
+use api::{LocalApiConfigDto, LocalApiManager, LocalApiStatusDto};
 use live_io::{load_local_live_io_config, save_local_live_io_config, LocalLiveIoConfig};
 use taktlight_engine::audio::autopilot::{
     resolve_show_autopilot_profile_with_show, AutoPilotDecision, AutoPilotNextKind,
@@ -115,6 +120,9 @@ pub struct EngineSnapshotDto {
     pub live_audio_metrics: LiveAudioMetrics,
     pub external_sync: ExternalSyncStatus,
     pub autopilot_status: EnergyAutoPilotStatus,
+    pub show_revision: u64,
+    pub fixture_library_revision: u64,
+    pub local_api: LocalApiStatusDto,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -162,7 +170,17 @@ pub struct ShowSnapshotDto {
 
 const NIC_CACHE_TTL: Duration = Duration::from_secs(5);
 
-pub struct AppState {
+#[derive(Clone)]
+pub struct AppState(pub Arc<AppStateInner>);
+
+impl std::ops::Deref for AppState {
+    type Target = AppStateInner;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+pub struct AppStateInner {
     pub plan: Arc<ArcSwap<RenderPlan>>,
     pub runtime: Arc<ArcSwap<RuntimeControl>>,
     runtime_write_lock: Arc<Mutex<()>>,
@@ -176,6 +194,7 @@ pub struct AppState {
     pub stream_generation: Arc<AtomicU64>,
     pub engine_handle: Mutex<Option<EngineRunnerHandle>>,
     pub fixture_library: RwLock<FixtureLibrary>,
+    pub fixture_library_revision: AtomicU64,
     pub show_state: Arc<RwLock<ShowState>>,
     pub undo_history: Arc<Mutex<UndoHistory>>,
     pub autosave_manager: Mutex<AutosaveManager>,
@@ -204,6 +223,8 @@ pub struct AppState {
     autopilot_tick_stop: Arc<AtomicBool>,
     autopilot_tick_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
     next_fixture_seq: AtomicU64,
+    pub api_events_tx: tokio::sync::broadcast::Sender<ApiEvent>,
+    pub api_server: Mutex<LocalApiManager>,
 }
 
 const MAX_RECENT_PROJECTS: usize = 10;
@@ -541,6 +562,12 @@ impl AppState {
         let initial_sync_source = initial_live_io.external_sync_source;
         let initial_midi_in = initial_live_io.midi_input_port.clone();
         let initial_midi_out = initial_live_io.midi_output_port.clone();
+        let initial_api_cfg = LocalApiConfigDto {
+            enabled: initial_live_io.api_enabled,
+            port: initial_live_io.api_port,
+            bearer_token: initial_live_io.api_bearer_token.clone(),
+        };
+        let (api_events_tx, _) = tokio::sync::broadcast::channel::<ApiEvent>(128);
         let external_sync_source = Arc::new(RwLock::new(initial_sync_source));
 
         let engine_handle = if start_engine_thread {
@@ -636,7 +663,7 @@ impl AppState {
             None
         };
 
-        let state = Self {
+        let state = Self(Arc::new(AppStateInner {
             plan,
             runtime,
             runtime_write_lock,
@@ -650,6 +677,7 @@ impl AppState {
             stream_generation: Arc::new(AtomicU64::new(0)),
             engine_handle: Mutex::new(engine_handle),
             fixture_library,
+            fixture_library_revision: AtomicU64::new(1),
             show_state,
             undo_history,
             autosave_manager: Mutex::new(AutosaveManager::new(app_epoch)),
@@ -678,9 +706,20 @@ impl AppState {
             autopilot_tick_stop,
             autopilot_tick_handle: Mutex::new(autopilot_tick_handle),
             next_fixture_seq: AtomicU64::new(1),
-        };
+            api_events_tx,
+            api_server: Mutex::new(LocalApiManager::new(LocalApiConfigDto {
+                enabled: false,
+                port: initial_api_cfg.port,
+                bearer_token: initial_api_cfg.bearer_token.clone(),
+            })),
+        }));
         state.sync_midi_bindings_cache();
         if start_engine_thread {
+            if initial_api_cfg.enabled {
+                if let Err(err) = state.configure_local_api(initial_api_cfg) {
+                    logging::log_warn(&format!("Startup Local API restore warning: {err}"));
+                }
+            }
             if initial_sync_source == ExternalSyncSource::AbletonLink {
                 if let Err(err) = state.set_external_sync_source(ExternalSyncSource::AbletonLink) {
                     logging::log_warn(&format!("Startup Ableton Link restore warning: {err}"));
@@ -981,7 +1020,187 @@ impl AppState {
         let mut next = (**self.runtime.load()).clone();
         let res = f(&mut next);
         self.runtime.store(Arc::new(next));
+        drop(_guard);
+        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("runtime_changed"));
         res
+    }
+
+    pub fn show_snapshot(&self) -> ShowSnapshotDto {
+        self.build_show_snapshot(None, false)
+    }
+
+    pub fn allocate_fixture_id(&self) -> String {
+        let seq = self.next_fixture_seq.fetch_add(1, Ordering::AcqRel);
+        format!("fx_{seq:03}")
+    }
+
+    pub fn local_api_status(&self) -> LocalApiStatusDto {
+        self.api_server.lock().status()
+    }
+
+    pub fn configure_local_api(
+        &self,
+        cfg: LocalApiConfigDto,
+    ) -> Result<LocalApiStatusDto, String> {
+        let status = self.api_server.lock().configure(self.clone(), cfg.clone())?;
+        let file = self.live_io_config_file.lock().clone();
+        {
+            let mut io_cfg = self.live_io_config.lock();
+            io_cfg.api_enabled = status.enabled;
+            io_cfg.api_port = cfg.port;
+            io_cfg.api_bearer_token = cfg
+                .bearer_token
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            if let Some(ref path) = file {
+                save_local_live_io_config(path, &io_cfg);
+            }
+        }
+        Ok(status)
+    }
+
+    pub fn set_blackout(&self, active: bool) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_blackout(active));
+        self.snapshot()
+    }
+
+    pub fn set_grand_master(&self, value: f32) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_grand_master(value));
+        self.snapshot()
+    }
+
+    pub fn set_channel_park(
+        &self,
+        universe: u16,
+        channel: u16,
+        value: Option<u8>,
+    ) -> Result<EngineSnapshotDto, String> {
+        self.update_runtime(|rt| rt.set_park(universe, channel, value))
+            .map_err(|e| e.to_string())?;
+        Ok(self.snapshot())
+    }
+
+    pub fn clear_all_parked_channels(&self, universe: Option<u16>) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.clear_parked(universe));
+        self.snapshot()
+    }
+
+    pub fn set_output_enabled(&self, enabled: bool) -> EngineSnapshotDto {
+        self.output_enabled.store(enabled, Ordering::Release);
+        if let Some(handle) = self.engine_handle.lock().as_ref() {
+            let _ = handle.set_output_enabled(enabled);
+        }
+        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("output_enabled"));
+        self.snapshot()
+    }
+
+    pub fn unpatch_fixture(&self, fixture_id: &str) -> Result<ShowSnapshotDto, String> {
+        let removed = {
+            let show = self.show_state.read();
+            show.patch
+                .iter()
+                .find(|f| f.id == fixture_id)
+                .cloned()
+                .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?
+        };
+        let name = removed.name.clone();
+        self.execute_show_command(
+            ShowCommand::UnpatchFixture { removed },
+            Some(format!("Removed {name} from patch")),
+            false,
+        )
+    }
+
+    pub fn update_fixture_grid_pos(
+        &self,
+        fixture_id: &str,
+        grid_pos: GridPos,
+        coalesce_key: Option<String>,
+    ) -> Result<ShowSnapshotDto, String> {
+        let before = {
+            let show = self.show_state.read();
+            show.patch
+                .iter()
+                .find(|f| f.id == fixture_id)
+                .map(|f| f.grid_pos)
+                .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?
+        };
+        self.execute_show_command(
+            ShowCommand::UpdateFixtureGridPos {
+                fixture_id: fixture_id.to_string(),
+                before,
+                after: grid_pos,
+                coalesce_key,
+            },
+            None,
+            false,
+        )
+    }
+
+    pub fn update_fixture_calibration(
+        &self,
+        fixture_id: &str,
+        calibration: FixtureCalibration,
+        coalesce_key: Option<String>,
+    ) -> Result<ShowSnapshotDto, String> {
+        let before = {
+            let show = self.show_state.read();
+            show.patch
+                .iter()
+                .find(|f| f.id == fixture_id)
+                .map(|f| f.calibration)
+                .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?
+        };
+        self.execute_show_command(
+            ShowCommand::UpdateFixtureCalibration {
+                fixture_id: fixture_id.to_string(),
+                before,
+                after: calibration,
+                coalesce_key,
+            },
+            None,
+            false,
+        )
+    }
+
+    pub fn update_fixture_role(
+        &self,
+        fixture_id: &str,
+        role: Option<FixtureRole>,
+    ) -> Result<ShowSnapshotDto, String> {
+        let before = {
+            let show = self.show_state.read();
+            show.patch
+                .iter()
+                .find(|f| f.id == fixture_id)
+                .map(|f| f.role)
+                .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?
+        };
+        if before == role {
+            return Ok(self.build_show_snapshot(None, false));
+        }
+        let toast = match role {
+            Some(r) => format!("Set Auto-Pilot category to {}", r.as_str()),
+            None => "Cleared Auto-Pilot category (Global)".to_string(),
+        };
+        self.execute_show_command(
+            ShowCommand::UpdateFixtureRoles {
+                changes: vec![(fixture_id.to_string(), before, role)],
+            },
+            Some(toast),
+            false,
+        )
+    }
+
+    pub fn delete_user_fixture(&self, id: &str) -> Result<(), String> {
+        let mut lib = self.fixture_library.write();
+        lib.delete_user_fixture(id)?;
+        drop(lib);
+        let rev = self.fixture_library_revision.fetch_add(1, Ordering::AcqRel) + 1;
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::fixtures_updated(rev, "fixture_deleted"));
+        Ok(())
     }
 
     pub fn snapshot(&self) -> EngineSnapshotDto {
@@ -1099,6 +1318,9 @@ impl AppState {
             live_audio_metrics,
             external_sync,
             autopilot_status,
+            show_revision: self.undo_history.lock().revision(),
+            fixture_library_revision: self.fixture_library_revision.load(Ordering::Acquire),
+            local_api: self.api_server.lock().status(),
         }
     }
 
@@ -1132,14 +1354,22 @@ impl AppState {
         raw_json: &str,
     ) -> Result<FixtureDetail, Vec<SchemaValidationIssue>> {
         let mut lib = self.fixture_library.write();
-        lib.save_user_fixture(slug, raw_json).map_err(|err| match err {
+        let res = lib.save_user_fixture(slug, raw_json).map_err(|err| match err {
             SaveFixtureError::Validation(issues) => issues,
             other => vec![SchemaValidationIssue {
                 instance_path: "/".to_string(),
                 schema_path: "".to_string(),
                 message: other.to_string(),
             }],
-        })
+        });
+        drop(lib);
+        if res.is_ok() {
+            let rev = self.fixture_library_revision.fetch_add(1, Ordering::AcqRel) + 1;
+            let _ = self
+                .api_events_tx
+                .send(ApiEvent::fixtures_updated(rev, "fixture_saved"));
+        }
+        res
     }
 
     fn collect_missing_fixtures(&self, show: &ShowState) -> Vec<MissingFixtureDto> {
@@ -1255,6 +1485,9 @@ impl AppState {
             }
         }
         drop(show);
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::show_updated(revision, "show_command"));
         Ok(self.build_show_snapshot(final_toast, cross_protocol_warning))
     }
 
@@ -1464,6 +1697,8 @@ impl AppState {
         drop(show);
         self.sync_midi_bindings_cache();
         self.sync_running_autopilot_with_profile();
+        let rev = self.undo_history.lock().revision();
+        let _ = self.api_events_tx.send(ApiEvent::show_updated(rev, "undo"));
         Ok(self.build_show_snapshot(Some("Undid last change".to_string()), false))
     }
 
@@ -1482,6 +1717,8 @@ impl AppState {
         drop(show);
         self.sync_midi_bindings_cache();
         self.sync_running_autopilot_with_profile();
+        let rev = self.undo_history.lock().revision();
+        let _ = self.api_events_tx.send(ApiEvent::show_updated(rev, "redo"));
         Ok(self.build_show_snapshot(Some("Redid change".to_string()), false))
     }
 
@@ -1536,6 +1773,12 @@ impl AppState {
             import_show_bundle_from_path(bundle_path, &mut lib, Some(extract_dir))
                 .map_err(|e| e.to_string())?
         };
+        if !imported.summary.fixtures_imported.is_empty() {
+            let rev = self.fixture_library_revision.fetch_add(1, Ordering::AcqRel) + 1;
+            let _ = self
+                .api_events_tx
+                .send(ApiEvent::fixtures_updated(rev, "bundle_imported"));
+        }
 
         let mut parsed = imported.show;
         let mut missing_count: usize = 0;
@@ -4726,6 +4969,19 @@ fn log_frontend_error(level: String, message: String) {
 }
 
 #[tauri::command]
+fn get_local_api_status_command(state: State<'_, AppState>) -> LocalApiStatusDto {
+    state.local_api_status()
+}
+
+#[tauri::command]
+fn configure_local_api_command(
+    state: State<'_, AppState>,
+    config: LocalApiConfigDto,
+) -> Result<LocalApiStatusDto, String> {
+    state.configure_local_api(config)
+}
+
+#[tauri::command]
 fn close_splashscreen(app: tauri::AppHandle) {
     if let Some(splash) = app.get_webview_window("splashscreen") {
         let _ = splash.close();
@@ -4880,6 +5136,8 @@ pub fn run() {
             discard_autosave_command,
             set_key_binding_command,
             set_group_mixer_strip_command,
+            get_local_api_status_command,
+            configure_local_api_command,
             log_frontend_error,
             close_splashscreen,
         ])
@@ -4889,6 +5147,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
             if let Some(state) = app_handle.try_state::<AppState>() {
+                state.api_server.lock().stop();
                 state.autopilot_tick_stop.store(true, Ordering::SeqCst);
                 if let Some(th) = state.autopilot_tick_handle.lock().take() {
                     let _ = th.join();
@@ -4902,8 +5161,9 @@ pub fn run() {
     });
 }
 
-impl Drop for AppState {
+impl Drop for AppStateInner {
     fn drop(&mut self) {
+        self.api_server.lock().stop();
         self.autopilot_tick_stop.store(true, Ordering::SeqCst);
         if let Some(th) = self.autopilot_tick_handle.lock().take() {
             let _ = th.join();

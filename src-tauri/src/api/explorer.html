@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TaktLight Local API Explorer</title>
+  <style>
+    :root {
+      --void: #0A0F18;
+      --pitch: #0D1117;
+      --slate-dark: #111827;
+      --ink: #1A2030;
+      --slate: #1A2535;
+      --steel: #4A5A6A;
+      --fog: #8898A8;
+      --mist: #E8EEF6;
+      --frost: #F2F6FB;
+      --ember: #FF5500;
+      --burnt: #D94400;
+      --cobalt: #2255AA;
+      --pine: #1E6B35;
+      --plum: #8833AA;
+      --signal: #CC0000;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--void);
+      color: var(--mist);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    code, pre, input, textarea, select, button {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    header {
+      background: var(--slate-dark);
+      border-bottom: 1px solid var(--steel);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .accent-bar { width: 6px; height: 24px; border-radius: 99px; background: var(--ember); }
+    .title { font-weight: 700; font-size: 15px; color: var(--frost); letter-spacing: 0.04em; }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--steel);
+      background: var(--pitch);
+      font-size: 11px;
+      color: var(--fog);
+    }
+    .badge.ok { border-color: var(--pine); color: #7EE787; }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    input[type="text"], input[type="password"], textarea {
+      background: var(--pitch);
+      border: 1px solid var(--steel);
+      border-radius: 6px;
+      color: var(--frost);
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    button {
+      background: var(--ink);
+      border: 1px solid var(--steel);
+      color: var(--mist);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--fog); color: var(--frost); }
+    button.primary { background: var(--ember); border-color: var(--ember); color: var(--frost); font-weight: 600; }
+    button.primary:hover { background: var(--burnt); }
+    main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 48px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid var(--steel); padding-bottom: 8px; }
+    .tab.active { background: var(--slate); border-color: var(--ember); color: var(--frost); }
+    .links { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; font-size: 12px; }
+    .links a { color: #79C0FF; text-decoration: none; }
+    .links a:hover { text-decoration: underline; }
+    .tag-group { margin-bottom: 20px; }
+    .tag-header { font-size: 14px; font-weight: 700; color: var(--frost); margin: 0 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--slate); }
+    .endpoint {
+      background: var(--slate-dark);
+      border: 1px solid var(--steel);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      overflow: hidden;
+    }
+    .ep-head {
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .ep-head:hover { background: var(--ink); }
+    .method {
+      min-width: 60px;
+      text-align: center;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .method.GET { background: rgba(34, 85, 170, 0.35); color: #93C5FD; border: 1px solid var(--cobalt); }
+    .method.POST { background: rgba(30, 107, 53, 0.35); color: #86EFAC; border: 1px solid var(--pine); }
+    .method.PUT { background: rgba(255, 85, 0, 0.25); color: #FDBA74; border: 1px solid var(--ember); }
+    .method.PATCH { background: rgba(136, 51, 170, 0.35); color: #E9D5FF; border: 1px solid var(--plum); }
+    .method.DELETE { background: rgba(204, 0, 0, 0.3); color: #FCA5A5; border: 1px solid var(--signal); }
+    .ep-path { font-weight: 600; color: var(--frost); }
+    .ep-summary { color: var(--fog); margin-left: auto; font-size: 12px; }
+    .ep-body { display: none; border-top: 1px solid var(--steel); padding: 12px; background: var(--pitch); }
+    .endpoint.open .ep-body { display: block; }
+    .field-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+    .field-row label { min-width: 110px; color: var(--fog); font-size: 12px; }
+    textarea { width: 100%; min-height: 92px; resize: vertical; }
+    pre.response {
+      background: var(--void);
+      border: 1px solid var(--slate);
+      border-radius: 6px;
+      padding: 10px;
+      overflow-x: auto;
+      max-height: 320px;
+      color: var(--mist);
+      font-size: 12px;
+      margin: 8px 0 0;
+    }
+    .ws-panel {
+      background: var(--slate-dark);
+      border: 1px solid var(--steel);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .ws-log {
+      background: var(--void);
+      border: 1px solid var(--slate);
+      border-radius: 6px;
+      height: 360px;
+      overflow-y: auto;
+      padding: 10px;
+      font-size: 12px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="accent-bar"></div>
+      <span class="title">TAKTLIGHT LOCAL API EXPLORER</span>
+      <span id="spec-version" class="badge">OpenAPI 3.1.0</span>
+      <span class="badge ok">127.0.0.1 LOCALHOST ONLY</span>
+    </div>
+    <div class="controls">
+      <input id="bearer-token" type="password" placeholder="Optional Bearer Token" style="width: 210px" />
+      <button id="reload-spec" type="button">Reload Spec</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="links">
+      <a href="/openapi.json" target="_blank">OpenAPI 3.1 JSON (/openapi.json)</a>
+      <a href="/api/v1/schemas/ws-events.json" target="_blank">WebSocket Event Schema</a>
+      <a href="/api/v1/schemas/error.json" target="_blank">Error Payload Schema</a>
+      <a href="/api/v1/health" target="_blank">Health Check</a>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="http" type="button">HTTP Endpoints</button>
+      <button class="tab" data-tab="ws" type="button">WebSocket Stream (/api/v1/ws)</button>
+    </div>
+
+    <section id="tab-http">
+      <div id="endpoints-root">Loading OpenAPI 3.1 specification...</div>
+    </section>
+
+    <section id="tab-ws" style="display: none;">
+      <div class="ws-panel">
+        <div class="field-row">
+          <button id="ws-connect" class="primary" type="button">Connect WebSocket</button>
+          <button id="ws-disconnect" type="button">Disconnect</button>
+          <button id="ws-clear" type="button">Clear Log</button>
+          <span id="ws-status" class="badge">DISCONNECTED</span>
+        </div>
+        <div class="field-row">
+          <input id="ws-cmd" type="text" style="flex:1" value='{"type":"ping"}' />
+          <button id="ws-send" type="button">Send Command</button>
+        </div>
+        <div id="ws-log" class="ws-log"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const tokenInput = document.getElementById("bearer-token");
+    const rootEl = document.getElementById("endpoints-root");
+    const specBadge = document.getElementById("spec-version");
+
+    function buildHeaders(hasBody) {
+      const h = {};
+      if (hasBody) h["Content-Type"] = "application/json";
+      const tok = tokenInput.value.trim();
+      if (tok) h["Authorization"] = "Bearer " + tok;
+      return h;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    async function loadSpec() {
+      try {
+        const res = await fetch("/openapi.json");
+        const spec = await res.json();
+        specBadge.textContent = "OpenAPI " + (spec.openapi || "3.1.0") + " · v" + (spec.info?.version || "1.0.0");
+        renderSpec(spec);
+      } catch (err) {
+        rootEl.textContent = "Failed to load /openapi.json: " + err;
+      }
+    }
+
+    function renderSpec(spec) {
+      const byTag = new Map();
+      for (const [path, methods] of Object.entries(spec.paths || {})) {
+        for (const [method, op] of Object.entries(methods)) {
+          const upper = method.toUpperCase();
+          if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(upper)) continue;
+          const tag = (op.tags && op.tags[0]) || "General";
+          if (!byTag.has(tag)) byTag.set(tag, []);
+          byTag.get(tag).push({ path, method: upper, op });
+        }
+      }
+
+      rootEl.innerHTML = "";
+      for (const [tag, items] of byTag.entries()) {
+        const group = document.createElement("div");
+        group.className = "tag-group";
+        group.innerHTML = `<h2 class="tag-header">${escapeHtml(tag)}</h2>`;
+
+        for (const item of items) {
+          const card = document.createElement("div");
+          card.className = "endpoint";
+          const pathParams = [...item.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
+          const exampleBody = item.op.requestBody?.content?.["application/json"]?.example;
+          const hasBody = Boolean(item.op.requestBody);
+
+          const paramsHtml = pathParams
+            .map(
+              (p) =>
+                `<div class="field-row"><label>${escapeHtml(p)}</label><input type="text" data-param="${escapeHtml(p)}" placeholder="${escapeHtml(p)}" /></div>`
+            )
+            .join("");
+
+          const bodyHtml = hasBody
+            ? `<div class="field-row"><label>JSON Body</label></div><textarea data-body>${escapeHtml(
+                exampleBody ? JSON.stringify(exampleBody, null, 2) : "{}"
+              )}</textarea>`
+            : "";
+
+          card.innerHTML = `
+            <div class="ep-head">
+              <span class="method ${item.method}">${item.method}</span>
+              <span class="ep-path">${escapeHtml(item.path)}</span>
+              <span class="ep-summary">${escapeHtml(item.op.summary || "")}</span>
+            </div>
+            <div class="ep-body">
+              <p style="margin-top:0;color:var(--fog)">${escapeHtml(item.op.description || "")}</p>
+              ${paramsHtml}
+              ${bodyHtml}
+              <div class="field-row" style="margin-top:8px">
+                <button type="button" class="primary" data-exec>Execute ${item.method}</button>
+                <span class="badge" data-status>Ready</span>
+              </div>
+              <pre class="response" data-resp style="display:none"></pre>
+            </div>
+          `;
+
+          card.querySelector(".ep-head").addEventListener("click", () => {
+            card.classList.toggle("open");
+          });
+
+          card.querySelector("[data-exec]").addEventListener("click", async () => {
+            let url = item.path;
+            card.querySelectorAll("[data-param]").forEach((inp) => {
+              const name = inp.getAttribute("data-param");
+              url = url.replace("{" + name + "}", encodeURIComponent(inp.value.trim()));
+            });
+            const statusEl = card.querySelector("[data-status]");
+            const respEl = card.querySelector("[data-resp]");
+            statusEl.textContent = "Sending...";
+            try {
+              const opts = { method: item.method, headers: buildHeaders(hasBody) };
+              if (hasBody) {
+                opts.body = card.querySelector("[data-body]").value;
+              }
+              const res = await fetch(url, opts);
+              statusEl.textContent = "HTTP " + res.status;
+              const text = await res.text();
+              try {
+                respEl.textContent = JSON.stringify(JSON.parse(text), null, 2);
+              } catch {
+                respEl.textContent = text;
+              }
+              respEl.style.display = "block";
+            } catch (err) {
+              statusEl.textContent = "ERROR";
+              respEl.textContent = String(err);
+              respEl.style.display = "block";
+            }
+          });
+
+          group.appendChild(card);
+        }
+        rootEl.appendChild(group);
+      }
+    }
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.getAttribute("data-tab");
+        document.getElementById("tab-http").style.display = target === "http" ? "block" : "none";
+        document.getElementById("tab-ws").style.display = target === "ws" ? "block" : "none";
+      });
+    });
+
+    let ws = null;
+    const wsLog = document.getElementById("ws-log");
+    const wsStatus = document.getElementById("ws-status");
+
+    function logWs(line) {
+      const ts = new Date().toISOString().split("T")[1].slice(0, 12);
+      wsLog.textContent += `[${ts}] ${line}\n`;
+      wsLog.scrollTop = wsLog.scrollHeight;
+    }
+
+    document.getElementById("ws-connect").addEventListener("click", () => {
+      if (ws) ws.close();
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const tok = tokenInput.value.trim();
+      const qs = tok ? "?token=" + encodeURIComponent(tok) : "";
+      const url = `${proto}//${location.host}/api/v1/ws${qs}`;
+      ws = new WebSocket(url);
+      wsStatus.textContent = "CONNECTING...";
+      ws.onopen = () => {
+        wsStatus.textContent = "CONNECTED";
+        wsStatus.classList.add("ok");
+        logWs("Connected to " + url);
+      };
+      ws.onmessage = (ev) => logWs("<< " + ev.data);
+      ws.onerror = () => logWs("WebSocket error");
+      ws.onclose = (ev) => {
+        wsStatus.textContent = "DISCONNECTED (" + ev.code + ")";
+        wsStatus.classList.remove("ok");
+        logWs("Closed (" + ev.code + ")");
+      };
+    });
+
+    document.getElementById("ws-disconnect").addEventListener("click", () => {
+      if (ws) ws.close();
+    });
+
+    document.getElementById("ws-clear").addEventListener("click", () => {
+      wsLog.textContent = "";
+    });
+
+    document.getElementById("ws-send").addEventListener("click", () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        logWs("Not connected.");
+        return;
+      }
+      const payload = document.getElementById("ws-cmd").value;
+      ws.send(payload);
+      logWs(">> " + payload);
+    });
+
+    document.getElementById("reload-spec").addEventListener("click", loadSpec);
+    loadSpec();
+  </script>
+</body>
+</html>

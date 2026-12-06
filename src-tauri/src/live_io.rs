@@ -19,6 +19,12 @@ fn default_reaction_speed() -> f32 {
     0.35
 }
 
+pub const DEFAULT_LOCAL_API_PORT: u16 = 8765;
+
+fn default_api_port() -> u16 {
+    DEFAULT_LOCAL_API_PORT
+}
+
 /// Per-machine hardware I/O preferences stored in `%APPDATA%/TaktLight/live_io_config.json`
 /// so hardware device selections and room audio trims do not dirty portable `.takt.xml` show files.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -44,6 +50,13 @@ pub struct LocalLiveIoConfig {
     pub audio_phase_offset_ms: f32,
     #[serde(default)]
     pub external_sync_source: ExternalSyncSource,
+    /// Opt-in localhost (`127.0.0.1`) HTTP/WebSocket automation API; disabled by default for venue safety.
+    #[serde(default)]
+    pub api_enabled: bool,
+    #[serde(default = "default_api_port")]
+    pub api_port: u16,
+    #[serde(default)]
+    pub api_bearer_token: Option<String>,
 }
 
 impl Default for LocalLiveIoConfig {
@@ -61,6 +74,9 @@ impl Default for LocalLiveIoConfig {
             audio_beat_sync_enabled: false,
             audio_phase_offset_ms: 0.0,
             external_sync_source: ExternalSyncSource::default(),
+            api_enabled: false,
+            api_port: DEFAULT_LOCAL_API_PORT,
+            api_bearer_token: None,
         }
     }
 }
