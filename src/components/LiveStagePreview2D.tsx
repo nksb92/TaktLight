@@ -15,10 +15,17 @@ export function LiveStagePreview2D() {
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
-    const obs = new ResizeObserver(() => setResizeTick((t) => t + 1));
-    obs.observe(container);
-    return () => obs.disconnect();
+    const bump = () => setResizeTick((t) => t + 1);
+    let obs: ResizeObserver | null = null;
+    if (container && typeof ResizeObserver !== "undefined") {
+      obs = new ResizeObserver(bump);
+      obs.observe(container);
+    }
+    window.addEventListener("resize", bump);
+    return () => {
+      obs?.disconnect();
+      window.removeEventListener("resize", bump);
+    };
   }, []);
 
   useEffect(() => {
@@ -29,20 +36,23 @@ export function LiveStagePreview2D() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = Math.max(240, container.clientWidth);
-    const height = Math.max(160, container.clientHeight);
+    const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+    const width = Math.max(80, Math.round(container.clientWidth || 320));
+    const height = Math.max(80, Math.round(container.clientHeight || 190));
 
-    if (
-      canvas.width !== Math.round(width * dpr) ||
-      canvas.height !== Math.round(height * dpr)
-    ) {
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
+    const backingW = Math.round(width * dpr);
+    const backingH = Math.round(height * dpr);
+    if (canvas.width !== backingW || canvas.height !== backingH) {
+      canvas.width = backingW;
+      canvas.height = backingH;
     }
 
     ctx.save();
-    ctx.scale(dpr, dpr);
+    if (typeof ctx.setTransform === "function") {
+      ctx.setTransform(backingW / width, 0, 0, backingH / height, 0, 0);
+    } else {
+      ctx.scale(dpr, dpr);
+    }
 
     // Background
     ctx.fillStyle = "#080A0F";

@@ -43,9 +43,14 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
 * **Reliability, Autosave & Diagnostics:**
   * Automatic `.autosave` snapshots triggered every 20 edits or 60 seconds with one-click crash recovery on startup.
   * Rolling production log file (`%APPDATA%\TaktLight\logs\taktlight.log`, 2 MiB rotation), Rust panic hook, React `ErrorBoundary`, and global frontend error reporting.
+* **Automation, Local API, MCP & Portable Show Bundles:**
+  * **Opt-In Localhost HTTP / WebSocket API (`127.0.0.1`):** Disabled by default for venue safety, with optional Bearer token auth, Live Runtime endpoints, undoable Show Authoring endpoints, bidirectional WebSocket events, OpenAPI 3.1 (`/openapi.json`), versioned JSON Schemas, and an offline interactive API explorer (`/docs`).
+  * **MCP Server for AI-Assisted Show Authoring:** Built-in Streamable HTTP (`POST /mcp`) plus standalone `taktlight-mcp` stdio wrapper binary exposing 18 validated tools (fixture grid patching, color harmony palettes, BPM/transient-snapped timeline clips, custom OFL validation/saving, live runtime control) and 8 read-only `taktlight://` resources with copy-paste configs for Claude Desktop, Cursor, Antigravity, and generic MCP hosts.
+  * **Portable `.takt.zip` Show Bundles:** Self-contained export/import bundling `show.takt.xml`, custom user OFL `.json` fixture profiles, and linked audio tracks with SHA-256 verification.
 * **Future Roadmap:**
-  * Local HTTP/WebSocket API, MCP server wrapper, and portable `.takt.zip` bundles (Drop 4).
-  * Moving-light expansion: 16-bit `Pan/Tilt` traits, XY Pad, Lissajous motion curves, per-fixture `<StageBounds>`, and Art-Net RDM (Drop 5).
+  * Native Linux builds (`.deb`, `AppImage`) & PipeWire/PulseAudio loopback parity (Drop 5).
+  * Moving-light expansion: 16-bit `Pan/Tilt` traits, XY Pad, Lissajous motion curves, per-fixture `<StageBounds>`, and Art-Net RDM (Drop 6).
+  * Secure Ed25519-signed in-app updates (Drop 7) and complete user/developer documentation site (Drop 8).
 
 ---
 
@@ -61,7 +66,7 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
 
 ## Tech Stack
 
-* **Backend / Real-Time Core:** Rust (`Tauri v2`, `tokio`, `socket2`, `spin_sleep`, `parking_lot`, `arc-swap`, `cpal`, `midir`, `rustfft`, `symphonia`, `rubato`, `serde_json`, `jsonschema`, `quick-xml`, `sha2`, `if-addrs`, `rfd`)
+* **Backend / Real-Time Core:** Rust (`Tauri v2`, `tokio`, `axum`, `zip`, `socket2`, `spin_sleep`, `parking_lot`, `arc-swap`, `cpal`, `midir`, `rustfft`, `symphonia`, `rubato`, `serde_json`, `jsonschema`, `quick-xml`, `sha2`, `if-addrs`, `rfd`)
 * **Frontend / Studio UI:** React, TypeScript, Zustand, Tailwind CSS, HTML5 2D Canvas, Web Audio API
 * **Design System:** Another German Engineer (AGE) Design System V1.0 (`VOID #0A0F18`, `PITCH #0D1117`, `SLATE_DARK #111827`, `SLATE #1A2535`, `STEEL #4A5A6A`, `MIST #E8EEF6`, `FOG #8898A8`, `EMBER #FF5500`, `COBALT #2255AA`, `PLUM #8833AA`, `PINE #1E6B35`, `SIGNAL #CC0000`; `DM Sans` + `Fira Code`)
 

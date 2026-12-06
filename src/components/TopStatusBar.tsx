@@ -1,4 +1,5 @@
 import {
+  Archive,
   Camera,
   ChevronDown,
   ChevronRight,
@@ -10,15 +11,14 @@ import {
   LayoutGrid,
   Lock,
   Network,
+  PackageOpen,
+  Plug,
   Power,
   Redo2,
   RotateCcw,
   Save,
-  ShieldAlert,
   Sparkles,
-  Square,
   Undo2,
-  Wrench,
   XCircle,
 } from "lucide-react";
 import { type ChangeEvent, memo, useEffect, useRef, useState } from "react";
@@ -26,9 +26,7 @@ import pkg from "../../package.json";
 import {
   type EnergyTier,
   formatEnergyTierShortLabel,
-  SPEED_MULTIPLIER_PRESETS,
 } from "../lib/liveControlLogic";
-import { useLiveBeatPhase } from "../lib/useLiveBeatPhase";
 import {
   AdapterSelection,
   isTauriEnvironment,
@@ -121,37 +119,16 @@ export function TopStatusBar() {
   const autosaveEnabled = useTaktStore((s) => s.autosaveEnabled);
   const recentProjects = useTaktStore((s) => s.recentProjects);
   const studioLayout = useTaktStore((s) => s.studioLayout);
-  const liveBpm = useTaktStore((s) => s.liveBpm);
-  const tapSyncMode = useTaktStore((s) => s.tapSyncMode);
-  const speedMultiplier = useTaktStore((s) => s.speedMultiplier);
-  const speedFrozen = useTaktStore((s) => s.speedFrozen);
-  const { barBeat, beatPhase } = useLiveBeatPhase();
-  const [bpmDraft, setBpmDraft] = useState<string>(String(Math.round(liveBpm * 10) / 10));
-  const [bpmEditing, setBpmEditing] = useState(false);
-
-  useEffect(() => {
-    if (!bpmEditing) {
-      setBpmDraft(String(Math.round(liveBpm * 10) / 10));
-    }
-  }, [liveBpm, bpmEditing]);
-
-  const commitTopBpmDraft = () => {
-    const parsed = Number.parseFloat(bpmDraft.trim());
-    if (!Number.isNaN(parsed) && parsed > 0) {
-      const clamped = Math.max(20, Math.min(300, parsed));
-      void setLiveBpm(clamped);
-      setBpmDraft(String(Math.round(clamped * 10) / 10));
-    } else {
-      setBpmDraft(String(Math.round(liveBpm * 10) / 10));
-    }
-    setBpmEditing(false);
-  };
   const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
   const canUndo = useTaktStore((s) => s.canUndo);
   const canRedo = useTaktStore((s) => s.canRedo);
   const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
+  const localApiStatus = useTaktStore((s) => s.localApiStatus);
 
   const setActiveTab = useTaktStore((s) => s.setActiveTab);
+  const setAutomationModalOpen = useTaktStore((s) => s.setAutomationModalOpen);
+  const exportShowBundle = useTaktStore((s) => s.exportShowBundle);
+  const importShowBundle = useTaktStore((s) => s.importShowBundle);
   const configureEnergyAutoPilot = useTaktStore(
     (s) => s.configureEnergyAutoPilot,
   );
@@ -160,12 +137,6 @@ export function TopStatusBar() {
   const setNetworkAdapter = useTaktStore((s) => s.setNetworkAdapter);
   const setOutputEnabled = useTaktStore((s) => s.setOutputEnabled);
   const setAutosaveEnabled = useTaktStore((s) => s.setAutosaveEnabled);
-  const setLiveBpm = useTaktStore((s) => s.setLiveBpm);
-  const tapTempo = useTaktStore((s) => s.tapTempo);
-  const setTapSyncMode = useTaktStore((s) => s.setTapSyncMode);
-  const setSpeedMultiplier = useTaktStore((s) => s.setSpeedMultiplier);
-  const setSpeedFrozen = useTaktStore((s) => s.setSpeedFrozen);
-  const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
   const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
   const captureLiveSnapshotToScene = useTaktStore(
     (s) => s.captureLiveSnapshotToScene,
@@ -279,7 +250,6 @@ export function TopStatusBar() {
 
   const parkedCount = Object.keys(parkedChannels).length;
   const onlineNodeCount = discoveredNodes.filter((n) => n.online).length;
-  const lastRecent = recentProjects[0] ?? null;
 
   return (
     <header className="shrink-0 bg-slate-dark border-b border-steel px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -353,32 +323,6 @@ export function TopStatusBar() {
                     <span>Open Project...</span>
                   </span>
                   <span className="text-[10px] text-fog">Ctrl+O</span>
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="menu-file-open-last"
-                  disabled={!lastRecent}
-                  onClick={() => {
-                    if (!lastRecent) return;
-                    setOpenMenu(null);
-                    void requestProjectAction({
-                      type: "open_recent",
-                      path: lastRecent.path,
-                    });
-                  }}
-                  title={lastRecent ? lastRecent.path : "No recent projects"}
-                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost disabled:opacity-40 flex items-center justify-between gap-2"
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <History className="w-3.5 h-3.5 text-plum shrink-0" />
-                    <span className="truncate">
-                      {lastRecent
-                        ? `Open Last (${lastRecent.name})`
-                        : "Open Last Used"}
-                    </span>
-                  </span>
                 </button>
 
                 <div
@@ -463,6 +407,36 @@ export function TopStatusBar() {
                     <span>Save As...</span>
                   </span>
                   <span className="text-[10px] text-fog">Ctrl+Shift+S</span>
+                </button>
+
+                <div className="my-1 border-t border-steel/70" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-file-export-bundle"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void exportShowBundle();
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <Archive className="w-3.5 h-3.5 text-ember" />
+                  <span>Export Bundle (.takt.zip)...</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-file-import-bundle"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void importShowBundle();
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <PackageOpen className="w-3.5 h-3.5 text-cobalt" />
+                  <span>Import Bundle (.takt.zip)...</span>
                 </button>
 
                 <button
@@ -595,6 +569,69 @@ export function TopStatusBar() {
                 <button
                   type="button"
                   role="menuitem"
+                  data-testid="toggle-key-map-overlay"
+                  aria-pressed={mappingOverlayMode === "key"}
+                  onClick={() => {
+                    setMappingOverlayMode(
+                      mappingOverlayMode === "key" ? "off" : "key",
+                    );
+                    setOpenMenu(null);
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
+                >
+                  <span className="flex items-center gap-2">
+                    <Keyboard className="w-3.5 h-3.5 text-signal" />
+                    <span>Key Mapping Overlay</span>
+                  </span>
+                  <span className="text-[10px] text-ember">
+                    {mappingOverlayMode === "key" ? "ON" : "OFF"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="snapshot-live-scene-btn"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void captureLiveSnapshotToScene();
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <Camera className="w-3.5 h-3.5 text-cobalt" />
+                  <span>Snapshot Live Output</span>
+                </button>
+
+                <div className="my-1 border-t border-steel/70" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-view-automation-api"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setAutomationModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
+                >
+                  <span className="flex items-center gap-2">
+                    <Plug className="w-3.5 h-3.5 text-ember" />
+                    <span>Automation &amp; API...</span>
+                  </span>
+                  <span
+                    className={`text-[10px] font-semibold ${
+                      localApiStatus.running ? "text-pine" : "text-fog"
+                    }`}
+                  >
+                    {localApiStatus.running ? `:${localApiStatus.port}` : "OFF"}
+                  </span>
+                </button>
+
+                <div className="my-1 border-t border-steel/70" />
+
+                <button
+                  type="button"
+                  role="menuitem"
                   data-testid="menu-reset-layout-btn"
                   onClick={() => {
                     resetStudioLayout();
@@ -648,127 +685,27 @@ export function TopStatusBar() {
         </div>
 
         {/* Compact 44 Hz Telemetry & Nodes Pill (click opens DMX Monitor) */}
+        {localApiStatus.running && (
+          <HelpTooltip
+            text={`Local API active on ${localApiStatus.base_url} (${localApiStatus.ws_clients} WS clients). Click to manage Automation, MCP & Bundles.`}
+          >
+            <button
+              type="button"
+              data-testid="topbar-local-api-pill"
+              onClick={() => setAutomationModalOpen(true)}
+              className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-pine/70 bg-pitch text-frost font-mono text-[11px] hover:border-ember transition-colors"
+            >
+              <Plug className="w-3 h-3 text-pine" />
+              <span>API :{localApiStatus.port}</span>
+            </button>
+          </HelpTooltip>
+        )}
         <EngineTelemetryPill
           onlineNodeCount={onlineNodeCount}
           discoveryAvailable={discoveryAvailable}
           isOffline={isOffline}
           onOpenMonitor={() => setActiveTab("monitor")}
         />
-
-        {/* Merged Live Tempo, Sync Tap, Speed Master, Stop All */}
-        <div className="flex items-center gap-1 bg-ink border border-steel rounded-md px-1.5 py-0.5">
-          <span
-            data-testid="topbar-beat-led"
-            title={`Beat ${barBeat + 1} / 4`}
-            className={`w-2 h-2 rounded-full transition-colors ${
-              beatPhase < 0.25
-                ? barBeat === 0
-                  ? "bg-ember shadow-[0_0_6px_#FF5500]"
-                  : "bg-cobalt"
-                : "bg-steel/70"
-            }`}
-          />
-          <input
-            aria-label="Live BPM"
-            type="text"
-            inputMode="decimal"
-            value={bpmDraft}
-            onFocus={(e) => {
-              setBpmEditing(true);
-              e.currentTarget.select();
-            }}
-            onChange={(e) => {
-              const raw = e.target.value;
-              setBpmDraft(raw);
-              const parsed = Number.parseFloat(raw.trim());
-              if (!Number.isNaN(parsed) && parsed >= 20 && parsed <= 300) {
-                void setLiveBpm(parsed);
-              }
-            }}
-            onBlur={commitTopBpmDraft}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                commitTopBpmDraft();
-                e.currentTarget.blur();
-              } else if (e.key === "Escape") {
-                setBpmDraft(String(Math.round(liveBpm * 10) / 10));
-                setBpmEditing(false);
-                e.currentTarget.blur();
-              }
-            }}
-            title="Live BPM (20–300, press Enter to apply)"
-            className="w-12 bg-pitch border border-steel/70 rounded px-1 py-0.5 font-mono text-[11px] text-frost text-center"
-          />
-          <button
-            type="button"
-            data-testid="topbar-tap-mode-toggle"
-            title="Switch between Tempo Tap (detect BPM) and Sync Tap (align phase only)"
-            onClick={() =>
-              void setTapSyncMode(
-                tapSyncMode === "tempo_tap" ? "sync_tap" : "tempo_tap",
-              )
-            }
-            className={`px-1 py-0.5 rounded border font-mono text-[9px] uppercase transition-colors ${
-              tapSyncMode === "sync_tap"
-                ? "border-ember/80 bg-ember/20 text-ember"
-                : "border-steel bg-pitch text-fog hover:text-mist"
-            }`}
-          >
-            {tapSyncMode === "sync_tap" ? "SYNC" : "BPM"}
-          </button>
-          <button
-            type="button"
-            data-testid="topbar-tap-btn"
-            onClick={() => void tapTempo()}
-            title={
-              tapSyncMode === "sync_tap"
-                ? "Sync Tap (align beat phase without changing BPM)"
-                : "Tap Tempo"
-            }
-            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium text-frost transition-colors ${
-              tapSyncMode === "sync_tap"
-                ? "border-ember/70 bg-ember/20 hover:bg-ember/35"
-                : "border-cobalt/70 bg-cobalt/20 hover:bg-cobalt/35"
-            }`}
-          >
-            {tapSyncMode === "sync_tap" ? "Sync Tap" : "Tap Tempo"}
-          </button>
-          <select
-            aria-label="Busking Speed Multiplier"
-            data-testid="topbar-speed-multiplier"
-            value={speedFrozen ? "freeze" : String(speedMultiplier)}
-            onChange={(e) => {
-              if (e.target.value === "freeze") {
-                void setSpeedFrozen(true);
-              } else {
-                const parsed = Number(e.target.value);
-                if (!Number.isNaN(parsed)) {
-                  void setSpeedMultiplier(parsed);
-                }
-              }
-            }}
-            title="Global FX Speed Master Multiplier"
-            className="bg-pitch border border-steel/70 rounded px-1 py-0.5 font-mono text-[10px] text-frost cursor-pointer"
-          >
-            {SPEED_MULTIPLIER_PRESETS.map((m) => (
-              <option key={m} value={String(m)} className="bg-slate-dark">
-                {m}x
-              </option>
-            ))}
-            <option value="freeze" className="bg-slate-dark">
-              FRZ
-            </option>
-          </select>
-          <button
-            type="button"
-            aria-label="Release All Scenes"
-            title="Stop All Active Scenes"
-            onClick={() => void releaseAllScenes()}
-            className="p-1 rounded border border-signal/70 bg-signal/15 hover:bg-signal/30 text-frost transition-colors"
-          >
-            <Square className="w-3 h-3 text-signal" />
-          </button>
-        </div>
 
         {/* 1-Click Zero-Touch Energy Auto-Pilot Toggle */}
         {(() => {
@@ -782,7 +719,7 @@ export function TopStatusBar() {
             ? "bg-plum/30 border-plum text-frost"
             : tierBadgeClass[autopilotStatus.effective_tier];
           return (
-            <HelpTooltip text="1-click zero-touch Energy Auto-Pilot: starts live audio capture, PLL beat sync, and automated scene & color lighting across all tiers.">
+            <HelpTooltip text="Toggle Energy Auto-Pilot (automated live scenes and colors).">
               <button
                 type="button"
                 data-testid="topbar-autopilot-toggle"
@@ -816,60 +753,6 @@ export function TopStatusBar() {
           );
         })()}
 
-        <details className="relative">
-          <summary className="list-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded-md border border-steel bg-ink hover:border-cobalt font-mono text-[11px] text-mist">
-            <Wrench className="w-3 h-3 text-cobalt" />
-            <span>Tools &amp; Map ▾</span>
-          </summary>
-          <div className="absolute left-0 mt-1 z-50 bg-slate-dark border border-steel rounded p-2 shadow-xl flex flex-col gap-1.5 min-w-[180px]">
-            <button
-              type="button"
-              data-testid="toggle-key-map-overlay"
-              aria-pressed={mappingOverlayMode === "key"}
-              onClick={() =>
-                setMappingOverlayMode(
-                  mappingOverlayMode === "key" ? "off" : "key",
-                )
-              }
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-mono text-[11px] transition-colors ${
-                mappingOverlayMode === "key"
-                  ? "bg-signal/30 border-signal text-frost font-semibold"
-                  : "bg-ink border-steel text-fog hover:text-mist"
-              }`}
-            >
-              <Keyboard className="w-3.5 h-3.5" />
-              <span>KEY MAP</span>
-            </button>
-            <button
-              type="button"
-              data-testid="toggle-midi-map-overlay"
-              aria-pressed={mappingOverlayMode === "midi"}
-              onClick={() =>
-                setMappingOverlayMode(
-                  mappingOverlayMode === "midi" ? "off" : "midi",
-                )
-              }
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-mono text-[11px] transition-colors ${
-                mappingOverlayMode === "midi"
-                  ? "bg-plum/30 border-plum text-frost font-semibold"
-                  : "bg-ink border-steel text-fog hover:text-mist"
-              }`}
-            >
-              <span>MIDI MAP</span>
-            </button>
-            <button
-              type="button"
-              data-testid="snapshot-live-scene-btn"
-              onClick={() => void captureLiveSnapshotToScene()}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 font-mono text-[11px] text-frost transition-colors"
-              title="Capture active live output into a new Scene"
-            >
-              <Camera className="w-3.5 h-3.5" />
-              <span>Snapshot Live Output</span>
-            </button>
-          </div>
-        </details>
-
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -900,17 +783,7 @@ export function TopStatusBar() {
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-signal/20 border border-signal text-frost font-mono text-xs font-medium"
           >
             <Lock className="w-3.5 h-3.5 text-signal" />
-            <span>PARK OVERRIDE: {parkedCount} CH</span>
-          </div>
-        )}
-
-        {blackout && (
-          <div
-            data-testid="topbar-blackout-badge"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-signal text-frost font-mono text-xs font-semibold"
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span>BLACKOUT ACTIVE</span>
+            <span>PARK: {parkedCount} CH</span>
           </div>
         )}
       </div>
@@ -972,9 +845,7 @@ export function TopStatusBar() {
                   ? lastNetworkError
                     ? "NET ERR"
                     : "OFFLINE"
-                  : activeInterface
-                    ? activeInterface.ipv4
-                    : "LIVE"}
+                  : "TX ON"}
             </span>
           </HelpTooltip>
 

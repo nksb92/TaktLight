@@ -53,10 +53,10 @@ const INTERP_OPTIONS: Array<{ value: KeyframeInterpolation; label: string }> = [
 ];
 
 const PAD_LEFT = 44;
-const PAD_RIGHT = 16;
+const PAD_RIGHT = 28;
 const PAD_TOP = 14;
 const PAD_BOTTOM = 24;
-const VIEW_H = 176;
+const VIEW_H = 168;
 const PLOT_H = VIEW_H - PAD_TOP - PAD_BOTTOM;
 
 export function ClipAutomationDrawer({
@@ -86,7 +86,8 @@ export function ClipAutomationDrawer({
     const el = containerRef.current;
     if (!el) return;
     const updateWidth = () => {
-      const w = Math.round(el.clientWidth);
+      const svgEl = svgRef.current;
+      const w = Math.round(svgEl?.clientWidth || el.clientWidth - 16);
       if (w > 120) setSvgWidth(w);
     };
     updateWidth();
@@ -486,10 +487,13 @@ export function ClipAutomationDrawer({
     >
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-steel/70 bg-console/80">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <Activity size={13} className="text-amber-400 shrink-0" />
-          <span className="font-mono text-[11px] font-semibold text-gray-200 truncate max-w-[220px]">
-            Curve Editor: {clip ? clipLabel : "No Effect Clip Selected"}
+          <span
+            title={clip ? clipLabel : "No Effect Clip Selected"}
+            className="font-mono text-[11px] font-semibold text-gray-200 truncate max-w-[200px]"
+          >
+            {clip ? clipLabel : "No Clip Selected"}
           </span>
           <div className="flex items-center bg-pitch border border-steel rounded p-0.5 font-mono text-[10px]">
             <button
@@ -528,7 +532,7 @@ export function ClipAutomationDrawer({
         </div>
 
         {/* Presets & Actions */}
-        <div className="flex items-center gap-1.5 font-mono text-[10px]">
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
           {target === "speed" ? (
             <>
               <button
@@ -630,6 +634,7 @@ export function ClipAutomationDrawer({
           ref={svgRef}
           data-testid="automation-curve-svg"
           viewBox={`0 0 ${svgWidth} ${VIEW_H}`}
+          preserveAspectRatio="none"
           className={`w-full h-full ${clip ? "cursor-crosshair" : "opacity-60"}`}
           onDoubleClick={handleCanvasDoubleClick}
           onPointerMove={handlePointerMove}
@@ -918,14 +923,9 @@ export function ClipAutomationDrawer({
           </div>
         ) : (
           <span className="text-gray-400">
-            Flat 1.0 baseline — double-click the curve or click &ldquo;+ Keyframe&rdquo; to add points.
+            Double-click curve or click &ldquo;+ Keyframe&rdquo; to add points.
           </span>
         )}
-        <span className="text-gray-500">
-          {target === "speed"
-            ? "Phase integrated deterministically (0x = freeze, inspector up to 8x)"
-            : "Multiplies clip opacity with fade-in/out"}
-        </span>
       </div>
     </div>
   );

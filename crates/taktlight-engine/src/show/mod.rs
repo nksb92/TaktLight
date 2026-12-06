@@ -1,6 +1,7 @@
 pub mod auto_timeline;
 pub mod auto_timeline_def;
 pub mod beat_grid;
+pub mod bundle;
 pub mod compiler;
 pub mod patch;
 pub mod spatial;

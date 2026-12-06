@@ -11,10 +11,11 @@ Features are grouped into focused, themed drops rather than mixed incremental pa
 | **Drop 1** | **Timeline Pro** | Implemented | Clip keyframe automation (speed + dimmer), loop regions, section markers | `RenderPlan` phase LUTs, `.takt.xml` clip curves, Timeline canvas |
 | **Drop 2** | **Live Control & Energy Auto-Pilot** | Implemented | Switchable Tempo/Sync Tap, busking speed master, MIDI controllers, live audio input, 4-tier Energy Auto-Pilot, external sync | `RuntimeControl` phase anchor & `palette_override`, `midir`, live `cpal` input + FFT, `audio/energy.rs`, `audio/autopilot.rs`, sync clocks |
 | **Drop 3** | **Auto Timeline** | Implemented | Offline whole-track energy analysis, BPM/downbeat verification, editable section zones, automated scene/color/role/transient clip & curve generation | `audio/mod.rs` offline analyzer & cache, `audio/autopilot.rs` resolver, `ClipDef`/`TrackType` color underlay & palette override, `fx/scene.rs`, `TimelineDef` generator, `ShowCommand` undo, Timeline canvas |
-| **Drop 4** | **Automation & Ecosystem** | Planned | Local HTTP/WebSocket API (with OpenAPI spec), self-documenting MCP server wrapper, portable `.takt.zip` bundles | Local `127.0.0.1` API bridge & OpenAPI generator, MCP stdio/HTTP server, archive packager |
+| **Drop 4** | **Automation & Ecosystem** | Implemented | Local HTTP/WebSocket API (with OpenAPI spec), self-documenting MCP server wrapper, portable `.takt.zip` bundles | Local `127.0.0.1` API bridge & OpenAPI generator, MCP stdio/HTTP server, archive packager |
 | **Drop 5** | **Linux Support** | Planned | Native Linux builds (`.deb`, `AppImage`), `ubuntu-latest` CI/release pipeline, PipeWire/PulseAudio loopback parity, optional RT thread priority | `tauri.conf.json`, `.github/workflows/`, `audio/live.rs`, `engine/runner.rs` |
 | **Drop 6** | **Moving Heads (M7)** | Planned | 16-bit Pan/Tilt, XY Pad, motion FX, per-fixture stage bounds, Art-Net RDM | 16-bit trait quantizer, `<StageBounds>` schema, RDM packet handler |
-| **Drop 7** | **Documentation & How To** | Planned | User manual, task oriented How To guides, API & MCP developer docs, hardware/network setup recipes, troubleshooting FAQ, starter shows, in app help links | `docs/`, `examples/`, `README.md`, OpenAPI/MCP docs, in app Help links |
+| **Drop 7** | **Secure In-App Updates** | Planned | Tauri v2 in-app updater (Windows NSIS & Linux AppImage), Ed25519 signed `latest.json` manifests, hardened CI signing environment, optional Authenticode code signing | `tauri-plugin-updater`, `tauri-plugin-process`, `tauri.conf.json`, `.github/workflows/release.yml`, Settings UI |
+| **Drop 8** | **Documentation & How To** | Planned | User manual, task oriented How To guides, API & MCP developer docs, hardware/network setup recipes, troubleshooting FAQ, starter shows, in app help links | `docs/`, `examples/`, `README.md`, OpenAPI/MCP docs, in app Help links |
 
 ---
 
@@ -151,7 +152,26 @@ Extends TaktLight from static LED, pixel-bar, tube, par, and strobe rigs to auto
 
 ---
 
-## Drop 7: Documentation & How To
+## Drop 7: Secure In-App Updates
+
+Enables one-click, cryptographically verified in-app updates from GitHub Releases without requiring users to download and click through installers manually, while preserving TaktLight's offline-first and live-show safety guarantees.
+
+### 1. Tauri v2 Updater Integration & Show-Safe UX
+* **Plugin & Bundle Configuration:** Integrate `tauri-plugin-updater` and `tauri-plugin-process`, enable `createUpdaterArtifacts: true` in `src-tauri/tauri.conf.json`, and point the updater endpoint to GitHub Releases (`latest.json`) for Windows NSIS and Linux `AppImage` builds.
+* **Offline-First & Live-Show Guardrails:** Provide a manual **Check for Updates** control in Settings (plus an optional non-blocking startup check when online that fails silently offline). Display version and release notes before downloading, require explicit user confirmation to install and relaunch, and block restarts while DMX output or a live timeline is active.
+* **Portable Build Fallback:** For users running the standalone portable `taktlight-app.exe`, surface a non-intrusive link to the GitHub Release page rather than attempting an in-place NSIS update.
+
+### 2. Cryptographic Verification & CI/CD Security
+* **Mandatory Ed25519 Signatures:** Generate a passphrase-protected Tauri signing keypair, embed only the public key in `src-tauri/tauri.conf.json`, and enforce HTTPS-only manifest/binary downloads plus strict SemVer anti-downgrade checks.
+* **Hardened Release Pipeline:** Store `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` strictly inside a protected GitHub Deployment Environment scoped to protected `v*` release tags (never exposed to PR workflows), pin third-party actions in `.github/workflows/release.yml` to commit SHAs, and publish signed `.sig` artifacts alongside `latest.json`.
+* **Least-Privilege Capabilities & Key Rotation:** Scope `updater` and `process` relaunch permissions strictly to the `main` window, keep `csp` locked down, and document a key-compromise rotation procedure.
+
+### 3. OS-Level Code Signing (Optional)
+* **Windows Authenticode:** Evaluate OSS-friendly code signing (such as SignPath Foundation or Azure Trusted Signing) in CI so updated NSIS installers pass Windows SmartScreen without "Unknown publisher" warnings.
+
+---
+
+## Drop 8: Documentation & How To
 
 Focuses on making TaktLight approachable for new and returning lighting operators with structured user documentation, practical walkthroughs, and ready to run example projects.
 

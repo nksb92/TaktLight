@@ -1,14 +1,19 @@
-import { Activity, AudioWaveform, Crosshair, Settings, Sliders } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Activity, AudioWaveform, Crosshair, Loader2, Settings, Sliders, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { reanalyzeAudioClip } from "../lib/audioEngine";
 import type { ClipDef, TimelineDef } from "../lib/mixerLogic";
 import {
   applySingleTrackOverwrite,
   clampTrimEndNonOverlapping,
   clampTrimStartNonOverlapping,
+  computeRolledCutPair,
   computeTimelineContentDurationSec,
   durationBeatsToSec,
+  getEffectiveTransitionSec,
   gridBeatsToSec,
+  isAbuttingClipPair,
+  maxTransitionSecForPair,
+  sanitizeTrackTransitions,
   secToDurationBeats,
   secToGridBeats,
 } from "../lib/timelineLogic";
@@ -23,6 +28,12 @@ export function TimelineRightInspector({
   const showState = useTaktStore((s) => s.showState);
   const selectedTimelineClip = useTaktStore((s) => s.selectedTimelineClip);
   const setSelectedTimelineClip = useTaktStore((s) => s.setSelectedTimelineClip);
+  const selectedTimelineTransition = useTaktStore(
+    (s) => s.selectedTimelineTransition,
+  );
+  const setSelectedTimelineTransition = useTaktStore(
+    (s) => s.setSelectedTimelineTransition,
+  );
   const timelineTimeUnit = useTaktStore((s) => s.timelineTimeUnit);
   const timelineSensitivity = useTaktStore((s) => s.timelineSensitivity);
   const setTimelineSensitivity = useTaktStore((s) => s.setTimelineSensitivity);
@@ -36,20 +47,26 @@ export function TimelineRightInspector({
   const setTimelineProjectTransients = useTaktStore(
     (s) => s.setTimelineProjectTransients,
   );
-  const timelineShowBeats = useTaktStore((s) => s.timelineShowBeats);
-  const setTimelineShowBeats = useTaktStore((s) => s.setTimelineShowBeats);
-  const timelineShowKicks = useTaktStore((s) => s.timelineShowKicks);
-  const setTimelineShowKicks = useTaktStore((s) => s.setTimelineShowKicks);
-  const timelineShowSnares = useTaktStore((s) => s.timelineShowSnares);
-  const setTimelineShowSnares = useTaktStore((s) => s.setTimelineShowSnares);
   const latencyOffsetMs = useTaktStore((s) => s.latencyOffsetMs);
   const setLatencyOffsetMs = useTaktStore((s) => s.setLatencyOffsetMs);
   const timelinePlayheadSec = useTaktStore((s) => s.timelinePlayheadSec);
   const upsertTimeline = useTaktStore((s) => s.upsertTimeline);
+  const applyBeatGridCorrection = useTaktStore(
+    (s) => s.applyBeatGridCorrection,
+  );
   const setClipAudioAnalysis = useTaktStore((s) => s.setClipAudioAnalysis);
+  const trackEnergyByTimeline = useTaktStore((s) => s.trackEnergyByTimeline);
+  const autoTimelineBusy = useTaktStore((s) => s.autoTimelineBusy);
+  const analyzeTrackEnergy = useTaktStore((s) => s.analyzeTrackEnergy);
 
   const [tab, setTab] = useState<"clip" | "settings">("clip");
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (selectedTimelineTransition) {
+      setTab("clip");
+    }
+  }, [selectedTimelineTransition]);
 
   const currentTimeline: TimelineDef | null = useMemo(
     () => showState.timelines.find((t) => t.id === timelineId) ?? null,
@@ -73,11 +90,38 @@ export function TimelineRightInspector({
     return null;
   }, [currentTimeline, selectedTimelineClip]);
 
+  const resolvedTransition = useMemo(() => {
+    if (!currentTimeline || !selectedTimelineTransition) return null;
+    const trk = currentTimeline.tracks.find(
+      (t) => t.id === selectedTimelineTransition.trackId,
+    );
+    const idx = selectedTimelineTransition.clipIndex;
+    if (!trk || idx <= 0) return null;
+    const prevClip = trk.clips[idx - 1];
+    const curClip = trk.clips[idx];
+    if (!prevClip || !curClip || !isAbuttingClipPair(prevClip, curClip)) {
+      return null;
+    }
+    const effSec = getEffectiveTransitionSec(prevClip, curClip);
+    if (effSec <= 1e-4) return null;
+    return {
+      trackId: trk.id,
+      clipIndex: idx,
+      track: trk,
+      prevClip,
+      curClip,
+      effSec,
+      maxSec: maxTransitionSecForPair(prevClip, curClip),
+    };
+  }, [currentTimeline, selectedTimelineTransition]);
+
   if (!currentTimeline) return null;
 
   const effectiveBpm =
     currentTimeline.tempo_map[0]?.bpm ?? (showState.bpm > 0 ? showState.bpm : 120);
   const gridOffsetSec = currentTimeline.grid_offset_sec ?? 0;
+  const beatSec = 60 / Math.max(20, effectiveBpm);
+  const trackEnergy = trackEnergyByTimeline[currentTimeline.id];
   const secToPosBeats = (sec: number) =>
     secToGridBeats(sec, effectiveBpm, gridOffsetSec);
   const posBeatsToSec = (beats: number) =>
@@ -162,7 +206,9 @@ export function TimelineRightInspector({
     }
 
     const nextTracks = currentTimeline.tracks.map((tr) =>
-      tr.id === trackId ? { ...tr, clips: nextTrackClips } : tr,
+      tr.id === trackId
+        ? { ...tr, clips: sanitizeTrackTransitions(nextTrackClips) }
+        : tr,
     );
     const contentDur = computeTimelineContentDurationSec(nextTracks);
     void upsertTimeline({
@@ -173,7 +219,78 @@ export function TimelineRightInspector({
     setSelectedTimelineClip({ trackId, clipIndex: nextIdx });
   };
 
-  const handleAnalyzeMusic = () => {
+  const getClipDisplayName = (clip: ClipDef): string => {
+    if (clip.audio_file) return clip.audio_file;
+    if (clip.ref_scene) {
+      const sc = showState.scenes.find((s) => s.id === clip.ref_scene);
+      if (sc) return sc.name;
+    }
+    if (clip.ref_block) {
+      const sc = showState.scenes.find(
+        (s) => !s.timeline_ref && s.block_refs.includes(clip.ref_block!),
+      );
+      if (sc) return sc.name;
+      const blk = showState.fx_library.find((b) => b.id === clip.ref_block);
+      if (blk) return blk.name;
+      return clip.ref_block;
+    }
+    return "Clip";
+  };
+
+  const updateSelectedTransitionDuration = (rawSec: number) => {
+    if (!resolvedTransition) return;
+    const { trackId, clipIndex, track, maxSec } = resolvedTransition;
+    const clamped =
+      rawSec > 0.01 ? Number(Math.min(maxSec, rawSec).toFixed(3)) : 0;
+    const nextClips = track.clips.map((c, idx) => {
+      if (idx === clipIndex - 1 && clamped > 0) {
+        return { ...c, fade_out_sec: 0 };
+      }
+      if (idx === clipIndex) {
+        return {
+          ...c,
+          transition_in_sec: clamped,
+          ...(clamped > 0 ? { fade_in_sec: 0 } : {}),
+        };
+      }
+      return c;
+    });
+    const nextTracks = currentTimeline.tracks.map((tr) =>
+      tr.id === trackId
+        ? { ...tr, clips: sanitizeTrackTransitions(nextClips) }
+        : tr,
+    );
+    void upsertTimeline({
+      ...currentTimeline,
+      tracks: nextTracks,
+    });
+    if (clamped <= 0) {
+      setSelectedTimelineTransition(null);
+    }
+  };
+
+  const rollSelectedTransitionCut = (desiredCutSec: number) => {
+    if (!resolvedTransition) return;
+    const { trackId, clipIndex, track, prevClip, curClip, effSec } =
+      resolvedTransition;
+    const rolled = computeRolledCutPair(prevClip, curClip, desiredCutSec, effSec);
+    const nextClips = track.clips.map((c, idx) => {
+      if (idx === clipIndex - 1) return rolled.prev;
+      if (idx === clipIndex) return rolled.cur;
+      return c;
+    });
+    const nextTracks = currentTimeline.tracks.map((tr) =>
+      tr.id === trackId
+        ? { ...tr, clips: sanitizeTrackTransitions(nextClips) }
+        : tr,
+    );
+    void upsertTimeline({
+      ...currentTimeline,
+      tracks: nextTracks,
+    });
+  };
+
+  const handleAnalyzeMusic = async () => {
     const selectedAudioKey = resolvedClip?.clip.audio_file ?? null;
     const audioKeys: string[] = selectedAudioKey
       ? [selectedAudioKey]
@@ -211,29 +328,31 @@ export function TimelineRightInspector({
       }
     }
 
-    if (!firstRes) {
-      setNotice("Audio buffer not in memory. Re-drop the music file.");
-      return;
+    if (firstRes) {
+      const syncedBpm = Math.max(20, Math.min(300, Math.round(firstRes.estimated_bpm)));
+      const syncedOffset = Number(
+        Math.max(0, firstClipStart + firstRes.grid_offset_sec).toFixed(3),
+      );
+      await applyBeatGridCorrection(currentTimeline.id, {
+        bpm: syncedBpm,
+        gridOffsetSec: syncedOffset,
+      });
+      setNotice(null);
     }
 
-    // Auto-sync BPM and beat grid phase to analyzed song
-    const syncedBpm = Math.max(20, Math.min(300, Math.round(firstRes.estimated_bpm)));
-    const syncedOffset = Number(
-      Math.max(0, firstClipStart + firstRes.grid_offset_sec).toFixed(3),
-    );
-    const nextMap =
-      currentTimeline.tempo_map.length > 0
-        ? currentTimeline.tempo_map.map((pt, idx) =>
-            idx === 0 ? { ...pt, bpm: syncedBpm } : pt,
-          )
-        : [{ at_sec: 0, bpm: syncedBpm }];
-
-    void upsertTimeline({
-      ...currentTimeline,
-      tempo_map: nextMap,
-      grid_offset_sec: syncedOffset,
-    });
-    setNotice(null);
+    // Also run whole-track energy analysis so Auto Timeline shares the same pipeline
+    try {
+      await analyzeTrackEnergy(currentTimeline.id);
+      setNotice(null);
+    } catch (err) {
+      if (!firstRes) {
+        setNotice(
+          err instanceof Error
+            ? err.message
+            : "Audio buffer not in memory. Re-drop the music file.",
+        );
+      }
+    }
   };
 
   return (
@@ -255,7 +374,7 @@ export function TimelineRightInspector({
           }`}
         >
           <Sliders className="w-3 h-3" />
-          <span>Clip</span>
+          <span>{resolvedTransition ? "Crossfade" : "Clip"}</span>
         </button>
         <button
           type="button"
@@ -287,13 +406,190 @@ export function TimelineRightInspector({
       )}
 
       {tab === "clip" ? (
+        resolvedTransition ? (
+          (() => {
+            const { track, prevClip, curClip, effSec, maxSec } =
+              resolvedTransition;
+            const cutSec = curClip.start_sec;
+            const halfSec = effSec * 0.5;
+            const fadeStartSec = cutSec - halfSec;
+            const fadeEndSec = cutSec + halfSec;
+            const prevLabel = getClipDisplayName(prevClip);
+            const curLabel = getClipDisplayName(curClip);
+            const inBeats = timelineTimeUnit === "beats";
+            const durVal = inBeats
+              ? Number(secToDurBeats(effSec).toFixed(2))
+              : Number(effSec.toFixed(2));
+            const maxDurVal = inBeats
+              ? Number(secToDurBeats(maxSec).toFixed(2))
+              : Number(maxSec.toFixed(2));
+            const cutVal = inBeats
+              ? Number(secToPosBeats(cutSec).toFixed(2))
+              : Number(cutSec.toFixed(3));
+            const fadeStartVal = inBeats
+              ? Number(secToPosBeats(fadeStartSec).toFixed(2))
+              : Number(fadeStartSec.toFixed(3));
+            const fadeEndVal = inBeats
+              ? Number(secToPosBeats(fadeEndSec).toFixed(2))
+              : Number(fadeEndSec.toFixed(3));
+            return (
+              <section
+                data-testid="transition-inspector"
+                className="flex flex-col gap-2 font-mono text-[10px]"
+              >
+                <div className="flex flex-col gap-0.5">
+                  <div className="text-amber-400 font-semibold truncate">
+                    {track.name} • Crossfade
+                  </div>
+                  <div
+                    className="text-fog truncate"
+                    title={`${prevLabel} → ${curLabel}`}
+                  >
+                    {prevLabel} → {curLabel}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <label
+                    className="flex flex-col gap-1"
+                    title="Total crossfade duration centered on the cut point"
+                  >
+                    <span className="text-fog">
+                      {inBeats ? "Duration (beats)" : "Duration (s)"}
+                    </span>
+                    <input
+                      aria-label="Crossfade Duration"
+                      data-testid="transition-duration-input"
+                      type="number"
+                      min={0}
+                      max={maxDurVal}
+                      step={inBeats ? 0.5 : 0.1}
+                      value={durVal}
+                      onChange={(e) => {
+                        const raw = Math.max(0, Number(e.target.value) || 0);
+                        const nextSec = inBeats ? durBeatsToSec(raw) : raw;
+                        updateSelectedTransitionDuration(nextSec);
+                      }}
+                      className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                    />
+                  </label>
+
+                  <label
+                    className="flex flex-col gap-1"
+                    title="Cutting point between the two clips (moves the crossfade center)"
+                  >
+                    <span className="text-fog">
+                      {inBeats ? "Cut Point (beats)" : "Cut Point (s)"}
+                    </span>
+                    <input
+                      aria-label="Crossfade Cut Point"
+                      data-testid="transition-cut-input"
+                      type="number"
+                      min={0}
+                      step={inBeats ? 0.5 : 0.1}
+                      value={cutVal}
+                      onChange={(e) => {
+                        const raw = Math.max(0, Number(e.target.value) || 0);
+                        const nextCut = inBeats ? posBeatsToSec(raw) : raw;
+                        rollSelectedTransitionCut(nextCut);
+                      }}
+                      className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                    />
+                  </label>
+
+                  <label
+                    className="flex flex-col gap-1"
+                    title="Where the crossfade starts (shifts the cutting point)"
+                  >
+                    <span className="text-fog">
+                      {inBeats ? "Fade Start (beats)" : "Fade Start (s)"}
+                    </span>
+                    <input
+                      aria-label="Crossfade Start"
+                      data-testid="transition-start-input"
+                      type="number"
+                      min={0}
+                      step={inBeats ? 0.5 : 0.1}
+                      value={fadeStartVal}
+                      onChange={(e) => {
+                        const raw = Math.max(0, Number(e.target.value) || 0);
+                        const nextStart = inBeats ? posBeatsToSec(raw) : raw;
+                        rollSelectedTransitionCut(nextStart + halfSec);
+                      }}
+                      className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                    />
+                  </label>
+
+                  <label
+                    className="flex flex-col gap-1"
+                    title="Where the crossfade ends (shifts the cutting point)"
+                  >
+                    <span className="text-fog">
+                      {inBeats ? "Fade End (beats)" : "Fade End (s)"}
+                    </span>
+                    <input
+                      aria-label="Crossfade End"
+                      data-testid="transition-end-input"
+                      type="number"
+                      min={0}
+                      step={inBeats ? 0.5 : 0.1}
+                      value={fadeEndVal}
+                      onChange={(e) => {
+                        const raw = Math.max(0, Number(e.target.value) || 0);
+                        const nextEnd = inBeats ? posBeatsToSec(raw) : raw;
+                        rollSelectedTransitionCut(nextEnd - halfSec);
+                      }}
+                      className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1">
+                  {[
+                    { label: "1b", sec: beatSec },
+                    { label: "2b", sec: beatSec * 2 },
+                    { label: "1s", sec: 1 },
+                    { label: "2s", sec: 2 },
+                  ].map((p) => {
+                    const active =
+                      Math.abs(effSec - Math.min(maxSec, p.sec)) < 0.02;
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => updateSelectedTransitionDuration(p.sec)}
+                        className={`py-1 rounded border transition-colors ${
+                          active
+                            ? "border-amber-400 bg-amber-500/20 text-frost font-semibold"
+                            : "border-steel bg-ink text-mist hover:bg-slate"
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="transition-remove-btn"
+                  onClick={() => updateSelectedTransitionDuration(0)}
+                  className="mt-1 flex items-center justify-center gap-1.5 py-1.5 rounded border border-rose-500/50 bg-rose-950/30 text-rose-300 hover:bg-rose-950/60 transition-colors"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Remove Crossfade</span>
+                </button>
+              </section>
+            );
+          })()
+        ) : (
         <section
           data-testid="selected-clip-inspector"
           className="flex flex-col gap-2 font-mono text-[10px]"
         >
           {!resolvedClip ? (
             <p className="text-fog leading-relaxed">
-              Click a clip on any timeline track (or drop a Scene / Audio file) to inspect its timing and fades.
+              Click a clip or crossfade on any timeline track to inspect its properties.
             </p>
           ) : (
             <>
@@ -361,7 +657,7 @@ export function TimelineRightInspector({
                             ref_block: null,
                           }))
                         }
-                        className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                        className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
                       >
                         {showState.scenes.map((s) => (
                           <option key={s.id} value={s.id}>
@@ -386,7 +682,7 @@ export function TimelineRightInspector({
                             ref_block: e.target.value || null,
                           }))
                         }
-                        className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                        className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
                       >
                         {showState.fx_library.map((b) => (
                           <option key={b.id} value={b.id}>
@@ -414,7 +710,7 @@ export function TimelineRightInspector({
                           palette_override: e.target.value || null,
                         }))
                       }
-                      className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                      className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
                     >
                       <option value="">None</option>
                       {showState.color_palettes.map((p) => (
@@ -455,8 +751,8 @@ export function TimelineRightInspector({
                     step={timelineTimeUnit === "beats" ? 1 : 0.05}
                     value={
                       timelineTimeUnit === "beats"
-                        ? secToPosBeats(resolvedClip.clip.start_sec)
-                        : resolvedClip.clip.start_sec
+                        ? Number(secToPosBeats(resolvedClip.clip.start_sec).toFixed(2))
+                        : Number(resolvedClip.clip.start_sec.toFixed(3))
                     }
                     onChange={(e) => {
                       const raw = Math.max(0, Number(e.target.value) || 0);
@@ -467,7 +763,7 @@ export function TimelineRightInspector({
                         start_sec: Math.max(0, nextSec),
                       }));
                     }}
-                    className="bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                    className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
                   />
                 </label>
 
@@ -493,7 +789,7 @@ export function TimelineRightInspector({
                               secToDurBeats(resolvedClip.clip.duration_sec),
                             ),
                           )
-                        : resolvedClip.clip.duration_sec
+                        : Number(resolvedClip.clip.duration_sec.toFixed(3))
                     }
                     onChange={(e) => {
                       const parsed = Number(e.target.value);
@@ -508,7 +804,7 @@ export function TimelineRightInspector({
                         duration_sec: Math.max(0.1, nextSec),
                       }));
                     }}
-                    className="bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                    className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
                   />
                 </label>
 
@@ -529,7 +825,7 @@ export function TimelineRightInspector({
                         fade_in_sec: Math.max(0, Number(e.target.value) || 0),
                       }))
                     }
-                    className="bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                    className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
                   />
                 </label>
 
@@ -550,83 +846,13 @@ export function TimelineRightInspector({
                         fade_out_sec: Math.max(0, Number(e.target.value) || 0),
                       }))
                     }
-                    className="bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                    className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
                   />
                 </label>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-steel/50">
-                <span className="text-fog">Move:</span>
-                <button
-                  type="button"
-                  data-testid="nudge-clip-left-btn"
-                  title="Nudge clip earlier by 0.25s"
-                  onClick={() =>
-                    updateSelectedClip((c) => ({
-                      ...c,
-                      start_sec: Math.max(
-                        0,
-                        Number((c.start_sec - 0.25).toFixed(3)),
-                      ),
-                    }))
-                  }
-                  className="px-1.5 py-0.5 rounded bg-ink border border-steel text-mist hover:border-ember"
-                >
-                  -0.25s
-                </button>
-                <button
-                  type="button"
-                  data-testid="nudge-clip-right-btn"
-                  title="Nudge clip later by 0.25s"
-                  onClick={() =>
-                    updateSelectedClip((c) => ({
-                      ...c,
-                      start_sec: Number((c.start_sec + 0.25).toFixed(3)),
-                    }))
-                  }
-                  className="px-1.5 py-0.5 rounded bg-ink border border-steel text-mist hover:border-ember"
-                >
-                  +0.25s
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-fog">Trim:</span>
-                <button
-                  type="button"
-                  data-testid="trim-clip-shorter-btn"
-                  title="Shorten clip duration by 0.5s"
-                  onClick={() =>
-                    updateSelectedClip((c) => ({
-                      ...c,
-                      duration_sec: Math.max(
-                        0.1,
-                        Number((c.duration_sec - 0.5).toFixed(3)),
-                      ),
-                    }))
-                  }
-                  className="px-1.5 py-0.5 rounded bg-ink border border-steel text-mist hover:border-cobalt"
-                >
-                  -0.5s
-                </button>
-                <button
-                  type="button"
-                  data-testid="trim-clip-longer-btn"
-                  title="Extend clip duration by 0.5s"
-                  onClick={() =>
-                    updateSelectedClip((c) => ({
-                      ...c,
-                      duration_sec: Number((c.duration_sec + 0.5).toFixed(3)),
-                    }))
-                  }
-                  className="px-1.5 py-0.5 rounded bg-ink border border-steel text-mist hover:border-cobalt"
-                >
-                  +0.5s
-                </button>
-              </div>
-
               {!resolvedClip.clip.audio_file && (
-                <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-steel/40">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-steel/40">
                   <label
                     className="flex items-center gap-1.5"
                     title="Time-stretch factor for this clip's effect cycle (1.0 = natural speed, 2.0 = half speed / 2x longer cycle). Adjustable even when Stretch mode is off."
@@ -694,82 +920,163 @@ export function TimelineRightInspector({
                   )}
                 </div>
               )}
-
-              <div className="text-fog pt-1 border-t border-steel/40">
-                {resolvedClip.clip.start_sec.toFixed(2)}s •{" "}
-                {resolvedClip.clip.duration_sec.toFixed(2)}s (
-                {secToDurBeats(resolvedClip.clip.duration_sec).toFixed(1)}b)
-              </div>
             </>
           )}
         </section>
+        )
       ) : (
         <section
           data-testid="timeline-settings-inspector"
           className="flex flex-col gap-2 font-mono text-[10px]"
         >
-          <label
-            className="flex flex-col gap-1"
-            title="Master tempo in beats per minute for the beat grid and synced FX; auto-synced when a music file is dropped"
-          >
+          {/* Unified Beat Grid Controls (sole Beat Grid surface) */}
+          <div className="flex flex-col gap-1.5">
             <span className="text-fog">Tempo (BPM)</span>
-            <input
-              aria-label="Timeline Tempo BPM"
-              type="number"
-              min={20}
-              max={300}
-              step={0.5}
-              value={effectiveBpm}
-              onChange={(e) => {
-                const bpm = Number(e.target.value);
-                if (Number.isNaN(bpm)) return;
-                const clamped = Math.max(20, Math.min(300, bpm));
-                const nextMap =
-                  currentTimeline.tempo_map.length > 0
-                    ? currentTimeline.tempo_map.map((pt, idx) =>
-                        idx === 0 ? { ...pt, bpm: clamped } : pt,
-                      )
-                    : [{ at_sec: 0, bpm: clamped }];
-                void upsertTimeline(
-                  { ...currentTimeline, tempo_map: nextMap },
-                  `tl_bpm_${currentTimeline.id}`,
-                );
-              }}
-              className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
-            />
-          </label>
+            <div className="flex items-center gap-1">
+              <input
+                aria-label="Timeline Tempo BPM"
+                type="number"
+                min={20}
+                max={300}
+                step={0.1}
+                value={effectiveBpm}
+                onChange={(e) => {
+                  const bpm = Number(e.target.value);
+                  if (Number.isNaN(bpm)) return;
+                  const clamped = Math.max(20, Math.min(300, bpm));
+                  const nextMap =
+                    currentTimeline.tempo_map.length > 0
+                      ? currentTimeline.tempo_map.map((pt, idx) =>
+                          idx === 0 ? { ...pt, bpm: clamped } : pt,
+                        )
+                      : [{ at_sec: 0, bpm: clamped }];
+                  void upsertTimeline(
+                    { ...currentTimeline, tempo_map: nextMap },
+                    `tl_bpm_${currentTimeline.id}`,
+                  );
+                }}
+                className="flex-1 min-w-0 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+              />
+              <button
+                type="button"
+                data-testid="beat-grid-half-bpm-btn"
+                title="Halve beat grid BPM"
+                onClick={() =>
+                  void applyBeatGridCorrection(currentTimeline.id, {
+                    bpm: Math.max(20, Number((effectiveBpm * 0.5).toFixed(2))),
+                    gridOffsetSec,
+                  })
+                }
+                className="px-2 py-1 rounded border border-steel bg-ink text-mist hover:bg-slate shrink-0"
+              >
+                ×0.5
+              </button>
+              <button
+                type="button"
+                data-testid="beat-grid-double-bpm-btn"
+                title="Double beat grid BPM"
+                onClick={() =>
+                  void applyBeatGridCorrection(currentTimeline.id, {
+                    bpm: Math.min(300, Number((effectiveBpm * 2).toFixed(2))),
+                    gridOffsetSec,
+                  })
+                }
+                className="px-2 py-1 rounded border border-steel bg-ink text-mist hover:bg-slate shrink-0"
+              >
+                ×2
+              </button>
+            </div>
+          </div>
 
-          <label
-            className="flex flex-col gap-1"
-            title="Shifts Beat 1.1 in seconds to align the beat grid with the song's first downbeat"
-          >
-            <span className="text-fog">Beat Grid Offset (s)</span>
-            <input
-              aria-label="Grid Offset Sec"
-              type="number"
-              min={0}
-              step={0.01}
-              value={currentTimeline.grid_offset_sec}
-              onChange={(e) => {
-                const val = Number(e.target.value);
-                if (Number.isNaN(val)) return;
-                void upsertTimeline(
-                  { ...currentTimeline, grid_offset_sec: Math.max(0, val) },
-                  `tl_grid_${currentTimeline.id}`,
-                );
-              }}
-              className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
-            />
-          </label>
+          <div className="flex flex-col gap-1.5">
+            <label
+              className="flex flex-col gap-1"
+              title="Shifts Beat 1.1 in seconds to align the beat grid with the song's first downbeat"
+            >
+              <span className="text-fog">Beat Grid Offset (s)</span>
+              <input
+                aria-label="Grid Offset Sec"
+                type="number"
+                min={0}
+                step={0.01}
+                value={currentTimeline.grid_offset_sec}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (Number.isNaN(val)) return;
+                  void upsertTimeline(
+                    { ...currentTimeline, grid_offset_sec: Math.max(0, val) },
+                    `tl_grid_${currentTimeline.id}`,
+                  );
+                }}
+                className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+              />
+            </label>
+            <div className="grid grid-cols-4 gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  void applyBeatGridCorrection(currentTimeline.id, {
+                    bpm: effectiveBpm,
+                    gridOffsetSec: Math.max(
+                      0,
+                      Number((gridOffsetSec - beatSec).toFixed(3)),
+                    ),
+                  })
+                }
+                className="py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
+              >
+                −1b
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void applyBeatGridCorrection(currentTimeline.id, {
+                    bpm: effectiveBpm,
+                    gridOffsetSec: Number((gridOffsetSec + beatSec).toFixed(3)),
+                  })
+                }
+                className="py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
+              >
+                +1b
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void applyBeatGridCorrection(currentTimeline.id, {
+                    bpm: effectiveBpm,
+                    gridOffsetSec: Math.max(
+                      0,
+                      Number((gridOffsetSec - 0.01).toFixed(3)),
+                    ),
+                  })
+                }
+                className="py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
+              >
+                −10ms
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void applyBeatGridCorrection(currentTimeline.id, {
+                    bpm: effectiveBpm,
+                    gridOffsetSec: Number((gridOffsetSec + 0.01).toFixed(3)),
+                  })
+                }
+                className="py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
+              >
+                +10ms
+              </button>
+            </div>
+          </div>
 
           <button
             type="button"
             data-testid="align-grid-to-playhead-btn"
             title="Set Beat 1.1 of the beat grid to the current playhead position"
             onClick={() =>
-              void upsertTimeline({
-                ...currentTimeline,
-                grid_offset_sec: Number(Math.max(0, timelinePlayheadSec).toFixed(3)),
+              void applyBeatGridCorrection(currentTimeline.id, {
+                bpm: effectiveBpm,
+                gridOffsetSec: Number(Math.max(0, timelinePlayheadSec).toFixed(3)),
               })
             }
             className="flex items-center justify-center gap-1.5 px-2 py-1 rounded border border-plum/70 bg-plum/15 hover:bg-plum/30 text-frost"
@@ -778,10 +1085,16 @@ export function TimelineRightInspector({
             <span>Align Grid to Playhead</span>
           </button>
 
+          {trackEnergy && trackEnergy.downbeat_confidence < 0.3 && (
+            <div className="text-amber-400 text-[10px]">
+              Low downbeat confidence ({Math.round(trackEnergy.downbeat_confidence * 100)}%). Verify offset.
+            </div>
+          )}
+
           <label className="flex flex-col gap-1">
             <span className="text-fog flex items-center gap-1">
               <span>Transient Sensitivity (0–1)</span>
-              <HelpTooltip text="Audio beat/transient detection threshold (0.0 = loudest peaks only, 1.0 = detects softer hits). Re-run Analyze Audio to apply." />
+              <HelpTooltip text="Audio beat/transient detection threshold (0.0 = loudest peaks only, 1.0 = detects softer hits). Re-run Analyze Track to apply." />
             </span>
             <input
               aria-label="Transient Sensitivity"
@@ -793,7 +1106,7 @@ export function TimelineRightInspector({
               onChange={(e) =>
                 setTimelineSensitivity(Number(e.target.value) || 0)
               }
-              className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+              className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
             />
           </label>
 
@@ -812,39 +1125,9 @@ export function TimelineRightInspector({
               onChange={(e) =>
                 void setLatencyOffsetMs(Number(e.target.value) || 0)
               }
-              className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+              className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
             />
           </label>
-
-          <div className="grid grid-cols-3 gap-1">
-            <label className="flex items-center gap-1 px-1.5 py-1 rounded bg-pitch border border-steel text-mist cursor-pointer">
-              <input
-                type="checkbox"
-                checked={timelineShowBeats}
-                onChange={(e) => setTimelineShowBeats(e.target.checked)}
-                className="accent-frost"
-              />
-              <span>Beats</span>
-            </label>
-            <label className="flex items-center gap-1 px-1.5 py-1 rounded bg-pitch border border-steel text-amber-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={timelineShowKicks}
-                onChange={(e) => setTimelineShowKicks(e.target.checked)}
-                className="accent-amber-400"
-              />
-              <span>Kicks</span>
-            </label>
-            <label className="flex items-center gap-1 px-1.5 py-1 rounded bg-pitch border border-steel text-cyan-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={timelineShowSnares}
-                onChange={(e) => setTimelineShowSnares(e.target.checked)}
-                className="accent-cyan-400"
-              />
-              <span>Snares</span>
-            </label>
-          </div>
 
           <label
             className="flex items-center gap-2 px-2 py-1 rounded bg-pitch border border-steel text-mist cursor-pointer"
@@ -874,43 +1157,32 @@ export function TimelineRightInspector({
             <span>Project Transients to FX</span>
           </label>
 
-          {/* Compact Color Legend for Beat Grid vs Transients */}
-          <div
-            data-testid="timeline-marker-legend"
-            className="flex flex-wrap items-center gap-2 px-2 py-1 rounded bg-ink border border-steel/70 text-[9px] text-fog"
-          >
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-sm bg-frost/60 inline-block" />
-              Bar
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-sm bg-steel inline-block" />
-              Beat
-            </span>
-            <span className="inline-flex items-center gap-1 text-amber-300">
-              <span className="w-2 h-2 rounded-sm bg-amber-400 inline-block" />
-              Kick
-            </span>
-            <span className="inline-flex items-center gap-1 text-cyan-300">
-              <span className="w-2 h-2 rounded-sm bg-cyan-400 inline-block" />
-              Snare
-            </span>
-          </div>
-
           <button
             type="button"
             data-testid="timeline-analyze-audio-btn"
-            title="Re-analyze the selected music clip (or all music clips) using current Transient Sensitivity and sync BPM & Beat Grid"
-            onClick={handleAnalyzeMusic}
-            className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 text-frost font-semibold"
+            disabled={autoTimelineBusy}
+            title="Analyze music track for BPM, downbeat, transients, and Auto Timeline energy"
+            onClick={() => void handleAnalyzeMusic()}
+            className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 disabled:opacity-40 text-frost font-semibold"
           >
-            <Activity className="w-3.5 h-3.5 text-cobalt" />
-            <span>Analyze Audio &amp; Sync BPM</span>
+            {autoTimelineBusy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-cobalt" />
+            ) : (
+              <Activity className="w-3.5 h-3.5 text-cobalt" />
+            )}
+            <span>Analyze Track &amp; Sync Grid</span>
           </button>
+
+          {trackEnergy && (
+            <div className="bg-ink border border-steel/70 rounded px-2 py-1 text-[10px] text-mist">
+              {trackEnergy.estimated_bpm.toFixed(1)} BPM · confidence{" "}
+              {Math.round(trackEnergy.downbeat_confidence * 100)}%
+            </div>
+          )}
 
           <div className="flex items-center gap-1 text-[9px] text-fog pt-1 border-t border-steel/40">
             <AudioWaveform className="w-3 h-3 text-cobalt shrink-0" />
-            <span>Shortcuts: Ctrl+Wheel zoom, Alt+Drag duplicate</span>
+            <span>Ctrl+Wheel zoom · Alt+Drag duplicate</span>
           </div>
         </section>
       )}

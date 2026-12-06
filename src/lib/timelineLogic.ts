@@ -6,10 +6,199 @@ export interface TimeInterval {
   duration_sec: number;
   fade_in_sec?: number;
   fade_out_sec?: number;
+  transition_in_sec?: number;
+  time_stretch?: boolean;
+  source_duration_sec?: number | null;
+  audio_file?: string | null;
   automation_curves?: AutomationCurveDef[];
 }
 
 const EPS = 1e-4;
+export const ABUT_EPS_SEC = 0.005;
+
+/**
+ * Returns true when `prev` and `next` are non-audio lighting clips that touch (abut)
+ * directly on the same track with zero overlap and zero gap.
+ */
+export function isAbuttingClipPair(
+  prev: Pick<TimeInterval, "start_sec" | "duration_sec" | "audio_file">,
+  next: Pick<TimeInterval, "start_sec" | "duration_sec" | "audio_file">,
+): boolean {
+  if (prev.audio_file || next.audio_file) return false;
+  if (prev.duration_sec <= EPS || next.duration_sec <= EPS) return false;
+  const prevEnd = prev.start_sec + prev.duration_sec;
+  return Math.abs(next.start_sec - prevEnd) <= ABUT_EPS_SEC;
+}
+
+/**
+ * Computes the maximum allowed centered crossfade duration (seconds) between
+ * two abutting clips so back-to-back transitions never collide (`D/2 <= dur/2`).
+ */
+export function maxTransitionSecForPair(
+  prev: Pick<TimeInterval, "duration_sec">,
+  next: Pick<TimeInterval, "duration_sec">,
+): number {
+  return Number(Math.max(0, Math.min(prev.duration_sec, next.duration_sec)).toFixed(3));
+}
+
+/**
+ * Returns the effective centered crossfade duration (seconds) for an adjacent pair `(prev, next)`,
+ * or `0` if they do not abut or `next.transition_in_sec` is 0.
+ */
+export function getEffectiveTransitionSec(
+  prev: Pick<TimeInterval, "start_sec" | "duration_sec" | "audio_file">,
+  next: Pick<TimeInterval, "start_sec" | "duration_sec" | "audio_file" | "transition_in_sec">,
+): number {
+  const raw = next.transition_in_sec ?? 0;
+  if (!(raw > EPS) || !isAbuttingClipPair(prev, next)) return 0;
+  return Math.min(raw, Math.min(prev.duration_sec, next.duration_sec));
+}
+
+/**
+ * Sanitizes `transition_in_sec` across a sorted track's clips:
+ * - Clears `transition_in_sec` on clip 0 or any clip that no longer abuts its predecessor.
+ * - Clamps active transitions to `min(prev.duration_sec, cur.duration_sec)`.
+ */
+export function sanitizeTrackTransitions<T extends TimeInterval>(clips: T[]): T[] {
+  return clips.map((clip, idx) => {
+    const raw = clip.transition_in_sec ?? 0;
+    if (raw <= EPS) {
+      return clip.transition_in_sec ? { ...clip, transition_in_sec: 0 } : clip;
+    }
+    if (idx === 0) {
+      return { ...clip, transition_in_sec: 0 };
+    }
+    const prev = clips[idx - 1];
+    if (!isAbuttingClipPair(prev, clip)) {
+      return { ...clip, transition_in_sec: 0 };
+    }
+    const clamped = Number(
+      Math.min(raw, maxTransitionSecForPair(prev, clip)).toFixed(3),
+    );
+    if (Math.abs(clamped - raw) > 1e-4) {
+      return { ...clip, transition_in_sec: clamped };
+    }
+    return clip;
+  });
+}
+
+/**
+ * Performs a DaVinci Resolve-style rolling edit on the shared cut seam between two
+ * abutting clips `(prev, cur)`. Moves the cut point to `desiredCutSec` (clamped so
+ * both clips retain at least `minDur`), preserving zero gap, zero overlap, stretched
+ * cycle speed, automation curve alignment, and crossfade duration (clamped only if
+ * either clip shrinks below `baseTransitionInSec`).
+ */
+export function computeRolledCutPair<T extends TimeInterval>(
+  prev: T,
+  cur: T,
+  desiredCutSec: number,
+  baseTransitionInSec = cur.transition_in_sec ?? 0,
+  minDur = 0.1,
+): { prev: T; cur: T; cutSec: number } {
+  const prevStart = Math.max(0, prev.start_sec);
+  const curEnd = cur.start_sec + cur.duration_sec;
+  const minCut = prevStart + minDur;
+  const maxCut = Math.max(minCut, curEnd - minDur);
+  const cutSec = Number(
+    Math.max(minCut, Math.min(maxCut, desiredCutSec)).toFixed(6),
+  );
+  const nextPrevDur = Number(Math.max(minDur, cutSec - prevStart).toFixed(6));
+  const nextCurDur = Number(Math.max(minDur, curEnd - cutSec).toFixed(6));
+  const curDeltaStart = cutSec - cur.start_sec;
+
+  const nextTrans =
+    baseTransitionInSec > EPS
+      ? Number(
+          Math.min(
+            baseTransitionInSec,
+            Math.min(nextPrevDur, nextCurDur),
+          ).toFixed(3),
+        )
+      : 0;
+
+  const prevStretchPatch =
+    prev.time_stretch &&
+    prev.source_duration_sec &&
+    prev.duration_sec > 0.05
+      ? {
+          source_duration_sec: Number(
+            (nextPrevDur * (prev.source_duration_sec / prev.duration_sec)).toFixed(
+              6,
+            ),
+          ),
+        }
+      : {};
+
+  const curStretchPatch =
+    cur.time_stretch &&
+    cur.source_duration_sec &&
+    cur.duration_sec > 0.05
+      ? {
+          source_duration_sec: Number(
+            (nextCurDur * (cur.source_duration_sec / cur.duration_sec)).toFixed(
+              6,
+            ),
+          ),
+        }
+      : {};
+
+  const nextPrev: T = {
+    ...prev,
+    duration_sec: nextPrevDur,
+    ...(prev.fade_in_sec !== undefined
+      ? { fade_in_sec: Math.min(prev.fade_in_sec, nextPrevDur * 0.5) }
+      : {}),
+    ...(prev.fade_out_sec !== undefined
+      ? {
+          fade_out_sec:
+            nextTrans > EPS
+              ? 0
+              : Math.min(prev.fade_out_sec, nextPrevDur * 0.5),
+        }
+      : {}),
+    ...(prev.automation_curves !== undefined
+      ? {
+          automation_curves: sliceAutomationCurvesForTrim(
+            prev.automation_curves,
+            0,
+            nextPrevDur,
+          ),
+        }
+      : {}),
+    ...prevStretchPatch,
+  };
+
+  const nextCur: T = {
+    ...cur,
+    start_sec: cutSec,
+    duration_sec: nextCurDur,
+    transition_in_sec: nextTrans,
+    ...(cur.fade_in_sec !== undefined
+      ? {
+          fade_in_sec:
+            nextTrans > EPS
+              ? 0
+              : Math.min(cur.fade_in_sec, nextCurDur * 0.5),
+        }
+      : {}),
+    ...(cur.fade_out_sec !== undefined
+      ? { fade_out_sec: Math.min(cur.fade_out_sec, nextCurDur * 0.5) }
+      : {}),
+    ...(cur.automation_curves !== undefined
+      ? {
+          automation_curves: sliceAutomationCurvesForTrim(
+            cur.automation_curves,
+            curDeltaStart,
+            nextCurDur,
+          ),
+        }
+      : {}),
+    ...curStretchPatch,
+  };
+
+  return { prev: nextPrev, cur: nextCur, cutSec };
+}
 
 export function clipsOverlap(
   aStart: number,
@@ -169,7 +358,8 @@ export function applySingleTrackOverwrite<T extends TimeInterval>(
   result.push(normalizedIncoming);
   result.sort((a, b) => a.start_sec - b.start_sec);
   const insertedIndex = result.indexOf(normalizedIncoming);
-  return { clips: result, insertedIndex: Math.max(0, insertedIndex) };
+  const sanitized = sanitizeTrackTransitions(result);
+  return { clips: sanitized, insertedIndex: Math.max(0, insertedIndex) };
 }
 
 /**
@@ -573,6 +763,7 @@ export function buildTimelineSnapTargets(args: {
   tracks: ReadonlyArray<TrackDef>;
   markers?: ReadonlyArray<{ time_sec: number }>;
   excludeClip?: { trackId: string; clipIndex: number } | null;
+  excludeClips?: ReadonlyArray<{ trackId: string; clipIndex: number }>;
 }): SnapTarget[] {
   const targets: SnapTarget[] = [];
 
@@ -608,6 +799,13 @@ export function buildTimelineSnapTargets(args: {
         args.excludeClip &&
         trk.id === args.excludeClip.trackId &&
         idx === args.excludeClip.clipIndex
+      ) {
+        continue;
+      }
+      if (
+        args.excludeClips?.some(
+          (ex) => ex.trackId === trk.id && ex.clipIndex === idx,
+        )
       ) {
         continue;
       }

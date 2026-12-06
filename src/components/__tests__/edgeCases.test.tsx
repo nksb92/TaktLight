@@ -99,7 +99,7 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
     });
 
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_stacked"));
 
     // Both FX stack tabs exist and can be switched cleanly
@@ -147,7 +147,7 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
 
   it("Area 2: handles 0-fixture, 1-cell Par, split 16-segment RLCV4, and extreme numeric inputs without NaN", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     // 0-fixture show: creating and triggering FX scenes stays safe
     await act(async () => {
@@ -157,14 +157,16 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
     });
     expect(useTaktStore.getState().dmxByUniverse[1].every((v) => v === 0)).toBe(true);
 
-    // Extreme BPM and Grand Master inputs are clamped cleanly
-    const bpmInput = screen.getByLabelText("Live BPM");
+    // Extreme BPM (in Live Control) and Grand Master inputs are clamped cleanly
+    fireEvent.click(screen.getByRole("button", { name: /^Live$/i }));
+    const bpmInput = screen.getByLabelText("Live Console BPM");
     fireEvent.change(bpmInput, { target: { value: "99999" } });
     fireEvent.blur(bpmInput);
     expect(useTaktStore.getState().liveBpm).toBeLessThanOrEqual(300);
     fireEvent.change(bpmInput, { target: { value: "-50" } });
     fireEvent.blur(bpmInput);
     expect(useTaktStore.getState().liveBpm).toBeGreaterThanOrEqual(20);
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     const gmInput = screen.getByLabelText("Grand Master value");
     fireEvent.change(gmInput, { target: { value: "999" } });
@@ -264,7 +266,7 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
 
   it("Area 3: enforces timeline clip boundaries (t >= 0, min duration 0.1s) and survives 0-byte audio drop", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));
 
     // Drag clip far left past t=0 -> clamped to start_sec === 0

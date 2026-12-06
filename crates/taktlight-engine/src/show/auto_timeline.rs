@@ -243,44 +243,31 @@ fn trim_clips_outside_scope(clips: &[ClipDef], scope_start: f64, scope_end: f64)
     out
 }
 
-fn apply_crossfade_overlaps(clips: &mut Vec<ClipDef>, is_color_track: bool) {
-    clips.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec));
-    let mut i = 0usize;
-    while i + 1 < clips.len() {
-        let next_start = clips[i + 1].start_sec;
-        let next_dur = clips[i + 1].duration_sec;
-        let next_fade_in = (clips[i + 1].fade_in_sec as f64).clamp(0.0, next_dur * 0.5);
+fn apply_resolve_crossfades(clips: &mut Vec<ClipDef>) {
+    enforce_non_overlapping(clips);
+    for i in 0..clips.len().saturating_sub(1) {
         let cur_end = clips[i].start_sec + clips[i].duration_sec;
-
+        let next_start = clips[i + 1].start_sec;
         if (next_start - cur_end).abs() <= 1e-3 {
-            // Abutting clips: extend outgoing clip across the incoming fade-in window.
-            // - Color tracks (LTP): hold outgoing at full (fade_out = 0) so LTP blends A->B at 100% brightness.
-            // - FX tracks (HTP dimmers): fade outgoing down (fade_out = xfade) so HTP dimmers crossfade without snapping off.
-            if next_fade_in > 1e-4 {
-                clips[i].duration_sec = (next_start + next_fade_in) - clips[i].start_sec;
-                clips[i].fade_out_sec = if is_color_track {
-                    0.0
-                } else {
-                    next_fade_in as f32
-                };
+            // DaVinci Resolve-style centered transition on the seam between abutting clips:
+            // clips never overlap on the track; transition_in_sec on the incoming clip
+            // drives a symmetric smooth crossfade straddling the cut.
+            let max_xfade = clips[i].duration_sec.min(clips[i + 1].duration_sec);
+            let xfade = (clips[i + 1].fade_in_sec as f64).clamp(0.0, max_xfade);
+            if xfade > 1e-4 {
+                clips[i + 1].transition_in_sec = xfade as f32;
+                clips[i].fade_out_sec = 0.0;
+                clips[i + 1].fade_in_sec = 0.0;
             } else {
                 clips[i].fade_out_sec = 0.0;
+                clips[i + 1].transition_in_sec = 0.0;
             }
-        } else if cur_end > next_start + next_fade_in + 1e-4 {
-            let max_end = next_start + next_fade_in;
-            let new_dur = (max_end - clips[i].start_sec).max(0.0);
-            if new_dur < 1e-4 {
-                clips.remove(i);
-                continue;
-            }
-            clips[i].duration_sec = new_dur;
-            clips[i].fade_out_sec = if is_color_track {
-                0.0
-            } else {
-                next_fade_in as f32
-            };
+        } else {
+            clips[i + 1].transition_in_sec = 0.0;
         }
-        i += 1;
+    }
+    if let Some(first) = clips.first_mut() {
+        first.transition_in_sec = 0.0;
     }
 }
 
@@ -775,6 +762,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                     duration_sec: dur,
                     fade_in_sec: fade_in,
                     fade_out_sec: fade_out,
+                    transition_in_sec: 0.0,
                     inline_fx: Vec::new(),
                     audio_file: None,
                     time_stretch: false,
@@ -783,7 +771,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 });
             }
         }
-        apply_crossfade_overlaps(&mut clips, true);
+        apply_resolve_crossfades(&mut clips);
         clips
     };
 
@@ -993,6 +981,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                     duration_sec: dur,
                     fade_in_sec: fade_in,
                     fade_out_sec: fade_out,
+                    transition_in_sec: 0.0,
                     inline_fx: Vec::new(),
                     audio_file: None,
                     time_stretch: false,
@@ -1001,7 +990,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 });
             }
         }
-        apply_crossfade_overlaps(&mut clips, false);
+        apply_resolve_crossfades(&mut clips);
         clips
     };
 
@@ -1078,6 +1067,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
         duration_sec,
         fade_in_sec: 0.0,
         fade_out_sec,
+        transition_in_sec: 0.0,
         inline_fx: vec![FxElementDef::StaticTrait {
             trait_name: "dimmer".into(),
             op: "htp".into(),
@@ -1204,6 +1194,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                         duration_sec: dur,
                         fade_in_sec: 0.0,
                         fade_out_sec: dur as f32,
+                        transition_in_sec: 0.0,
                         inline_fx: Vec::new(),
                         audio_file: None,
                         time_stretch: false,
@@ -1455,7 +1446,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                         if tr.id.starts_with("auto_accents") {
                             enforce_non_overlapping(&mut kept);
                         } else {
-                            apply_crossfade_overlaps(&mut kept, tr.track_type == TrackType::Color);
+                            apply_resolve_crossfades(&mut kept);
                         }
                         report.tracks_updated.push(tr.id.clone());
                         existing_updated.insert(tr.id.clone());
@@ -2147,37 +2138,22 @@ mod tests {
             .iter()
             .all(|s| s.bank.as_deref() == Some("Auto Timeline")));
 
-        // Verify clips only overlap within incoming crossfade windows (and never dip to black)
+        // Verify clips never overlap on ANY track and abutting clips use non-overlapping Resolve transitions
         for tr in &working.timelines[0].tracks {
             for w in tr.clips.windows(2) {
-                if tr.id.starts_with("auto_accents") {
-                    assert!(
-                        w[0].start_sec + w[0].duration_sec <= w[1].start_sec + 1e-4,
-                        "overlap on accent track {}",
-                        tr.id
-                    );
-                } else {
-                    let allowed_end = w[1].start_sec + (w[1].fade_in_sec as f64) + 1e-3;
-                    assert!(
-                        w[0].start_sec + w[0].duration_sec <= allowed_end,
-                        "excessive overlap on track {}: {} > {}",
-                        tr.id,
-                        w[0].start_sec + w[0].duration_sec,
-                        allowed_end
-                    );
-                    if w[0].start_sec + w[0].duration_sec > w[1].start_sec + 1e-4 {
-                        if tr.track_type == TrackType::Color {
-                            assert_eq!(
-                                w[0].fade_out_sec, 0.0,
-                                "overlapping outgoing Color clip must hold full brightness (fade_out_sec == 0)"
-                            );
-                        } else {
-                            assert!(
-                                (w[0].fade_out_sec - w[1].fade_in_sec).abs() < 1e-3,
-                                "overlapping outgoing FX clip must symmetrically crossfade out"
-                            );
-                        }
-                    }
+                assert!(
+                    w[0].start_sec + w[0].duration_sec <= w[1].start_sec + 1e-4,
+                    "overlap on track {}: {} > {}",
+                    tr.id,
+                    w[0].start_sec + w[0].duration_sec,
+                    w[1].start_sec
+                );
+                if !tr.id.starts_with("auto_accents")
+                    && (w[1].start_sec - (w[0].start_sec + w[0].duration_sec)).abs() <= 1e-3
+                    && w[1].transition_in_sec > 1e-4
+                {
+                    assert_eq!(w[0].fade_out_sec, 0.0);
+                    assert_eq!(w[1].fade_in_sec, 0.0);
                 }
             }
         }

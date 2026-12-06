@@ -1,0 +1,1506 @@
+use std::path::PathBuf;
+
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use taktlight_engine::show::patch::FixtureRole;
+use taktlight_engine::show::spatial::OrderRule;
+use taktlight_engine::show::xml::{
+    ClipDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef, SceneDef,
+    TimelineDef, TrackType,
+};
+use taktlight_engine::state::plan::UniverseConfig;
+
+use crate::{normalize_display_path, AppState};
+
+use super::routes::{
+    patch_fixtures_with_optional_layout, place_timeline_clips_on_state, validate_color_palette,
+    validate_hex_color, ClipSnapMode, GridLayoutKind, PatchFixturesRequest, PatchGridLayoutSpec,
+    PlaceTimelineClipsRequest,
+};
+use super::schemas::ApiError;
+use super::ApiRouterState;
+
+pub const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct McpClientConfigSnippet {
+    pub id: String,
+    pub client_name: String,
+    pub transport: String,
+    pub config_path_hint: String,
+    pub snippet_json: String,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct McpClientConfigsBundleDto {
+    pub protocol_version: String,
+    pub mcp_http_url: String,
+    pub tool_count: usize,
+    pub resource_count: usize,
+    pub snippets: Vec<McpClientConfigSnippet>,
+}
+
+/// Generates ready-to-paste MCP client configuration snippets for Claude Desktop,
+/// Cursor, Antigravity, and generic stdio / Streamable HTTP MCP hosts.
+pub fn build_mcp_client_configs(port: u16, auth_required: bool) -> McpClientConfigsBundleDto {
+    let base_url = format!("http://127.0.0.1:{port}");
+    let mcp_url = format!("{base_url}/mcp");
+
+    let mut stdio_env = serde_json::Map::new();
+    stdio_env.insert("TAKTLIGHT_API_URL".to_string(), json!(base_url));
+    if auth_required {
+        stdio_env.insert(
+            "TAKTLIGHT_API_TOKEN".to_string(),
+            json!("<YOUR_TAKTLIGHT_BEARER_TOKEN>"),
+        );
+    }
+
+    let mut http_headers = serde_json::Map::new();
+    if auth_required {
+        http_headers.insert(
+            "Authorization".to_string(),
+            json!("Bearer <YOUR_TAKTLIGHT_BEARER_TOKEN>"),
+        );
+    }
+
+    let claude_desktop = json!({
+        "mcpServers": {
+            "taktlight": {
+                "command": "taktlight-mcp",
+                "args": [],
+                "env": Value::Object(stdio_env.clone())
+            }
+        }
+    });
+
+    let mut cursor_entry = serde_json::Map::new();
+    cursor_entry.insert("url".to_string(), json!(mcp_url));
+    if !http_headers.is_empty() {
+        cursor_entry.insert("headers".to_string(), Value::Object(http_headers.clone()));
+    }
+    let cursor = json!({
+        "mcpServers": {
+            "taktlight": Value::Object(cursor_entry)
+        }
+    });
+
+    let mut agy_entry = serde_json::Map::new();
+    agy_entry.insert("serverUrl".to_string(), json!(mcp_url));
+    if !http_headers.is_empty() {
+        agy_entry.insert("headers".to_string(), Value::Object(http_headers.clone()));
+    }
+    let antigravity = json!({
+        "mcpServers": {
+            "taktlight": Value::Object(agy_entry)
+        }
+    });
+
+    let generic = json!({
+        "streamable_http": {
+            "url": mcp_url,
+            "method": "POST",
+            "headers": if auth_required {
+                json!({
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer <YOUR_TAKTLIGHT_BEARER_TOKEN>"
+                })
+            } else {
+                json!({ "Content-Type": "application/json" })
+            }
+        },
+        "stdio": {
+            "command": "taktlight-mcp",
+            "args": ["--url", base_url],
+            "env": Value::Object(stdio_env)
+        }
+    });
+
+    let snippets = vec![
+        McpClientConfigSnippet {
+            id: "claude_desktop".to_string(),
+            client_name: "Claude Desktop".to_string(),
+            transport: "stdio (taktlight-mcp)".to_string(),
+            config_path_hint: "%APPDATA%/Claude/claude_desktop_config.json".to_string(),
+            snippet_json: serde_json::to_string_pretty(&claude_desktop).unwrap_or_default(),
+            notes: "Requires taktlight-mcp on PATH (or replace command with full path to taktlight-mcp.exe) and TaktLight Local API enabled.".to_string(),
+        },
+        McpClientConfigSnippet {
+            id: "cursor".to_string(),
+            client_name: "Cursor".to_string(),
+            transport: "Streamable HTTP".to_string(),
+            config_path_hint: ".cursor/mcp.json".to_string(),
+            snippet_json: serde_json::to_string_pretty(&cursor).unwrap_or_default(),
+            notes: "Connects directly to TaktLight's built-in localhost /mcp endpoint with zero wrapper binary.".to_string(),
+        },
+        McpClientConfigSnippet {
+            id: "antigravity".to_string(),
+            client_name: "Antigravity".to_string(),
+            transport: "Streamable HTTP".to_string(),
+            config_path_hint: "~/.gemini/antigravity/mcp_config.json".to_string(),
+            snippet_json: serde_json::to_string_pretty(&antigravity).unwrap_or_default(),
+            notes: "Connects directly to TaktLight's built-in localhost /mcp endpoint.".to_string(),
+        },
+        McpClientConfigSnippet {
+            id: "generic".to_string(),
+            client_name: "Generic stdio / HTTP".to_string(),
+            transport: "stdio or Streamable HTTP".to_string(),
+            config_path_hint: "Any MCP 2025-03-26 / 2024-11-05 host".to_string(),
+            snippet_json: serde_json::to_string_pretty(&generic).unwrap_or_default(),
+            notes: "Use Streamable HTTP for modern hosts or taktlight-mcp for stdio-only hosts.".to_string(),
+        },
+    ];
+
+    McpClientConfigsBundleDto {
+        protocol_version: MCP_PROTOCOL_VERSION.to_string(),
+        mcp_http_url: mcp_url,
+        tool_count: mcp_tool_definitions().len(),
+        resource_count: mcp_resource_definitions().len(),
+        snippets,
+    }
+}
+
+pub async fn mcp_configs_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<Json<McpClientConfigsBundleDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    let auth_required = ctx
+        .bearer_token
+        .as_deref()
+        .is_some_and(|t| !t.trim().is_empty());
+    Ok(Json(build_mcp_client_configs(ctx.port, auth_required)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct JsonRpcRequest {
+    pub jsonrpc: String,
+    #[serde(default)]
+    pub id: Option<Value>,
+    pub method: String,
+    #[serde(default)]
+    pub params: Value,
+}
+
+fn rpc_ok(id: Value, result: Value) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": result,
+    })
+}
+
+fn rpc_err(id: Value, code: i64, message: impl Into<String>, data: Option<Value>) -> Value {
+    let mut err = json!({
+        "code": code,
+        "message": message.into(),
+    });
+    if let Some(d) = data {
+        err["data"] = d;
+    }
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": err,
+    })
+}
+
+fn tool_ok(payload: Value) -> Value {
+    let text = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string());
+    json!({
+        "content": [{ "type": "text", "text": text }],
+        "structuredContent": payload,
+        "isError": false
+    })
+}
+
+fn tool_err(message: impl Into<String>, details: Option<Value>) -> Value {
+    let msg = message.into();
+    let payload = match details {
+        Some(d) => json!({ "error": msg, "details": d }),
+        None => json!({ "error": msg }),
+    };
+    json!({
+        "content": [{
+            "type": "text",
+            "text": serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
+        }],
+        "isError": true
+    })
+}
+
+/// Axum Streamable HTTP handler for `POST /mcp`.
+pub async fn mcp_http_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<JsonRpcRequest>,
+) -> Result<impl IntoResponse, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    match handle_mcp_jsonrpc(&ctx.app, req) {
+        Some(resp) => Ok((StatusCode::OK, Json(resp)).into_response()),
+        None => Ok(StatusCode::ACCEPTED.into_response()),
+    }
+}
+
+/// Axum Streamable HTTP session-teardown handler for `DELETE /mcp`.
+pub async fn mcp_delete_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Pure JSON-RPC 2.0 MCP dispatcher (shared between HTTP `/mcp` and tests).
+pub fn handle_mcp_jsonrpc(app: &AppState, req: JsonRpcRequest) -> Option<Value> {
+    if req.jsonrpc != "2.0" {
+        let id = req.id.unwrap_or(Value::Null);
+        return Some(rpc_err(
+            id,
+            -32600,
+            "Invalid Request: jsonrpc must be '2.0'",
+            None,
+        ));
+    }
+
+    // Notifications (no id) such as notifications/initialized return no response body
+    if req.id.is_none() {
+        return None;
+    }
+    let id = req.id.unwrap_or(Value::Null);
+
+    let resp = match req.method.as_str() {
+        "initialize" => rpc_ok(
+            id,
+            json!({
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "capabilities": {
+                    "tools": { "listChanged": false },
+                    "resources": { "subscribe": false, "listChanged": false }
+                },
+                "serverInfo": {
+                    "name": "taktlight-mcp",
+                    "version": env!("CARGO_PKG_VERSION")
+                },
+                "instructions": "TaktLight DMX512 lighting controller MCP server. Inspect current show state with taktlight:// resources before authoring. All show mutations go through TaktLight's validated, undoable ShowCommand pipeline."
+            }),
+        ),
+        "ping" => rpc_ok(id, json!({})),
+        "resources/list" => rpc_ok(id, json!({ "resources": mcp_resource_definitions() })),
+        "resources/read" => {
+            let uri = req
+                .params
+                .get("uri")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            match read_mcp_resource(app, uri) {
+                Ok(content) => rpc_ok(id, json!({ "contents": [content] })),
+                Err((code, msg)) => rpc_err(id, code, msg, None),
+            }
+        }
+        "tools/list" => rpc_ok(id, json!({ "tools": mcp_tool_definitions() })),
+        "tools/call" => {
+            let name = req
+                .params
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let args = req
+                .params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            if name.is_empty() {
+                rpc_err(id, -32602, "tools/call requires a non-empty 'name' field", None)
+            } else {
+                rpc_ok(id, execute_mcp_tool(app, name, args))
+            }
+        }
+        other => rpc_err(
+            id,
+            -32601,
+            format!("Method not found: '{other}'"),
+            None,
+        ),
+    };
+
+    Some(resp)
+}
+
+pub fn mcp_resource_definitions() -> Vec<Value> {
+    vec![
+        json!({
+            "uri": "taktlight://show/summary",
+            "name": "Show Summary",
+            "description": "High-level show metadata, revision, BPM, universe count, fixture count, and IDs of palettes, groups, scenes, and timelines.",
+            "mimeType": "application/json"
+        }),
+        json!({
+            "uri": "taktlight://show/patch",
+            "name": "Fixture Patch & Universes",
+            "description": "All patched FixtureInstance entries (DMX universe/address, 2D grid coordinates, calibration, Auto-Pilot role), configured universes, and missing fixture diagnostics.",
+            "mimeType": "application/json"
+        }),
+        json!({
+            "uri": "taktlight://show/palettes",
+            "name": "Color & Dimmer Palettes",
+            "description": "All named ColorPaletteDef and DimmerPaletteDef presets in the active show.",
+            "mimeType": "application/json"
+        }),
+        json!({
+            "uri": "taktlight://show/groups",
+            "name": "Fixture Groups",
+            "description": "All named FixtureGroupDef spatial groupings and ordering rules.",
+            "mimeType": "application/json"
+        }),
+        json!({
+            "uri": "taktlight://show/scenes",
+            "name": "Scenes & FX Library",
+            "description": "All SceneDef entries, bank metadata, and reusable FxBlockDef library entries.",
+            "mimeType": "application/json"
+        }),
+        json!({
+            "uri": "taktlight://show/timelines",
+            "name": "Timelines & Clips",
+            "description": "All TimelineDef entries including tempo maps, audio tracks, tracks, clips, section markers, and A/B loop regions.",
+            "mimeType": "application/json"
+        }),
+        json!({
+            "uri": "taktlight://runtime/state",
+            "name": "Live Runtime State",
+            "description": "Live EngineSnapshotDto including Grand Master, Blackout, BPM, beat phase, active scenes, speed multiplier, timeline playhead, and output status.",
+            "mimeType": "application/json"
+        }),
+        json!({
+            "uri": "taktlight://fixtures/library",
+            "name": "OFL Fixture Library",
+            "description": "Available Open Fixture Library (OFL) fixture summaries with valid profile IDs, mode names, channel counts, and pixel counts.",
+            "mimeType": "application/json"
+        }),
+    ]
+}
+
+fn read_mcp_resource(app: &AppState, uri: &str) -> Result<Value, (i64, String)> {
+    let data = match uri {
+        "taktlight://show/summary" => {
+            let snap = app.show_snapshot();
+            json!({
+                "name": snap.show.name,
+                "revision": snap.revision,
+                "bpm": snap.show.bpm,
+                "can_undo": snap.can_undo,
+                "can_redo": snap.can_redo,
+                "universes": snap.show.network_outputs.universes.len(),
+                "patched_fixtures": snap.show.patch.len(),
+                "groups": snap.show.groups.iter().map(|g| json!({ "id": g.id, "name": g.name })).collect::<Vec<_>>(),
+                "color_palettes": snap.show.color_palettes.iter().map(|p| json!({ "id": p.id, "name": p.name })).collect::<Vec<_>>(),
+                "dimmer_palettes": snap.show.dimmer_palettes.iter().map(|p| json!({ "id": p.id, "name": p.name })).collect::<Vec<_>>(),
+                "fx_blocks": snap.show.fx_library.iter().map(|b| json!({ "id": b.id, "name": b.name })).collect::<Vec<_>>(),
+                "scenes": snap.show.scenes.iter().map(|s| json!({ "id": s.id, "name": s.name, "bank": s.bank })).collect::<Vec<_>>(),
+                "timelines": snap.show.timelines.iter().map(|t| json!({ "id": t.id, "name": t.name, "duration_sec": t.duration_sec })).collect::<Vec<_>>(),
+            })
+        }
+        "taktlight://show/patch" => {
+            let snap = app.show_snapshot();
+            json!({
+                "revision": snap.revision,
+                "universes": snap.show.network_outputs.universes,
+                "patch": snap.show.patch,
+                "missing_fixtures": snap.missing_fixtures,
+            })
+        }
+        "taktlight://show/palettes" => {
+            let show = app.show_state.read();
+            json!({
+                "color_palettes": show.color_palettes,
+                "dimmer_palettes": show.dimmer_palettes,
+            })
+        }
+        "taktlight://show/groups" => {
+            let show = app.show_state.read();
+            json!({ "groups": show.groups })
+        }
+        "taktlight://show/scenes" => {
+            let show = app.show_state.read();
+            json!({
+                "scenes": show.scenes,
+                "fx_library": show.fx_library,
+                "bank_colors": show.bank_colors,
+            })
+        }
+        "taktlight://show/timelines" => {
+            let show = app.show_state.read();
+            json!({ "timelines": show.timelines })
+        }
+        "taktlight://runtime/state" => serde_json::to_value(app.snapshot()).unwrap_or(Value::Null),
+        "taktlight://fixtures/library" => {
+            let summaries = app.fixture_library.read().list_summaries();
+            json!({ "fixtures": summaries })
+        }
+        _ => {
+            let defs = mcp_resource_definitions();
+            let valid: Vec<&str> = defs
+                .iter()
+                .filter_map(|r| r.get("uri").and_then(Value::as_str))
+                .collect();
+            return Err((
+                -32602,
+                format!("Unknown resource URI '{uri}'. Valid URIs: {}", valid.join(", ")),
+            ));
+        }
+    };
+
+    Ok(json!({
+        "uri": uri,
+        "mimeType": "application/json",
+        "text": serde_json::to_string_pretty(&data).unwrap_or_else(|_| data.to_string())
+    }))
+}
+
+pub fn mcp_tool_definitions() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "configure_universe",
+            "description": "Create or update an Art-Net v4 or sACN DMX universe configuration in ShowState (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id", "protocol"],
+                "properties": {
+                    "id": { "type": "integer", "minimum": 1, "maximum": 64, "description": "1-based TaktLight universe number (1..64)." },
+                    "protocol": { "type": "string", "enum": ["artnet", "sacn"] },
+                    "artnet_mode": { "type": "string", "enum": ["broadcast", "unicast"], "default": "broadcast" },
+                    "artnet_net": { "type": "integer", "minimum": 0, "maximum": 127, "default": 0 },
+                    "artnet_subnet": { "type": "integer", "minimum": 0, "maximum": 15, "default": 0 },
+                    "artnet_universe": { "type": "integer", "minimum": 0, "maximum": 15, "default": 0 },
+                    "sacn_mode": { "type": "string", "enum": ["multicast", "unicast"], "default": "multicast" },
+                    "sacn_priority": { "type": "integer", "minimum": 0, "maximum": 200, "default": 100 },
+                    "target_ip": { "type": ["string", "null"], "description": "IPv4 target address for unicast mode." }
+                }
+            }
+        }),
+        json!({
+            "name": "patch_fixture_grid",
+            "description": "Batch-patch 1 to 64 fixtures with collision-checked DMX auto-addressing and optional 2D stage grid placement (row, grid, arc, or auto) in a single undoable step. Read taktlight://fixtures/library first to obtain valid profile_id and mode_name values.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["profile_id", "mode_name", "name_prefix", "count", "universe", "address"],
+                "properties": {
+                    "profile_id": { "type": "string", "description": "OFL fixture profile ID (e.g. 'standard/rlcv3.json' or 'user/my_par.json')." },
+                    "mode_name": { "type": "string", "description": "Exact mode name from the OFL profile." },
+                    "name_prefix": { "type": "string", "minLength": 1, "description": "Display name prefix (numbered automatically when count > 1)." },
+                    "count": { "type": "integer", "minimum": 1, "maximum": 64 },
+                    "universe": { "type": "integer", "minimum": 1, "maximum": 64 },
+                    "address": { "type": "integer", "minimum": 1, "maximum": 512, "description": "Starting 1-based DMX address." },
+                    "rollover_split": { "type": "boolean", "default": false },
+                    "role": { "type": ["string", "null"], "enum": ["wash", "pixel_bar", "blinder", "strobe", null] },
+                    "layout": { "type": "string", "enum": ["auto", "row", "grid", "arc"], "default": "row" },
+                    "start_x": { "type": "number", "minimum": -2.0, "maximum": 3.0, "default": 0.15 },
+                    "end_x": { "type": "number", "minimum": -2.0, "maximum": 3.0, "default": 0.85 },
+                    "start_y": { "type": "number", "minimum": -2.0, "maximum": 3.0, "default": 0.25 },
+                    "end_y": { "type": "number", "minimum": -2.0, "maximum": 3.0, "default": 0.75 },
+                    "cols": { "type": "integer", "minimum": 1, "maximum": 64 },
+                    "rotation_deg": { "type": "number", "minimum": -360.0, "maximum": 360.0, "default": 0.0 }
+                }
+            }
+        }),
+        json!({
+            "name": "move_fixture_patch",
+            "description": "Re-address an existing patched fixture to a new DMX universe and start channel (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["fixture_id", "universe", "address"],
+                "properties": {
+                    "fixture_id": { "type": "string" },
+                    "universe": { "type": "integer", "minimum": 1, "maximum": 64 },
+                    "address": { "type": "integer", "minimum": 1, "maximum": 512 },
+                    "rollover_split": { "type": "boolean", "default": false }
+                }
+            }
+        }),
+        json!({
+            "name": "unpatch_fixture",
+            "description": "Remove a patched fixture from ShowState by ID (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["fixture_id"],
+                "properties": {
+                    "fixture_id": { "type": "string", "minLength": 1 }
+                }
+            }
+        }),
+        json!({
+            "name": "upsert_fixture_group",
+            "description": "Create or update a named fixture/cell group with spatial ordering rule (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id", "name", "targets"],
+                "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "name": { "type": "string", "minLength": 1 },
+                    "order": { "type": "string", "enum": ["linear", "reverse", "center_out", "mirror", "odd_even"], "default": "linear" },
+                    "targets": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Fixture IDs or cell ranges like 'fx_001' or 'fx_001:0..7'." }
+                }
+            }
+        }),
+        json!({
+            "name": "create_color_palette",
+            "description": "Create or update a multi-stop OKLAB ColorPaletteDef (undoable). Supply explicit hex 'colors' (#RRGGBB) or generate a coordinated palette from 'base_hex' + 'harmony'.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id", "name"],
+                "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "name": { "type": "string", "minLength": 1 },
+                    "colors": { "type": "array", "minItems": 2, "maxItems": 16, "items": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" } },
+                    "base_hex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Base #RRGGBB color used when 'colors' is omitted." },
+                    "harmony": { "type": "string", "enum": ["analogous", "complementary", "triadic", "monochrome"], "default": "analogous" }
+                }
+            }
+        }),
+        json!({
+            "name": "create_dimmer_palette",
+            "description": "Create or update a named DimmerPaletteDef with normalized start/end intensity in [0.0, 1.0] (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id", "name", "value_start", "value_end"],
+                "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "name": { "type": "string", "minLength": 1 },
+                    "value_start": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                    "value_end": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+                }
+            }
+        }),
+        json!({
+            "name": "upsert_fx_block",
+            "description": "Create or update a reusable procedural FxBlockDef (static_trait, curve_1d, step_chase, spatial_shader_2d, or scene_sequence) in ShowState (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["block"],
+                "properties": {
+                    "block": { "type": "object", "description": "Complete FxBlockDef object matching ShowState.fx_library." }
+                }
+            }
+        }),
+        json!({
+            "name": "upsert_scene",
+            "description": "Create or update a SceneDef referencing FX blocks or a timeline (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["scene"],
+                "properties": {
+                    "scene": { "type": "object", "description": "Complete SceneDef object matching ShowState.scenes." }
+                }
+            }
+        }),
+        json!({
+            "name": "analyze_timeline_audio",
+            "description": "Run TaktLight's offline dual-band spectral-flux audio analyzer on a WAV file or synthetic beat track to detect BPM, beat-grid offset, and kick/snare transient markers.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "wav_path": { "type": ["string", "null"], "description": "Optional path to a local WAV audio file." },
+                    "synthetic_bpm": { "type": ["number", "null"], "minimum": 40.0, "maximum": 240.0 },
+                    "synthetic_duration_sec": { "type": ["number", "null"], "minimum": 1.0, "maximum": 3600.0 },
+                    "transient_sensitivity": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.65 }
+                }
+            }
+        }),
+        json!({
+            "name": "upsert_timeline",
+            "description": "Create or update a TimelineDef including tempo map, section markers, loop brackets, and tracks (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["timeline"],
+                "properties": {
+                    "timeline": { "type": "object", "description": "Complete TimelineDef object matching ShowState.timelines." }
+                }
+            }
+        }),
+        json!({
+            "name": "place_timeline_clips",
+            "description": "Populate one or more clips on a timeline track with optional alignment to beats, bars, or detected kick/snare transient markers (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["timeline_id", "track_id", "clips"],
+                "properties": {
+                    "timeline_id": { "type": "string", "minLength": 1 },
+                    "track_id": { "type": "string", "minLength": 1 },
+                    "track_name": { "type": "string" },
+                    "track_type": { "type": "string", "enum": ["effect", "color", "music", "untyped"], "default": "effect" },
+                    "target_group": { "type": ["string", "null"] },
+                    "snap_to": { "type": "string", "enum": ["none", "beat", "bar", "kick", "snare", "any_transient"], "default": "beat" },
+                    "replace_track_clips": { "type": "boolean", "default": false },
+                    "transients": { "type": "array", "items": { "type": "object" }, "description": "Optional TransientMarker array from analyze_timeline_audio when snapping to kick/snare." },
+                    "clips": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "required": ["start_sec", "duration_sec"],
+                            "properties": {
+                                "ref_scene": { "type": ["string", "null"] },
+                                "ref_block": { "type": ["string", "null"] },
+                                "palette_override": { "type": ["string", "null"] },
+                                "start_sec": { "type": "number", "minimum": 0.0 },
+                                "duration_sec": { "type": "number", "exclusiveMinimum": 0.0 },
+                                "fade_in_sec": { "type": "number", "minimum": 0.0, "default": 0.0 },
+                                "fade_out_sec": { "type": "number", "minimum": 0.0, "default": 0.0 },
+                                "transition_in_sec": { "type": "number", "minimum": 0.0, "default": 0.0, "description": "Centered crossfade transition duration (seconds) between the immediately preceding abutting clip and this clip." }
+                            }
+                        }
+                    }
+                }
+            }
+        }),
+        json!({
+            "name": "validate_ofl_fixture",
+            "description": "Validate a custom Open Fixture Library (OFL) .json string offline against the embedded OFL JSON Schema and return expanded modes, pixel count, and actionable schema diagnostics.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["raw_json"],
+                "properties": {
+                    "raw_json": { "type": "string", "minLength": 2 }
+                }
+            }
+        }),
+        json!({
+            "name": "save_ofl_fixture",
+            "description": "Validate and persist a custom user Open Fixture Library (OFL) .json fixture profile under 'user/<slug>.json' so it can be patched immediately.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["slug", "raw_json"],
+                "properties": {
+                    "slug": { "type": "string", "minLength": 1, "description": "Alphanumeric fixture slug (e.g. 'studio_rgbw_bar')." },
+                    "raw_json": { "type": "string", "minLength": 2 }
+                }
+            }
+        }),
+        json!({
+            "name": "control_runtime",
+            "description": "Mutate live RuntimeControl without pushing undo entries or interrupting the 44 Hz DMX engine (Grand Master, Blackout, trigger/release scenes, BPM, Tap/Sync Tap, speed multiplier/freeze, or timeline transport).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "blackout": { "type": "boolean" },
+                    "grand_master": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                    "trigger_scene_id": { "type": "string" },
+                    "release_scene_id": { "type": "string" },
+                    "release_all_scenes": { "type": "boolean" },
+                    "bpm": { "type": "number", "minimum": 20.0, "maximum": 300.0 },
+                    "tap_tempo": { "type": "boolean" },
+                    "sync_tap": { "type": "boolean" },
+                    "speed_multiplier": { "type": "number", "minimum": 0.05, "maximum": 8.0 },
+                    "speed_frozen": { "type": "boolean" },
+                    "timeline_id": { "type": ["string", "null"] },
+                    "timeline_playing": { "type": "boolean" },
+                    "timeline_playhead_sec": { "type": "number", "minimum": 0.0 }
+                }
+            }
+        }),
+        json!({
+            "name": "undo_show",
+            "description": "Undo the most recent ShowCommand mutation on ShowState.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "redo_show",
+            "description": "Redo the most recently undone ShowCommand mutation on ShowState.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "export_show_bundle",
+            "description": "Export the current show, referenced custom OFL .json fixture profiles, and linked audio files to a SHA-256 verified portable .takt.zip archive.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["path"],
+                "properties": {
+                    "path": { "type": "string", "minLength": 1, "description": "Destination .takt.zip file path." }
+                }
+            }
+        }),
+    ]
+}
+
+fn generate_harmonious_hex_colors(base_hex: &str, harmony: &str) -> Result<Vec<String>, String> {
+    if !validate_hex_color(base_hex) {
+        return Err(format!(
+            "Invalid base_hex '{base_hex}': expected #RRGGBB format"
+        ));
+    }
+    let hex = base_hex.trim().trim_start_matches('#');
+    let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(255) as f32 / 255.0;
+    let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(85) as f32 / 255.0;
+    let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(0) as f32 / 255.0;
+
+    let (h, s, l) = rgb_to_hsl(r, g, b);
+    let specs: Vec<(f32, f32, f32)> = match harmony {
+        "complementary" => vec![
+            (h, s, l),
+            ((h + 180.0) % 360.0, s, l),
+        ],
+        "triadic" => vec![
+            (h, s, l),
+            ((h + 120.0) % 360.0, s, l),
+            ((h + 240.0) % 360.0, s, l),
+        ],
+        "monochrome" => vec![
+            (h, s, (l * 0.45).clamp(0.12, 0.85)),
+            (h, s, l),
+            (h, (s * 0.7).clamp(0.1, 1.0), (l + (1.0 - l) * 0.45).clamp(0.2, 0.92)),
+        ],
+        _ => vec![
+            ((h + 330.0) % 360.0, s, l),
+            (h, s, l),
+            ((h + 30.0) % 360.0, s, l),
+        ],
+    };
+
+    Ok(specs
+        .into_iter()
+        .map(|(hh, ss, ll)| {
+            let (rr, gg, bb) = hsl_to_rgb(hh, ss, ll);
+            format!(
+                "#{:02X}{:02X}{:02X}",
+                (rr.clamp(0.0, 1.0) * 255.0).round() as u8,
+                (gg.clamp(0.0, 1.0) * 255.0).round() as u8,
+                (bb.clamp(0.0, 1.0) * 255.0).round() as u8
+            )
+        })
+        .collect())
+}
+
+fn rgb_to_hsl(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = (max + min) * 0.5;
+    let d = max - min;
+    if d < 1e-6 {
+        return (0.0, 0.0, l);
+    }
+    let s = d / (1.0 - (2.0 * l - 1.0).abs()).max(1e-6);
+    let mut h = if (max - r).abs() < 1e-6 {
+        60.0 * (((g - b) / d) % 6.0)
+    } else if (max - g).abs() < 1e-6 {
+        60.0 * (((b - r) / d) + 2.0)
+    } else {
+        60.0 * (((r - g) / d) + 4.0)
+    };
+    if h < 0.0 {
+        h += 360.0;
+    }
+    (h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0))
+}
+
+fn hsl_to_rgb(h: f32, s: f32, l: f32) -> (f32, f32, f32) {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - (((h / 60.0) % 2.0) - 1.0).abs());
+    let m = l - c * 0.5;
+    let (r1, g1, b1) = match h {
+        h if h < 60.0 => (c, x, 0.0),
+        h if h < 120.0 => (x, c, 0.0),
+        h if h < 180.0 => (0.0, c, x),
+        h if h < 240.0 => (0.0, x, c),
+        h if h < 300.0 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    (r1 + m, g1 + m, b1 + m)
+}
+
+fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
+    match name {
+        "configure_universe" => {
+            let cfg: UniverseConfig = match serde_json::from_value(args) {
+                Ok(c) => c,
+                Err(e) => return tool_err(format!("Invalid configure_universe arguments: {e}"), None),
+            };
+            if !(1..=64).contains(&cfg.id) {
+                return tool_err(
+                    format!("Universe id {} out of range [1, 64]", cfg.id),
+                    Some(json!({ "field": "id", "min": 1, "max": 64 })),
+                );
+            }
+            match app.configure_universe(cfg) {
+                Ok(snap) => tool_ok(json!({
+                    "revision": snap.revision,
+                    "universes": snap.show.network_outputs.universes
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "patch_fixture_grid" => {
+            #[derive(Deserialize)]
+            struct Args {
+                profile_id: String,
+                mode_name: String,
+                name_prefix: String,
+                count: u16,
+                universe: u16,
+                address: u16,
+                #[serde(default)]
+                rollover_split: bool,
+                #[serde(default)]
+                role: Option<FixtureRole>,
+                #[serde(default)]
+                layout: Option<GridLayoutKind>,
+                #[serde(default)]
+                start_x: Option<f32>,
+                #[serde(default)]
+                end_x: Option<f32>,
+                #[serde(default)]
+                start_y: Option<f32>,
+                #[serde(default)]
+                end_y: Option<f32>,
+                #[serde(default)]
+                cols: Option<u16>,
+                #[serde(default)]
+                rotation_deg: Option<f32>,
+            }
+            let parsed: Args = match serde_json::from_value(args) {
+                Ok(a) => a,
+                Err(e) => return tool_err(format!("Invalid patch_fixture_grid arguments: {e}"), None),
+            };
+            let req = PatchFixturesRequest {
+                profile_id: parsed.profile_id,
+                mode_name: parsed.mode_name,
+                name_prefix: parsed.name_prefix,
+                count: parsed.count,
+                universe: parsed.universe,
+                address: parsed.address,
+                rollover_split: parsed.rollover_split,
+                role: parsed.role,
+                grid_layout: Some(PatchGridLayoutSpec {
+                    kind: parsed.layout.unwrap_or(GridLayoutKind::Row),
+                    start_x: parsed.start_x,
+                    end_x: parsed.end_x,
+                    start_y: parsed.start_y,
+                    end_y: parsed.end_y,
+                    cols: parsed.cols,
+                    rotation_deg: parsed.rotation_deg,
+                    scale_x: None,
+                    scale_y: None,
+                }),
+            };
+            match patch_fixtures_with_optional_layout(app, &req) {
+                Ok(snap) => {
+                    let added_slice = snap
+                        .show
+                        .patch
+                        .iter()
+                        .rev()
+                        .take(req.count as usize)
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    tool_ok(json!({
+                        "revision": snap.revision,
+                        "toast": snap.toast,
+                        "total_patched": snap.show.patch.len(),
+                        "patched_fixtures": added_slice
+                    }))
+                }
+                Err(err) => tool_err(err.message, err.details),
+            }
+        }
+        "move_fixture_patch" => {
+            #[derive(Deserialize)]
+            struct Args {
+                fixture_id: String,
+                universe: u16,
+                address: u16,
+                #[serde(default)]
+                rollover_split: bool,
+            }
+            let a: Args = match serde_json::from_value(args) {
+                Ok(v) => v,
+                Err(e) => return tool_err(format!("Invalid move_fixture_patch arguments: {e}"), None),
+            };
+            match app.move_fixture_patch(&a.fixture_id, a.universe, a.address, a.rollover_split) {
+                Ok(snap) => tool_ok(json!({ "revision": snap.revision, "toast": snap.toast })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "unpatch_fixture" => {
+            let Some(fixture_id) = args.get("fixture_id").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'fixture_id'", None);
+            };
+            match app.unpatch_fixture(fixture_id) {
+                Ok(snap) => tool_ok(json!({
+                    "revision": snap.revision,
+                    "remaining_fixtures": snap.show.patch.len()
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "upsert_fixture_group" => {
+            #[derive(Deserialize)]
+            struct Args {
+                id: String,
+                name: String,
+                #[serde(default)]
+                order: OrderRule,
+                targets: Vec<String>,
+            }
+            let a: Args = match serde_json::from_value(args) {
+                Ok(v) => v,
+                Err(e) => return tool_err(format!("Invalid upsert_fixture_group arguments: {e}"), None),
+            };
+            if a.targets.is_empty() {
+                return tool_err("Group 'targets' must contain at least one fixture or cell range", None);
+            }
+            match app.upsert_group(FixtureGroupDef {
+                id: a.id.clone(),
+                name: a.name,
+                order: a.order,
+                targets: a.targets,
+            }) {
+                Ok(snap) => tool_ok(json!({
+                    "revision": snap.revision,
+                    "group_id": a.id,
+                    "total_groups": snap.show.groups.len()
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "create_color_palette" => {
+            #[derive(Deserialize)]
+            struct Args {
+                id: String,
+                name: String,
+                #[serde(default)]
+                colors: Option<Vec<String>>,
+                #[serde(default)]
+                base_hex: Option<String>,
+                #[serde(default)]
+                harmony: Option<String>,
+            }
+            let a: Args = match serde_json::from_value(args) {
+                Ok(v) => v,
+                Err(e) => return tool_err(format!("Invalid create_color_palette arguments: {e}"), None),
+            };
+            let colors = if let Some(list) = a.colors {
+                if list.len() < 2 || list.len() > 16 {
+                    return tool_err("colors array must contain between 2 and 16 hex stops", None);
+                }
+                list
+            } else if let Some(base) = a.base_hex {
+                match generate_harmonious_hex_colors(&base, a.harmony.as_deref().unwrap_or("analogous")) {
+                    Ok(c) => c,
+                    Err(e) => return tool_err(e, None),
+                }
+            } else {
+                return tool_err(
+                    "Provide either 'colors' (2..16 #RRGGBB stops) or 'base_hex' (with optional 'harmony')",
+                    None,
+                );
+            };
+            let palette = ColorPaletteDef {
+                id: a.id.clone(),
+                name: a.name,
+                hex_start: colors[0].clone(),
+                hex_end: colors[colors.len() - 1].clone(),
+                colors,
+            };
+            if let Err(err) = validate_color_palette(&palette) {
+                return tool_err(err.message, err.details);
+            }
+            match app.upsert_color_palette(palette.clone()) {
+                Ok(snap) => tool_ok(json!({
+                    "revision": snap.revision,
+                    "palette": palette
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "create_dimmer_palette" => {
+            let palette: DimmerPaletteDef = match serde_json::from_value(args) {
+                Ok(p) => p,
+                Err(e) => return tool_err(format!("Invalid create_dimmer_palette arguments: {e}"), None),
+            };
+            if !(0.0..=1.0).contains(&palette.value_start)
+                || !(0.0..=1.0).contains(&palette.value_end)
+            {
+                return tool_err(
+                    "value_start and value_end must be within [0.0, 1.0]",
+                    Some(json!({ "min": 0.0, "max": 1.0 })),
+                );
+            }
+            match app.upsert_dimmer_palette(palette.clone()) {
+                Ok(snap) => tool_ok(json!({
+                    "revision": snap.revision,
+                    "palette": palette
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "upsert_fx_block" => {
+            let block_val = args.get("block").cloned().unwrap_or(args);
+            let block: FxBlockDef = match serde_json::from_value(block_val) {
+                Ok(b) => b,
+                Err(e) => return tool_err(format!("Invalid FxBlockDef: {e}"), None),
+            };
+            let id = block.id.clone();
+            match app.upsert_fx_block(block) {
+                Ok(snap) => tool_ok(json!({
+                    "revision": snap.revision,
+                    "fx_block_id": id
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "upsert_scene" => {
+            let scene_val = args.get("scene").cloned().unwrap_or(args);
+            let scene: SceneDef = match serde_json::from_value(scene_val) {
+                Ok(s) => s,
+                Err(e) => return tool_err(format!("Invalid SceneDef: {e}"), None),
+            };
+            let id = scene.id.clone();
+            match app.upsert_scene(scene) {
+                Ok(snap) => tool_ok(json!({
+                    "revision": snap.revision,
+                    "scene_id": id
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "analyze_timeline_audio" => {
+            #[derive(Deserialize)]
+            struct Args {
+                #[serde(default)]
+                wav_path: Option<String>,
+                #[serde(default)]
+                synthetic_bpm: Option<f32>,
+                #[serde(default)]
+                synthetic_duration_sec: Option<f64>,
+                #[serde(default = "default_mcp_sens")]
+                transient_sensitivity: f32,
+            }
+            fn default_mcp_sens() -> f32 {
+                0.65
+            }
+            let a: Args = match serde_json::from_value(args) {
+                Ok(v) => v,
+                Err(e) => return tool_err(format!("Invalid analyze_timeline_audio arguments: {e}"), None),
+            };
+            match app.analyze_audio(
+                a.wav_path,
+                a.synthetic_bpm,
+                a.synthetic_duration_sec,
+                a.transient_sensitivity.clamp(0.0, 1.0),
+            ) {
+                Ok(res) => tool_ok(json!({
+                    "estimated_bpm": res.estimated_bpm,
+                    "duration_sec": res.duration_sec,
+                    "grid_offset_sec": res.grid_offset_sec,
+                    "sha256": res.sha256,
+                    "transient_count": res.transients.len(),
+                    "transients": res.transients,
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "upsert_timeline" => {
+            let tl_val = args.get("timeline").cloned().unwrap_or(args);
+            let tl: TimelineDef = match serde_json::from_value(tl_val) {
+                Ok(t) => t,
+                Err(e) => return tool_err(format!("Invalid TimelineDef: {e}"), None),
+            };
+            let id = tl.id.clone();
+            match app.upsert_timeline(tl, None) {
+                Ok(snap) => tool_ok(json!({
+                    "revision": snap.revision,
+                    "timeline_id": id
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "place_timeline_clips" => {
+            #[derive(Deserialize)]
+            struct Args {
+                timeline_id: String,
+                track_id: String,
+                #[serde(default)]
+                track_name: Option<String>,
+                #[serde(default)]
+                track_type: Option<TrackType>,
+                #[serde(default)]
+                target_group: Option<String>,
+                #[serde(default)]
+                snap_to: ClipSnapMode,
+                #[serde(default)]
+                replace_track_clips: bool,
+                #[serde(default)]
+                transients: Vec<taktlight_engine::audio::TransientMarker>,
+                clips: Vec<ClipDef>,
+            }
+            let a: Args = match serde_json::from_value(args) {
+                Ok(v) => v,
+                Err(e) => return tool_err(format!("Invalid place_timeline_clips arguments: {e}"), None),
+            };
+            let req = PlaceTimelineClipsRequest {
+                track_id: a.track_id.clone(),
+                track_name: a.track_name,
+                track_type: a.track_type,
+                target_group: a.target_group,
+                snap_to: a.snap_to,
+                transients: a.transients,
+                replace_track_clips: a.replace_track_clips,
+                clips: a.clips,
+            };
+            match place_timeline_clips_on_state(app, &a.timeline_id, &req) {
+                Ok(snap) => {
+                    let clip_count = snap
+                        .show
+                        .timelines
+                        .iter()
+                        .find(|t| t.id == a.timeline_id)
+                        .and_then(|t| t.tracks.iter().find(|tr| tr.id == a.track_id))
+                        .map(|tr| tr.clips.len())
+                        .unwrap_or(0);
+                    tool_ok(json!({
+                        "revision": snap.revision,
+                        "timeline_id": a.timeline_id,
+                        "track_id": a.track_id,
+                        "track_clip_count": clip_count
+                    }))
+                }
+                Err(err) => tool_err(err.message, err.details),
+            }
+        }
+        "validate_ofl_fixture" => {
+            let Some(raw_json) = args.get("raw_json").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'raw_json'", None);
+            };
+            let res = AppState::validate_fixture(raw_json);
+            tool_ok(serde_json::to_value(res).unwrap_or(Value::Null))
+        }
+        "save_ofl_fixture" => {
+            let Some(slug) = args.get("slug").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'slug'", None);
+            };
+            let Some(raw_json) = args.get("raw_json").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'raw_json'", None);
+            };
+            match app.save_fixture(slug, raw_json) {
+                Ok(detail) => tool_ok(json!({
+                    "profile_id": detail.summary.id,
+                    "name": detail.summary.name,
+                    "pixel_count": detail.summary.pixel_count,
+                    "modes": detail.summary.modes
+                })),
+                Err(issues) => tool_err(
+                    "OFL fixture validation failed; fix the listed schema issues and retry.",
+                    Some(serde_json::to_value(issues).unwrap_or(Value::Null)),
+                ),
+            }
+        }
+        "control_runtime" => {
+            #[derive(Deserialize)]
+            struct Args {
+                blackout: Option<bool>,
+                grand_master: Option<f32>,
+                trigger_scene_id: Option<String>,
+                release_scene_id: Option<String>,
+                release_all_scenes: Option<bool>,
+                bpm: Option<f32>,
+                tap_tempo: Option<bool>,
+                sync_tap: Option<bool>,
+                speed_multiplier: Option<f32>,
+                speed_frozen: Option<bool>,
+                timeline_id: Option<Option<String>>,
+                timeline_playing: Option<bool>,
+                timeline_playhead_sec: Option<f64>,
+            }
+            let a: Args = match serde_json::from_value(args) {
+                Ok(v) => v,
+                Err(e) => return tool_err(format!("Invalid control_runtime arguments: {e}"), None),
+            };
+            if let Some(gm) = a.grand_master {
+                if !gm.is_finite() || !(0.0..=1.0).contains(&gm) {
+                    return tool_err("grand_master must be in [0.0, 1.0]", None);
+                }
+                app.set_grand_master(gm);
+            }
+            if let Some(bo) = a.blackout {
+                app.set_blackout(bo);
+            }
+            if a.release_all_scenes == Some(true) {
+                app.release_all_scenes(None);
+            }
+            if let Some(ref sid) = a.release_scene_id {
+                app.release_scene(sid, None);
+            }
+            if let Some(ref sid) = a.trigger_scene_id {
+                if let Err(e) = app.trigger_scene(sid, None) {
+                    return tool_err(e, None);
+                }
+            }
+            if let Some(bpm) = a.bpm {
+                if !bpm.is_finite() || !(20.0..=300.0).contains(&bpm) {
+                    return tool_err("bpm must be in [20.0, 300.0]", None);
+                }
+                app.set_live_bpm(bpm, None);
+            }
+            if a.tap_tempo == Some(true) {
+                app.tap_tempo(None);
+            }
+            if a.sync_tap == Some(true) {
+                app.sync_tap(None);
+            }
+            if let Some(mult) = a.speed_multiplier {
+                if !mult.is_finite() || !(0.05..=8.0).contains(&mult) {
+                    return tool_err("speed_multiplier must be in [0.05, 8.0]", None);
+                }
+                app.set_speed_multiplier(mult, None);
+            }
+            if let Some(frz) = a.speed_frozen {
+                app.set_speed_frozen(frz, None);
+            }
+            if let Some(playing) = a.timeline_playing {
+                let tl_id = a
+                    .timeline_id
+                    .unwrap_or_else(|| app.snapshot().active_timeline_id);
+                app.set_timeline_transport(tl_id, playing, a.timeline_playhead_sec, None);
+            }
+            tool_ok(serde_json::to_value(app.snapshot()).unwrap_or(Value::Null))
+        }
+        "undo_show" => match app.undo() {
+            Ok(snap) => tool_ok(json!({
+                "revision": snap.revision,
+                "can_undo": snap.can_undo,
+                "can_redo": snap.can_redo
+            })),
+            Err(e) => tool_err(e, None),
+        },
+        "redo_show" => match app.redo() {
+            Ok(snap) => tool_ok(json!({
+                "revision": snap.revision,
+                "can_undo": snap.can_undo,
+                "can_redo": snap.can_redo
+            })),
+            Err(e) => tool_err(e, None),
+        },
+        "export_show_bundle" => {
+            let Some(path_str) = args.get("path").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'path'", None);
+            };
+            let dest = PathBuf::from(path_str.trim());
+            match app.export_show_bundle_to_path(&dest) {
+                Ok(report) => tool_ok(json!({
+                    "path": normalize_display_path(&dest),
+                    "report": report
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        other => tool_err(format!("Unknown MCP tool '{other}'"), None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call_rpc(app: &AppState, method: &str, params: Value) -> Value {
+        handle_mcp_jsonrpc(
+            app,
+            JsonRpcRequest {
+                jsonrpc: "2.0".to_string(),
+                id: Some(json!(1)),
+                method: method.to_string(),
+                params,
+            },
+        )
+        .expect("JSON-RPC response")
+    }
+
+    #[test]
+    fn mcp_initialize_lists_tools_resources_and_client_configs() {
+        let app = AppState::new(false);
+
+        let init = call_rpc(&app, "initialize", json!({}));
+        assert_eq!(init["result"]["protocolVersion"], MCP_PROTOCOL_VERSION);
+        assert_eq!(init["result"]["serverInfo"]["name"], "taktlight-mcp");
+
+        let tools = call_rpc(&app, "tools/list", json!({}));
+        let tool_arr = tools["result"]["tools"].as_array().unwrap();
+        assert!(tool_arr.len() >= 15);
+        for t in tool_arr {
+            assert!(t["name"].as_str().is_some());
+            assert!(t["description"].as_str().is_some());
+            assert!(t["inputSchema"].is_object());
+        }
+
+        let resources = call_rpc(&app, "resources/list", json!({}));
+        let res_arr = resources["result"]["resources"].as_array().unwrap();
+        assert_eq!(res_arr.len(), 8);
+
+        let configs = build_mcp_client_configs(8765, true);
+        assert_eq!(configs.snippets.len(), 4);
+        assert!(configs.snippets.iter().any(|s| s.id == "claude_desktop"));
+        assert!(configs.snippets.iter().any(|s| s.id == "cursor"));
+        assert!(configs.snippets.iter().any(|s| s.id == "antigravity"));
+        assert!(configs.snippets.iter().any(|s| s.id == "generic"));
+    }
+
+    #[test]
+    fn mcp_end_to_end_ai_authoring_workflow_patch_palette_ofl_and_transient_clips() {
+        let app = AppState::new(false);
+
+        // 1. Author and validate a custom OFL profile
+        let custom_ofl = r#"{
+          "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+          "name": "MCP Mini Wash",
+          "shortName": "MCPWash",
+          "categories": ["Color Changer"],
+          "meta": { "authors": ["AI"], "createDate": "2026-12-06", "lastModifyDate": "2026-12-06" },
+          "availableChannels": {
+            "Dimmer": { "defaultValue": 0, "capability": { "type": "Intensity" } },
+            "Red": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Red" } },
+            "Green": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Green" } },
+            "Blue": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Blue" } }
+          },
+          "modes": [
+            { "name": "4ch RGBD", "shortName": "4ch", "channels": ["Dimmer", "Red", "Green", "Blue"] }
+          ]
+        }"#;
+        let saved = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "save_ofl_fixture",
+                "arguments": { "slug": "mcp_mini_wash", "raw_json": custom_ofl }
+            }),
+        );
+        assert_eq!(saved["result"]["isError"], false);
+        assert_eq!(
+            saved["result"]["structuredContent"]["profile_id"],
+            "user/mcp_mini_wash.json"
+        );
+
+        // 2. Patch a 4-fixture 2x2 grid
+        let patched = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "patch_fixture_grid",
+                "arguments": {
+                    "profile_id": "user/mcp_mini_wash.json",
+                    "mode_name": "4ch RGBD",
+                    "name_prefix": "Wash",
+                    "count": 4,
+                    "universe": 1,
+                    "address": 1,
+                    "layout": "grid",
+                    "cols": 2,
+                    "role": "wash"
+                }
+            }),
+        );
+        assert_eq!(patched["result"]["isError"], false);
+        assert_eq!(patched["result"]["structuredContent"]["total_patched"], 4);
+
+        // 3. Generate a coordinated triadic color palette from base_hex
+        let pal = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "create_color_palette",
+                "arguments": {
+                    "id": "pal_ai_triad",
+                    "name": "AI Triad",
+                    "base_hex": "#FF5500",
+                    "harmony": "triadic"
+                }
+            }),
+        );
+        assert_eq!(pal["result"]["isError"], false);
+        assert_eq!(
+            pal["result"]["structuredContent"]["palette"]["colors"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+
+        // 4. Analyze synthetic 128 BPM track & place transient-snapped clips
+        let analysis = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "analyze_timeline_audio",
+                "arguments": {
+                    "synthetic_bpm": 128.0,
+                    "synthetic_duration_sec": 8.0,
+                    "transient_sensitivity": 0.65
+                }
+            }),
+        );
+        assert_eq!(analysis["result"]["isError"], false);
+        let transients = analysis["result"]["structuredContent"]["transients"].clone();
+
+        let _ = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "upsert_timeline",
+                "arguments": {
+                    "timeline": {
+                        "id": "tl_mcp",
+                        "name": "MCP Song",
+                        "duration_sec": 8.0,
+                        "grid_offset_sec": 0.0,
+                        "tempo_map": [{ "at_sec": 0.0, "bpm": 128.0 }],
+                        "tracks": []
+                    }
+                }
+            }),
+        );
+
+        let placed = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "place_timeline_clips",
+                "arguments": {
+                    "timeline_id": "tl_mcp",
+                    "track_id": "trk_kicks",
+                    "track_name": "Kick Hits",
+                    "snap_to": "kick",
+                    "transients": transients,
+                    "clips": [
+                        { "start_sec": 0.5, "duration_sec": 0.25 },
+                        { "start_sec": 2.0, "duration_sec": 0.25 }
+                    ]
+                }
+            }),
+        );
+        assert_eq!(placed["result"]["isError"], false);
+        assert_eq!(placed["result"]["structuredContent"]["track_clip_count"], 2);
+
+        // 5. Inspect read-only resource
+        let patch_res = call_rpc(
+            &app,
+            "resources/read",
+            json!({ "uri": "taktlight://show/patch" }),
+        );
+        let text = patch_res["result"]["contents"][0]["text"].as_str().unwrap();
+        let parsed: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(parsed["patch"].as_array().unwrap().len(), 4);
+
+        // 6. Actionable validation error on bad parameter range
+        let bad = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "control_runtime",
+                "arguments": { "grand_master": 4.2 }
+            }),
+        );
+        assert_eq!(bad["result"]["isError"], true);
+    }
+}

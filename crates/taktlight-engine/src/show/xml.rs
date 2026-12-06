@@ -226,6 +226,10 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+fn is_zero_f32(v: &f32) -> bool {
+    *v <= 1e-6
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FixtureGroupDef {
     pub id: String,
@@ -389,6 +393,10 @@ pub struct ClipDef {
     pub fade_in_sec: f32,
     #[serde(default)]
     pub fade_out_sec: f32,
+    /// DaVinci Resolve-style centered crossfade duration (seconds) straddling the cut
+    /// between the immediately preceding abutting clip on the same track and this clip.
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub transition_in_sec: f32,
     #[serde(default)]
     pub inline_fx: Vec<FxElementDef>,
     #[serde(default)]
@@ -1713,6 +1721,12 @@ struct ClipXml {
     #[serde(rename = "@fade_out_sec", default)]
     fade_out_sec: f32,
     #[serde(
+        rename = "@transition_in_sec",
+        default,
+        skip_serializing_if = "is_zero_f32"
+    )]
+    transition_in_sec: f32,
+    #[serde(
         rename = "@audio_file",
         default,
         skip_serializing_if = "Option::is_none"
@@ -2480,6 +2494,7 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                                 duration_sec: c.duration_sec,
                                 fade_in_sec: c.fade_in_sec,
                                 fade_out_sec: c.fade_out_sec,
+                                transition_in_sec: c.transition_in_sec.max(0.0),
                                 audio_file: c.audio_file.clone(),
                                 time_stretch: c.time_stretch,
                                 source_duration_sec: c.source_duration_sec,
@@ -2988,6 +3003,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                     duration_sec: c.duration_sec,
                     fade_in_sec: c.fade_in_sec,
                     fade_out_sec: c.fade_out_sec,
+                    transition_in_sec: c.transition_in_sec.max(0.0),
                     inline_fx,
                     audio_file: c.audio_file,
                     time_stretch: c.time_stretch,
@@ -4000,6 +4016,7 @@ mod tests {
                 duration_sec: 7.5,
                 fade_in_sec: 0.2,
                 fade_out_sec: 0.2,
+                transition_in_sec: 0.0,
                 inline_fx: Vec::new(),
                 audio_file: None,
                 time_stretch: false,

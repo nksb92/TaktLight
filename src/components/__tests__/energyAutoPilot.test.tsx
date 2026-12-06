@@ -106,7 +106,8 @@ describe("Energy Auto-Pilot UI & Store Workflow", () => {
 
     expect(screen.getByTestId("live-autopilot-panel")).toBeInTheDocument();
 
-    // 2. Verify tier tab & Color Banks summary reflect Studio roles (zero pool checklists needed)
+    // 2. Open collapsed-by-default Tier Rules drawer and verify Studio roles
+    fireEvent.click(screen.getByTestId("autopilot-tier-rules-toggle"));
     fireEvent.click(screen.getByTestId("autopilot-tier-tab-high"));
     expect(screen.getByTestId("autopilot-tier-banks-high")).toHaveTextContent(
       "High FX",
@@ -201,6 +202,7 @@ describe("Energy Auto-Pilot UI & Store Workflow", () => {
 
   it("saves Rotation and Tier Modifiers across rapid edits, tier tab switches, undefined optionals, and XML round-trips", async () => {
     render(<LiveControlView />);
+    fireEvent.click(screen.getByTestId("autopilot-tier-rules-toggle"));
     fireEvent.click(screen.getByTestId("autopilot-tier-tab-high"));
 
     const effInput = screen.getByTestId("autopilot-effect-rotate-input");

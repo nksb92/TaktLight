@@ -22,7 +22,7 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
         1,
       );
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     // Add a 2D spatial shader so the gizmo toggle is active
     await act(async () => {
@@ -62,7 +62,7 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
 
   it("updates TimelineRightInspector settings (tempo, grid offset, align to playhead, transient toggles, stretch factor)", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));
 
     // Clip tab: select first clip, then update stretch factor & reset
@@ -108,9 +108,9 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
     const showTransCheckbox = screen.getByTestId(
       "toggle-show-transients",
     ) as HTMLInputElement;
-    const beforeShow = showTransCheckbox.checked;
+    expect(showTransCheckbox.checked).toBe(false);
     fireEvent.click(showTransCheckbox);
-    expect(showTransCheckbox.checked).toBe(!beforeShow);
+    expect(showTransCheckbox.checked).toBe(true);
   });
 
   it("switches network adapter offline/auto, tracks dirty state dot, and triggers scene via keyboard binding", async () => {
@@ -146,12 +146,14 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
     });
     expect(screen.queryByTestId("topbar-unsaved-dot")).not.toBeInTheDocument();
 
-    // Assign key binding 'M' to sc_new_1 and trigger it via keyboard press
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    // Assign key binding 'M' to sc_new_1 via View > Key Mapping Overlay and trigger it via keyboard press
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
+    fireEvent.click(screen.getByTestId("menu-view-btn"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_new_1"));
     fireEvent.keyDown(window, { key: "m" });
     expect(useTaktStore.getState().keyBindings["sc_new_1"]).toBe("M");
+    fireEvent.click(screen.getByTestId("menu-view-btn"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
 
     await act(async () => {

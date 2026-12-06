@@ -2,6 +2,7 @@
 members = [
   "crates/taktlight-engine",
   "crates/taktlight-bench",
+  "crates/taktlight-mcp",
   "src-tauri",
 ]
 resolver = "2"
@@ -22,7 +23,9 @@ strip = true
 
 [workspace.dependencies]
 arc-swap = "1"
+axum = { version = "0.7", features = ["ws", "json", "query"] }
 cpal = "0.15"
+futures-util = "0.3"
 if-addrs = "0.13"
 insta = "1"
 jsonschema = { version = "0.29", default-features = false }
@@ -36,5 +39,6 @@ sha2 = "0.10"
 socket2 = { version = "0.5", features = ["all"] }
 spin_sleep = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros", "time"] }
+tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros", "time", "net"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }

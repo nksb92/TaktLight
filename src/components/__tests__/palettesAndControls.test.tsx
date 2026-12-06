@@ -16,7 +16,7 @@ async function mountStudioWithTube() {
       1,
     );
   render(<App />);
-  fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+  fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 }
 
 describe("Palettes, Static Dock Controls & Live Mixer Normal Usage", () => {

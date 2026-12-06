@@ -138,7 +138,7 @@ describe("Batch 1 Component Coverage (>= 95%)", () => {
       .mockResolvedValue(true);
 
     const { rerender } = render(<TopStatusBar />);
-    expect(screen.getByText("192.168.0.100")).toBeInTheDocument();
+    expect(screen.getByTestId("network-status-badge")).toHaveTextContent("TX ON");
     expect(screen.getByText("NODES: 1")).toBeInTheDocument();
 
     // Named NIC selection
@@ -179,7 +179,7 @@ describe("Batch 1 Component Coverage (>= 95%)", () => {
       });
     });
     rerender(<TopStatusBar />);
-    expect(screen.getByText("LIVE")).toBeInTheDocument();
+    expect(screen.getByTestId("network-status-badge")).toHaveTextContent("TX ON");
   });
 
   it("NumericSlider covers vertical, stacked, inline, keyboard Enter/Escape, reset, commit, and invalid input", () => {
@@ -483,11 +483,7 @@ describe("Batch 1 Component Coverage (>= 95%)", () => {
     fireEvent.change(screen.getByLabelText("Selected Clip Fade Out Sec"), {
       target: { value: "0.5" },
     });
-    // Nudge & trim buttons + stretch factor
-    fireEvent.click(screen.getByTestId("nudge-clip-left-btn"));
-    fireEvent.click(screen.getByTestId("nudge-clip-right-btn"));
-    fireEvent.click(screen.getByTestId("trim-clip-shorter-btn"));
-    fireEvent.click(screen.getByTestId("trim-clip-longer-btn"));
+    // Stretch factor
     const stretchInput = screen.getByTestId("clip-stretch-factor-input");
     fireEvent.change(stretchInput, { target: { value: "1.5" } });
     fireEvent.change(stretchInput, { target: { value: "1" } });

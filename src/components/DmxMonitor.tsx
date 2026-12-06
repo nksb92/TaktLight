@@ -161,9 +161,6 @@ export function DmxMonitor() {
   const { config: currentUniConfig, isPreview: isPreviewUniverse } =
     resolveUniverseDisplayConfig(universes, selectedUniverseId);
   const currentUniBadge = protocolBadge(currentUniConfig);
-  const universeParkedCount = Object.keys(parkedChannels).filter((k) =>
-    k.startsWith(`${selectedUniverseId}:`),
-  ).length;
   const totalParkedCount = Object.keys(parkedChannels).length;
 
   const selectedValue =
@@ -251,22 +248,6 @@ export function DmxMonitor() {
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-              <input
-                type="number"
-                data-testid="monitor-universe-input"
-                aria-label="Monitor Universe Number"
-                min={1}
-                max={256}
-                value={selectedUniverseId}
-                onChange={(e) => {
-                  const val = Math.max(
-                    1,
-                    Math.min(256, Number(e.target.value) || 1),
-                  );
-                  setSelectedUniverse(val);
-                }}
-                className="w-11 bg-pitch border border-steel rounded px-1 py-0.5 text-center font-mono text-xs text-frost"
-              />
               <button
                 type="button"
                 data-testid="monitor-next-universe"
@@ -320,7 +301,7 @@ export function DmxMonitor() {
             <Unlock className="w-3.5 h-3.5" />
             <span>
               Clear Parked
-              {universeParkedCount > 0 ? ` (${universeParkedCount})` : ""}
+              {totalParkedCount > 0 ? ` (${totalParkedCount})` : ""}
             </span>
           </button>
         </div>
@@ -427,9 +408,8 @@ export function DmxMonitor() {
               </div>
 
               <div>
-                <div className="flex items-center justify-between font-mono text-[10px] text-fog mb-1">
-                  <span>PARK OVERRIDE (0 to 255)</span>
-                  <span>{selectedParkedValue ?? selectedValue}</span>
+                <div className="font-mono text-[10px] text-fog mb-1">
+                  PARK OVERRIDE (0–255)
                 </div>
                 <NumericSlider
                   ariaLabel="Park Channel Value"
@@ -474,40 +454,37 @@ export function DmxMonitor() {
               </div>
 
               <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void setChannelPark(
-                      selectedUniverseId,
-                      selectedChannel,
-                      selectedParkedValue ?? selectedValue,
-                    );
-                  }}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md bg-ember hover:bg-burnt text-frost font-mono text-xs font-medium transition-colors"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>Park</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={selectedParkedValue === undefined}
-                  onClick={() => {
-                    void setChannelPark(
-                      selectedUniverseId,
-                      selectedChannel,
-                      null,
-                    );
-                  }}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md border font-mono text-xs transition-colors ${
-                    selectedParkedValue !== undefined
-                      ? "bg-pitch border-steel text-mist hover:border-fog"
-                      : "bg-pitch border-steel/40 text-fog opacity-50 cursor-not-allowed"
-                  }`}
-                >
-                  <Unlock className="w-3.5 h-3.5" />
-                  <span>Unpark</span>
-                </button>
+                {selectedParkedValue === undefined ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void setChannelPark(
+                        selectedUniverseId,
+                        selectedChannel,
+                        selectedValue,
+                      );
+                    }}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md bg-ember hover:bg-burnt text-frost font-mono text-xs font-medium transition-colors"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Park</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void setChannelPark(
+                        selectedUniverseId,
+                        selectedChannel,
+                        null,
+                      );
+                    }}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md border bg-pitch border-steel text-mist hover:border-fog font-mono text-xs transition-colors"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>Unpark</span>
+                  </button>
+                )}
               </div>
             </div>
           )}

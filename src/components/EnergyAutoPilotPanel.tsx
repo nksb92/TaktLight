@@ -1,4 +1,6 @@
 import {
+  ChevronDown,
+  ChevronRight,
   HelpCircle,
   Lock,
   Palette,
@@ -6,7 +8,6 @@ import {
   Shuffle,
   Sliders,
   Sparkles,
-  Unlock,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -65,6 +66,7 @@ interface DraftNumberInputProps {
   max: number;
   step: number;
   placeholder?: string;
+  unit?: string;
   displayScale?: number;
   roundDisplay?: boolean;
   resetKey: string;
@@ -81,6 +83,7 @@ function DraftNumberInput({
   max,
   step,
   placeholder,
+  unit,
   displayScale = 1,
   roundDisplay = false,
   resetKey,
@@ -152,32 +155,39 @@ function DraftNumberInput({
   };
 
   return (
-    <input
-      type="number"
-      min={min}
-      max={max}
-      step={step}
-      placeholder={placeholder}
-      aria-label={ariaLabel}
-      data-testid={testId}
-      value={draft}
-      onFocus={() => {
-        focusedRef.current = true;
-      }}
-      onChange={(e) => handleChange(e.target.value)}
-      onBlur={finalize}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          finalize();
-          (e.target as HTMLInputElement).blur();
-        } else if (e.key === "Escape") {
-          focusedRef.current = false;
-          setDraft(formatProp(value));
-          (e.target as HTMLInputElement).blur();
-        }
-      }}
-      className="bg-ink border border-steel rounded px-2 py-1 text-mist"
-    />
+    <div className="relative flex items-center">
+      <input
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        data-testid={testId}
+        value={draft}
+        onFocus={() => {
+          focusedRef.current = true;
+        }}
+        onChange={(e) => handleChange(e.target.value)}
+        onBlur={finalize}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            finalize();
+            (e.target as HTMLInputElement).blur();
+          } else if (e.key === "Escape") {
+            focusedRef.current = false;
+            setDraft(formatProp(value));
+            (e.target as HTMLInputElement).blur();
+          }
+        }}
+        className={`w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-mist ${unit ? "pr-11" : ""}`}
+      />
+      {unit && (
+        <span className="pointer-events-none absolute right-2 text-[10px] text-fog">
+          {unit}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -199,6 +209,7 @@ export function EnergyAutoPilotPanel() {
 
   const profiles = showState.energy_profiles ?? [];
   const [editingTier, setEditingTier] = useState<EnergyTier>("medium");
+  const [showTierRules, setShowTierRules] = useState(false);
   const [showTuning, setShowTuning] = useState(false);
 
   const activeProfile = useMemo<EnergyProfileDef>(
@@ -329,146 +340,154 @@ export function EnergyAutoPilotPanel() {
       className="p-3 flex flex-col gap-3"
       data-testid="live-autopilot-panel"
     >
-      {/* Top Status & Transport Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-pitch border border-steel/70 rounded p-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            data-testid="autopilot-enable-toggle"
-            aria-pressed={autopilotStatus.enabled}
-            onClick={() => {
-              void configureEnergyAutoPilot({
-                enabled: !autopilotStatus.enabled,
-                profile_id: activeProfile.id,
-                resume_if_paused: true,
-              });
-            }}
-            className={`px-3 py-1.5 rounded border font-mono text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-40 ${
-              autopilotStatus.enabled
-                ? autopilotStatus.paused_by_manual
-                  ? "bg-plum/30 border-plum text-frost"
-                  : "bg-ember border-frost text-frost"
-                : "bg-ink border-steel text-mist hover:border-ember"
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>
-              {autopilotStatus.enabled
-                ? autopilotStatus.paused_by_manual
-                  ? "AUTO-PILOT PAUSED"
-                  : "AUTO-PILOT ACTIVE"
-                : "ENABLE AUTO-PILOT"}
-            </span>
-          </button>
-
-          {autopilotStatus.enabled && autopilotStatus.paused_by_manual && (
+      {/* Top Transport & Unified Tier Mode */}
+      <div className="flex flex-col gap-2 bg-pitch border border-steel/70 rounded p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              data-testid="autopilot-resume-btn"
+              data-testid="autopilot-enable-toggle"
+              aria-pressed={autopilotStatus.enabled}
+              onClick={() => {
+                void configureEnergyAutoPilot({
+                  enabled: !autopilotStatus.enabled,
+                  profile_id: activeProfile.id,
+                  resume_if_paused: true,
+                });
+              }}
+              className={`px-3 py-1.5 rounded border font-mono text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-40 ${
+                autopilotStatus.enabled
+                  ? autopilotStatus.paused_by_manual
+                    ? "bg-plum/30 border-plum text-frost"
+                    : "bg-ember border-frost text-frost"
+                  : "bg-ink border-steel text-mist hover:border-ember"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>
+                {autopilotStatus.enabled
+                  ? autopilotStatus.paused_by_manual
+                    ? "PAUSED"
+                    : "AUTO-PILOT ON"
+                  : "AUTO-PILOT"}
+              </span>
+            </button>
+
+            {autopilotStatus.enabled && autopilotStatus.paused_by_manual && (
+              <button
+                type="button"
+                data-testid="autopilot-resume-btn"
+                onClick={() =>
+                  void configureEnergyAutoPilot({
+                    enabled: true,
+                    resume_if_paused: true,
+                  })
+                }
+                className="px-2.5 py-1.5 rounded border border-pine bg-pine/25 text-frost font-mono text-xs font-semibold flex items-center gap-1 hover:bg-pine/40"
+              >
+                <Play className="w-3 h-3" />
+                <span>Resume</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="autopilot-next-scene-btn"
+              onClick={() => void triggerAutoPilotNext("scene")}
+              className="px-2.5 py-1.5 rounded border border-steel bg-ink text-mist hover:border-ember font-mono text-xs flex items-center gap-1"
+            >
+              <Shuffle className="w-3 h-3 text-ember" />
+              <span>Next Scene</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="autopilot-next-color-btn"
+              onClick={() => void triggerAutoPilotNext("color")}
+              className="px-2.5 py-1.5 rounded border border-steel bg-ink text-mist hover:border-plum font-mono text-xs flex items-center gap-1"
+            >
+              <Palette className="w-3 h-3 text-plum" />
+              <span>Next Color</span>
+            </button>
+          </div>
+
+          {/* Unified Tier Mode Selector (Auto | Lock | Idle | Low | Med | High) */}
+          <div className="flex flex-wrap items-center gap-1 font-mono text-[11px]">
+            <button
+              type="button"
+              data-testid="autopilot-mode-auto"
               onClick={() =>
                 void configureEnergyAutoPilot({
-                  enabled: true,
-                  resume_if_paused: true,
+                  forced_tier: null,
+                  tier_locked: false,
                 })
               }
-              className="px-2.5 py-1.5 rounded border border-pine bg-pine/25 text-frost font-mono text-xs font-semibold flex items-center gap-1 hover:bg-pine/40"
+              className={`px-2 py-0.5 rounded border transition-colors ${
+                autopilotStatus.forced_tier === null &&
+                !autopilotStatus.tier_locked
+                  ? "bg-pine/25 border-pine text-frost font-semibold"
+                  : "bg-ink border-steel text-fog hover:text-mist"
+              }`}
             >
-              <Play className="w-3 h-3" />
-              <span>RESUME</span>
+              Auto
             </button>
-          )}
-
-          <HelpTooltip text="Freezes automatic energy tier changes at the current tier while still allowing in-tier random scene & color rotation.">
             <button
               type="button"
               data-testid="autopilot-lock-tier-btn"
               aria-pressed={autopilotStatus.tier_locked}
+              title="Freeze automatic energy tier changes at the current tier while still rotating scenes & colors"
               onClick={() =>
                 void configureEnergyAutoPilot({
+                  forced_tier: null,
                   tier_locked: !autopilotStatus.tier_locked,
                   resume_if_paused: false,
                 })
               }
-              className={`px-2.5 py-1.5 rounded border font-mono text-xs font-semibold flex items-center gap-1 transition-colors ${
-                autopilotStatus.tier_locked
-                  ? "bg-cobalt/30 border-cobalt text-frost"
+              className={`px-2 py-0.5 rounded border flex items-center gap-1 transition-colors ${
+                autopilotStatus.tier_locked &&
+                autopilotStatus.forced_tier === null
+                  ? "bg-cobalt/30 border-cobalt text-frost font-semibold"
                   : "bg-ink border-steel text-fog hover:text-mist"
               }`}
             >
-              {autopilotStatus.tier_locked ? (
-                <Lock className="w-3 h-3" />
-              ) : (
-                <Unlock className="w-3 h-3" />
-              )}
-              <span>{autopilotStatus.tier_locked ? "TIER LOCKED" : "Lock Tier"}</span>
+              <Lock className="w-2.5 h-2.5" />
+              <span>Lock</span>
             </button>
-          </HelpTooltip>
-
-          <button
-            type="button"
-            data-testid="autopilot-next-scene-btn"
-            onClick={() => void triggerAutoPilotNext("scene")}
-            className="px-2.5 py-1.5 rounded border border-steel bg-ink text-mist hover:border-ember font-mono text-xs flex items-center gap-1"
-          >
-            <Shuffle className="w-3 h-3 text-ember" />
-            <span>Next Scene</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="autopilot-next-color-btn"
-            onClick={() => void triggerAutoPilotNext("color")}
-            className="px-2.5 py-1.5 rounded border border-steel bg-ink text-mist hover:border-plum font-mono text-xs flex items-center gap-1"
-          >
-            <Palette className="w-3 h-3 text-plum" />
-            <span>Next Color</span>
-          </button>
-        </div>
-
-        {/* Force Tier Pills */}
-        <div className="flex items-center gap-1 font-mono text-[11px]">
-          <span className="text-fog mr-1">Force:</span>
-          <button
-            type="button"
-            onClick={() =>
-              void configureEnergyAutoPilot({ forced_tier: null })
-            }
-            className={`px-2 py-0.5 rounded border transition-colors ${
-              autopilotStatus.forced_tier === null
-                ? "bg-pine/25 border-pine text-frost font-semibold"
-                : "bg-ink border-steel text-fog hover:text-mist"
-            }`}
-          >
-            Auto
-          </button>
-          {ENERGY_TIERS.map((tier) => (
-            <button
-              key={tier}
-              type="button"
-              data-testid={`autopilot-force-${tier}`}
-              onClick={() =>
-                void configureEnergyAutoPilot({
-                  forced_tier:
-                    autopilotStatus.forced_tier === tier ? null : tier,
-                })
-              }
-              className={`px-2 py-0.5 rounded border capitalize transition-colors ${
-                autopilotStatus.forced_tier === tier
-                  ? TIER_ACCENT[tier].badge
-                  : "bg-ink border-steel text-fog hover:text-mist"
-              }`}
-            >
-              {tier === "silence" ? "Idle" : tier}
-            </button>
-          ))}
+            {ENERGY_TIERS.map((tier) => (
+              <button
+                key={tier}
+                type="button"
+                data-testid={`autopilot-force-${tier}`}
+                onClick={() =>
+                  void configureEnergyAutoPilot({
+                    forced_tier:
+                      autopilotStatus.forced_tier === tier ? null : tier,
+                    tier_locked: false,
+                  })
+                }
+                className={`px-2 py-0.5 rounded border transition-colors ${
+                  autopilotStatus.forced_tier === tier
+                    ? TIER_ACCENT[tier].badge
+                    : "bg-ink border-steel text-fog hover:text-mist"
+                }`}
+              >
+                {tier === "silence"
+                  ? "Idle"
+                  : tier === "medium"
+                    ? "Med"
+                    : tier === "low"
+                      ? "Low"
+                      : "High"}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       {/* Live Energy Meter & Active Look Readout */}
       <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-2 font-mono text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-fog">Live Music Energy</span>
+          <div className="flex flex-wrap items-center gap-2">
             <span
               data-testid="autopilot-active-tier-badge"
               className={`px-2 py-0.5 rounded border text-[11px] font-bold uppercase ${TIER_ACCENT[displayTier].badge}`}
@@ -476,8 +495,8 @@ export function EnergyAutoPilotPanel() {
               {formatEnergyTierLabel(displayTier)}
             </span>
             {!liveAudioConfig.enabled && (
-              <span className="text-[11px] text-fog">
-                (Enable Live Audio capture to analyze live input)
+              <span className="px-1.5 py-0.5 rounded bg-ink border border-steel/70 text-[10px] text-fog uppercase">
+                Audio OFF
               </span>
             )}
             {liveAudioConfig.enabled && (
@@ -525,38 +544,12 @@ export function EnergyAutoPilotPanel() {
                 </button>
               )}
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-fog">
-            <span>
-              Energy:{" "}
-              <strong className="text-mist">
-                {Math.round(liveEnergy * 100)}%
-              </strong>
-            </span>
-            <span>
-              Onset:{" "}
-              <strong className="text-mist">
-                {Math.round(liveOnset * 100)}%
-              </strong>
-            </span>
-            <span title="Rolling 16s kick-grid regularity (high = steady 4/4, low = syncopated/beatless)">
-              Pulse:{" "}
-              <strong className="text-mist">
-                {Math.round(livePulseReg * 100)}%
-              </strong>
-            </span>
-            <span title="Rolling 16s high-to-total spectral balance">
-              Bright:{" "}
-              <strong className="text-mist">
-                {Math.round(liveBrightness * 100)}%
-              </strong>
-            </span>
-            <span title="Rolling 16s sustained sub-bass body vs. transient kick peaks">
-              Sub:{" "}
-              <strong className="text-mist">
-                {Math.round(liveSubSustain * 100)}%
-              </strong>
-            </span>
-          </div>
+          <span className="text-[11px] text-fog">
+            Energy{" "}
+            <strong className="text-mist">
+              {Math.round(liveEnergy * 100)}%
+            </strong>
+          </span>
         </div>
 
         {/* Energy Bar with Threshold Markers */}
@@ -710,52 +703,33 @@ export function EnergyAutoPilotPanel() {
         </div>
       </div>
 
-      {/* Tier Selector Tabs + Detector Tuning Toggle */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-steel/60 pb-2">
-        {ENERGY_TIERS.map((tier) => {
-          const sceneCount = resolveTierSceneIds(
-            showState.scenes,
-            effectiveBankTiers,
-            activeProfile,
-            tier,
-          ).length;
-          const selected = editingTier === tier;
-          return (
-            <button
-              key={tier}
-              type="button"
-              data-testid={`autopilot-tier-tab-${tier}`}
-              onClick={() => setEditingTier(tier)}
-              className={`px-3 py-1 rounded border font-mono text-xs transition-colors flex items-center gap-1.5 ${
-                selected
-                  ? `${TIER_ACCENT[tier].badge} font-semibold`
-                  : "bg-ink border-steel/70 text-fog hover:text-mist"
-              }`}
-            >
-              <span>{formatEnergyTierLabel(tier)}</span>
-              <span className="text-[10px] opacity-80">({sceneCount} FX)</span>
-            </button>
-          );
-        })}
-
-        <span
-          data-testid="autopilot-color-banks-summary"
-          className="font-mono text-[11px] text-fog px-2"
-          title="Tag a Studio bank as 'Color' (right-click bank header in Studio) to drive the Color layer independently from FX"
+      {/* Collapsed-by-default Configuration Drawers */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          data-testid="autopilot-tier-rules-toggle"
+          aria-expanded={showTierRules}
+          onClick={() => setShowTierRules((v) => !v)}
+          className={`px-2.5 py-1 rounded border font-mono text-xs flex items-center gap-1.5 transition-colors ${
+            showTierRules
+              ? "bg-plum/25 border-plum text-frost"
+              : "bg-ink border-steel text-fog hover:text-mist"
+          }`}
         >
-          Color Banks:{" "}
-          <strong className="text-mist">
-            {effectiveColorBanks.length > 0
-              ? `${effectiveColorBanks.join(", ")} (${colorSceneCount})`
-              : "None (tag in Studio)"}
-          </strong>
-        </span>
+          {showTierRules ? (
+            <ChevronDown className="w-3 h-3" />
+          ) : (
+            <ChevronRight className="w-3 h-3" />
+          )}
+          <span>Tier Rules</span>
+        </button>
 
         <button
           type="button"
           data-testid="autopilot-tuning-toggle"
+          aria-expanded={showTuning}
           onClick={() => setShowTuning((v) => !v)}
-          className={`ml-auto px-2.5 py-1 rounded border font-mono text-xs flex items-center gap-1 ${
+          className={`px-2.5 py-1 rounded border font-mono text-xs flex items-center gap-1.5 transition-colors ${
             showTuning
               ? "bg-cobalt/25 border-cobalt text-frost"
               : "bg-ink border-steel text-fog hover:text-mist"
@@ -766,218 +740,285 @@ export function EnergyAutoPilotPanel() {
         </button>
       </div>
 
-      {/* Rotation Cadence & Per-Tier Live Modifiers (Banks & Colors are configured in Studio) */}
-      <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-2.5 font-mono text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="font-semibold text-frost">
-              {formatEnergyTierLabel(editingTier)} — Rotation & Tier Modifiers
-            </span>
-            <span
-              data-testid={`autopilot-tier-banks-${editingTier}`}
-              className="text-[11px] text-fog"
-            >
-              FX Banks:{" "}
+      {/* Collapsible Per-Tier Rotation & Modifiers */}
+      {showTierRules && (
+        <div
+          className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-2.5 font-mono text-xs"
+          data-testid="autopilot-tier-rules-panel"
+        >
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-steel/50 pb-2">
+            {ENERGY_TIERS.map((tier) => {
+              const sceneCount = resolveTierSceneIds(
+                showState.scenes,
+                effectiveBankTiers,
+                activeProfile,
+                tier,
+              ).length;
+              const selected = editingTier === tier;
+              return (
+                <button
+                  key={tier}
+                  type="button"
+                  data-testid={`autopilot-tier-tab-${tier}`}
+                  onClick={() => setEditingTier(tier)}
+                  className={`px-2.5 py-1 rounded border font-mono text-xs transition-colors flex items-center gap-1.5 ${
+                    selected
+                      ? `${TIER_ACCENT[tier].badge} font-semibold`
+                      : "bg-ink border-steel/70 text-fog hover:text-mist"
+                  }`}
+                >
+                  <span>
+                    {tier === "silence"
+                      ? "Idle"
+                      : tier === "medium"
+                        ? "Med"
+                        : tier === "low"
+                          ? "Low"
+                          : "High"}
+                  </span>
+                  <span className="text-[10px] opacity-80">({sceneCount})</span>
+                </button>
+              );
+            })}
+
+            <label className="ml-auto flex items-center gap-1.5 text-[11px] text-fog cursor-pointer">
+              <input
+                type="checkbox"
+                checked={currentRule.keep_baked_scene_colors}
+                onChange={(e) =>
+                  updateTierRule(editingTier, {
+                    keep_baked_scene_colors: e.target.checked,
+                  })
+                }
+              />
+              <span>Keep baked colors</span>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-fog">
+            <span data-testid={`autopilot-tier-banks-${editingTier}`}>
+              FX:{" "}
               <strong className="text-mist">
                 {currentTierBankNames.length > 0
                   ? currentTierBankNames.join(", ")
-                  : "Auto-Fallback (or tag in Studio)"}
+                  : "Auto"}
+              </strong>
+            </span>
+            <span
+              data-testid="autopilot-color-banks-summary"
+              title="Tag a Studio bank as 'Color' (right-click bank header in Studio) to drive the Color layer independently from FX"
+            >
+              Colors:{" "}
+              <strong className="text-mist">
+                {effectiveColorBanks.length > 0
+                  ? `${effectiveColorBanks.join(", ")} (${colorSceneCount})`
+                  : "None"}
               </strong>
             </span>
           </div>
-          <label className="flex items-center gap-1.5 text-[11px] text-fog cursor-pointer">
-            <input
-              type="checkbox"
-              checked={currentRule.keep_baked_scene_colors}
-              onChange={(e) =>
-                updateTierRule(editingTier, {
-                  keep_baked_scene_colors: e.target.checked,
-                })
-              }
-            />
-            <span>Keep baked FX colors</span>
-          </label>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] text-fog">FX Rotate</span>
+              <DraftNumberInput
+                value={currentRule.effect_rotate_beats}
+                fallbackValue={0}
+                min={0}
+                max={256}
+                step={4}
+                unit="beats"
+                resetKey={editingTier}
+                ariaLabel="FX Rotate (beats)"
+                testId="autopilot-effect-rotate-input"
+                onCommit={(v) =>
+                  updateTierRule(editingTier, {
+                    effect_rotate_beats: v ?? 0,
+                  })
+                }
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] text-fog">Color Rotate</span>
+              <DraftNumberInput
+                value={currentRule.color_rotate_beats}
+                fallbackValue={0}
+                min={0}
+                max={256}
+                step={4}
+                unit="beats"
+                resetKey={editingTier}
+                ariaLabel="Color Rotate (beats)"
+                testId="autopilot-color-rotate-input"
+                onCommit={(v) =>
+                  updateTierRule(editingTier, {
+                    color_rotate_beats: v ?? 0,
+                  })
+                }
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] text-fog">Speed</span>
+              <select
+                data-testid="autopilot-speed-multiplier-select"
+                value={
+                  currentRule.speed_multiplier == null
+                    ? ""
+                    : String(currentRule.speed_multiplier)
+                }
+                onChange={(e) =>
+                  updateTierRule(editingTier, {
+                    speed_multiplier: e.target.value
+                      ? Number.parseFloat(e.target.value)
+                      : null,
+                  })
+                }
+                className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-mist"
+              >
+                <option value="">Inherit</option>
+                {SPEED_MULTIPLIER_PRESETS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}x
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] text-fog">Kick Flash</span>
+              <select
+                data-testid="autopilot-kick-flash-select"
+                value={
+                  currentRule.kick_flash_enabled == null
+                    ? ""
+                    : !currentRule.kick_flash_enabled
+                      ? "off"
+                      : (currentRule.kick_flash_divider ?? 4) >= 8
+                        ? "on_8"
+                        : (currentRule.kick_flash_divider ?? 4) >= 4
+                          ? "on_4"
+                          : "on_1"
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "") {
+                    updateTierRule(editingTier, {
+                      kick_flash_enabled: null,
+                    });
+                  } else if (val === "off") {
+                    updateTierRule(editingTier, {
+                      kick_flash_enabled: false,
+                    });
+                  } else if (val === "on_8") {
+                    updateTierRule(editingTier, {
+                      kick_flash_enabled: true,
+                      kick_flash_divider: 8,
+                    });
+                  } else if (val === "on_4") {
+                    updateTierRule(editingTier, {
+                      kick_flash_enabled: true,
+                      kick_flash_divider: 4,
+                    });
+                  } else {
+                    updateTierRule(editingTier, {
+                      kick_flash_enabled: true,
+                      kick_flash_divider: 1,
+                    });
+                  }
+                }}
+                className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-mist"
+              >
+                <option value="">Inherit</option>
+                <option value="off">Off</option>
+                <option value="on_8">1 / 8 kicks</option>
+                <option value="on_4">1 / 4 kicks</option>
+                <option value="on_1">Every kick</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] text-fog">Fade</span>
+              <DraftNumberInput
+                value={currentRule.transition_fade_sec}
+                nullable
+                min={0}
+                max={10}
+                step={0.1}
+                unit="s"
+                placeholder="Scene"
+                resetKey={editingTier}
+                ariaLabel="Fade Override (seconds)"
+                testId="autopilot-fade-override-input"
+                onCommit={(v) =>
+                  updateTierRule(editingTier, {
+                    transition_fade_sec: v,
+                  })
+                }
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] text-fog">Dimmer Cap</span>
+              <DraftNumberInput
+                value={currentRule.dimmer_ceiling}
+                nullable
+                min={0}
+                max={100}
+                step={5}
+                unit="%"
+                displayScale={100}
+                roundDisplay
+                placeholder="100"
+                resetKey={editingTier}
+                ariaLabel="Dimmer Cap (%)"
+                testId="autopilot-dimmer-ceiling-input"
+                onCommit={(v) =>
+                  updateTierRule(editingTier, {
+                    dimmer_ceiling: v,
+                  })
+                }
+              />
+            </label>
+          </div>
         </div>
+      )}
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-fog">
-                    Effect Rotate (beats, 0=off)
-                  </span>
-                  <DraftNumberInput
-                    value={currentRule.effect_rotate_beats}
-                    fallbackValue={0}
-                    min={0}
-                    max={256}
-                    step={4}
-                    resetKey={editingTier}
-                    ariaLabel="Effect Rotate (beats, 0=off)"
-                    testId="autopilot-effect-rotate-input"
-                    onCommit={(v) =>
-                      updateTierRule(editingTier, {
-                        effect_rotate_beats: v ?? 0,
-                      })
-                    }
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-fog">
-                    Color Rotate (beats, 0=off)
-                  </span>
-                  <DraftNumberInput
-                    value={currentRule.color_rotate_beats}
-                    fallbackValue={0}
-                    min={0}
-                    max={256}
-                    step={4}
-                    resetKey={editingTier}
-                    ariaLabel="Color Rotate (beats, 0=off)"
-                    testId="autopilot-color-rotate-input"
-                    onCommit={(v) =>
-                      updateTierRule(editingTier, {
-                        color_rotate_beats: v ?? 0,
-                      })
-                    }
-                  />
-                </label>
-              </div>
+      {/* Collapsible Detector & AGC Tuning */}
+      {showTuning && (
+        <div
+          className="bg-pitch border border-steel/70 rounded p-3 flex flex-col gap-3 font-mono text-xs"
+          data-testid="autopilot-tuning-panel"
+        >
+          {/* Live DSP Feature Telemetry (moved out of main bar) */}
+          <div className="flex flex-wrap items-center gap-3 pb-2 border-b border-steel/50 text-[11px] text-fog">
+            <span>
+              Onset{" "}
+              <strong className="text-mist">
+                {Math.round(liveOnset * 100)}%
+              </strong>
+            </span>
+            <span title="Rolling 16s kick-grid regularity (high = steady 4/4, low = syncopated/beatless)">
+              Pulse{" "}
+              <strong className="text-mist">
+                {Math.round(livePulseReg * 100)}%
+              </strong>
+            </span>
+            <span title="Rolling 16s high-to-total spectral balance">
+              Bright{" "}
+              <strong className="text-mist">
+                {Math.round(liveBrightness * 100)}%
+              </strong>
+            </span>
+            <span title="Rolling 16s sustained sub-bass body vs. transient kick peaks">
+              Sub{" "}
+              <strong className="text-mist">
+                {Math.round(liveSubSustain * 100)}%
+              </strong>
+            </span>
+          </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-fog">Speed Multiplier</span>
-                  <select
-                    data-testid="autopilot-speed-multiplier-select"
-                    value={
-                      currentRule.speed_multiplier == null
-                        ? ""
-                        : String(currentRule.speed_multiplier)
-                    }
-                    onChange={(e) =>
-                      updateTierRule(editingTier, {
-                        speed_multiplier: e.target.value
-                          ? Number.parseFloat(e.target.value)
-                          : null,
-                      })
-                    }
-                    className="bg-ink border border-steel rounded px-2 py-1 text-mist"
-                  >
-                    <option value="">Inherit</option>
-                    {SPEED_MULTIPLIER_PRESETS.map((m) => (
-                      <option key={m} value={m}>
-                        {m}x
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-fog">Kick Flash</span>
-                  <select
-                    data-testid="autopilot-kick-flash-select"
-                    value={
-                      currentRule.kick_flash_enabled == null
-                        ? ""
-                        : !currentRule.kick_flash_enabled
-                          ? "off"
-                          : (currentRule.kick_flash_divider ?? 4) >= 8
-                            ? "on_8"
-                            : (currentRule.kick_flash_divider ?? 4) >= 4
-                              ? "on_4"
-                              : "on_1"
-                    }
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === "") {
-                        updateTierRule(editingTier, {
-                          kick_flash_enabled: null,
-                        });
-                      } else if (val === "off") {
-                        updateTierRule(editingTier, {
-                          kick_flash_enabled: false,
-                        });
-                      } else if (val === "on_8") {
-                        updateTierRule(editingTier, {
-                          kick_flash_enabled: true,
-                          kick_flash_divider: 8,
-                        });
-                      } else if (val === "on_4") {
-                        updateTierRule(editingTier, {
-                          kick_flash_enabled: true,
-                          kick_flash_divider: 4,
-                        });
-                      } else {
-                        updateTierRule(editingTier, {
-                          kick_flash_enabled: true,
-                          kick_flash_divider: 1,
-                        });
-                      }
-                    }}
-                    className="bg-ink border border-steel rounded px-2 py-1 text-mist"
-                  >
-                    <option value="">Inherit</option>
-                    <option value="off">Force OFF</option>
-                    <option value="on_8">Subtle (1 / 8 kicks)</option>
-                    <option value="on_4">Accent (1 / 4 kicks)</option>
-                    <option value="on_1">Every Kick</option>
-                  </select>
-                </label>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-fog">
-                    Fade Override (s, blank=scene)
-                  </span>
-                  <DraftNumberInput
-                    value={currentRule.transition_fade_sec}
-                    nullable
-                    min={0}
-                    max={10}
-                    step={0.1}
-                    placeholder="Inherit"
-                    resetKey={editingTier}
-                    ariaLabel="Fade Override (s, blank=scene)"
-                    testId="autopilot-fade-override-input"
-                    onCommit={(v) =>
-                      updateTierRule(editingTier, {
-                        transition_fade_sec: v,
-                      })
-                    }
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-fog">
-                    Dimmer Ceiling (%, blank=100)
-                  </span>
-                  <DraftNumberInput
-                    value={currentRule.dimmer_ceiling}
-                    nullable
-                    min={0}
-                    max={100}
-                    step={5}
-                    displayScale={100}
-                    roundDisplay
-                    placeholder="Inherit"
-                    resetKey={editingTier}
-                    ariaLabel="Dimmer Ceiling (%, blank=100)"
-                    testId="autopilot-dimmer-ceiling-input"
-                    onCommit={(v) =>
-                      updateTierRule(editingTier, {
-                        dimmer_ceiling: v,
-                      })
-                    }
-                  />
-                </label>
-              </div>
-            </div>
-
-          {/* Collapsible Detector & AGC Tuning */}
-          {showTuning && (
-            <div
-              className="bg-pitch border border-steel/70 rounded p-3 grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-xs"
-              data-testid="autopilot-tuning-panel"
-            >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <HelpTooltip text="Managed bank for Auto-Pilot scenes. Keeping the isolated '__autopilot__' bank lets manual overlay scenes and flash buttons stack freely; selecting an existing bank yields cleanly when you click a scene in that bank.">
@@ -1147,8 +1188,9 @@ export function EnergyAutoPilotPanel() {
                   />
                 </div>
               </div>
-            </div>
-          )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

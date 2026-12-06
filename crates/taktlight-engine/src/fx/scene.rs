@@ -1351,12 +1351,36 @@ pub fn integrate_tempo_map_beats(
     beats
 }
 
-pub fn clip_alpha_at(clip: &ClipDef, t_timeline_sec: f64) -> f32 {
+pub fn effective_transition_sec(prev: &ClipDef, next: &ClipDef) -> f64 {
+    if next.transition_in_sec <= 1e-4
+        || prev.audio_file.is_some()
+        || next.audio_file.is_some()
+        || prev.duration_sec <= 1e-4
+        || next.duration_sec <= 1e-4
+    {
+        return 0.0;
+    }
+    let prev_end = prev.start_sec + prev.duration_sec;
+    if (next.start_sec - prev_end).abs() > 0.005 {
+        return 0.0;
+    }
+    (next.transition_in_sec as f64)
+        .min(prev.duration_sec)
+        .min(next.duration_sec)
+}
+
+fn clip_alpha_with_overrides(
+    clip: &ClipDef,
+    t_timeline_sec: f64,
+    skip_fade_in: bool,
+    skip_fade_out: bool,
+    allow_extended_bounds: bool,
+) -> f32 {
     if clip.duration_sec <= 0.0 {
         return 0.0;
     }
     let clip_end = clip.start_sec + clip.duration_sec;
-    if t_timeline_sec < clip.start_sec || t_timeline_sec >= clip_end {
+    if !allow_extended_bounds && (t_timeline_sec < clip.start_sec || t_timeline_sec >= clip_end) {
         return 0.0;
     }
     let dt_in = (t_timeline_sec - clip.start_sec).max(0.0) as f32;
@@ -1365,17 +1389,109 @@ pub fn clip_alpha_at(clip: &ClipDef, t_timeline_sec: f64) -> f32 {
         let t = u.clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     };
-    let in_alpha = if clip.fade_in_sec <= 1e-6 {
+    let in_alpha = if skip_fade_in || clip.fade_in_sec <= 1e-6 {
         1.0
     } else {
         smoothstep(dt_in / clip.fade_in_sec)
     };
-    let out_alpha = if clip.fade_out_sec <= 1e-6 {
+    let out_alpha = if skip_fade_out || clip.fade_out_sec <= 1e-6 {
         1.0
     } else {
         smoothstep(dt_rem / clip.fade_out_sec)
     };
     in_alpha.min(out_alpha)
+}
+
+pub fn clip_alpha_at(clip: &ClipDef, t_timeline_sec: f64) -> f32 {
+    clip_alpha_with_overrides(clip, t_timeline_sec, false, false, false)
+}
+
+fn blend_trait_states(
+    fx_a: &[FixtureTraitState],
+    cell_a: &[CellTraitState],
+    fx_b: &[FixtureTraitState],
+    cell_b: &[CellTraitState],
+    cell_to_fixture: &[usize],
+    w: f32,
+    out_fx: &mut [FixtureTraitState],
+    out_cell: &mut [CellTraitState],
+) {
+    let w = w.clamp(0.0, 1.0);
+    let inv = 1.0 - w;
+    for i in 0..out_fx.len() {
+        let a = &fx_a[i];
+        let b = &fx_b[i];
+        let a_md = if a.master_dimmer_touched {
+            a.master_dimmer
+        } else if a.any_cell_dimmer_touched {
+            1.0
+        } else {
+            0.0
+        };
+        let b_md = if b.master_dimmer_touched {
+            b.master_dimmer
+        } else if b.any_cell_dimmer_touched {
+            1.0
+        } else {
+            0.0
+        };
+        let md_touched = a.master_dimmer_touched || b.master_dimmer_touched;
+        out_fx[i].master_dimmer = if md_touched {
+            (a_md * inv + b_md * w).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        out_fx[i].master_dimmer_touched = md_touched;
+        out_fx[i].any_cell_touched = a.any_cell_touched || b.any_cell_touched;
+        out_fx[i].any_cell_dimmer_touched = a.any_cell_dimmer_touched || b.any_cell_dimmer_touched;
+        if w < 0.5 {
+            out_fx[i].shutter = a.shutter;
+            out_fx[i].shutter_touched = a.shutter_touched;
+        } else {
+            out_fx[i].shutter = b.shutter;
+            out_fx[i].shutter_touched = b.shutter_touched;
+        }
+    }
+    for j in 0..out_cell.len() {
+        let a = &cell_a[j];
+        let b = &cell_b[j];
+        let fx_idx = cell_to_fixture.get(j).copied().unwrap_or(0);
+        let a_fx = &fx_a[fx_idx];
+        let b_fx = &fx_b[fx_idx];
+        let a_dim = if a.dimmer_touched {
+            a.dimmer
+        } else if a_fx.master_dimmer_touched
+            && !a_fx.any_cell_dimmer_touched
+            && a_fx.master_dimmer > 0.0
+        {
+            1.0
+        } else {
+            0.0
+        };
+        let b_dim = if b.dimmer_touched {
+            b.dimmer
+        } else if b_fx.master_dimmer_touched
+            && !b_fx.any_cell_dimmer_touched
+            && b_fx.master_dimmer > 0.0
+        {
+            1.0
+        } else {
+            0.0
+        };
+        let dim_touched = a.dimmer_touched || b.dimmer_touched;
+        out_cell[j].dimmer = if dim_touched {
+            (a_dim * inv + b_dim * w).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        out_cell[j].dimmer_touched = dim_touched;
+        out_cell[j].color = [
+            (a.color[0] * inv + b.color[0] * w).clamp(0.0, 1.0),
+            (a.color[1] * inv + b.color[1] * w).clamp(0.0, 1.0),
+            (a.color[2] * inv + b.color[2] * w).clamp(0.0, 1.0),
+        ];
+        out_cell[j].color_touched = a.color_touched || b.color_touched;
+    }
 }
 
 pub fn evaluate_scenes_and_live_layers(
@@ -1451,16 +1567,42 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                 .tracks
                 .iter()
                 .filter(|track| !matches!(track.track_type, TrackType::Color | TrackType::Music))
-                .flat_map(|track| track.clips.iter())
-                .filter(|clip| {
-                    matches!(
-                        clip.source_kind(),
-                        ClipSourceKind::Scene(_)
-                            | ClipSourceKind::Block(_)
-                            | ClipSourceKind::Inline
-                    )
+                .map(|track| {
+                    let mut track_max = 0.0f32;
+                    for (idx, clip) in track.clips.iter().enumerate() {
+                        if !matches!(
+                            clip.source_kind(),
+                            ClipSourceKind::Scene(_)
+                                | ClipSourceKind::Block(_)
+                                | ClipSourceKind::Inline
+                        ) {
+                            continue;
+                        }
+                        let has_left_xfade = idx > 0
+                            && effective_transition_sec(&track.clips[idx - 1], clip) > 1e-4;
+                        let has_right_xfade = idx + 1 < track.clips.len()
+                            && effective_transition_sec(clip, &track.clips[idx + 1]) > 1e-4;
+                        let a = clip_alpha_with_overrides(
+                            clip,
+                            t_tl,
+                            has_left_xfade,
+                            has_right_xfade,
+                            false,
+                        );
+                        track_max = track_max.max(a);
+                        if idx + 1 < track.clips.len() {
+                            let d = effective_transition_sec(clip, &track.clips[idx + 1]);
+                            if d > 1e-4 {
+                                let cut = track.clips[idx + 1].start_sec;
+                                let half = d * 0.5;
+                                if t_tl >= cut - half && t_tl < cut + half {
+                                    track_max = 1.0;
+                                }
+                            }
+                        }
+                    }
+                    track_max
                 })
-                .map(|clip| clip_alpha_at(clip, t_tl))
                 .fold(0.0f32, f32::max);
             let has_active_fx_clip = max_fx_alpha > 0.0;
 
@@ -1481,56 +1623,57 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                 Vec::new()
             };
 
-            let eval_track = |tr_idx: usize,
-                                  track: &crate::show::xml::TrackDef,
-                                  fixture_states: &mut [FixtureTraitState],
-                                  cell_states: &mut [CellTraitState]| {
-                let track_target = track
-                    .target_group
+            let eval_single_clip = |tr_idx: usize,
+                                        track_target: Option<&str>,
+                                        clip_idx: usize,
+                                        clip: &ClipDef,
+                                        base_alpha: f32,
+                                        fixture_states: &mut [FixtureTraitState],
+                                        cell_states: &mut [CellTraitState]| {
+                if base_alpha <= 0.0 {
+                    return;
+                }
+                let t_local_signed = t_tl - clip.start_sec;
+                let t_local_clamped = t_local_signed.max(0.0);
+
+                // Apply Dimmer / Opacity automation curve multiplier (composes with fade_in/fade_out)
+                let dimmer_mult = clip
+                    .automation_curves
+                    .iter()
+                    .find(|c| c.target == AutomationTarget::Dimmer && !c.keyframes.is_empty())
+                    .map(|c| evaluate_automation_curve(c, t_local_clamped, 1.0).clamp(0.0, 1.0))
+                    .unwrap_or(1.0);
+                let clip_alpha = (base_alpha * dimmer_mult).clamp(0.0, 1.0);
+                if clip_alpha <= 0.0 {
+                    return;
+                }
+
+                let clip_palette_ov = clip
+                    .palette_override
                     .as_deref()
                     .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                for (clip_idx, clip) in track.clips.iter().enumerate() {
-                    let base_alpha = clip_alpha_at(clip, t_tl);
-                    if base_alpha <= 0.0 {
-                        continue;
-                    }
-                    let t_local_raw = (t_tl - clip.start_sec).max(0.0);
+                    .filter(|s| !s.is_empty())
+                    .and_then(|id| color_map.get(id).copied())
+                    .map(|pal| ResolvedPaletteOverride {
+                        prev: None,
+                        active: Some(pal),
+                        blend: 1.0,
+                    });
 
-                    // Apply Dimmer / Opacity automation curve multiplier (composes with fade_in/fade_out)
-                    let dimmer_mult = clip
-                        .automation_curves
-                        .iter()
-                        .find(|c| c.target == AutomationTarget::Dimmer && !c.keyframes.is_empty())
-                        .map(|c| evaluate_automation_curve(c, t_local_raw, 1.0).clamp(0.0, 1.0))
-                        .unwrap_or(1.0);
-                    let clip_alpha = (base_alpha * dimmer_mult).clamp(0.0, 1.0);
-                    if clip_alpha <= 0.0 {
-                        continue;
-                    }
+                // Resolve integrated phase from precomputed Speed LUT (or on-the-fly fallback if RenderPlan was built directly in tests)
+                let precomputed_lut = plan
+                    .clip_phase_luts
+                    .get(tl_idx)
+                    .and_then(|t| t.get(tr_idx))
+                    .and_then(|c| c.get(clip_idx))
+                    .and_then(|o| o.as_ref());
 
-                    let clip_palette_ov = clip
-                        .palette_override
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .and_then(|id| color_map.get(id).copied())
-                        .map(|pal| ResolvedPaletteOverride {
-                            prev: None,
-                            active: Some(pal),
-                            blend: 1.0,
-                        });
-
-                    // Resolve integrated phase from precomputed Speed LUT (or on-the-fly fallback if RenderPlan was built directly in tests)
-                    let precomputed_lut = plan
-                        .clip_phase_luts
-                        .get(tl_idx)
-                        .and_then(|t| t.get(tr_idx))
-                        .and_then(|c| c.get(clip_idx))
-                        .and_then(|o| o.as_ref());
-
-                    let (t_local, b_local) = if let Some(lut) = precomputed_lut {
-                        (lut.sample_time(t_local_raw), lut.sample_beats(t_local_raw))
+                let (t_local, b_local) = if t_local_signed >= 0.0 {
+                    if let Some(lut) = precomputed_lut {
+                        (
+                            lut.sample_time(t_local_clamped),
+                            lut.sample_beats(t_local_clamped),
+                        )
                     } else if let Some(speed_curve) = clip
                         .automation_curves
                         .iter()
@@ -1544,12 +1687,12 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                             plan.show_bpm,
                         );
                         (
-                            fallback_lut.sample_time(t_local_raw),
-                            fallback_lut.sample_beats(t_local_raw),
+                            fallback_lut.sample_time(t_local_clamped),
+                            fallback_lut.sample_beats(t_local_clamped),
                         )
                     } else {
                         (
-                            t_local_raw,
+                            t_local_clamped,
                             integrate_tempo_map_beats(
                                 &timeline.tempo_map,
                                 plan.show_bpm,
@@ -1557,65 +1700,41 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                                 t_tl,
                             ),
                         )
-                    };
+                    }
+                } else {
+                    // Pre-roll handle during the left half of a centered crossfade: run smoothly into phase 0 at cut
+                    let neg_beats = -integrate_tempo_map_beats(
+                        &timeline.tempo_map,
+                        plan.show_bpm,
+                        t_tl.max(0.0),
+                        clip.start_sec,
+                    );
+                    (t_local_signed, neg_beats)
+                };
 
-                    match clip.source_kind() {
-                        ClipSourceKind::Scene(scene_id) => {
-                            let Some(scene) = scene_map.get(scene_id).copied() else {
+                match clip.source_kind() {
+                    ClipSourceKind::Scene(scene_id) => {
+                        let Some(scene) = scene_map.get(scene_id).copied() else {
+                            return;
+                        };
+                        let scene_target = scene
+                            .target_group
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty());
+                        let phase_scale = if clip.time_stretch && clip.duration_sec > 1e-6 {
+                            let nat_sec = clip.source_duration_sec.unwrap_or_else(|| {
+                                compute_scene_natural_duration_sec(scene, plan.show_bpm)
+                            });
+                            (nat_sec / clip.duration_sec).max(0.01)
+                        } else {
+                            1.0
+                        };
+                        for block_ref in &scene.block_refs {
+                            let Some(block) = block_map.get(block_ref.as_str()).copied() else {
                                 continue;
                             };
-                            let scene_target = scene
-                                .target_group
-                                .as_deref()
-                                .map(str::trim)
-                                .filter(|s| !s.is_empty());
-                            let phase_scale = if clip.time_stretch && clip.duration_sec > 1e-6 {
-                                let nat_sec = clip.source_duration_sec.unwrap_or_else(|| {
-                                    compute_scene_natural_duration_sec(scene, plan.show_bpm)
-                                });
-                                (nat_sec / clip.duration_sec).max(0.01)
-                            } else {
-                                1.0
-                            };
-                            for block_ref in &scene.block_refs {
-                                let Some(block) = block_map.get(block_ref.as_str()).copied() else {
-                                    continue;
-                                };
-                                let Some(target_group) = track_target.or(scene_target).or_else(|| {
-                                    block
-                                        .target_group
-                                        .as_deref()
-                                        .map(str::trim)
-                                        .filter(|s| !s.is_empty())
-                                }) else {
-                                    continue;
-                                };
-                                fold_fx_block_into_states(
-                                    plan,
-                                    block,
-                                    target_group,
-                                    Some((scene.duration_value, scene.duration_unit)),
-                                    clip_alpha,
-                                    t_local * phase_scale,
-                                    b_local * phase_scale,
-                                    &block_map,
-                                    &scene_map,
-                                    &fixture_index_by_id,
-                                    &cell_to_fixture,
-                                    &color_map,
-                                    &dimmer_map,
-                                    clip_palette_ov.as_ref(),
-                                    fixture_states,
-                                    cell_states,
-                                    0,
-                                );
-                            }
-                        }
-                        ClipSourceKind::Block(block_ref) => {
-                            let Some(block) = block_map.get(block_ref).copied() else {
-                                continue;
-                            };
-                            let Some(target_group) = track_target.or_else(|| {
+                            let Some(target_group) = track_target.or(scene_target).or_else(|| {
                                 block
                                     .target_group
                                     .as_deref()
@@ -1624,19 +1743,11 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                             }) else {
                                 continue;
                             };
-                            let phase_scale = if clip.time_stretch && clip.duration_sec > 1e-6 {
-                                let nat_sec = clip.source_duration_sec.unwrap_or_else(|| {
-                                    compute_block_natural_duration_sec(block, plan.show_bpm)
-                                });
-                                (nat_sec / clip.duration_sec).max(0.01)
-                            } else {
-                                1.0
-                            };
                             fold_fx_block_into_states(
                                 plan,
                                 block,
                                 target_group,
-                                None,
+                                Some((scene.duration_value, scene.duration_unit)),
                                 clip_alpha,
                                 t_local * phase_scale,
                                 b_local * phase_scale,
@@ -1652,46 +1763,193 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                                 0,
                             );
                         }
-                        ClipSourceKind::Inline => {
-                            let target_group = track_target.unwrap_or("all");
-                            let clip_beats = integrate_tempo_map_beats(
-                                &timeline.tempo_map,
-                                plan.show_bpm,
-                                clip.start_sec,
-                                clip.start_sec + clip.duration_sec,
-                            )
-                            .max(0.25) as f32;
-                            let inline_block = FxBlockDef {
-                                id: String::new(),
-                                name: String::new(),
-                                target_group: Some(target_group.to_string()),
-                                duration_beats: clip_beats,
-                                duration_sec: None,
-                                loop_block: true,
-                                elements: clip.inline_fx.clone(),
-                            };
-                            fold_fx_block_into_states(
-                                plan,
-                                &inline_block,
-                                target_group,
-                                None,
-                                clip_alpha,
-                                t_local,
-                                b_local,
-                                &block_map,
-                                &scene_map,
-                                &fixture_index_by_id,
-                                &cell_to_fixture,
-                                &color_map,
-                                &dimmer_map,
-                                clip_palette_ov.as_ref(),
-                                fixture_states,
-                                cell_states,
-                                0,
-                            );
-                        }
-                        ClipSourceKind::Audio(_) | ClipSourceKind::Empty => {}
                     }
+                    ClipSourceKind::Block(block_ref) => {
+                        let Some(block) = block_map.get(block_ref).copied() else {
+                            return;
+                        };
+                        let Some(target_group) = track_target.or_else(|| {
+                            block
+                                .target_group
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                        }) else {
+                            return;
+                        };
+                        let phase_scale = if clip.time_stretch && clip.duration_sec > 1e-6 {
+                            let nat_sec = clip.source_duration_sec.unwrap_or_else(|| {
+                                compute_block_natural_duration_sec(block, plan.show_bpm)
+                            });
+                            (nat_sec / clip.duration_sec).max(0.01)
+                        } else {
+                            1.0
+                        };
+                        fold_fx_block_into_states(
+                            plan,
+                            block,
+                            target_group,
+                            None,
+                            clip_alpha,
+                            t_local * phase_scale,
+                            b_local * phase_scale,
+                            &block_map,
+                            &scene_map,
+                            &fixture_index_by_id,
+                            &cell_to_fixture,
+                            &color_map,
+                            &dimmer_map,
+                            clip_palette_ov.as_ref(),
+                            fixture_states,
+                            cell_states,
+                            0,
+                        );
+                    }
+                    ClipSourceKind::Inline => {
+                        let target_group = track_target.unwrap_or("all");
+                        let clip_beats = integrate_tempo_map_beats(
+                            &timeline.tempo_map,
+                            plan.show_bpm,
+                            clip.start_sec,
+                            clip.start_sec + clip.duration_sec,
+                        )
+                        .max(0.25) as f32;
+                        let inline_block = FxBlockDef {
+                            id: String::new(),
+                            name: String::new(),
+                            target_group: Some(target_group.to_string()),
+                            duration_beats: clip_beats,
+                            duration_sec: None,
+                            loop_block: true,
+                            elements: clip.inline_fx.clone(),
+                        };
+                        fold_fx_block_into_states(
+                            plan,
+                            &inline_block,
+                            target_group,
+                            None,
+                            clip_alpha,
+                            t_local,
+                            b_local,
+                            &block_map,
+                            &scene_map,
+                            &fixture_index_by_id,
+                            &cell_to_fixture,
+                            &color_map,
+                            &dimmer_map,
+                            clip_palette_ov.as_ref(),
+                            fixture_states,
+                            cell_states,
+                            0,
+                        );
+                    }
+                    ClipSourceKind::Audio(_) | ClipSourceKind::Empty => {}
+                }
+            };
+
+            let eval_track = |tr_idx: usize,
+                                  track: &crate::show::xml::TrackDef,
+                                  fixture_states: &mut [FixtureTraitState],
+                                  cell_states: &mut [CellTraitState]| {
+                let track_target = track
+                    .target_group
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let mut clip_idx = 0usize;
+                while clip_idx < track.clips.len() {
+                    let clip = &track.clips[clip_idx];
+                    // Check for active DaVinci Resolve-style centered crossfade with next abutting clip
+                    if clip_idx + 1 < track.clips.len() {
+                        let next_clip = &track.clips[clip_idx + 1];
+                        let d = effective_transition_sec(clip, next_clip);
+                        if d > 1e-4 {
+                            let cut = next_clip.start_sec;
+                            let half = d * 0.5;
+                            if t_tl >= cut - half && t_tl < cut + half {
+                                let u = ((t_tl - (cut - half)) / d).clamp(0.0, 1.0) as f32;
+                                let w = u * u * (3.0 - 2.0 * u);
+                                let has_left_xfade_a = clip_idx > 0
+                                    && effective_transition_sec(&track.clips[clip_idx - 1], clip)
+                                        > 1e-4;
+                                let has_right_xfade_b = clip_idx + 2 < track.clips.len()
+                                    && effective_transition_sec(
+                                        next_clip,
+                                        &track.clips[clip_idx + 2],
+                                    ) > 1e-4;
+                                let alpha_a = clip_alpha_with_overrides(
+                                    clip,
+                                    t_tl,
+                                    has_left_xfade_a,
+                                    true,
+                                    true,
+                                );
+                                let alpha_b = clip_alpha_with_overrides(
+                                    next_clip,
+                                    t_tl,
+                                    true,
+                                    has_right_xfade_b,
+                                    true,
+                                );
+                                let mut fx_a = fixture_states.to_vec();
+                                let mut cell_a = cell_states.to_vec();
+                                eval_single_clip(
+                                    tr_idx,
+                                    track_target,
+                                    clip_idx,
+                                    clip,
+                                    alpha_a,
+                                    &mut fx_a,
+                                    &mut cell_a,
+                                );
+                                let mut fx_b = fixture_states.to_vec();
+                                let mut cell_b = cell_states.to_vec();
+                                eval_single_clip(
+                                    tr_idx,
+                                    track_target,
+                                    clip_idx + 1,
+                                    next_clip,
+                                    alpha_b,
+                                    &mut fx_b,
+                                    &mut cell_b,
+                                );
+                                blend_trait_states(
+                                    &fx_a,
+                                    &cell_a,
+                                    &fx_b,
+                                    &cell_b,
+                                    &cell_to_fixture,
+                                    w,
+                                    fixture_states,
+                                    cell_states,
+                                );
+                                clip_idx += 2;
+                                continue;
+                            }
+                        }
+                    }
+
+                    let has_left_xfade = clip_idx > 0
+                        && effective_transition_sec(&track.clips[clip_idx - 1], clip) > 1e-4;
+                    let has_right_xfade = clip_idx + 1 < track.clips.len()
+                        && effective_transition_sec(clip, &track.clips[clip_idx + 1]) > 1e-4;
+                    let base_alpha = clip_alpha_with_overrides(
+                        clip,
+                        t_tl,
+                        has_left_xfade,
+                        has_right_xfade,
+                        false,
+                    );
+                    eval_single_clip(
+                        tr_idx,
+                        track_target,
+                        clip_idx,
+                        clip,
+                        base_alpha,
+                        fixture_states,
+                        cell_states,
+                    );
+                    clip_idx += 1;
                 }
             };
 
@@ -3059,5 +3317,172 @@ mod tests {
             fast_cb.bpm,
             slow_cb.bpm
         );
+    }
+
+    #[test]
+    fn resolve_style_centered_crossfade_blends_abutting_clips_without_overlap_or_midpoint_dip() {
+        use crate::ofl::library::FixtureLibrary;
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::patch::{FixtureCalibration, FixtureInstance};
+        use crate::show::spatial::GridPos;
+        use crate::show::xml::{
+            deserialize_show_xml, serialize_show_xml, FxBlockDef, FxElementDef, ShowState,
+            TempoPointDef, TimelineDef, TrackDef, TrackType,
+        };
+
+        let lib = FixtureLibrary::load_with_test_fixtures();
+        let mut show = ShowState::default();
+        show.bpm = 120.0;
+        show.patch.push(FixtureInstance {
+            id: "fx_1".into(),
+            profile: "user/test_tube_8seg.json".into(),
+            mode: "34ch Pixel Mode".into(),
+            name: "Tube 1".into(),
+            universe: 1,
+            address: 1,
+            channel_count: 34,
+            grid_pos: GridPos {
+                x: 0.5,
+                y: 0.5,
+                rotation: 0.0,
+                scale_x: 0.3,
+                scale_y: 0.05,
+            },
+            calibration: FixtureCalibration::default(),
+            role: None,
+        });
+        show.fx_library.push(FxBlockDef {
+            id: "blk_red".into(),
+            name: "Red Full".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![
+                FxElementDef::StaticTrait {
+                    trait_name: "dimmer".into(),
+                    op: "htp".into(),
+                    value_start: Some(1.0),
+                    value_end: Some(1.0),
+                    hex_start: None,
+                    hex_end: None,
+                    palette_ref: None,
+                    order: None,
+                },
+                FxElementDef::StaticTrait {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    value_start: None,
+                    value_end: None,
+                    hex_start: Some("#FF0000".into()),
+                    hex_end: Some("#FF0000".into()),
+                    palette_ref: None,
+                    order: None,
+                },
+            ],
+        });
+        show.fx_library.push(FxBlockDef {
+            id: "blk_blue".into(),
+            name: "Blue Full".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![
+                FxElementDef::StaticTrait {
+                    trait_name: "dimmer".into(),
+                    op: "htp".into(),
+                    value_start: Some(1.0),
+                    value_end: Some(1.0),
+                    hex_start: None,
+                    hex_end: None,
+                    palette_ref: None,
+                    order: None,
+                },
+                FxElementDef::StaticTrait {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    value_start: None,
+                    value_end: None,
+                    hex_start: Some("#0000FF".into()),
+                    hex_end: Some("#0000FF".into()),
+                    palette_ref: None,
+                    order: None,
+                },
+            ],
+        });
+        show.timelines.push(TimelineDef {
+            id: "tl_xfade".into(),
+            name: "Crossfade TL".into(),
+            duration_sec: 12.0,
+            grid_offset_sec: 0.0,
+            tempo_map: vec![TempoPointDef {
+                at_sec: 0.0,
+                bpm: 120.0,
+            }],
+            audio_track: None,
+            loop_timeline: false,
+            tracks: vec![TrackDef {
+                id: "trk_1".into(),
+                name: "FX".into(),
+                track_type: TrackType::Effect,
+                target_group: Some("all".into()),
+                clips: vec![
+                    ClipDef {
+                        ref_block: Some("blk_red".into()),
+                        start_sec: 0.0,
+                        duration_sec: 4.0,
+                        ..Default::default()
+                    },
+                    ClipDef {
+                        ref_block: Some("blk_blue".into()),
+                        start_sec: 4.0,
+                        duration_sec: 4.0,
+                        transition_in_sec: 2.0,
+                        ..Default::default()
+                    },
+                ],
+            }],
+            ..Default::default()
+        });
+
+        // Verify XML round-trip preserves transition_in_sec without overlapping clips
+        let xml = serialize_show_xml(&show).expect("serialize xml");
+        assert!(xml.contains("transition_in_sec=\"2\""));
+        let reparsed = deserialize_show_xml(&xml).expect("parse xml");
+        assert!(
+            (reparsed.timelines[0].tracks[0].clips[1].transition_in_sec - 2.0).abs() < 1e-4
+        );
+
+        let plan = compile_render_plan(1, &reparsed, &lib).expect("compile");
+        let eval_at = |t_sec: f64| {
+            let mut rt = RuntimeControl::new();
+            rt.set_timeline_transport(Some("tl_xfade".into()), false, Some(t_sec), 0.0);
+            let clock = ClockInput {
+                t_sec,
+                frame_index: 0,
+            };
+            evaluate_scenes_and_live_layers(&plan, &clock, &rt)
+        };
+
+        // t = 2.5s (before centered transition [3.0..5.0]): pure Red at 100% dimmer
+        let (_, c_before) = eval_at(2.5);
+        assert!((c_before[0].dimmer - 1.0).abs() < 1e-3);
+        assert!(c_before[0].color[0] > 0.95 && c_before[0].color[2] < 0.05);
+
+        // t = 4.0s (exact cut point, midpoint of [3.0..5.0]): 50/50 Red+Blue AND 100% dimmer (zero dip!)
+        let (_, c_mid) = eval_at(4.0);
+        assert!(
+            (c_mid[0].dimmer - 1.0).abs() < 1e-3,
+            "dimmer must hold at 1.0 across equal-brightness crossfade, got {}",
+            c_mid[0].dimmer
+        );
+        assert!((c_mid[0].color[0] - 0.5).abs() < 0.05);
+        assert!((c_mid[0].color[2] - 0.5).abs() < 0.05);
+
+        // t = 5.5s (after centered transition [3.0..5.0]): pure Blue at 100% dimmer
+        let (_, c_after) = eval_at(5.5);
+        assert!((c_after[0].dimmer - 1.0).abs() < 1e-3);
+        assert!(c_after[0].color[2] > 0.95 && c_after[0].color[0] < 0.05);
     }
 }

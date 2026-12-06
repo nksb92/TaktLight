@@ -112,7 +112,7 @@ describe("Scene Sequence UI & Timeline Integration", () => {
     });
 
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Studio \/ 2D Grid/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     // Create a fresh scene and convert it to a Scene Sequence
     await act(async () => {

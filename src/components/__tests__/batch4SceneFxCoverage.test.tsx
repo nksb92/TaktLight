@@ -173,19 +173,7 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
   });
 
   it("covers standalone header, bank CRUD & drag-reorder, batch edit toolbar, context menus, and cell preview", async () => {
-    render(<SceneAndFxManager daslightUpper={false} hideUndoRedo={false} />);
-
-    // Standalone header controls: Live BPM, Tap Tempo, Release All Scenes, Undo, Redo
-    await act(async () => {
-      fireEvent.change(screen.getByLabelText("Live BPM"), { target: { value: "128" } });
-      fireEvent.click(screen.getByRole("button", { name: "Tap Tempo" }));
-      fireEvent.click(screen.getByRole("button", { name: "Release All Scenes" }));
-      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-      fireEvent.click(screen.getByRole("button", { name: "Redo" }));
-    });
-
-    // Standalone live cell preview rendered
-    expect(screen.getByTestId("scene-live-cell-preview")).toBeInTheDocument();
+    render(<SceneAndFxManager />);
 
     // Multi-select batch edit toolbar
     expect(screen.getByTestId("batch-scene-toolbar")).toBeInTheDocument();
@@ -392,26 +380,8 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
       fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     });
 
-    // Switch back to FX Rack tab & exercise sr-only bridge (Save FX Block, Save Scene)
+    // Switch back to FX Rack tab & trigger convertSceneToTimeline via fx-picker-tile-timeline
     fireEvent.click(screen.getByTitle("FX Rack"));
-    fireEvent.change(screen.getByLabelText("FX Block Name"), { target: { value: "Bridge FX" } });
-    fireEvent.change(screen.getByLabelText("FX Block Duration Beats"), { target: { value: "8" } });
-    fireEvent.change(screen.getByLabelText("FX Generator Kind"), { target: { value: "step_chase" } });
-    fireEvent.change(screen.getByLabelText("FX Merge Op"), { target: { value: "htp" } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save FX Block" }));
-    });
-
-    fireEvent.change(screen.getByLabelText("Scene Name"), { target: { value: "Bridge Scene" } });
-    fireEvent.change(screen.getByLabelText("Scene Bank"), { target: { value: "Bridge Bank" } });
-    fireEvent.change(screen.getByLabelText("Scene Priority"), { target: { value: "4" } });
-    fireEvent.change(screen.getByLabelText("Scene Fade In"), { target: { value: "0.2" } });
-    fireEvent.change(screen.getByLabelText("Scene Fade Out"), { target: { value: "0.3" } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save Scene" }));
-    });
-
-    // Trigger convertSceneToTimeline via fx-picker-tile-timeline
     act(() => {
       useTaktStore.setState({ selectedSceneId: "scn_1" });
     });

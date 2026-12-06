@@ -605,3 +605,22 @@ All additions are backward-compatible (`#[serde(default)]` + `skip_serializing_i
 * `<Timeline>`: optional `<AutoTimeline seed="..." profile_id="..." excluded_tiers="..." scope="..." track_mode="..." beats_per_bar="..." phrase_bars="..." color_underlay="..." role_split="..." markers="..." curves="..." accents="..." accent_density="..." snare_accents="..." drop_hits="...">` containing `<Zone id="..." start_sec="..." end_sec="..." section="..." detected_tier="..." tier_override="..." user_edited="..." />`.
 * `<Track>`: `track_type="color"` in addition to `effect`, `music`, and `untyped`.
 * `<Clip>`: optional `ref_scene="..."` and `palette_override="..."` attributes.
+
+---
+
+## 10. Drop 4: Automation & Ecosystem Architecture
+
+### 10.1 Portable Show Bundles (`crates/taktlight-engine/src/show/bundle.rs`)
+* **Archive Layout:** Deterministic `.takt.zip` archive containing `manifest.json` (`schema_version: "1.0"`), `show.takt.xml` (with normalized relative `audio/<file>` paths and embedded OFL fallbacks), `fixtures/*.json` (referenced custom `UserLocal` OFL profiles), and SHA-256 deduplicated `audio/*` assets.
+* **Integrity & Safety:** `inspect_show_bundle_bytes` rejects zip-slip / absolute / parent-traversal paths across all ZIP entries, verifies every SHA-256 digest in `manifest.json` (`show.takt.xml`, every custom OFL file, and every audio file), and validates bundled OFL profiles against the embedded JSON Schema before importing into `FixtureLibrary` and executing `ShowCommand::ReplaceShowState`.
+
+### 10.2 Opt-In Localhost HTTP / WebSocket API (`src-tauri/src/api/`)
+* **Real-Time Boundary & Thread Isolation:** `AppState` wraps `Arc<AppStateInner>` so `LocalApiManager` can serve Axum routes on a dedicated lightweight 2-thread Tokio runtime strictly bound to `127.0.0.1:<port>` (disabled by default in `live_io_config.json`) without blocking the `taktlight-44hz` real-time DMX thread.
+* **Two Control Surfaces:**
+  * `/api/v1/runtime/*` mutates `ArcSwap<RuntimeControl>` directly (zero Undo entries, zero `RenderPlan` recompilation).
+  * `/api/v1/show/*` and `/api/v1/fixtures/*` invoke the exact same `AppState` methods and `ShowCommand` undo pipeline as the React UI. `EngineSnapshotDto` publishes `show_revision` and `fixture_library_revision`, triggering automatic UI resynchronization in `useTaktStore.ts`.
+* **Self-Documenting Contracts:** `openapi.rs` generates OpenAPI 3.1.0 (`/openapi.json`), `schemas.rs` serves Draft 2020-12 JSON Schemas for WebSocket events (`/api/v1/schemas/ws-events.json`) and structured error payloads (`/api/v1/schemas/error.json`), and `explorer.html` provides a zero-CDN interactive API and WebSocket explorer at `/docs`.
+
+### 10.3 MCP Server (`src-tauri/src/api/mcp.rs` & `crates/taktlight-mcp/`)
+* **Dual Transport:** Built-in JSON-RPC 2.0 Streamable HTTP handler at `POST /mcp` (protocol `2025-03-26`, reusing Bearer auth and `AppState` command validation) plus a standalone zero-dependency loopback-only stdio wrapper binary (`crates/taktlight-mcp`) for stdio-only hosts such as Claude Desktop.
+* **Resources & Tools:** Exposes 8 read-only `taktlight://` inspection resources and 18 schema-validated show-authoring and runtime tools, alongside dynamically generated host config snippets at `GET /api/v1/mcp/configs` and `get_mcp_client_configs_command`.

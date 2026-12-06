@@ -414,6 +414,8 @@ export interface ClipDef {
   duration_sec: number;
   fade_in_sec: number;
   fade_out_sec: number;
+  /** Centered crossfade transition duration (seconds) straddling the seam with the preceding abutting clip on the same track. */
+  transition_in_sec?: number;
   inline_fx: FxElementDef[];
   audio_file?: string | null;
   time_stretch?: boolean;
@@ -1649,22 +1651,53 @@ export function integrateTempoMapBeats(
   return beats;
 }
 
-export function computeClipAlphaAt(
+export function computeEffectiveTransitionSec(
+  prev: Pick<ClipDef, "start_sec" | "duration_sec" | "audio_file">,
+  next: Pick<ClipDef, "start_sec" | "duration_sec" | "audio_file" | "transition_in_sec">,
+): number {
+  const raw = next.transition_in_sec ?? 0;
+  if (
+    raw <= 1e-4 ||
+    prev.audio_file ||
+    next.audio_file ||
+    prev.duration_sec <= 1e-4 ||
+    next.duration_sec <= 1e-4
+  ) {
+    return 0;
+  }
+  const prevEnd = prev.start_sec + prev.duration_sec;
+  if (Math.abs(next.start_sec - prevEnd) > 0.005) return 0;
+  return Math.min(raw, prev.duration_sec, next.duration_sec);
+}
+
+function computeClipAlphaWithOverrides(
   clip: Pick<ClipDef, "start_sec" | "duration_sec" | "fade_in_sec" | "fade_out_sec">,
   tTimelineSec: number,
+  skipFadeIn: boolean,
+  skipFadeOut: boolean,
+  allowExtendedBounds: boolean,
 ): number {
   if (clip.duration_sec <= 0) return 0;
   const clipEnd = clip.start_sec + clip.duration_sec;
-  if (tTimelineSec < clip.start_sec || tTimelineSec >= clipEnd) return 0;
+  if (!allowExtendedBounds && (tTimelineSec < clip.start_sec || tTimelineSec >= clipEnd)) return 0;
   const dtIn = Math.max(0, tTimelineSec - clip.start_sec);
   const dtRem = Math.max(0, clipEnd - tTimelineSec);
   const smoothstep = (u: number) => {
     const t = clamp01(u);
     return t * t * (3 - 2 * t);
   };
-  const inAlpha = clip.fade_in_sec <= 1e-6 ? 1 : smoothstep(dtIn / clip.fade_in_sec);
-  const outAlpha = clip.fade_out_sec <= 1e-6 ? 1 : smoothstep(dtRem / clip.fade_out_sec);
+  const inAlpha =
+    skipFadeIn || clip.fade_in_sec <= 1e-6 ? 1 : smoothstep(dtIn / clip.fade_in_sec);
+  const outAlpha =
+    skipFadeOut || clip.fade_out_sec <= 1e-6 ? 1 : smoothstep(dtRem / clip.fade_out_sec);
   return Math.min(inAlpha, outAlpha);
+}
+
+export function computeClipAlphaAt(
+  clip: Pick<ClipDef, "start_sec" | "duration_sec" | "fade_in_sec" | "fade_out_sec">,
+  tTimelineSec: number,
+): number {
+  return computeClipAlphaWithOverrides(clip, tTimelineSec, false, false, false);
 }
 
 export function computeBeatGridMarkers(args: {
@@ -2462,10 +2495,32 @@ export function evaluateSimulationLayersToDmx(args: {
     let maxFxAlpha = 0;
     for (const track of activeTimeline.tracks) {
       if (track.track_type === "color" || track.track_type === "music") continue;
-      for (const clip of track.clips) {
+      for (let i = 0; i < track.clips.length; i++) {
+        const clip = track.clips[i];
         if (!clip.ref_scene && !clip.ref_block && clip.inline_fx.length === 0) continue;
-        const a = computeClipAlphaAt(clip, effectiveTimelineSec);
+        const hasLeftXfade =
+          i > 0 && computeEffectiveTransitionSec(track.clips[i - 1], clip) > 1e-4;
+        const hasRightXfade =
+          i + 1 < track.clips.length &&
+          computeEffectiveTransitionSec(clip, track.clips[i + 1]) > 1e-4;
+        const a = computeClipAlphaWithOverrides(
+          clip,
+          effectiveTimelineSec,
+          hasLeftXfade,
+          hasRightXfade,
+          false,
+        );
         if (a > maxFxAlpha) maxFxAlpha = a;
+        if (i + 1 < track.clips.length) {
+          const d = computeEffectiveTransitionSec(clip, track.clips[i + 1]);
+          if (d > 1e-4) {
+            const cut = track.clips[i + 1].start_sec;
+            const half = d * 0.5;
+            if (effectiveTimelineSec >= cut - half && effectiveTimelineSec < cut + half) {
+              maxFxAlpha = 1;
+            }
+          }
+        }
       }
     }
     const hasActiveFxClip = maxFxAlpha > 0;
@@ -2484,28 +2539,31 @@ export function evaluateSimulationLayersToDmx(args: {
         }))
       : [];
 
-    const evalTrack = (track: TrackDef) => {
-      const trackTarget = track.target_group?.trim() || "";
-      for (const clip of track.clips) {
-        const baseAlpha = computeClipAlphaAt(clip, effectiveTimelineSec);
-        if (baseAlpha <= 0) continue;
-        const tLocalRaw = Math.max(0, effectiveTimelineSec - clip.start_sec);
+    const evalSingleClip = (
+      trackTarget: string,
+      clip: ClipDef,
+      baseAlpha: number,
+    ) => {
+      if (baseAlpha <= 0) return;
+      const tLocalSigned = effectiveTimelineSec - clip.start_sec;
+      const tLocalClamped = Math.max(0, tLocalSigned);
 
-        const dimmerCurve = getClipAutomationCurve(clip.automation_curves, "dimmer");
-        const dimmerMult = dimmerCurve
-          ? Math.max(0, Math.min(1, evaluateAutomationCurve(dimmerCurve, tLocalRaw, 1.0)))
-          : 1;
-        const clipAlpha = Math.max(0, Math.min(1, baseAlpha * dimmerMult));
-        if (clipAlpha <= 0) continue;
+      const dimmerCurve = getClipAutomationCurve(clip.automation_curves, "dimmer");
+      const dimmerMult = dimmerCurve
+        ? Math.max(0, Math.min(1, evaluateAutomationCurve(dimmerCurve, tLocalClamped, 1.0)))
+        : 1;
+      const clipAlpha = Math.max(0, Math.min(1, baseAlpha * dimmerMult));
+      if (clipAlpha <= 0) return;
 
-        const speedCurve = getClipAutomationCurve(clip.automation_curves, "speed");
-        let tLocal = tLocalRaw;
-        let bLocal: number;
+      const speedCurve = getClipAutomationCurve(clip.automation_curves, "speed");
+      let tLocal = tLocalSigned;
+      let bLocal: number;
+      if (tLocalSigned >= 0) {
         if (speedCurve) {
           const integrated = integrateSpeedCurvePhase(
             speedCurve,
             clip.start_sec,
-            tLocalRaw,
+            tLocalClamped,
             activeTimeline.tempo_map,
             show.bpm || 120,
           );
@@ -2519,111 +2577,258 @@ export function evaluateSimulationLayersToDmx(args: {
             effectiveTimelineSec,
           );
         }
+      } else {
+        bLocal = -integrateTempoMapBeats(
+          activeTimeline.tempo_map,
+          show.bpm || 120,
+          Math.max(0, effectiveTimelineSec),
+          clip.start_sec,
+        );
+      }
 
-        const palOv = clip.palette_override?.trim() || null;
-        const refSceneId = clip.ref_scene?.trim() || "";
-        const refBlockId = clip.ref_block?.trim() || "";
+      const palOv = clip.palette_override?.trim() || null;
+      const refSceneId = clip.ref_scene?.trim() || "";
+      const refBlockId = clip.ref_block?.trim() || "";
 
-        if (refSceneId) {
-          const scene = show.scenes.find((s) => s.id === refSceneId);
-          if (!scene) continue;
-          const sceneTarget = scene.target_group?.trim() || "";
-          const sceneDur =
-            scene.duration_value !== undefined
-              ? {
-                  value: scene.duration_value,
-                  unit: scene.duration_unit ?? ("beats" as DurationUnit),
-                }
-              : undefined;
-          const phaseScale =
-            clip.time_stretch && clip.duration_sec > 1e-6
-              ? Math.max(
-                  0.01,
-                  (clip.source_duration_sec ??
-                    computeSceneNaturalDurSec(scene, show.bpm || 120)) /
-                    clip.duration_sec,
-                )
-              : 1;
-          for (const blockId of scene.block_refs) {
-            const block = show.fx_library.find((b) => b.id === blockId);
-            if (!block) continue;
-            const targetGroup =
-              trackTarget || sceneTarget || block.target_group?.trim() || "";
-            if (!targetGroup) continue;
-            foldFxBlock(
-              block,
-              targetGroup,
-              clipAlpha,
-              tLocal * phaseScale,
-              bLocal * phaseScale,
-              sceneDur,
-              0,
-              palOv,
-            );
-          }
-        } else if (refBlockId) {
-          const block = show.fx_library.find((b) => b.id === refBlockId);
+      if (refSceneId) {
+        const scene = show.scenes.find((s) => s.id === refSceneId);
+        if (!scene) return;
+        const sceneTarget = scene.target_group?.trim() || "";
+        const sceneDur =
+          scene.duration_value !== undefined
+            ? {
+                value: scene.duration_value,
+                unit: scene.duration_unit ?? ("beats" as DurationUnit),
+              }
+            : undefined;
+        const phaseScale =
+          clip.time_stretch && clip.duration_sec > 1e-6
+            ? Math.max(
+                0.01,
+                (clip.source_duration_sec ??
+                  computeSceneNaturalDurSec(scene, show.bpm || 120)) /
+                  clip.duration_sec,
+              )
+            : 1;
+        for (const blockId of scene.block_refs) {
+          const block = show.fx_library.find((b) => b.id === blockId);
           if (!block) continue;
-          const targetGroup = trackTarget || block.target_group?.trim() || "";
+          const targetGroup =
+            trackTarget || sceneTarget || block.target_group?.trim() || "";
           if (!targetGroup) continue;
-          const seqElem = block.elements.find(
-            (el): el is Extract<FxElementDef, { kind: "scene_sequence" }> =>
-              el.kind === "scene_sequence",
-          );
-          const seqDurSec =
-            seqElem && seqElem.steps.length > 0
-              ? computeSceneSequenceDurationSec(seqElem.steps, show.bpm || 120)
-              : null;
-          const phaseScale =
-            clip.time_stretch && clip.duration_sec > 1e-6
-              ? Math.max(
-                  0.01,
-                  (clip.source_duration_sec ??
-                    seqDurSec ??
-                    block.duration_sec ??
-                    Math.max(0.25, block.duration_beats) *
-                      (60 / Math.max(1, show.bpm || 120))) / clip.duration_sec,
-                )
-              : 1;
           foldFxBlock(
             block,
             targetGroup,
             clipAlpha,
             tLocal * phaseScale,
             bLocal * phaseScale,
-            undefined,
-            0,
-            palOv,
-          );
-        } else if (clip.inline_fx.length > 0) {
-          const targetGroup = trackTarget || "all";
-          const clipBeats = Math.max(
-            0.25,
-            integrateTempoMapBeats(
-              activeTimeline.tempo_map,
-              show.bpm || 120,
-              clip.start_sec,
-              clip.start_sec + clip.duration_sec,
-            ),
-          );
-          foldFxBlock(
-            {
-              id: "_inline",
-              name: "_inline",
-              target_group: targetGroup,
-              duration_beats: clipBeats,
-              loop_block: true,
-              elements: clip.inline_fx,
-            },
-            targetGroup,
-            clipAlpha,
-            tLocal,
-            bLocal,
-            undefined,
+            sceneDur,
             0,
             palOv,
           );
         }
+      } else if (refBlockId) {
+        const block = show.fx_library.find((b) => b.id === refBlockId);
+        if (!block) return;
+        const targetGroup = trackTarget || block.target_group?.trim() || "";
+        if (!targetGroup) return;
+        const seqElem = block.elements.find(
+          (el): el is Extract<FxElementDef, { kind: "scene_sequence" }> =>
+            el.kind === "scene_sequence",
+        );
+        const seqDurSec =
+          seqElem && seqElem.steps.length > 0
+            ? computeSceneSequenceDurationSec(seqElem.steps, show.bpm || 120)
+            : null;
+        const phaseScale =
+          clip.time_stretch && clip.duration_sec > 1e-6
+            ? Math.max(
+                0.01,
+                (clip.source_duration_sec ??
+                  seqDurSec ??
+                  block.duration_sec ??
+                  Math.max(0.25, block.duration_beats) *
+                    (60 / Math.max(1, show.bpm || 120))) / clip.duration_sec,
+              )
+            : 1;
+        foldFxBlock(
+          block,
+          targetGroup,
+          clipAlpha,
+          tLocal * phaseScale,
+          bLocal * phaseScale,
+          undefined,
+          0,
+          palOv,
+        );
+      } else if (clip.inline_fx.length > 0) {
+        const targetGroup = trackTarget || "all";
+        const clipBeats = Math.max(
+          0.25,
+          integrateTempoMapBeats(
+            activeTimeline.tempo_map,
+            show.bpm || 120,
+            clip.start_sec,
+            clip.start_sec + clip.duration_sec,
+          ),
+        );
+        foldFxBlock(
+          {
+            id: "_inline",
+            name: "_inline",
+            target_group: targetGroup,
+            duration_beats: clipBeats,
+            loop_block: true,
+            elements: clip.inline_fx,
+          },
+          targetGroup,
+          clipAlpha,
+          tLocal,
+          bLocal,
+          undefined,
+          0,
+          palOv,
+        );
+      }
+    };
+
+    const cloneFxStates = () => fxStates.map((s) => ({ ...s }));
+    const cloneCellStates = () =>
+      cellStates.map((s) => ({
+        ...s,
+        color: [s.color[0], s.color[1], s.color[2]] as [number, number, number],
+      }));
+    const restoreStates = (
+      srcFx: ReturnType<typeof cloneFxStates>,
+      srcCell: ReturnType<typeof cloneCellStates>,
+    ) => {
+      for (let i = 0; i < fxStates.length; i++) {
+        Object.assign(fxStates[i], srcFx[i]);
+      }
+      for (let j = 0; j < cellStates.length; j++) {
+        cellStates[j].dimmer = srcCell[j].dimmer;
+        cellStates[j].dimmerTouched = srcCell[j].dimmerTouched;
+        cellStates[j].color = [
+          srcCell[j].color[0],
+          srcCell[j].color[1],
+          srcCell[j].color[2],
+        ];
+        cellStates[j].colorTouched = srcCell[j].colorTouched;
+      }
+    };
+
+    const evalTrack = (track: TrackDef) => {
+      const trackTarget = track.target_group?.trim() || "";
+      let idx = 0;
+      while (idx < track.clips.length) {
+        const clip = track.clips[idx];
+        if (idx + 1 < track.clips.length) {
+          const nextClip = track.clips[idx + 1];
+          const d = computeEffectiveTransitionSec(clip, nextClip);
+          if (d > 1e-4) {
+            const cut = nextClip.start_sec;
+            const half = d * 0.5;
+            if (effectiveTimelineSec >= cut - half && effectiveTimelineSec < cut + half) {
+              const u = clamp01((effectiveTimelineSec - (cut - half)) / d);
+              const w = u * u * (3 - 2 * u);
+              const inv = 1 - w;
+              const hasLeftXfadeA =
+                idx > 0 && computeEffectiveTransitionSec(track.clips[idx - 1], clip) > 1e-4;
+              const hasRightXfadeB =
+                idx + 2 < track.clips.length &&
+                computeEffectiveTransitionSec(nextClip, track.clips[idx + 2]) > 1e-4;
+              const alphaA = computeClipAlphaWithOverrides(
+                clip,
+                effectiveTimelineSec,
+                hasLeftXfadeA,
+                true,
+                true,
+              );
+              const alphaB = computeClipAlphaWithOverrides(
+                nextClip,
+                effectiveTimelineSec,
+                true,
+                hasRightXfadeB,
+                true,
+              );
+
+              const baseFx = cloneFxStates();
+              const baseCell = cloneCellStates();
+              evalSingleClip(trackTarget, clip, alphaA);
+              const fxA = cloneFxStates();
+              const cellA = cloneCellStates();
+              restoreStates(baseFx, baseCell);
+              evalSingleClip(trackTarget, nextClip, alphaB);
+
+              for (let k = 0; k < fxStates.length; k++) {
+                const a = fxA[k];
+                const b = fxStates[k];
+                const aMd = a.masterTouched
+                  ? a.masterDimmer
+                  : a.anyCellDimmerTouched
+                    ? 1
+                    : 0;
+                const bMd = b.masterTouched
+                  ? b.masterDimmer
+                  : b.anyCellDimmerTouched
+                    ? 1
+                    : 0;
+                const mdTouched = a.masterTouched || b.masterTouched;
+                b.masterDimmer = mdTouched ? clamp01(aMd * inv + bMd * w) : 0;
+                b.masterTouched = mdTouched;
+                b.anyCellTouched = a.anyCellTouched || b.anyCellTouched;
+                b.anyCellDimmerTouched =
+                  a.anyCellDimmerTouched || b.anyCellDimmerTouched;
+                if (w < 0.5) {
+                  b.shutter = a.shutter;
+                }
+              }
+              for (let j = 0; j < cellStates.length; j++) {
+                const a = cellA[j];
+                const b = cellStates[j];
+                const fxIdx = cellToFixture[j] ?? 0;
+                const aFx = fxA[fxIdx];
+                const bFx = fxStates[fxIdx];
+                const aDim = a.dimmerTouched
+                  ? a.dimmer
+                  : aFx.masterTouched && !aFx.anyCellDimmerTouched && aFx.masterDimmer > 0
+                    ? 1
+                    : 0;
+                const bDim = b.dimmerTouched
+                  ? b.dimmer
+                  : bFx.masterTouched && !bFx.anyCellDimmerTouched && bFx.masterDimmer > 0
+                    ? 1
+                    : 0;
+                const dimTouched = a.dimmerTouched || b.dimmerTouched;
+                b.dimmer = dimTouched ? clamp01(aDim * inv + bDim * w) : 0;
+                b.dimmerTouched = dimTouched;
+                b.color = [
+                  clamp01(a.color[0] * inv + b.color[0] * w),
+                  clamp01(a.color[1] * inv + b.color[1] * w),
+                  clamp01(a.color[2] * inv + b.color[2] * w),
+                ];
+                b.colorTouched = a.colorTouched || b.colorTouched;
+              }
+              idx += 2;
+              continue;
+            }
+          }
+        }
+
+        const hasLeftXfade =
+          idx > 0 && computeEffectiveTransitionSec(track.clips[idx - 1], clip) > 1e-4;
+        const hasRightXfade =
+          idx + 1 < track.clips.length &&
+          computeEffectiveTransitionSec(clip, track.clips[idx + 1]) > 1e-4;
+        const baseAlpha = computeClipAlphaWithOverrides(
+          clip,
+          effectiveTimelineSec,
+          hasLeftXfade,
+          hasRightXfade,
+          false,
+        );
+        evalSingleClip(trackTarget, clip, baseAlpha);
+        idx += 1;
       }
     };
 

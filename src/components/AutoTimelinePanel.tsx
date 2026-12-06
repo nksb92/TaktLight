@@ -7,7 +7,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   buildBeatGrid,
   deleteZone,
@@ -75,9 +75,6 @@ export function AutoTimelinePanel({
   const updateAutoTimelineSettings = useTaktStore(
     (s) => s.updateAutoTimelineSettings,
   );
-  const applyBeatGridCorrection = useTaktStore(
-    (s) => s.applyBeatGridCorrection,
-  );
   const generateAutoTimeline = useTaktStore((s) => s.generateAutoTimeline);
 
   const timeline: TimelineDef | null = useMemo(
@@ -85,33 +82,8 @@ export function AutoTimelinePanel({
     [showState.timelines, timelineId],
   );
 
-  const [openAnalyze, setOpenAnalyze] = useState(true);
-  const [openGrid, setOpenGrid] = useState(true);
-  const [openZones, setOpenZones] = useState(true);
-  const [openGenerate, setOpenGenerate] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const analysis = trackEnergyByTimeline[timelineId];
-  const currentBpm =
-    timeline?.tempo_map[0]?.bpm ?? (showState.bpm > 0 ? showState.bpm : 120);
-
-  const [draftBpm, setDraftBpm] = useState<number>(
-    analysis?.estimated_bpm ?? currentBpm,
-  );
-  const [draftOffset, setDraftOffset] = useState<number>(
-    analysis?.grid_offset_sec ?? timeline?.grid_offset_sec ?? 0,
-  );
-
-  useEffect(() => {
-    if (analysis) {
-      setDraftBpm(Number(analysis.estimated_bpm.toFixed(1)));
-      setDraftOffset(Number(analysis.grid_offset_sec.toFixed(3)));
-    }
-  }, [analysis?.cache_key]);
-
-  if (!timeline) return null;
-
   const musicClip = useMemo(() => {
+    if (!timeline) return null;
     for (const tr of timeline.tracks) {
       if ((tr.track_type ?? "untyped") === "music") {
         const c = tr.clips.find((cl) => Boolean(cl.audio_file));
@@ -119,7 +91,15 @@ export function AutoTimelinePanel({
       }
     }
     return null;
-  }, [timeline.tracks]);
+  }, [timeline]);
+
+  const [openZones, setOpenZones] = useState(true);
+  const [openGenerate, setOpenGenerate] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const analysis = trackEnergyByTimeline[timelineId];
+
+  if (!timeline) return null;
 
   const settings: AutoTimelineSettingsDef = {
     ...DEFAULT_AUTO_TIMELINE_SETTINGS,
@@ -188,8 +168,6 @@ export function AutoTimelinePanel({
     void updateAutoZones(timelineId, next);
   };
 
-  const beatSec = 60 / Math.max(20, draftBpm || 120);
-
   return (
     <aside
       data-testid="auto-timeline-panel"
@@ -217,6 +195,7 @@ export function AutoTimelinePanel({
       {errorMsg && (
         <div
           role="alert"
+          title={errorMsg}
           className="mx-2 mt-2 px-2 py-1.5 rounded border border-signal/70 bg-signal/15 font-mono text-[10px] text-frost flex items-center justify-between gap-1"
         >
           <span className="truncate">{errorMsg}</span>
@@ -231,178 +210,49 @@ export function AutoTimelinePanel({
       )}
 
       <div className="flex-1 overflow-y-auto divide-y divide-steel/60 text-xs">
-        {/* 1. Analyze */}
-        <section className="p-2.5">
-          <button
-            type="button"
-            onClick={() => setOpenAnalyze((v) => !v)}
-            className="w-full flex items-center justify-between font-sans text-[11px] font-semibold text-mist mb-2"
-          >
-            <span className="flex items-center gap-1">
-              {openAnalyze ? (
-                <ChevronDown className="w-3 h-3" />
-              ) : (
-                <ChevronRight className="w-3 h-3" />
-              )}
-              <span>1. Analyze</span>
-            </span>
-            <HelpTooltip text="Analyzes the selected music clip (or the first clip on a Music track). Only one music clip is analyzed per run." />
-          </button>
-          {openAnalyze && (
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                data-testid="auto-timeline-analyze-btn"
-                disabled={!musicClip || autoTimelineBusy}
-                title={
-                  !musicClip
-                    ? "Add a music clip to a Music track first"
-                    : "Run offline whole-track energy and downbeat analysis"
-                }
-                onClick={() => void handleAnalyze()}
-                className="w-full py-1.5 px-2.5 rounded border border-ember/70 bg-ember/20 hover:bg-ember/30 disabled:opacity-40 disabled:cursor-not-allowed text-frost font-mono text-[11px] font-semibold flex items-center justify-center gap-1.5"
+        {/* Compact Track Analysis Status (Beat Grid editing lives in Timeline Inspector) */}
+        <section className="p-2.5 flex flex-col gap-1.5 font-mono text-[10px]">
+          <div className="flex items-center justify-between gap-2">
+            {analysis ? (
+              <span
+                data-testid="auto-timeline-analysis-summary"
+                className="text-mist truncate"
+                title={`${analysis.estimated_bpm.toFixed(1)} BPM · ${formatDurationMinSec(analysis.duration_sec)} · confidence ${Math.round(analysis.downbeat_confidence * 100)}%`}
               >
-                {autoTimelineBusy && (
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                )}
-                <span>Analyze Track</span>
-              </button>
-              {analysis ? (
-                <div
-                  data-testid="auto-timeline-analysis-summary"
-                  className="font-mono text-[10px] text-mist bg-ink border border-steel/70 rounded px-2 py-1"
-                >
-                  {analysis.estimated_bpm.toFixed(1)} BPM ·{" "}
-                  {formatDurationMinSec(analysis.duration_sec)} · confidence{" "}
-                  {Math.round(analysis.downbeat_confidence * 100)}%
-                </div>
-              ) : (
-                <div className="font-mono text-[10px] text-fog">
-                  {musicClip
-                    ? `Ready: ${musicClip.audio_file}`
-                    : "No music clip on timeline."}
-                </div>
-              )}
-            </div>
-          )}
+                {analysis.estimated_bpm.toFixed(1)} BPM ·{" "}
+                {formatDurationMinSec(analysis.duration_sec)} ·{" "}
+                {Math.round(analysis.downbeat_confidence * 100)}%
+              </span>
+            ) : (
+              <span
+                className="text-fog truncate"
+                title={musicClip?.audio_file ?? undefined}
+              >
+                {musicClip ? musicClip.audio_file : "No music clip on timeline."}
+              </span>
+            )}
+            <button
+              type="button"
+              data-testid="auto-timeline-analyze-btn"
+              disabled={!musicClip || autoTimelineBusy}
+              title={
+                !musicClip
+                  ? "Add a music clip to a Music track first"
+                  : "Run offline whole-track energy and downbeat analysis"
+              }
+              onClick={() => void handleAnalyze()}
+              className="px-2 py-1 rounded border border-ember/70 bg-ember/20 hover:bg-ember/30 disabled:opacity-40 disabled:cursor-not-allowed text-frost font-semibold shrink-0 flex items-center gap-1"
+            >
+              {autoTimelineBusy && <Loader2 className="w-3 h-3 animate-spin" />}
+              <span>{analysis ? "Re-analyze" : "Analyze"}</span>
+            </button>
+          </div>
+          <div className="text-[9px] text-fog">
+            Adjust BPM &amp; Beat Grid in the Timeline Inspector.
+          </div>
         </section>
 
-        {/* 2. Beat Grid */}
-        <section className="p-2.5">
-          <button
-            type="button"
-            onClick={() => setOpenGrid((v) => !v)}
-            className="w-full flex items-center justify-between font-sans text-[11px] font-semibold text-mist mb-2"
-          >
-            <span className="flex items-center gap-1">
-              {openGrid ? (
-                <ChevronDown className="w-3 h-3" />
-              ) : (
-                <ChevronRight className="w-3 h-3" />
-              )}
-              <span>2. Beat Grid</span>
-            </span>
-          </button>
-          {openGrid && (
-            <div className="flex flex-col gap-2 font-mono text-[10px]">
-              <div className="flex items-center justify-between text-fog">
-                <span>Detected: {analysis ? analysis.estimated_bpm.toFixed(1) : "—"}</span>
-                <span>Timeline: {currentBpm.toFixed(1)} BPM</span>
-              </div>
-              {analysis && analysis.downbeat_confidence < 0.3 && (
-                <div className="text-amber-400 text-[10px]">
-                  Low downbeat confidence ({Math.round(analysis.downbeat_confidence * 100)}%). Verify offset before detecting zones.
-                </div>
-              )}
-              <div className="flex items-center gap-1">
-                <input
-                  aria-label="Beat Grid BPM"
-                  type="number"
-                  min={20}
-                  max={300}
-                  step={0.1}
-                  value={draftBpm}
-                  onChange={(e) => setDraftBpm(Number(e.target.value) || 120)}
-                  className="w-20 bg-ink border border-steel rounded px-1.5 py-1 text-frost"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDraftBpm((b) => Math.max(20, Number((b * 0.5).toFixed(2))))
-                  }
-                  className="px-2 py-1 rounded border border-steel bg-ink text-mist hover:bg-slate"
-                >
-                  ×0.5
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDraftBpm((b) => Math.min(300, Number((b * 2).toFixed(2))))
-                  }
-                  className="px-2 py-1 rounded border border-steel bg-ink text-mist hover:bg-slate"
-                >
-                  ×2
-                </button>
-              </div>
-              <div className="flex items-center gap-1 flex-wrap">
-                <span className="text-fog mr-auto">
-                  Offset {draftOffset.toFixed(3)}s
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDraftOffset((o) => Math.max(0, Number((o - beatSec).toFixed(3))))
-                  }
-                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
-                >
-                  −1 beat
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDraftOffset((o) => Number((o + beatSec).toFixed(3)))
-                  }
-                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
-                >
-                  +1 beat
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDraftOffset((o) => Math.max(0, Number((o - 0.01).toFixed(3))))
-                  }
-                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
-                >
-                  −10 ms
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDraftOffset((o) => Number((o + 0.01).toFixed(3)))
-                  }
-                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
-                >
-                  +10 ms
-                </button>
-              </div>
-              <button
-                type="button"
-                data-testid="auto-timeline-apply-grid-btn"
-                onClick={() =>
-                  void applyBeatGridCorrection(timelineId, {
-                    bpm: draftBpm,
-                    gridOffsetSec: draftOffset,
-                  })
-                }
-                className="w-full py-1 rounded border border-steel bg-slate text-frost hover:bg-ink"
-              >
-                Apply to Grid
-              </button>
-            </div>
-          )}
-        </section>
-
-        {/* 3. Zones */}
+        {/* Zones */}
         <section className="p-2.5">
           <button
             type="button"
@@ -415,7 +265,7 @@ export function AutoTimelinePanel({
               ) : (
                 <ChevronRight className="w-3 h-3" />
               )}
-              <span>3. Zones ({zones.length})</span>
+              <span>Zones ({zones.length})</span>
             </span>
           </button>
           {openZones && (
@@ -525,7 +375,7 @@ export function AutoTimelinePanel({
                               section: e.target.value as SectionKind,
                             }))
                           }
-                          className="bg-pitch border border-steel rounded px-1 py-0.5 text-frost"
+                          className="w-full min-w-0 bg-pitch border border-steel rounded px-1 py-0.5 text-frost"
                         >
                           {ALL_SECTIONS.map((sec) => (
                             <option key={sec} value={sec}>
@@ -544,7 +394,7 @@ export function AutoTimelinePanel({
                                 : null,
                             }))
                           }
-                          className="bg-pitch border border-steel rounded px-1 py-0.5 text-frost"
+                          className="w-full min-w-0 bg-pitch border border-steel rounded px-1 py-0.5 text-frost"
                         >
                           <option value="">
                             Auto ({TIER_LABELS[z.detected_tier]})
@@ -564,7 +414,7 @@ export function AutoTimelinePanel({
           )}
         </section>
 
-        {/* 4. Generate */}
+        {/* Generate */}
         <section className="p-2.5">
           <button
             type="button"
@@ -577,7 +427,7 @@ export function AutoTimelinePanel({
               ) : (
                 <ChevronRight className="w-3 h-3" />
               )}
-              <span>4. Generate</span>
+              <span>Generate</span>
             </span>
           </button>
           {openGenerate && (
@@ -591,7 +441,7 @@ export function AutoTimelinePanel({
                   onChange={(e) =>
                     patchSettings({ profile_id: e.target.value || null })
                   }
-                  className="bg-ink border border-steel rounded px-1.5 py-1 text-frost"
+                  className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-frost"
                 >
                   <option value="">Default Profile</option>
                   {(showState.energy_profiles ?? []).map((ep) => (
@@ -604,7 +454,7 @@ export function AutoTimelinePanel({
 
               {/* Seed */}
               <div className="flex items-end gap-1.5">
-                <label className="flex-1 flex flex-col gap-1">
+                <label className="flex-1 min-w-0 flex flex-col gap-1">
                   <span className="text-fog">Seed</span>
                   <input
                     aria-label="Auto Timeline Seed"
@@ -618,7 +468,7 @@ export function AutoTimelinePanel({
                         "auto-settings-seed",
                       )
                     }
-                    className="bg-ink border border-steel rounded px-1.5 py-1 text-frost"
+                    className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-frost"
                   />
                 </label>
                 <button
@@ -664,7 +514,7 @@ export function AutoTimelinePanel({
               {/* Scope */}
               <div className="flex flex-col gap-1">
                 <span className="text-fog">Scope</span>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <label className="flex items-center gap-1 text-mist">
                     <input
                       type="radio"
@@ -697,7 +547,7 @@ export function AutoTimelinePanel({
               {/* Track Mode */}
               <div className="flex flex-col gap-1">
                 <span className="text-fog">Track Mode</span>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <label className="flex items-center gap-1 text-mist">
                     <input
                       type="radio"
@@ -796,7 +646,7 @@ export function AutoTimelinePanel({
                     track(s)
                   </div>
                   {autoTimelineReport.warnings.map((w, i) => (
-                    <div key={i} className="text-amber-300">
+                    <div key={i} className="text-amber-300 break-words">
                       {w}
                     </div>
                   ))}

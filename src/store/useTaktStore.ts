@@ -25,6 +25,18 @@ import {
   validateAndExpandOflLocally,
 } from "../lib/oflBuilder";
 import {
+  buildFallbackMcpClientConfigs,
+  buildLocalApiStatus,
+  type BundleExportResponseDto,
+  type BundleImportResponseDto,
+  DEFAULT_LOCAL_API_STATUS,
+  type LastBundleActivity,
+  type LocalApiConfigDto,
+  type LocalApiStatusDto,
+  type McpClientConfigsBundleDto,
+  validateApiPort,
+} from "../lib/automationEcosystemLogic";
+import {
   buildFallbackTrackEnergyAnalysis,
   detectAutoZonesFallback,
   generateAutoTimelineFallback,
@@ -428,6 +440,9 @@ export interface EngineSnapshotDto {
   live_audio_metrics?: LiveAudioMetrics;
   external_sync?: ExternalSyncStatus;
   autopilot_status?: EnergyAutoPilotStatus;
+  show_revision?: number;
+  fixture_library_revision?: number;
+  local_api?: LocalApiStatusDto;
 }
 
 export interface MissingFixtureItem {
@@ -444,6 +459,7 @@ export interface ShowSnapshotDto {
   compiled_cells: CompiledCell[];
   can_undo: boolean;
   can_redo: boolean;
+  is_dirty?: boolean;
   rollover_enabled: boolean;
   toast: string | null;
   cross_protocol_warning: boolean;
@@ -652,6 +668,7 @@ function createInitialState() {
   for (const item of shipped) {
     detailsCache[item.summary.id] = item;
   }
+  const initialShow = createInitialShowState();
 
   return {
     activeTab: "patch" as WorkspaceTab,
@@ -687,7 +704,7 @@ function createInitialState() {
     fixtureDetailsCache: detailsCache,
     selectedFixtureId: shipped[0]?.summary.id ?? null,
 
-    showState: createInitialShowState(),
+    showState: initialShow,
     liveLayers: [] as SmartControlLayer[],
     activeScenes: [] as ActiveSceneInstance[],
     liveBpm: 120,
@@ -708,6 +725,14 @@ function createInitialState() {
     externalSync: { ...DEFAULT_EXTERNAL_SYNC_STATUS } as ExternalSyncStatus,
     autopilotStatus: { ...DEFAULT_AUTOPILOT_STATUS } as EnergyAutoPilotStatus,
     liveIoSubTab: "midi" as "midi" | "audio" | "autopilot" | "sync",
+    localApiStatus: { ...DEFAULT_LOCAL_API_STATUS } as LocalApiStatusDto,
+    mcpClientConfigs: buildFallbackMcpClientConfigs(
+      DEFAULT_LOCAL_API_STATUS.port,
+      false,
+    ) as McpClientConfigsBundleDto | null,
+    automationModalOpen: false,
+    lastBundleActivity: null as LastBundleActivity | null,
+    fixtureLibraryRevision: 1,
     activeTimelineId: null as string | null,
     timelinePlaying: false,
     timelinePlayheadSec: 0,
@@ -721,9 +746,13 @@ function createInitialState() {
     autoTimelineReport: null as AutoTimelineReport | null,
     timelineShowEnergyOverlay: true,
     selectedTimelineClip: null as { trackId: string; clipIndex: number } | null,
+    selectedTimelineTransition: null as {
+      trackId: string;
+      clipIndex: number;
+    } | null,
     timelineTimeUnit: "beats" as "beats" | "seconds",
     timelineSensitivity: 0.65,
-    timelineShowTransients: true,
+    timelineShowTransients: false,
     timelineAutomationDrawerOpen: false,
     timelineAutomationTarget: "speed" as AutomationTarget,
     timelineProjectTransients: false,
@@ -753,6 +782,7 @@ function createInitialState() {
     showRevision: 0,
     savedRevision: 0,
     isDirty: false,
+    _savedShowJson: JSON.stringify(initialShow) as string | null,
     closePromptOpen: false,
     pendingUnsavedAction: null as PendingUnsavedAction | null,
     currentProjectPath: null as string | null,
@@ -1426,6 +1456,10 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
                 ? ` palette_override="${esc(clip.palette_override)}"`
                 : "";
               const af = clip.audio_file ? ` audio_file="${esc(clip.audio_file)}"` : "";
+              const ti =
+                clip.transition_in_sec && clip.transition_in_sec > 1e-6
+                  ? ` transition_in_sec="${clip.transition_in_sec}"`
+                  : "";
               const ts = clip.time_stretch ? ` time_stretch="true"` : "";
               const sd =
                 clip.source_duration_sec != null
@@ -1454,9 +1488,9 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
                   : "";
               const childBlocks = [inlineXml, curvesXml].filter(Boolean).join("\n");
               if (!childBlocks) {
-                return `        <Clip${rs}${rb}${po}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ts}${sd} />`;
+                return `        <Clip${rs}${rb}${po}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ti}${ts}${sd} />`;
               }
-              return `        <Clip${rs}${rb}${po}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ts}${sd}>\n${childBlocks}\n        </Clip>`;
+              return `        <Clip${rs}${rb}${po}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ti}${ts}${sd}>\n${childBlocks}\n        </Clip>`;
             })
             .join("\n");
           return `      <Track id="${esc(trk.id)}" name="${esc(trk.name)}"${tt}${tg}>\n${clipLines}\n      </Track>`;
@@ -2160,6 +2194,7 @@ function parseShowXmlLocally(
         });
         const refSceneAttr = cEl.getAttribute("ref_scene");
         const palOverrideAttr = cEl.getAttribute("palette_override");
+        const transitionInNum = Number(cEl.getAttribute("transition_in_sec") ?? 0);
         clips.push({
           ...(refSceneAttr ? { ref_scene: refSceneAttr } : {}),
           ref_block: cEl.getAttribute("ref_block"),
@@ -2168,6 +2203,9 @@ function parseShowXmlLocally(
           duration_sec: Number(cEl.getAttribute("duration_sec") ?? 1),
           fade_in_sec: Number(cEl.getAttribute("fade_in_sec") ?? 0),
           fade_out_sec: Number(cEl.getAttribute("fade_out_sec") ?? 0),
+          ...(Number.isFinite(transitionInNum) && transitionInNum > 1e-6
+            ? { transition_in_sec: transitionInNum }
+            : {}),
           inline_fx: parseFxElementsXml(cEl),
           audio_file: cEl.getAttribute("audio_file") || null,
           time_stretch: cEl.getAttribute("time_stretch") === "true" ? true : undefined,
@@ -2641,6 +2679,11 @@ export interface TaktStoreState {
   externalSync: ExternalSyncStatus;
   autopilotStatus: EnergyAutoPilotStatus;
   liveIoSubTab: "midi" | "audio" | "autopilot" | "sync";
+  localApiStatus: LocalApiStatusDto;
+  mcpClientConfigs: McpClientConfigsBundleDto | null;
+  automationModalOpen: boolean;
+  lastBundleActivity: LastBundleActivity | null;
+  fixtureLibraryRevision: number;
   activeTimelineId: string | null;
   timelinePlaying: boolean;
   timelinePlayheadSec: number;
@@ -2654,6 +2697,7 @@ export interface TaktStoreState {
   autoTimelineReport: AutoTimelineReport | null;
   timelineShowEnergyOverlay: boolean;
   selectedTimelineClip: { trackId: string; clipIndex: number } | null;
+  selectedTimelineTransition: { trackId: string; clipIndex: number } | null;
   timelineTimeUnit: "beats" | "seconds";
   timelineSensitivity: number;
   timelineShowTransients: boolean;
@@ -2682,6 +2726,7 @@ export interface TaktStoreState {
   showRevision: number;
   savedRevision: number;
   isDirty: boolean;
+  _savedShowJson: string | null;
   identifiedFixtureId: string | null;
   autosaveEnabled: boolean;
   hasAutosaveRecovery: boolean;
@@ -2737,6 +2782,11 @@ export interface TaktStoreState {
   loadRecentProjects: () => Promise<void>;
   saveProjectToFile: () => Promise<boolean>;
   saveProjectAsFile: () => Promise<boolean>;
+  setAutomationModalOpen: (open: boolean) => void;
+  refreshLocalApiStatus: () => Promise<void>;
+  configureLocalApi: (config: LocalApiConfigDto) => Promise<LocalApiStatusDto | null>;
+  exportShowBundle: () => Promise<BundleExportResponseDto | null>;
+  importShowBundle: () => Promise<BundleImportResponseDto | null>;
   setStudioLayout: (patch: Partial<StudioLayoutState>) => void;
   resetStudioLayout: () => void;
   setGizmoAutoFit: (enabled: boolean) => void;
@@ -2916,6 +2966,9 @@ export interface TaktStoreState {
   convertSceneToTimeline: (sceneId: string) => Promise<string | null>;
   setSelectedTimelineClip: (
     clip: { trackId: string; clipIndex: number } | null,
+  ) => void;
+  setSelectedTimelineTransition: (
+    transition: { trackId: string; clipIndex: number } | null,
   ) => void;
   setTimelineTimeUnit: (unit: "beats" | "seconds") => void;
   setTimelineSensitivity: (sens: number) => void;
@@ -3227,6 +3280,17 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
 
     const learnedCompleted =
       get().midiLearnTarget !== null && snapshot.midi_status?.learn_active === false;
+    const prevShowRevision = get().showRevision;
+    const prevFixtureLibRev = get().fixtureLibraryRevision;
+    const externalShowChanged =
+      isTauriEnvironment() &&
+      snapshot.show_revision !== undefined &&
+      prevShowRevision > 0 &&
+      snapshot.show_revision !== prevShowRevision;
+    const externalFixturesChanged =
+      isTauriEnvironment() &&
+      snapshot.fixture_library_revision !== undefined &&
+      snapshot.fixture_library_revision > prevFixtureLibRev;
 
     set((state) => {
       const nextDmx: Record<number, Uint8Array> = {};
@@ -3279,6 +3343,9 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         liveAudioMetrics: snapshot.live_audio_metrics ?? state.liveAudioMetrics,
         externalSync: snapshot.external_sync ?? state.externalSync,
         autopilotStatus: snapshot.autopilot_status ?? state.autopilotStatus,
+        localApiStatus: snapshot.local_api ?? state.localApiStatus,
+        fixtureLibraryRevision:
+          snapshot.fixture_library_revision ?? state.fixtureLibraryRevision,
         activeTimelineId:
           snapshot.active_timeline_id !== undefined
             ? snapshot.active_timeline_id
@@ -3348,8 +3415,11 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       };
     });
 
-    if (learnedCompleted) {
+    if (learnedCompleted || externalShowChanged) {
       void get().loadShowSnapshot();
+    }
+    if (externalFixturesChanged) {
+      void get().loadFixtures();
     }
   },
 
@@ -3424,6 +3494,11 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       const nextRev = snapshot.revision;
       const markClean = Boolean(options?.markClean);
       const nextSavedRev = markClean ? nextRev : state.savedRevision;
+      const nextIsDirty = markClean
+        ? false
+        : snapshot.is_dirty !== undefined
+          ? snapshot.is_dirty
+          : nextRev !== nextSavedRev;
       const nextMissingFixtures = snapshot.missing_fixtures ?? [];
       const shouldOpenMissingModal =
         nextMissingFixtures.length > 0
@@ -3459,7 +3534,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         groupMixerStrips: nextGroupMixerStrips,
         showRevision: nextRev,
         savedRevision: nextSavedRev,
-        isDirty: nextRev !== nextSavedRev,
+        isDirty: nextIsDirty,
       };
     });
     if (options?.replaceBanks && isTauriEnvironment()) {
@@ -3481,6 +3556,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     set((state) => ({
       savedRevision: state.showRevision,
       isDirty: false,
+      _savedShowJson: JSON.stringify(state.showState),
     })),
 
   loadRecentProjects: async () => {
@@ -3588,6 +3664,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         selectedFixtureIds: [],
         selectedCellIndices: [],
         selectedTimelineClip: null,
+        selectedTimelineTransition: null,
         activeGroupFilterId: "all",
         parkedChannels: {},
         activeScenes: [],
@@ -3839,6 +3916,168 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
 
     savedProjectFileHandle = null;
     return await get().saveProjectToFile();
+  },
+
+  setAutomationModalOpen: (open) => {
+    set({ automationModalOpen: open });
+    if (open) {
+      void get().refreshLocalApiStatus();
+    }
+  },
+
+  refreshLocalApiStatus: async () => {
+    if (isTauriEnvironment()) {
+      try {
+        const [status, configs] = await Promise.all([
+          invoke<LocalApiStatusDto>("get_local_api_status_command"),
+          invoke<McpClientConfigsBundleDto>("get_mcp_client_configs_command"),
+        ]);
+        set({ localApiStatus: status, mcpClientConfigs: configs });
+      } catch (err) {
+        reportError("Failed to refresh local API status", err, { level: "warn" });
+      }
+      return;
+    }
+    const cur = get().localApiStatus;
+    set({
+      mcpClientConfigs: buildFallbackMcpClientConfigs(cur.port, cur.auth_required),
+    });
+  },
+
+  configureLocalApi: async (config) => {
+    const portErr = validateApiPort(config.port);
+    if (portErr) {
+      set({
+        localApiStatus: { ...get().localApiStatus, last_error: portErr },
+        patchToast: `Local API configuration error: ${portErr}`,
+      });
+      return null;
+    }
+
+    if (isTauriEnvironment()) {
+      try {
+        const status = await invoke<LocalApiStatusDto>("configure_local_api_command", {
+          config,
+        });
+        const configs = await invoke<McpClientConfigsBundleDto>(
+          "get_mcp_client_configs_command",
+        );
+        set({
+          localApiStatus: status,
+          mcpClientConfigs: configs,
+          patchToast: status.running
+            ? `Local API listening on ${status.base_url}`
+            : "Local API stopped",
+        });
+        return status;
+      } catch (err) {
+        const msg = formatErrorMessage(err);
+        set({
+          localApiStatus: { ...get().localApiStatus, last_error: msg },
+          patchToast: `Local API error: ${msg}`,
+        });
+        return null;
+      }
+    }
+
+    const authRequired = Boolean(config.bearer_token && config.bearer_token.trim().length > 0);
+    const simulated = buildLocalApiStatus(
+      config.port,
+      config.enabled,
+      config.enabled,
+      authRequired,
+    );
+    set({
+      localApiStatus: simulated,
+      mcpClientConfigs: buildFallbackMcpClientConfigs(simulated.port, authRequired),
+      patchToast: simulated.running
+        ? `Simulated Local API ready on ${simulated.base_url}`
+        : "Local API stopped",
+    });
+    return simulated;
+  },
+
+  exportShowBundle: async () => {
+    const cleanName =
+      get()
+        .showState.name.trim()
+        .replace(/[^a-zA-Z0-9._-]+/g, "_") || "taktlight_show";
+    const suggestedName = cleanName.endsWith(".takt.zip")
+      ? cleanName
+      : `${cleanName}.takt.zip`;
+
+    if (isTauriEnvironment()) {
+      try {
+        const res = await invoke<BundleExportResponseDto | null>(
+          "export_show_bundle_command",
+          { suggestedName },
+        );
+        if (!res) return null;
+        const summaryText = `Exported ${res.report.fixtures_bundled} fixture(s), ${res.report.audio_files_bundled} audio track(s) (${Math.max(1, Math.round(res.report.total_bytes / 1024))} KB)`;
+        set({
+          lastBundleActivity: {
+            kind: "export",
+            path: res.path,
+            summaryText,
+            sha256: res.report.bundle_sha256,
+            warnings: res.report.warnings,
+          },
+          patchToast: `Exported .takt.zip bundle: ${summaryText}`,
+        });
+        return res;
+      } catch (err) {
+        const msg = formatErrorMessage(err);
+        set({ patchToast: `Bundle export failed: ${msg}` });
+        return null;
+      }
+    }
+
+    const summaryText = `Simulated bundle export (${suggestedName}) — native desktop app writes SHA-256 verified .takt.zip`;
+    set({
+      lastBundleActivity: {
+        kind: "export",
+        path: suggestedName,
+        summaryText,
+        warnings: [],
+      },
+      patchToast: summaryText,
+    });
+    return null;
+  },
+
+  importShowBundle: async () => {
+    if (isTauriEnvironment()) {
+      try {
+        const res = await invoke<BundleImportResponseDto | null>(
+          "import_show_bundle_command",
+        );
+        if (!res) return null;
+        get().applyShowSnapshot(res.snapshot, { markClean: true });
+        await get().loadFixtures();
+        const summaryText = `Verified ${res.summary.verified_sha256_count} SHA-256 digest(s), imported ${res.summary.fixtures_imported.length} fixture(s), extracted ${res.summary.audio_extracted.length} audio file(s)`;
+        set({
+          currentProjectPath: null,
+          lastBundleActivity: {
+            kind: "import",
+            summaryText,
+            sha256: res.summary.show_xml_sha256,
+            warnings: res.summary.warnings,
+          },
+          patchToast: `Imported .takt.zip bundle: ${summaryText}`,
+        });
+        return res;
+      } catch (err) {
+        const msg = formatErrorMessage(err);
+        set({ patchToast: `Bundle import failed: ${msg}` });
+        return null;
+      }
+    }
+
+    set({
+      patchToast:
+        "Portable .takt.zip import with SHA-256 verification requires the native desktop runtime.",
+    });
+    return null;
   },
 
   setSelectedUniverse: (universeId) => set({ selectedUniverseId: universeId }),
@@ -4881,6 +5120,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       ...state._simRedo,
       { show: current, coalesceKey: null },
     ];
+    const nextIsDirty =
+      state._savedShowJson !== null
+        ? JSON.stringify(entry.show) !== state._savedShowJson
+        : nextUndo.length > 0;
     set({
       showState: entry.show,
       universes: entry.show.network_outputs.universes,
@@ -4892,7 +5135,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       _simUndo: nextUndo,
       _simRedo: nextRedo,
       showRevision: state.showRevision + 1,
-      isDirty: true,
+      isDirty: nextIsDirty,
       canUndo: nextUndo.length > 0,
       canRedo: nextRedo.length > 0,
     });
@@ -4920,6 +5163,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       ...state._simUndo,
       { show: current, coalesceKey: null },
     ];
+    const nextIsDirty =
+      state._savedShowJson !== null
+        ? JSON.stringify(entry.show) !== state._savedShowJson
+        : true;
     set({
       showState: entry.show,
       universes: entry.show.network_outputs.universes,
@@ -4931,7 +5178,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       _simUndo: nextUndo,
       _simRedo: nextRedo,
       showRevision: state.showRevision + 1,
-      isDirty: true,
+      isDirty: nextIsDirty,
       canUndo: nextUndo.length > 0,
       canRedo: nextRedo.length > 0,
     });
@@ -4957,7 +5204,6 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     }
 
     const state = get();
-    const prevShow = structuredClone(state.showState);
     const imported = parseShowXmlLocally(xmlStr, state.fixtureDetailsCache);
     savedProjectFileHandle = fileHandle;
     const nextRev = state.showRevision + 1;
@@ -5005,9 +5251,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       showRevision: nextRev,
       savedRevision: nextRev,
       isDirty: false,
-      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _savedShowJson: JSON.stringify(imported),
+      _simUndo: [],
       _simRedo: [],
-      canUndo: true,
+      canUndo: false,
       canRedo: false,
     });
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
@@ -7153,7 +7400,16 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     return timelineId;
   },
 
-  setSelectedTimelineClip: (clip) => set({ selectedTimelineClip: clip }),
+  setSelectedTimelineClip: (clip) =>
+    set({
+      selectedTimelineClip: clip,
+      ...(clip ? { selectedTimelineTransition: null } : {}),
+    }),
+  setSelectedTimelineTransition: (transition) =>
+    set({
+      selectedTimelineTransition: transition,
+      ...(transition ? { selectedTimelineClip: null } : {}),
+    }),
   setTimelineTimeUnit: (unit) => set({ timelineTimeUnit: unit }),
   setTimelineSensitivity: (sens) =>
     set({ timelineSensitivity: Math.max(0, Math.min(1, sens)) }),

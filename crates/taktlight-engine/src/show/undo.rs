@@ -724,9 +724,12 @@ impl ShowCommand {
 #[derive(Debug)]
 pub struct UndoHistory {
     revision: u64,
+    next_state_id: u64,
+    current_state_id: u64,
+    saved_state_id: Option<u64>,
     max_entries: usize,
-    undo_stack: VecDeque<ShowCommand>,
-    redo_stack: Vec<ShowCommand>,
+    undo_stack: VecDeque<(ShowCommand, u64)>,
+    redo_stack: Vec<(ShowCommand, u64)>,
 }
 
 impl Default for UndoHistory {
@@ -739,14 +742,35 @@ impl UndoHistory {
     pub fn new(max_entries: usize) -> Self {
         Self {
             revision: 1,
+            next_state_id: 2,
+            current_state_id: 1,
+            saved_state_id: Some(1),
             max_entries: max_entries.max(1),
             undo_stack: VecDeque::new(),
             redo_stack: Vec::new(),
         }
     }
 
+    fn alloc_state_id(&mut self) -> u64 {
+        let id = self.next_state_id;
+        self.next_state_id += 1;
+        id
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.saved_state_id != Some(self.current_state_id)
+    }
+
+    pub fn mark_clean(&mut self) {
+        self.saved_state_id = Some(self.current_state_id);
+    }
+
+    pub fn mark_dirty(&mut self) {
+        self.saved_state_id = None;
     }
 
     pub fn can_undo(&self) -> bool {
@@ -761,6 +785,19 @@ impl UndoHistory {
         self.undo_stack.len()
     }
 
+    /// Clears undo and redo history (e.g. when opening/importing a project file)
+    /// while monotonically advancing `revision` so downstream render plans and UI
+    /// state always detect the newly loaded show.
+    pub fn clear_and_advance(&mut self) -> u64 {
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.revision += 1;
+        let fresh_id = self.alloc_state_id();
+        self.current_state_id = fresh_id;
+        self.saved_state_id = Some(fresh_id);
+        self.revision
+    }
+
     pub fn execute(
         &mut self,
         state: &mut ShowState,
@@ -772,8 +809,11 @@ impl UndoHistory {
 
         self.redo_stack.clear();
         self.revision += 1;
+        let prev_state_id = self.current_state_id;
+        let next_state_id = self.alloc_state_id();
+        self.current_state_id = next_state_id;
 
-        if let Some(top) = self.undo_stack.back_mut() {
+        if let Some((top, _)) = self.undo_stack.back_mut() {
             if top.try_merge(cmd.clone()) {
                 return Ok(self.revision);
             }
@@ -782,36 +822,40 @@ impl UndoHistory {
         if self.undo_stack.len() >= self.max_entries {
             self.undo_stack.pop_front();
         }
-        self.undo_stack.push_back(cmd);
+        self.undo_stack.push_back((cmd, prev_state_id));
         Ok(self.revision)
     }
 
     pub fn undo(&mut self, state: &mut ShowState) -> Result<Option<u64>, ShowError> {
-        let Some(cmd) = self.undo_stack.pop_back() else {
+        let Some((cmd, prev_state_id)) = self.undo_stack.pop_back() else {
             return Ok(None);
         };
         let mut next_state = state.clone();
         if let Err(err) = cmd.revert(&mut next_state) {
-            self.undo_stack.push_back(cmd);
+            self.undo_stack.push_back((cmd, prev_state_id));
             return Err(err);
         }
         *state = next_state;
-        self.redo_stack.push(cmd);
+        let undone_state_id = self.current_state_id;
+        self.current_state_id = prev_state_id;
+        self.redo_stack.push((cmd, undone_state_id));
         self.revision += 1;
         Ok(Some(self.revision))
     }
 
     pub fn redo(&mut self, state: &mut ShowState) -> Result<Option<u64>, ShowError> {
-        let Some(cmd) = self.redo_stack.pop() else {
+        let Some((cmd, redone_state_id)) = self.redo_stack.pop() else {
             return Ok(None);
         };
         let mut next_state = state.clone();
         if let Err(err) = cmd.apply(&mut next_state) {
-            self.redo_stack.push(cmd);
+            self.redo_stack.push((cmd, redone_state_id));
             return Err(err);
         }
         *state = next_state;
-        self.undo_stack.push_back(cmd);
+        let prev_state_id = self.current_state_id;
+        self.current_state_id = redone_state_id;
+        self.undo_stack.push_back((cmd, prev_state_id));
         self.revision += 1;
         Ok(Some(self.revision))
     }

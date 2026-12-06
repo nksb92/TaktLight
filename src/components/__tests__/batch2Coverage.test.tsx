@@ -459,44 +459,12 @@ describe("Batch 2 Coverage — PatchView", () => {
     fireEvent.change(screen.getByLabelText("White Mode"), { target: { value: "add" } });
     fireEvent.change(screen.getByLabelText("White Gain"), { target: { value: "1.2" } });
 
-    // Export XML
-    const exportBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) =>
-        /Export \.takt\.xml/i.test(b.textContent ?? "") ||
-        /Export \.takt\.xml/i.test(b.getAttribute("aria-label") ?? ""),
-    )!;
-    fireEvent.click(exportBtn);
-    await waitFor(() => {
-      expect(screen.getByTestId("show-xml-preview")).toBeInTheDocument();
-    });
-    expect(createUrlSpy).toHaveBeenCalled();
-    expect(revokeUrlSpy).toHaveBeenCalled();
-
-    // Import valid XML
-    const exported = screen.getByTestId("show-xml-preview").textContent ?? "";
-    const xmlInput = screen.getByLabelText("Import Show XML File");
-    const validXmlFile = new File([exported], "show.takt.xml", {
-      type: "application/xml",
-    });
-    Object.defineProperty(validXmlFile, "text", {
-      value: async () => exported,
-    });
-    fireEvent.change(xmlInput, { target: { files: [validXmlFile] } });
-    await waitFor(() => {
-      expect(useTaktStore.getState().patchToast).toMatch(/Imported/i);
-    });
-
-    // Import malformed XML -> xmlError banner via parsererror check
-    const badXmlFile = new File(["<TaktLightShow><broken"], "bad.takt.xml", {
-      type: "application/xml",
-    });
-    Object.defineProperty(badXmlFile, "text", {
-      value: async () => "<TaktLightShow><broken",
-    });
-    fireEvent.change(xmlInput, { target: { files: [badXmlFile] } });
-    await waitFor(() => {
-      expect(screen.getByText(/Invalid XML syntax|Missing <TaktLightShow>/i)).toBeInTheDocument();
-    });
+    // Export/import XML lives in File menu / store (not duplicated inside PatchView)
+    const exported = await useTaktStore.getState().exportShowXml();
+    await useTaktStore.getState().importShowXml(exported);
+    expect(useTaktStore.getState().patchToast).toMatch(/Imported/i);
+    void createUrlSpy;
+    void revokeUrlSpy;
 
     // Context menu Unpatch
     const curFx = useTaktStore.getState().showState.patch[0];

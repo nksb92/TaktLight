@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Sliders,
   Sparkles,
+  Square,
   Trash2,
   Zap,
 } from "lucide-react";
@@ -62,6 +63,7 @@ export function LiveControlView() {
   const setFlashStrobe = useTaktStore((s) => s.setFlashStrobe);
   const triggerScene = useTaktStore((s) => s.triggerScene);
   const releaseScene = useTaktStore((s) => s.releaseScene);
+  const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
   const setGroupDimmerOverride = useTaktStore((s) => s.setGroupDimmerOverride);
   const refreshMidiPorts = useTaktStore((s) => s.refreshMidiPorts);
   const connectMidiInput = useTaktStore((s) => s.connectMidiInput);
@@ -69,7 +71,6 @@ export function LiveControlView() {
   const setMidiLearnTarget = useTaktStore((s) => s.setMidiLearnTarget);
   const upsertMidiBinding = useTaktStore((s) => s.upsertMidiBinding);
   const deleteMidiBinding = useTaktStore((s) => s.deleteMidiBinding);
-  const simulateMidiEvent = useTaktStore((s) => s.simulateMidiEvent);
   const refreshAudioInputDevices = useTaktStore(
     (s) => s.refreshAudioInputDevices,
   );
@@ -239,9 +240,22 @@ export function LiveControlView() {
             <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
               Live Scene Pads
             </h2>
-            <span className="font-mono text-[11px] text-fog">
-              {activeSceneIdSet.size} / {showState.scenes.length} active
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] text-fog">
+                {activeSceneIdSet.size} / {showState.scenes.length} active
+              </span>
+              <button
+                type="button"
+                data-testid="live-stop-all-btn"
+                disabled={activeSceneIdSet.size === 0}
+                onClick={() => void releaseAllScenes()}
+                title="Release all active live scenes"
+                className="px-2 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] font-semibold uppercase text-mist hover:border-ember hover:text-frost disabled:opacity-40 flex items-center gap-1 transition-colors"
+              >
+                <Square className="w-2.5 h-2.5 fill-current" />
+                <span>Stop All</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto flex flex-col gap-3 pr-1">
@@ -627,21 +641,26 @@ export function LiveControlView() {
           {/* Hardware I/O & Sync Dock directly under Group Dimmers & Flash */}
           <section className="bg-slate-dark border border-steel rounded-panel flex flex-col shrink-0">
             <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-steel px-3 py-2 shrink-0">
-          <div className="flex items-center gap-1.5" role="tablist">
+          <div className="flex flex-wrap items-center gap-1" role="tablist">
             <button
               type="button"
               role="tab"
               aria-selected={ioTab === "midi"}
               data-testid="live-subtab-midi"
               onClick={() => setIoTab("midi")}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded font-mono text-xs transition-colors ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "midi"
                   ? "bg-plum/30 border border-plum text-frost font-semibold"
                   : "text-fog hover:text-mist border border-transparent"
               }`}
             >
               <Sliders className="w-3.5 h-3.5" />
-              <span>MIDI Controllers ({midiMappings.length})</span>
+              <span>MIDI</span>
+              {midiMappings.length > 0 && (
+                <span className="text-[10px] opacity-80">
+                  {midiMappings.length}
+                </span>
+              )}
             </button>
 
             <button
@@ -650,16 +669,17 @@ export function LiveControlView() {
               aria-selected={ioTab === "audio"}
               data-testid="live-subtab-audio"
               onClick={() => setIoTab("audio")}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded font-mono text-xs transition-colors ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "audio"
                   ? "bg-pine/30 border border-pine text-frost font-semibold"
                   : "text-fog hover:text-mist border border-transparent"
               }`}
             >
               <AudioLines className="w-3.5 h-3.5" />
-              <span>
-                Live Audio {liveAudioConfig.enabled ? "(ON)" : ""}
-              </span>
+              <span>Audio</span>
+              {liveAudioConfig.enabled && (
+                <span className="w-1.5 h-1.5 rounded-full bg-pine" />
+              )}
             </button>
 
             <button
@@ -668,21 +688,21 @@ export function LiveControlView() {
               aria-selected={ioTab === "autopilot"}
               data-testid="live-subtab-autopilot"
               onClick={() => setIoTab("autopilot")}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded font-mono text-xs transition-colors ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "autopilot"
                   ? "bg-ember/30 border border-ember text-frost font-semibold"
                   : "text-fog hover:text-mist border border-transparent"
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>
-                Energy Auto-Pilot{" "}
-                {autopilotStatus.enabled
-                  ? autopilotStatus.paused_by_manual
-                    ? "(PAUSED)"
-                    : `(${formatEnergyTierLabel(autopilotStatus.effective_tier).toUpperCase()})`
-                  : ""}
-              </span>
+              <span>Auto-Pilot</span>
+              {autopilotStatus.enabled && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    autopilotStatus.paused_by_manual ? "bg-plum" : "bg-ember"
+                  }`}
+                />
+              )}
             </button>
 
             <button
@@ -691,16 +711,21 @@ export function LiveControlView() {
               aria-selected={ioTab === "sync"}
               data-testid="live-subtab-sync"
               onClick={() => setIoTab("sync")}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded font-mono text-xs transition-colors ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "sync"
                   ? "bg-cobalt/30 border border-cobalt text-frost font-semibold"
                   : "text-fog hover:text-mist border border-transparent"
               }`}
             >
               <Link2 className="w-3.5 h-3.5" />
-              <span>
-                External Sync ({formatExternalSyncLabel(externalSync.source)})
-              </span>
+              <span>Sync</span>
+              {externalSync.source !== "internal" && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    externalSync.locked ? "bg-pine" : "bg-cobalt"
+                  }`}
+                />
+              )}
             </button>
           </div>
 
@@ -866,7 +891,7 @@ export function LiveControlView() {
                 className="flex items-center justify-between gap-2 bg-plum/20 border border-plum rounded px-3 py-2 font-mono text-xs text-frost"
               >
                 <span>
-                  MIDI Learn active for{" "}
+                  Listening for{" "}
                   <strong>
                     {formatMidiTargetLabel(
                       midiLearnTarget,
@@ -874,40 +899,15 @@ export function LiveControlView() {
                       groupNames,
                     )}
                   </strong>
-                  . Move a fader or press a pad on your MIDI controller.
+                  {" — move a fader or press a pad."}
                 </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="midi-sim-note-btn"
-                    onClick={() =>
-                      void simulateMidiEvent({
-                        kind: "note_on",
-                        channel: 0,
-                        note: 36 + midiMappings.length,
-                        velocity: 127,
-                      })
-                    }
-                    className="px-2 py-1 rounded border border-frost/50 bg-pitch text-[11px] hover:border-frost"
-                  >
-                    Test Note
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="midi-sim-cc-btn"
-                    onClick={() =>
-                      void simulateMidiEvent({
-                        kind: "control_change",
-                        channel: 0,
-                        controller: 7 + midiMappings.length,
-                        value: 100,
-                      })
-                    }
-                    className="px-2 py-1 rounded border border-frost/50 bg-pitch text-[11px] hover:border-frost"
-                  >
-                    Test CC
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => void setMidiLearnTarget(null)}
+                  className="px-2 py-0.5 rounded border border-frost/40 bg-pitch text-[11px] hover:border-frost shrink-0"
+                >
+                  Cancel
+                </button>
               </div>
             )}
 
@@ -1412,10 +1412,14 @@ export function LiveControlView() {
               })}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono text-xs">
+            <div
+              className={`grid grid-cols-1 ${
+                externalSync.source === "internal" ? "" : "sm:grid-cols-2"
+              } gap-2.5 font-mono text-xs`}
+            >
               <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1">
                 <span className="text-[10px] uppercase text-fog">
-                  Sync Lock Status
+                  Sync Status
                 </span>
                 <span
                   data-testid="external-sync-lock-badge"
@@ -1435,33 +1439,42 @@ export function LiveControlView() {
                 </span>
               </div>
 
-              <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1">
-                <span className="text-[10px] uppercase text-fog">
-                  Ableton Link / MIDI Clock
-                </span>
-                <span className="text-mist">
-                  Peers: {externalSync.link_peers} · Quantum:{" "}
-                  {externalSync.link_quantum}
-                </span>
-                <span className="text-fog text-[11px]">
-                  Ext BPM:{" "}
-                  {externalSync.external_bpm
-                    ? externalSync.external_bpm.toFixed(1)
-                    : "--"}
-                </span>
-              </div>
+              {(externalSync.source === "ableton_link" ||
+                externalSync.source === "midi_clock") && (
+                <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1">
+                  <span className="text-[10px] uppercase text-fog">
+                    {externalSync.source === "ableton_link"
+                      ? "Ableton Link"
+                      : "MIDI Clock"}
+                  </span>
+                  {externalSync.source === "ableton_link" && (
+                    <span className="text-mist">
+                      Peers: {externalSync.link_peers} · Quantum:{" "}
+                      {externalSync.link_quantum}
+                    </span>
+                  )}
+                  <span className="text-fog text-[11px]">
+                    Ext BPM:{" "}
+                    {externalSync.external_bpm
+                      ? externalSync.external_bpm.toFixed(1)
+                      : "--"}
+                  </span>
+                </div>
+              )}
 
-              <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1">
-                <span className="text-[10px] uppercase text-fog">
-                  Art-Net Timecode (SMPTE)
-                </span>
-                <span
-                  data-testid="external-sync-smpte"
-                  className="text-sm font-bold text-frost"
-                >
-                  {externalSync.timecode_smpte ?? "00:00:00:00"}
-                </span>
-              </div>
+              {externalSync.source === "art_time_code" && (
+                <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1">
+                  <span className="text-[10px] uppercase text-fog">
+                    Art-Net Timecode (SMPTE)
+                  </span>
+                  <span
+                    data-testid="external-sync-smpte"
+                    className="text-sm font-bold text-frost"
+                  >
+                    {externalSync.timecode_smpte ?? "00:00:00:00"}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         )}

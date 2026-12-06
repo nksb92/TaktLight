@@ -1,5 +1,4 @@
 import {
-  Activity,
   ArrowDown,
   ArrowUp,
   AudioWaveform,
@@ -11,13 +10,11 @@ import {
   Pencil,
   Play,
   Plus,
-  Redo2,
   RotateCcw,
   Settings,
   Sparkles,
   Square,
   Trash2,
-  Undo2,
   X,
   Zap,
 } from "lucide-react";
@@ -93,21 +90,6 @@ type DaslightFxSubmenu =
   | "mappings"
   | "scene_sequence";
 type InspectorRailTab = "fx" | "properties" | "settings";
-
-function slugId(prefix: string, name: string, existingIds: string[]): string {
-  const clean = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  const base = `${prefix}_${clean || "item"}`;
-  if (!existingIds.includes(base)) return base;
-  let suffix = 2;
-  while (existingIds.includes(`${base}_${suffix}`)) {
-    suffix += 1;
-  }
-  return `${base}_${suffix}`;
-}
 
 export function classifySceneMode(
   scene: SceneDef | null,
@@ -195,17 +177,17 @@ function describeElementShort(el: FxElementDef | undefined): string {
 function submenuLabel(submenu: DaslightFxSubmenu): string {
   switch (submenu) {
     case "color_fx":
-      return "COLOR FX";
+      return "COLOR WAVE";
     case "color_mappings":
-      return "COLOR MAPPINGS";
+      return "2D COLOR MAP";
     case "chaser_fx":
-      return "CHASER FX";
+      return "STEP CHASER";
     case "value_fx":
-      return "VALUE FX";
+      return "DIMMER STEP";
     case "curve_fx":
-      return "CURVE FX";
+      return "WAVE CURVE";
     case "mappings":
-      return "MAPPINGS";
+      return "2D VALUE MAP";
     case "scene_sequence":
       return "SCENE SEQUENCE";
   }
@@ -351,38 +333,9 @@ function buildElementFromForm(params: {
   }
 }
 
-function SceneLiveCellPreview() {
-  const compiledCells = useTaktStore((s) => s.compiledCells);
-  const cellPreviewRgbd = useTaktStore((s) => s.cellPreviewRgbd);
-  return (
-    <section
-      data-testid="scene-live-cell-preview"
-      className="bg-slate border border-steel rounded-panel p-3 flex flex-wrap gap-1.5"
-    >
-      {compiledCells.map((cell, idx) => {
-        const base = idx * 4;
-        const r = cellPreviewRgbd[base] ?? 0;
-        const g = cellPreviewRgbd[base + 1] ?? 0;
-        const b = cellPreviewRgbd[base + 2] ?? 0;
-        const d = cellPreviewRgbd[base + 3] ?? 0;
-        const scale = d / 255;
-        return (
-          <div
-            key={`${cell.fixture_id}-${cell.cell_index}`}
-            className="w-8 h-8 rounded border border-steel"
-            style={{
-              backgroundColor: `rgb(${Math.round(r * scale)}, ${Math.round(g * scale)}, ${Math.round(b * scale)})`,
-            }}
-          />
-        );
-      })}
-    </section>
-  );
-}
-
 export function SceneAndFxManager({
-  hideUndoRedo = false,
-  daslightUpper = false,
+  hideUndoRedo: _hideUndoRedo = false,
+  daslightUpper: _daslightUpper = true,
   liveBuskingMode = false,
   showInspector = true,
 }: {
@@ -396,8 +349,6 @@ export function SceneAndFxManager({
   const activeScenes = useTaktStore((s) => s.activeScenes);
   const liveBpm = useTaktStore((s) => s.liveBpm);
   const compiledCells = useTaktStore((s) => s.compiledCells);
-  const canUndo = useTaktStore((s) => s.canUndo);
-  const canRedo = useTaktStore((s) => s.canRedo);
   const selectedSceneId = useTaktStore((s) => s.selectedSceneId);
   const multiSelectedSceneIds = useTaktStore((s) => s.multiSelectedSceneIds);
   const sceneBanks = useTaktStore((s) => s.sceneBanks);
@@ -417,11 +368,6 @@ export function SceneAndFxManager({
   const triggerScene = useTaktStore((s) => s.triggerScene);
   const releaseScene = useTaktStore((s) => s.releaseScene);
   const releaseBankScenes = useTaktStore((s) => s.releaseBankScenes);
-  const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
-  const setLiveBpm = useTaktStore((s) => s.setLiveBpm);
-  const tapTempo = useTaktStore((s) => s.tapTempo);
-  const undoShow = useTaktStore((s) => s.undoShow);
-  const redoShow = useTaktStore((s) => s.redoShow);
   const selectSceneForEdit = useTaktStore((s) => s.selectSceneForEdit);
   const createQuickSceneInBank = useTaktStore(
     (s) => s.createQuickSceneInBank,
@@ -484,7 +430,7 @@ export function SceneAndFxManager({
   const [activeElementIdx, setActiveElementIdx] = useState<number>(0);
 
   // Scene-first Inspector state (syncs to active procedural element in selectedScene's backing block)
-  const [fxName, setFxName] = useState("Pulse Wave");
+  const [, setFxName] = useState("Pulse Wave");
   const [fxTargetGroup, setFxTargetGroup] = useState("all");
   const [fxDurationBeats, setFxDurationBeats] = useState(4);
   const [fxLoop, setFxLoop] = useState(true);
@@ -537,16 +483,6 @@ export function SceneAndFxManager({
   const [fxSeqSteps, setFxSeqSteps] = useState<SceneSequenceStepDef[]>([]);
   const [seqDropNotice, setSeqDropNotice] = useState<string | null>(null);
   const [seqAddSceneId, setSeqAddSceneId] = useState<string>("");
-
-  // Legacy Slice 5 programmatic form state (zero fades by default)
-  const [sceneName, setSceneName] = useState("Main Wash");
-  const [sceneBank, setSceneBank] = useState("Bank 1");
-  const [scenePriority, setScenePriority] = useState(15);
-  const [sceneFadeIn, setSceneFadeIn] = useState(0);
-  const [sceneFadeOut, setSceneFadeOut] = useState(0);
-  const [sceneBlockRef, setSceneBlockRef] = useState(
-    showState.fx_library[0]?.id ?? "",
-  );
 
   // Batch edit state (zero fades by default)
   const [batchFadeIn, setBatchFadeIn] = useState(0);
@@ -766,16 +702,6 @@ export function SceneAndFxManager({
     showState.groups,
     showState.patch,
   ]);
-
-  const effectiveBlockRef = useMemo(() => {
-    if (
-      sceneBlockRef &&
-      showState.fx_library.some((b) => b.id === sceneBlockRef)
-    ) {
-      return sceneBlockRef;
-    }
-    return showState.fx_library[0]?.id ?? "";
-  }, [sceneBlockRef, showState.fx_library]);
 
   const activeById = useMemo(
     () => new Map(activeScenes.map((s) => [s.scene_id, s])),
@@ -1564,97 +1490,6 @@ export function SceneAndFxManager({
       window.removeEventListener("takt:scene-sequence-drop", onSequenceDrop);
   });
 
-  // Legacy Slice 5 programmatic save handlers
-  const handleSaveFxBlock = async () => {
-    const id = slugId(
-      "blk",
-      fxName,
-      showState.fx_library.map((b) => b.id),
-    );
-    const element = buildElementFromForm({
-      kind: fxKind,
-      trait: fxTrait,
-      op: fxOp,
-      fxKindTag,
-      waveform: fxWaveform,
-      amplitude: fxAmplitude,
-      offset: fxOffset,
-      timingMode: fxTimingMode,
-      rateCycles: fxRateCycles,
-      phaseOffset: fxPhaseOffset,
-      rateBeats: fxRateBeats,
-      speedHz: fxSpeedHz,
-      phaseDeg: fxPhaseDeg,
-      phaseSpreadDeg: fxPhaseSpreadDeg,
-      duty: fxDuty,
-      stepBeats: fxStepBeats,
-      oneWay: fxOneWay,
-      pixelsOn: fxPixelsOn,
-      activeRatio: fxActiveRatio,
-      fade: fxFade,
-      shader: fxShader,
-      spatialFreq: fxSpatialFreq,
-      directionDeg: fxDirectionDeg,
-      centerX: fxCenterX,
-      centerY: fxCenterY,
-      paletteRef:
-        fxKind === "curve_1d" || fxKind === "step_chase"
-          ? fxTrait === "color"
-            ? fxPaletteRef
-            : ""
-          : fxPaletteRef,
-      inlineColors: fxTrait === "color" ? fxInlineColors : [],
-      valueStops: fxTrait !== "color" ? fxValueStops : [],
-      grayscale: fxGrayscale,
-      colorWidth: fxColorWidth,
-      gradient: fxGradient,
-      angleDeg: fxAngleDeg,
-      transform: fxTransform,
-      staticStart: fxStaticStart,
-      staticEnd: fxStaticEnd,
-      order: fxOrder,
-    });
-
-    const block: FxBlockDef = {
-      id,
-      name: fxName.trim() || "FX Block",
-      target_group: fxTargetGroup,
-      duration_beats: Math.max(0.25, fxDurationBeats),
-      duration_sec: null,
-      loop_block: fxLoop,
-      elements: [element],
-    };
-
-    await upsertFxBlock(block);
-    setSceneBlockRef(id);
-  };
-
-  const handleSaveScene = async () => {
-    const id = slugId(
-      "sc",
-      sceneName,
-      showState.scenes.map((s) => s.id),
-    );
-    const trimmedBank = sceneBank.trim();
-    if (trimmedBank) createSceneBank(trimmedBank);
-    const blockRefs = effectiveBlockRef ? [effectiveBlockRef] : [];
-
-    const scene: SceneDef = {
-      id,
-      name: sceneName.trim() || "Scene",
-      bank: trimmedBank ? trimmedBank : null,
-      target_group: null,
-      priority: Math.max(0, Math.round(scenePriority)),
-      fade_in_sec: Math.max(0, sceneFadeIn),
-      fade_out_sec: Math.max(0, sceneFadeOut),
-      duration_value: 4,
-      duration_unit: "beats",
-      block_refs: blockRefs,
-    };
-
-    await upsertScene(scene);
-  };
-
   const getScenePaletteColors = (sc: SceneDef): [string, string] | null => {
     for (const bid of sc.block_refs) {
       const blk = showState.fx_library.find((b) => b.id === bid);
@@ -2032,79 +1867,7 @@ export function SceneAndFxManager({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2">
-      {/* Standalone Header Tempo & Transport Controls (when used outside StudioWorkspace) */}
-      {!daslightUpper && (
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate border border-steel rounded-panel px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="w-4 h-4 text-ember" />
-            <h2 className="font-sans text-sm font-semibold text-frost">
-              Scenes &amp; Banks
-            </h2>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 bg-pitch border border-steel rounded px-2.5 py-1">
-              <Activity className="w-3.5 h-3.5 text-pine" />
-              <span className="font-mono text-xs text-fog">BPM</span>
-              <input
-                aria-label="Live BPM"
-                type="number"
-                min={20}
-                max={300}
-                step={1}
-                value={liveBpm}
-                onChange={(e) => {
-                  const parsed = Number(e.target.value);
-                  if (!Number.isNaN(parsed)) void setLiveBpm(parsed);
-                }}
-                className="w-16 bg-ink border border-steel rounded px-1.5 py-0.5 font-mono text-xs text-frost"
-              />
-            </label>
-
-            <button
-              type="button"
-              onClick={() => void tapTempo()}
-              className="px-3 py-1.5 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/30 font-mono text-xs font-medium text-frost"
-            >
-              Tap Tempo
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void releaseAllScenes()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-signal/70 bg-signal/15 hover:bg-signal/25 font-mono text-xs font-medium text-frost"
-            >
-              <Square className="w-3 h-3" />
-              <span>Release All Scenes</span>
-            </button>
-
-            {!hideUndoRedo && (
-              <>
-                <button
-                  type="button"
-                  disabled={!canUndo}
-                  onClick={() => void undoShow()}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded border border-steel bg-ink font-mono text-xs text-mist disabled:opacity-40"
-                >
-                  <Undo2 className="w-3.5 h-3.5" />
-                  <span>Undo</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={!canRedo}
-                  onClick={() => void redoShow()}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded border border-steel bg-ink font-mono text-xs text-mist disabled:opacity-40"
-                >
-                  <Redo2 className="w-3.5 h-3.5" />
-                  <span>Redo</span>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Daslight 5 Upper Split: Left = Bank Tabs + Columns (~80%), Right = FX Inspector + Tool Rail (~20%) */}
+      {/* Upper Split: Left = Bank Tabs + Columns (~80%), Right = FX Inspector + Tool Rail (~20%) */}
       <div className="flex-1 min-h-0 flex flex-col xl:flex-row gap-1.5 xl:gap-0 items-stretch">
         {/* LEFT: BANK TABS & BANK COLUMNS */}
         <section
@@ -2740,7 +2503,7 @@ export function SceneAndFxManager({
                             }
                             className="h-14 rounded bg-ink border border-steel hover:border-cobalt font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
                           >
-                            COLOR FX
+                            COLOR WAVE
                           </button>
                           <button
                             type="button"
@@ -2753,7 +2516,7 @@ export function SceneAndFxManager({
                             }
                             className="h-14 rounded bg-ink border border-steel hover:border-cobalt font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
                           >
-                            COLOR MAPPINGS
+                            2D COLOR MAP
                           </button>
                           <button
                             type="button"
@@ -2763,7 +2526,7 @@ export function SceneAndFxManager({
                             }
                             className="h-14 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
                           >
-                            CHASER FX
+                            STEP CHASER
                           </button>
                           <button
                             type="button"
@@ -2773,7 +2536,7 @@ export function SceneAndFxManager({
                             }
                             className="h-14 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
                           >
-                            VALUE FX
+                            DIMMER STEP
                           </button>
                           <button
                             type="button"
@@ -2783,7 +2546,7 @@ export function SceneAndFxManager({
                             }
                             className="h-14 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
                           >
-                            CURVE FX
+                            WAVE CURVE
                           </button>
                           <button
                             type="button"
@@ -2793,7 +2556,7 @@ export function SceneAndFxManager({
                             }
                             className="h-14 rounded bg-ink border border-steel hover:border-cobalt font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
                           >
-                            MAPPINGS
+                            2D VALUE MAP
                           </button>
                           <button
                             type="button"
@@ -3495,8 +3258,8 @@ export function SceneAndFxManager({
 
                             <NumericSlider
                               layout="stacked"
-                              label="Nb pixels on"
-                              ariaLabel="Nb pixels on"
+                              label="Pixels On"
+                              ariaLabel="Pixels On"
                               value={fxPixelsOn}
                               defaultValue={1}
                               min={1}
@@ -3822,6 +3585,7 @@ export function SceneAndFxManager({
                             <svg
                               data-testid="curve-1d-svg-preview"
                               viewBox="0 0 260 64"
+                              preserveAspectRatio="xMidYMid meet"
                               className="w-full h-16 bg-void rounded border border-steel/60"
                             >
                               <line
@@ -5099,135 +4863,6 @@ export function SceneAndFxManager({
                 <Settings className="w-3.5 h-3.5" />
               </button>
             </div>
-
-            {/* Backward-Compatible Screen-Reader-Only Test Bridge for Slice 5 & Inspector Fields */}
-            <div className="sr-only">
-              <input
-                aria-label="FX Block Name"
-                type="text"
-                value={fxName}
-                onChange={(e) => setFxName(e.target.value)}
-              />
-              <select
-                aria-label="FX Block Target Group"
-                value={fxTargetGroup}
-                onChange={(e) => setFxTargetGroup(e.target.value)}
-              >
-                {targetOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <input
-                aria-label="FX Block Duration Beats"
-                type="number"
-                value={fxDurationBeats}
-                onChange={(e) =>
-                  setFxDurationBeats(Number(e.target.value) || 4)
-                }
-              />
-              <select
-                aria-label="FX Generator Kind"
-                value={fxKind}
-                onChange={(e) => setFxKind(e.target.value as GeneratorKind)}
-              >
-                <option value="curve_1d">curve_1d</option>
-                <option value="step_chase">step_chase</option>
-                <option value="spatial_shader_2d">spatial_shader_2d</option>
-                <option value="static_trait">static_trait</option>
-              </select>
-              <select
-                aria-label="FX Merge Op"
-                value={fxOp}
-                onChange={(e) => setFxOp(e.target.value as MergeOp)}
-              >
-                <option value="htp">htp</option>
-                <option value="ltp">ltp</option>
-                <option value="add">add</option>
-                <option value="scale">scale</option>
-              </select>
-              <button type="button" onClick={() => void handleSaveFxBlock()}>
-                Save FX Block
-              </button>
-
-              {showState.fx_library.map((blk) => (
-                <div key={blk.id}>{blk.name}</div>
-              ))}
-
-              <input
-                aria-label="Scene Name"
-                type="text"
-                value={sceneName}
-                onChange={(e) => setSceneName(e.target.value)}
-              />
-              <input
-                aria-label="Scene Bank"
-                type="text"
-                value={sceneBank}
-                onChange={(e) => setSceneBank(e.target.value)}
-              />
-              <input
-                aria-label="Scene Priority"
-                type="number"
-                value={scenePriority}
-                onChange={(e) => setScenePriority(Number(e.target.value) || 0)}
-              />
-              <input
-                aria-label="Scene Fade In"
-                type="number"
-                value={sceneFadeIn}
-                onChange={(e) => setSceneFadeIn(Number(e.target.value) || 0)}
-              />
-              <input
-                aria-label="Scene Fade Out"
-                type="number"
-                value={sceneFadeOut}
-                onChange={(e) => setSceneFadeOut(Number(e.target.value) || 0)}
-              />
-              <select
-                aria-label="Scene Block Ref"
-                value={effectiveBlockRef}
-                onChange={(e) => setSceneBlockRef(e.target.value)}
-              >
-                {showState.fx_library.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name} ({b.id})
-                  </option>
-                ))}
-              </select>
-              <button type="button" onClick={() => void handleSaveScene()}>
-                Save Scene
-              </button>
-              {selectedScene && inspectorRailTab !== "properties" && (
-                <>
-                  <select
-                    aria-label="Inspector Fade Sec"
-                    value={String(selectedScene.fade_in_sec)}
-                    onChange={(e) => {
-                      const sec = Number(e.target.value) || 0;
-                      void upsertScene({
-                        ...selectedScene,
-                        fade_in_sec: sec,
-                        fade_out_sec: sec,
-                      });
-                    }}
-                  >
-                    <option value="0">0s</option>
-                    <option value="0.5">0.5s</option>
-                    <option value="1">1s</option>
-                    <option value="2">2s</option>
-                  </select>
-                  <button
-                    type="button"
-                    data-testid={`toggle-flash-${selectedScene.id}`}
-                    onClick={() => toggleSceneFlashMode(selectedScene.id)}
-                  >
-                    Flash
-                  </button>
-                </>
-              )}
-            </div>
           </section>
           </>
         )}
@@ -5464,8 +5099,6 @@ export function SceneAndFxManager({
         </div>
       )}
 
-      {/* Standalone Cell Preview (when not in StudioWorkspace) */}
-      {!daslightUpper && <SceneLiveCellPreview />}
       <ColorPaletteBuilderModal
         open={paletteBuilderOpen}
         initialPaletteId={fxPaletteRef}

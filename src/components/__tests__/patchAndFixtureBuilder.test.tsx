@@ -54,7 +54,7 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
     });
     expect(useTaktStore.getState().showState.patch).toHaveLength(3);
     await act(async () => {
-      fireEvent.click(screen.getByLabelText("Undo"));
+      fireEvent.keyDown(window, { key: "z", ctrlKey: true });
       await Promise.resolve();
     });
     expect(useTaktStore.getState().showState.patch).toHaveLength(4);
