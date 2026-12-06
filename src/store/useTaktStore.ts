@@ -25,6 +25,18 @@ import {
   validateAndExpandOflLocally,
 } from "../lib/oflBuilder";
 import {
+  buildFallbackMcpClientConfigs,
+  buildLocalApiStatus,
+  type BundleExportResponseDto,
+  type BundleImportResponseDto,
+  DEFAULT_LOCAL_API_STATUS,
+  type LastBundleActivity,
+  type LocalApiConfigDto,
+  type LocalApiStatusDto,
+  type McpClientConfigsBundleDto,
+  validateApiPort,
+} from "../lib/automationEcosystemLogic";
+import {
   buildFallbackTrackEnergyAnalysis,
   detectAutoZonesFallback,
   generateAutoTimelineFallback,
@@ -428,6 +440,9 @@ export interface EngineSnapshotDto {
   live_audio_metrics?: LiveAudioMetrics;
   external_sync?: ExternalSyncStatus;
   autopilot_status?: EnergyAutoPilotStatus;
+  show_revision?: number;
+  fixture_library_revision?: number;
+  local_api?: LocalApiStatusDto;
 }
 
 export interface MissingFixtureItem {
@@ -708,6 +723,14 @@ function createInitialState() {
     externalSync: { ...DEFAULT_EXTERNAL_SYNC_STATUS } as ExternalSyncStatus,
     autopilotStatus: { ...DEFAULT_AUTOPILOT_STATUS } as EnergyAutoPilotStatus,
     liveIoSubTab: "midi" as "midi" | "audio" | "autopilot" | "sync",
+    localApiStatus: { ...DEFAULT_LOCAL_API_STATUS } as LocalApiStatusDto,
+    mcpClientConfigs: buildFallbackMcpClientConfigs(
+      DEFAULT_LOCAL_API_STATUS.port,
+      false,
+    ) as McpClientConfigsBundleDto | null,
+    automationModalOpen: false,
+    lastBundleActivity: null as LastBundleActivity | null,
+    fixtureLibraryRevision: 1,
     activeTimelineId: null as string | null,
     timelinePlaying: false,
     timelinePlayheadSec: 0,
@@ -2641,6 +2664,11 @@ export interface TaktStoreState {
   externalSync: ExternalSyncStatus;
   autopilotStatus: EnergyAutoPilotStatus;
   liveIoSubTab: "midi" | "audio" | "autopilot" | "sync";
+  localApiStatus: LocalApiStatusDto;
+  mcpClientConfigs: McpClientConfigsBundleDto | null;
+  automationModalOpen: boolean;
+  lastBundleActivity: LastBundleActivity | null;
+  fixtureLibraryRevision: number;
   activeTimelineId: string | null;
   timelinePlaying: boolean;
   timelinePlayheadSec: number;
@@ -2737,6 +2765,11 @@ export interface TaktStoreState {
   loadRecentProjects: () => Promise<void>;
   saveProjectToFile: () => Promise<boolean>;
   saveProjectAsFile: () => Promise<boolean>;
+  setAutomationModalOpen: (open: boolean) => void;
+  refreshLocalApiStatus: () => Promise<void>;
+  configureLocalApi: (config: LocalApiConfigDto) => Promise<LocalApiStatusDto | null>;
+  exportShowBundle: () => Promise<BundleExportResponseDto | null>;
+  importShowBundle: () => Promise<BundleImportResponseDto | null>;
   setStudioLayout: (patch: Partial<StudioLayoutState>) => void;
   resetStudioLayout: () => void;
   setGizmoAutoFit: (enabled: boolean) => void;
@@ -3227,6 +3260,17 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
 
     const learnedCompleted =
       get().midiLearnTarget !== null && snapshot.midi_status?.learn_active === false;
+    const prevShowRevision = get().showRevision;
+    const prevFixtureLibRev = get().fixtureLibraryRevision;
+    const externalShowChanged =
+      isTauriEnvironment() &&
+      snapshot.show_revision !== undefined &&
+      prevShowRevision > 0 &&
+      snapshot.show_revision !== prevShowRevision;
+    const externalFixturesChanged =
+      isTauriEnvironment() &&
+      snapshot.fixture_library_revision !== undefined &&
+      snapshot.fixture_library_revision > prevFixtureLibRev;
 
     set((state) => {
       const nextDmx: Record<number, Uint8Array> = {};
@@ -3279,6 +3323,9 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         liveAudioMetrics: snapshot.live_audio_metrics ?? state.liveAudioMetrics,
         externalSync: snapshot.external_sync ?? state.externalSync,
         autopilotStatus: snapshot.autopilot_status ?? state.autopilotStatus,
+        localApiStatus: snapshot.local_api ?? state.localApiStatus,
+        fixtureLibraryRevision:
+          snapshot.fixture_library_revision ?? state.fixtureLibraryRevision,
         activeTimelineId:
           snapshot.active_timeline_id !== undefined
             ? snapshot.active_timeline_id
@@ -3348,8 +3395,11 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       };
     });
 
-    if (learnedCompleted) {
+    if (learnedCompleted || externalShowChanged) {
       void get().loadShowSnapshot();
+    }
+    if (externalFixturesChanged) {
+      void get().loadFixtures();
     }
   },
 
@@ -3839,6 +3889,168 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
 
     savedProjectFileHandle = null;
     return await get().saveProjectToFile();
+  },
+
+  setAutomationModalOpen: (open) => {
+    set({ automationModalOpen: open });
+    if (open) {
+      void get().refreshLocalApiStatus();
+    }
+  },
+
+  refreshLocalApiStatus: async () => {
+    if (isTauriEnvironment()) {
+      try {
+        const [status, configs] = await Promise.all([
+          invoke<LocalApiStatusDto>("get_local_api_status_command"),
+          invoke<McpClientConfigsBundleDto>("get_mcp_client_configs_command"),
+        ]);
+        set({ localApiStatus: status, mcpClientConfigs: configs });
+      } catch (err) {
+        reportError("Failed to refresh local API status", err, { level: "warn" });
+      }
+      return;
+    }
+    const cur = get().localApiStatus;
+    set({
+      mcpClientConfigs: buildFallbackMcpClientConfigs(cur.port, cur.auth_required),
+    });
+  },
+
+  configureLocalApi: async (config) => {
+    const portErr = validateApiPort(config.port);
+    if (portErr) {
+      set({
+        localApiStatus: { ...get().localApiStatus, last_error: portErr },
+        patchToast: `Local API configuration error: ${portErr}`,
+      });
+      return null;
+    }
+
+    if (isTauriEnvironment()) {
+      try {
+        const status = await invoke<LocalApiStatusDto>("configure_local_api_command", {
+          config,
+        });
+        const configs = await invoke<McpClientConfigsBundleDto>(
+          "get_mcp_client_configs_command",
+        );
+        set({
+          localApiStatus: status,
+          mcpClientConfigs: configs,
+          patchToast: status.running
+            ? `Local API listening on ${status.base_url}`
+            : "Local API stopped",
+        });
+        return status;
+      } catch (err) {
+        const msg = formatErrorMessage(err);
+        set({
+          localApiStatus: { ...get().localApiStatus, last_error: msg },
+          patchToast: `Local API error: ${msg}`,
+        });
+        return null;
+      }
+    }
+
+    const authRequired = Boolean(config.bearer_token && config.bearer_token.trim().length > 0);
+    const simulated = buildLocalApiStatus(
+      config.port,
+      config.enabled,
+      config.enabled,
+      authRequired,
+    );
+    set({
+      localApiStatus: simulated,
+      mcpClientConfigs: buildFallbackMcpClientConfigs(simulated.port, authRequired),
+      patchToast: simulated.running
+        ? `Simulated Local API ready on ${simulated.base_url}`
+        : "Local API stopped",
+    });
+    return simulated;
+  },
+
+  exportShowBundle: async () => {
+    const cleanName =
+      get()
+        .showState.name.trim()
+        .replace(/[^a-zA-Z0-9._-]+/g, "_") || "taktlight_show";
+    const suggestedName = cleanName.endsWith(".takt.zip")
+      ? cleanName
+      : `${cleanName}.takt.zip`;
+
+    if (isTauriEnvironment()) {
+      try {
+        const res = await invoke<BundleExportResponseDto | null>(
+          "export_show_bundle_command",
+          { suggestedName },
+        );
+        if (!res) return null;
+        const summaryText = `Exported ${res.report.fixtures_bundled} fixture(s), ${res.report.audio_files_bundled} audio track(s) (${Math.max(1, Math.round(res.report.total_bytes / 1024))} KB)`;
+        set({
+          lastBundleActivity: {
+            kind: "export",
+            path: res.path,
+            summaryText,
+            sha256: res.report.bundle_sha256,
+            warnings: res.report.warnings,
+          },
+          patchToast: `Exported .takt.zip bundle: ${summaryText}`,
+        });
+        return res;
+      } catch (err) {
+        const msg = formatErrorMessage(err);
+        set({ patchToast: `Bundle export failed: ${msg}` });
+        return null;
+      }
+    }
+
+    const summaryText = `Simulated bundle export (${suggestedName}) — native desktop app writes SHA-256 verified .takt.zip`;
+    set({
+      lastBundleActivity: {
+        kind: "export",
+        path: suggestedName,
+        summaryText,
+        warnings: [],
+      },
+      patchToast: summaryText,
+    });
+    return null;
+  },
+
+  importShowBundle: async () => {
+    if (isTauriEnvironment()) {
+      try {
+        const res = await invoke<BundleImportResponseDto | null>(
+          "import_show_bundle_command",
+        );
+        if (!res) return null;
+        get().applyShowSnapshot(res.snapshot, { markClean: true });
+        await get().loadFixtures();
+        const summaryText = `Verified ${res.summary.verified_sha256_count} SHA-256 digest(s), imported ${res.summary.fixtures_imported.length} fixture(s), extracted ${res.summary.audio_extracted.length} audio file(s)`;
+        set({
+          currentProjectPath: null,
+          lastBundleActivity: {
+            kind: "import",
+            summaryText,
+            sha256: res.summary.show_xml_sha256,
+            warnings: res.summary.warnings,
+          },
+          patchToast: `Imported .takt.zip bundle: ${summaryText}`,
+        });
+        return res;
+      } catch (err) {
+        const msg = formatErrorMessage(err);
+        set({ patchToast: `Bundle import failed: ${msg}` });
+        return null;
+      }
+    }
+
+    set({
+      patchToast:
+        "Portable .takt.zip import with SHA-256 verification requires the native desktop runtime.",
+    });
+    return null;
   },
 
   setSelectedUniverse: (universeId) => set({ selectedUniverseId: universeId }),

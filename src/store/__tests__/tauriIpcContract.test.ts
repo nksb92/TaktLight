@@ -42,7 +42,7 @@ describe("Tauri IPC Contract — useTaktStore ↔ src-tauri/src/lib.rs", () => {
       active_interface: null,
       discovered_nodes: [],
       jitter_stats: {
-        samples: 0,
+        sample_count: 0,
         mean_us: 0,
         max_jitter_us: 0,
         p99_jitter_us: 0,
@@ -158,6 +158,57 @@ describe("Tauri IPC Contract — useTaktStore ↔ src-tauri/src/lib.rs", () => {
                 tracks_created: ["auto_color", "auto_fx"],
                 tracks_updated: [],
                 materialized_scene_ids: [],
+                warnings: [],
+              },
+            };
+          case "get_local_api_status_command":
+          case "configure_local_api_command":
+            return {
+              enabled: true,
+              running: true,
+              bind_address: "127.0.0.1",
+              port: 8765,
+              base_url: "http://127.0.0.1:8765",
+              ws_url: "ws://127.0.0.1:8765/api/v1/ws",
+              openapi_url: "http://127.0.0.1:8765/openapi.json",
+              docs_url: "http://127.0.0.1:8765/docs",
+              mcp_url: "http://127.0.0.1:8765/mcp",
+              auth_required: false,
+              ws_clients: 0,
+              last_error: null,
+            };
+          case "get_mcp_client_configs_command":
+            return {
+              protocol_version: "2025-03-26",
+              mcp_http_url: "http://127.0.0.1:8765/mcp",
+              tool_count: 18,
+              resource_count: 8,
+              snippets: [],
+            };
+          case "export_show_bundle_command":
+            return {
+              path: "C:\\Shows\\demo.takt.zip",
+              report: {
+                show_name: "Demo",
+                show_xml_sha256: "abc",
+                bundle_sha256: "def",
+                total_bytes: 2048,
+                fixtures_bundled: 1,
+                audio_files_bundled: 1,
+                missing_fixtures: [],
+                missing_audio: [],
+                warnings: [],
+              },
+            };
+          case "import_show_bundle_command":
+            return {
+              snapshot: baseSnapshot,
+              summary: {
+                show_name: "Demo",
+                show_xml_sha256: "abc",
+                fixtures_imported: ["user/custom.json"],
+                audio_extracted: ["C:\\Bundles\\demo\\audio\\song.wav"],
+                verified_sha256_count: 3,
                 warnings: [],
               },
             };
@@ -377,5 +428,68 @@ describe("Tauri IPC Contract — useTaktStore ↔ src-tauri/src/lib.rs", () => {
       cacheKey: "ipc_cache_key",
       audioClipStartSec: 0,
     });
+  });
+
+  it("invokes Drop 4 Local API, MCP configs, and portable .takt.zip bundle commands with exact IPC contracts", async () => {
+    const store = useTaktStore.getState();
+
+    await store.refreshLocalApiStatus();
+    expect(calls.find((c) => c.cmd === "get_local_api_status_command")).toBeDefined();
+    expect(calls.find((c) => c.cmd === "get_mcp_client_configs_command")).toBeDefined();
+
+    await store.configureLocalApi({
+      enabled: true,
+      port: 8765,
+      bearer_token: null,
+    });
+    expect(calls.find((c) => c.cmd === "configure_local_api_command")?.args).toEqual({
+      config: { enabled: true, port: 8765, bearer_token: null },
+    });
+
+    const exported = await store.exportShowBundle();
+    expect(exported?.report.fixtures_bundled).toBe(1);
+    expect(calls.find((c) => c.cmd === "export_show_bundle_command")?.args).toMatchObject({
+      suggestedName: expect.stringMatching(/\.takt\.zip$/),
+    });
+
+    const imported = await store.importShowBundle();
+    expect(imported?.summary.verified_sha256_count).toBe(3);
+    expect(calls.find((c) => c.cmd === "import_show_bundle_command")).toBeDefined();
+
+    // External API/MCP revision bump triggers automatic show/fixture resync
+    useTaktStore.setState({ showRevision: 2, fixtureLibraryRevision: 1 });
+    calls = [];
+    store.applyEngineSnapshot({
+      grand_master: 1,
+      blackout: false,
+      parked_channels: [],
+      live_layers: [],
+      active_scenes: [],
+      live_bpm: 120,
+      active_timeline_id: null,
+      timeline_playing: false,
+      timeline_playhead_sec: 0,
+      latency_offset_ms: 0,
+      universes: [],
+      interfaces: [],
+      adapter_selection: { mode: "auto" },
+      is_offline: true,
+      discovery_available: false,
+      active_interface: null,
+      discovered_nodes: [],
+      jitter_stats: {
+        sample_count: 0,
+        mean_us: 0,
+        max_jitter_us: 0,
+        p99_jitter_us: 0,
+        dropped_frames: 0,
+      },
+      jitter_samples_us: [],
+      show_revision: 5,
+      fixture_library_revision: 2,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(calls.some((c) => c.cmd === "get_show_snapshot")).toBe(true);
+    expect(calls.some((c) => c.cmd === "list_fixtures")).toBe(true);
   });
 });

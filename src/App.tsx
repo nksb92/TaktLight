@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect } from "react";
+import { AutomationSettingsModal } from "./components/AutomationSettingsModal";
 import { BottomNavBar } from "./components/BottomNavBar";
 import { DmxMonitor } from "./components/DmxMonitor";
 import { FixtureBuilder } from "./components/FixtureBuilder";
@@ -219,6 +220,7 @@ export function App() {
         {activeTab === "fixtures" && <FixtureBuilder />}
       </main>
       <BottomNavBar />
+      <AutomationSettingsModal />
       <MissingAudioModal />
       <MissingFixtureModal />
 

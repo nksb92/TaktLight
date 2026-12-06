@@ -1,4 +1,5 @@
 import {
+  Archive,
   Camera,
   ChevronDown,
   ChevronRight,
@@ -10,6 +11,8 @@ import {
   LayoutGrid,
   Lock,
   Network,
+  PackageOpen,
+  Plug,
   Power,
   Redo2,
   RotateCcw,
@@ -150,8 +153,12 @@ export function TopStatusBar() {
   const canUndo = useTaktStore((s) => s.canUndo);
   const canRedo = useTaktStore((s) => s.canRedo);
   const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
+  const localApiStatus = useTaktStore((s) => s.localApiStatus);
 
   const setActiveTab = useTaktStore((s) => s.setActiveTab);
+  const setAutomationModalOpen = useTaktStore((s) => s.setAutomationModalOpen);
+  const exportShowBundle = useTaktStore((s) => s.exportShowBundle);
+  const importShowBundle = useTaktStore((s) => s.importShowBundle);
   const configureEnergyAutoPilot = useTaktStore(
     (s) => s.configureEnergyAutoPilot,
   );
@@ -465,6 +472,36 @@ export function TopStatusBar() {
                   <span className="text-[10px] text-fog">Ctrl+Shift+S</span>
                 </button>
 
+                <div className="my-1 border-t border-steel/70" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-file-export-bundle"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void exportShowBundle();
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <Archive className="w-3.5 h-3.5 text-ember" />
+                  <span>Export Bundle (.takt.zip)...</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-file-import-bundle"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void importShowBundle();
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <PackageOpen className="w-3.5 h-3.5 text-cobalt" />
+                  <span>Import Bundle (.takt.zip)...</span>
+                </button>
+
                 <button
                   type="button"
                   role="menuitemcheckbox"
@@ -590,6 +627,29 @@ export function TopStatusBar() {
                   </span>
                 </button>
 
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-view-automation-api"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setAutomationModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
+                >
+                  <span className="flex items-center gap-2">
+                    <Plug className="w-3.5 h-3.5 text-ember" />
+                    <span>Automation &amp; API...</span>
+                  </span>
+                  <span
+                    className={`text-[10px] font-semibold ${
+                      localApiStatus.running ? "text-pine" : "text-fog"
+                    }`}
+                  >
+                    {localApiStatus.running ? `:${localApiStatus.port}` : "OFF"}
+                  </span>
+                </button>
+
                 <div className="my-1 border-t border-steel/70" />
 
                 <button
@@ -648,6 +708,21 @@ export function TopStatusBar() {
         </div>
 
         {/* Compact 44 Hz Telemetry & Nodes Pill (click opens DMX Monitor) */}
+        {localApiStatus.running && (
+          <HelpTooltip
+            text={`Local API active on ${localApiStatus.base_url} (${localApiStatus.ws_clients} WS clients). Click to manage Automation, MCP & Bundles.`}
+          >
+            <button
+              type="button"
+              data-testid="topbar-local-api-pill"
+              onClick={() => setAutomationModalOpen(true)}
+              className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-pine/70 bg-pitch text-frost font-mono text-[11px] hover:border-ember transition-colors"
+            >
+              <Plug className="w-3 h-3 text-pine" />
+              <span>API :{localApiStatus.port}</span>
+            </button>
+          </HelpTooltip>
+        )}
         <EngineTelemetryPill
           onlineNodeCount={onlineNodeCount}
           discoveryAvailable={discoveryAvailable}
