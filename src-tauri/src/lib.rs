@@ -162,6 +162,7 @@ pub struct ShowSnapshotDto {
     pub compiled_cells: Vec<CompiledCell>,
     pub can_undo: bool,
     pub can_redo: bool,
+    pub is_dirty: bool,
     pub rollover_enabled: bool,
     pub toast: Option<String>,
     pub cross_protocol_warning: bool,
@@ -946,6 +947,7 @@ impl AppState {
     }
 
     pub fn on_project_saved(&self, path: &std::path::Path) {
+        self.undo_history.lock().mark_clean();
         self.autosave_manager.lock().reset_clean(Instant::now());
         self.has_pending_recovery.store(false, Ordering::Release);
         let sidecar = AutosaveManager::autosave_path(path);
@@ -963,11 +965,13 @@ impl AppState {
         let xml = std::fs::read_to_string(&auto_path)
             .map_err(|e| format!("Failed to read autosave '{}': {e}", auto_path.display()))?;
         let mut snapshot = self.import_show_xml(&xml)?;
+        self.undo_history.lock().mark_dirty();
         let _ = std::fs::remove_file(&auto_path);
         self.autosave_manager.lock().reset_clean(Instant::now());
         self.has_pending_recovery.store(false, Ordering::Release);
         snapshot.toast = Some("Recovered unsaved changes from autosave".to_string());
         snapshot.has_autosave_recovery = false;
+        snapshot.is_dirty = true;
         Ok(snapshot)
     }
 
@@ -1438,6 +1442,7 @@ impl AppState {
             compiled_cells: plan.cells.clone(),
             can_undo: history.can_undo(),
             can_redo: history.can_redo(),
+            is_dirty: history.is_dirty(),
             rollover_enabled: self.rollover_enabled.load(Ordering::Acquire),
             toast,
             cross_protocol_warning,
@@ -1686,41 +1691,84 @@ impl AppState {
     pub fn undo(&self) -> Result<ShowSnapshotDto, String> {
         let mut show = self.show_state.write();
         let mut history = self.undo_history.lock();
-        if let Some(revision) = history.undo(&mut show).map_err(|e| e.to_string())? {
-            let lib = self.fixture_library.read();
-            let compiled = compile_render_plan(revision, &show, &lib).map_err(|e| e.to_string())?;
-            let cell_count = compiled.cell_count as usize;
-            self.plan.store(Arc::new(compiled));
-            self.energy_profiles_cache
-                .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
-        }
+        let Some(revision) = history.undo(&mut show).map_err(|e| e.to_string())? else {
+            drop(history);
+            drop(show);
+            return Ok(self.build_show_snapshot(None, false));
+        };
+        let lib = self.fixture_library.read();
+        let compiled = compile_render_plan(revision, &show, &lib).map_err(|e| e.to_string())?;
+        let cell_count = compiled.cell_count as usize;
+        self.plan.store(Arc::new(compiled));
+        self.energy_profiles_cache
+            .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
+        let is_dirty = history.is_dirty();
+        drop(lib);
         drop(history);
         drop(show);
+        if !is_dirty {
+            self.autosave_manager.lock().reset_clean(Instant::now());
+        }
         self.sync_midi_bindings_cache();
         self.sync_running_autopilot_with_profile();
-        let rev = self.undo_history.lock().revision();
-        let _ = self.api_events_tx.send(ApiEvent::show_updated(rev, "undo"));
+        let _ = self.api_events_tx.send(ApiEvent::show_updated(revision, "undo"));
         Ok(self.build_show_snapshot(Some("Undid last change".to_string()), false))
     }
 
     pub fn redo(&self) -> Result<ShowSnapshotDto, String> {
         let mut show = self.show_state.write();
         let mut history = self.undo_history.lock();
-        if let Some(revision) = history.redo(&mut show).map_err(|e| e.to_string())? {
-            let lib = self.fixture_library.read();
-            let compiled = compile_render_plan(revision, &show, &lib).map_err(|e| e.to_string())?;
-            let cell_count = compiled.cell_count as usize;
-            self.plan.store(Arc::new(compiled));
-            self.energy_profiles_cache
-                .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
-        }
+        let Some(revision) = history.redo(&mut show).map_err(|e| e.to_string())? else {
+            drop(history);
+            drop(show);
+            return Ok(self.build_show_snapshot(None, false));
+        };
+        let lib = self.fixture_library.read();
+        let compiled = compile_render_plan(revision, &show, &lib).map_err(|e| e.to_string())?;
+        let cell_count = compiled.cell_count as usize;
+        self.plan.store(Arc::new(compiled));
+        self.energy_profiles_cache
+            .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
+        let is_dirty = history.is_dirty();
+        drop(lib);
         drop(history);
         drop(show);
+        if !is_dirty {
+            self.autosave_manager.lock().reset_clean(Instant::now());
+        }
         self.sync_midi_bindings_cache();
         self.sync_running_autopilot_with_profile();
-        let rev = self.undo_history.lock().revision();
-        let _ = self.api_events_tx.send(ApiEvent::show_updated(rev, "redo"));
+        let _ = self.api_events_tx.send(ApiEvent::show_updated(revision, "redo"));
         Ok(self.build_show_snapshot(Some("Redid change".to_string()), false))
+    }
+
+    /// Replaces the entire show state as a fresh project baseline (clearing undo/redo
+    /// history so Ctrl+Z can never unload an opened/imported project back into the
+    /// previous empty or unrelated show).
+    fn replace_show_clearing_history(
+        &self,
+        next_show: ShowState,
+        toast: Option<String>,
+        cross_protocol_warning: bool,
+    ) -> Result<ShowSnapshotDto, String> {
+        let mut show = self.show_state.write();
+        let mut history = self.undo_history.lock();
+        let revision = history.clear_and_advance();
+        let lib = self.fixture_library.read();
+        let compiled = compile_render_plan(revision, &next_show, &lib).map_err(|e| e.to_string())?;
+        let cell_count = compiled.cell_count as usize;
+        *show = next_show;
+        self.plan.store(Arc::new(compiled));
+        self.energy_profiles_cache
+            .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
+        drop(lib);
+        drop(history);
+        drop(show);
+        self.autosave_manager.lock().reset_clean(Instant::now());
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::show_updated(revision, "show_loaded"));
+        Ok(self.build_show_snapshot(toast, cross_protocol_warning))
     }
 
     pub fn export_show_bundle_to_path(
@@ -1800,8 +1848,6 @@ impl AppState {
         }
         validate_patch_no_collisions(&parsed.patch).map_err(|e| e.to_string())?;
 
-        let before = Box::new(self.show_state.read().clone());
-        let after = Box::new(parsed);
         let toast = if missing_count > 0 {
             format!(
                 "Imported .takt.zip bundle ({} SHA-256 verified, {missing_count} fixture(s) missing OFL profiles)",
@@ -1815,11 +1861,7 @@ impl AppState {
                 imported.summary.audio_extracted.len()
             )
         };
-        let snapshot = self.execute_show_command(
-            ShowCommand::ReplaceShowState { before, after },
-            Some(toast),
-            false,
-        )?;
+        let snapshot = self.replace_show_clearing_history(parsed, Some(toast), false)?;
         self.autopilot.lock().reset_for_new_show();
         self.sync_midi_bindings_cache();
         self.update_runtime(|rt| {
@@ -1869,8 +1911,6 @@ impl AppState {
             }
         }
         validate_patch_no_collisions(&parsed.patch).map_err(|e| e.to_string())?;
-        let before = Box::new(self.show_state.read().clone());
-        let after = Box::new(parsed);
         let toast = if missing_count > 0 {
             format!(
                 "Imported show with {missing_count} fixture(s) missing OFL profiles"
@@ -1878,11 +1918,7 @@ impl AppState {
         } else {
             "Imported .takt.xml show".to_string()
         };
-        let res = self.execute_show_command(
-            ShowCommand::ReplaceShowState { before, after },
-            Some(toast),
-            false,
-        )?;
+        let res = self.replace_show_clearing_history(parsed, Some(toast), false)?;
         self.autopilot.lock().reset_for_new_show();
         self.sync_midi_bindings_cache();
         self.update_runtime(|rt| {
@@ -6671,10 +6707,73 @@ mod tests {
             .get_entry("user/bundle_test_par.json")
             .is_some());
 
-        // Single undo reverts imported show
-        let _ = dst_state.undo().unwrap();
-        assert!(dst_state.show_state.read().patch.is_empty());
+        // Importing a bundle establishes a fresh project baseline (undo must NOT unload it)
+        assert!(!imported.snapshot.can_undo);
+        let after_undo = dst_state.undo().unwrap();
+        assert_eq!(after_undo.show.patch.len(), 2);
+        assert!(after_undo.toast.is_none());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn opening_project_clears_undo_history_so_ctrl_z_never_unloads_show() {
+        let src = AppState::new_with_fixtures_dir(false, None);
+        let _ = src.upsert_dimmer_palette(DimmerPaletteDef {
+            id: "dp_saved".into(),
+            name: "Saved 80%".into(),
+            value_start: 0.8,
+            value_end: 0.8,
+        });
+        let xml = src.export_show_xml_with_embedded().unwrap();
+
+        let temp_path = std::env::temp_dir().join(format!(
+            "taktlight_undo_guard_{}.takt.xml",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(&temp_path, &xml).unwrap();
+
+        let dst = AppState::new_with_fixtures_dir(false, None);
+        let opened = dst.open_project_path(&temp_path).unwrap();
+        assert!(!opened.can_undo);
+        assert!(!opened.can_redo);
+        assert!(!opened.is_dirty);
+        assert_eq!(opened.show.dimmer_palettes.len(), 1);
+
+        // Make an edit, revert it manually, then press Undo repeatedly:
+        // must stop at the opened project baseline, clear is_dirty, and never unload the project.
+        let edited = dst
+            .upsert_dimmer_palette(DimmerPaletteDef {
+                id: "dp_temp".into(),
+                name: "Temp".into(),
+                value_start: 0.2,
+                value_end: 0.2,
+            })
+            .unwrap();
+        assert!(edited.is_dirty);
+        let _ = dst.delete_dimmer_palette("dp_temp");
+        for _ in 0..5 {
+            let _ = dst.undo().unwrap();
+        }
+        let final_snap = dst.show_snapshot();
+        assert!(!final_snap.can_undo);
+        assert!(!final_snap.is_dirty);
+        assert_eq!(final_snap.show.dimmer_palettes.len(), 1);
+        assert_eq!(final_snap.show.dimmer_palettes[0].id, "dp_saved");
+
+        // Redoing marks dirty again; saving marks clean; undoing then redoing returns to clean
+        let redone = dst.redo().unwrap();
+        assert!(redone.is_dirty);
+        dst.on_project_saved(&temp_path);
+        assert!(!dst.show_snapshot().is_dirty);
+        let undone_after_save = dst.undo().unwrap();
+        assert!(undone_after_save.is_dirty);
+        let redone_to_saved = dst.redo().unwrap();
+        assert!(!redone_to_saved.is_dirty);
+
+        let _ = std::fs::remove_file(&temp_path);
     }
 }
