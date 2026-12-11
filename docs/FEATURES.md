@@ -160,7 +160,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 ## 9. Linux Desktop, Audio & CI/CD Parity
 
 * **Native Linux Packaging (`.deb` & `AppImage`):**
-  * Configured Tauri v2 Linux desktop metadata (`category: AudioVideo`, `.deb` sound section, `AppImage` bundling) and local Linux release builder (`scripts/build-linux-release.sh`) producing `.deb`, `.AppImage`, `taktlight-mcp-linux-x64`, and `SHA256SUMS-linux.txt`.
+  * Configured Tauri v2 Linux desktop metadata (`category: Music`, `.deb` sound section, `AppImage` bundling) and local Linux release builder (`scripts/build-linux-release.sh`) producing `.deb`, `.AppImage`, `taktlight-mcp-linux-x64`, and `SHA256SUMS-linux.txt`.
   * Automated `ubuntu-latest` test job in `.github/workflows/ci.yml` and multi-platform Windows + Linux release build & combined publishing pipeline in `.github/workflows/release.yml`.
 * **PipeWire / PulseAudio Loopback Parity (`audio/live.rs`):**
   * Detects Linux monitor/loopback sources (`*.monitor`, `Monitor of ...`, `Loopback`, `snd_aloop`) across ALSA and `pactl list short sources` (PipeWire / PulseAudio), prioritizing monitor and PipeWire/PulseAudio virtual capture bridges when loopback mode is active.

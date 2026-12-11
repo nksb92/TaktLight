@@ -6789,7 +6789,7 @@ mod tests {
         let tauri_conf: serde_json::Value =
             serde_json::from_str(&tauri_conf_raw).expect("tauri.conf.json should be valid JSON");
 
-        assert_eq!(tauri_conf["bundle"]["category"], "AudioVideo");
+        assert_eq!(tauri_conf["bundle"]["category"], "Music");
         assert_eq!(tauri_conf["bundle"]["linux"]["deb"]["section"], "sound");
         assert!(tauri_conf["bundle"]["linux"]["appimage"].is_object());
         let icons = tauri_conf["bundle"]["icon"]

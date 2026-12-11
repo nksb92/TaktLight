@@ -44,7 +44,7 @@
     "targets": [
       "nsis"
     ],
-    "category": "AudioVideo",
+    "category": "Music",
     "publisher": "Another German Engineer",
     "copyright": "Copyright (c) 2026 Another German Engineer",
     "shortDescription": "Offline Ethernet DMX512 Lighting Controller",
