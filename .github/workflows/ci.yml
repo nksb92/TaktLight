@@ -90,3 +90,18 @@ jobs:
           npx tsc --noEmit
           npm run test -- --run
           npm run build
+
+  test:
+    name: Rust & Frontend Tests
+    needs: [test-windows, test-linux]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all platform test jobs succeeded
+        run: |
+          if [ "${{ needs.test-windows.result }}" != "success" ] || [ "${{ needs.test-linux.result }}" != "success" ]; then
+            echo "Windows result: ${{ needs.test-windows.result }}"
+            echo "Linux result: ${{ needs.test-linux.result }}"
+            exit 1
+          fi
+
