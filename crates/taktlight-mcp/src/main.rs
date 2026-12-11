@@ -112,10 +112,10 @@ fn post_mcp_http(
         req.push_str(&format!("Authorization: Bearer {tok}\r\n"));
     }
     req.push_str("\r\n");
+    req.push_str(body_json);
 
     stream
         .write_all(req.as_bytes())
-        .and_then(|_| stream.write_all(body_json.as_bytes()))
         .and_then(|_| stream.flush())
         .map_err(|e| format!("Failed sending request to TaktLight Local API: {e}"))?;
 
@@ -349,11 +349,40 @@ mod tests {
 
         let server = thread::spawn(move || {
             let (mut sock, _) = listener.accept().unwrap();
+            let mut req_bytes = Vec::new();
             let mut buf = [0u8; 4096];
-            let n = sock.read(&mut buf).unwrap();
-            let req = String::from_utf8_lossy(&buf[..n]);
+            let mut expected_total: Option<usize> = None;
+            loop {
+                let n = sock.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                req_bytes.extend_from_slice(&buf[..n]);
+                if expected_total.is_none() {
+                    if let Some(hdr_end) = req_bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let hdr_str = String::from_utf8_lossy(&req_bytes[..hdr_end]);
+                        let content_len = hdr_str
+                            .lines()
+                            .find_map(|l| {
+                                let lower = l.to_ascii_lowercase();
+                                lower
+                                    .strip_prefix("content-length:")
+                                    .and_then(|v| v.trim().parse::<usize>().ok())
+                            })
+                            .unwrap_or(0);
+                        expected_total = Some(hdr_end + 4 + content_len);
+                    }
+                }
+                if let Some(total) = expected_total {
+                    if req_bytes.len() >= total {
+                        break;
+                    }
+                }
+            }
+            let req = String::from_utf8_lossy(&req_bytes);
             assert!(req.contains("POST /mcp HTTP/1.1"));
             assert!(req.contains("Authorization: Bearer test-secret"));
+            assert!(req.contains(r#""method":"ping""#));
             let body = r#"{"jsonrpc":"2.0","id":7,"result":{"ok":true}}"#;
             let resp = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -361,6 +390,8 @@ mod tests {
                 body
             );
             sock.write_all(resp.as_bytes()).unwrap();
+            sock.flush().unwrap();
+            let _ = sock.shutdown(std::net::Shutdown::Both);
         });
 
         let ep = parse_loopback_endpoint(&format!("http://127.0.0.1:{port}")).unwrap();
