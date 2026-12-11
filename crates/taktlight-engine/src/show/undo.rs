@@ -97,6 +97,11 @@ pub enum ShowCommand {
         old_name: String,
         new_name: String,
         affected_scene_ids: Vec<String>,
+        before_old_color: Option<String>,
+        before_new_color: Option<String>,
+        before_old_tier: Option<EnergyTier>,
+        before_new_tier: Option<EnergyTier>,
+        before_autopilot_color_banks: Vec<String>,
     },
     SetBankColor {
         bank_name: String,
@@ -143,6 +148,31 @@ impl ShowCommand {
             | Self::UpsertFxBlock { coalesce_key, .. }
             | Self::UpsertTimeline { coalesce_key, .. } => coalesce_key.as_deref(),
             _ => None,
+        }
+    }
+
+    pub fn rename_scene_bank(
+        state: &ShowState,
+        old_name: impl Into<String>,
+        new_name: impl Into<String>,
+        affected_scene_ids: Vec<String>,
+    ) -> Self {
+        let old_name = old_name.into();
+        let new_name = new_name.into();
+        let before_old_color = state.bank_colors.get(&old_name).cloned();
+        let before_new_color = state.bank_colors.get(&new_name).cloned();
+        let before_old_tier = state.bank_energy_tiers.get(&old_name).copied();
+        let before_new_tier = state.bank_energy_tiers.get(&new_name).copied();
+        let before_autopilot_color_banks = state.autopilot_color_banks.clone();
+        Self::RenameSceneBank {
+            old_name,
+            new_name,
+            affected_scene_ids,
+            before_old_color,
+            before_new_color,
+            before_old_tier,
+            before_new_tier,
+            before_autopilot_color_banks,
         }
     }
 
@@ -399,6 +429,7 @@ impl ShowCommand {
                 old_name,
                 new_name,
                 affected_scene_ids,
+                ..
             } => {
                 for sc in &mut state.scenes {
                     if affected_scene_ids.iter().any(|id| id == &sc.id) {
@@ -406,16 +437,28 @@ impl ShowCommand {
                     }
                 }
                 if let Some(color) = state.bank_colors.remove(old_name) {
-                    state.bank_colors.insert(new_name.clone(), color);
-                }
-                if let Some(tier) = state.bank_energy_tiers.remove(old_name) {
-                    state.bank_energy_tiers.insert(new_name.clone(), tier);
-                }
-                for b in &mut state.autopilot_color_banks {
-                    if b == old_name {
-                        *b = new_name.clone();
+                    if !state.bank_colors.contains_key(new_name) {
+                        state.bank_colors.insert(new_name.clone(), color);
                     }
                 }
+                if let Some(tier) = state.bank_energy_tiers.remove(old_name) {
+                    if !state.bank_energy_tiers.contains_key(new_name) {
+                        state.bank_energy_tiers.insert(new_name.clone(), tier);
+                    }
+                }
+                let mut seen_new = false;
+                let mut next_color_banks = Vec::with_capacity(state.autopilot_color_banks.len());
+                for b in &state.autopilot_color_banks {
+                    let mapped = if b == old_name { new_name } else { b };
+                    if mapped == new_name {
+                        if seen_new {
+                            continue;
+                        }
+                        seen_new = true;
+                    }
+                    next_color_banks.push(mapped.clone());
+                }
+                state.autopilot_color_banks = next_color_banks;
                 Ok(())
             }
             Self::SetBankColor {
@@ -628,23 +671,50 @@ impl ShowCommand {
                 old_name,
                 new_name,
                 affected_scene_ids,
+                before_old_color,
+                before_new_color,
+                before_old_tier,
+                before_new_tier,
+                before_autopilot_color_banks,
             } => {
                 for sc in &mut state.scenes {
                     if affected_scene_ids.iter().any(|id| id == &sc.id) {
                         sc.bank = Some(old_name.clone());
                     }
                 }
-                if let Some(color) = state.bank_colors.remove(new_name) {
-                    state.bank_colors.insert(old_name.clone(), color);
-                }
-                if let Some(tier) = state.bank_energy_tiers.remove(new_name) {
-                    state.bank_energy_tiers.insert(old_name.clone(), tier);
-                }
-                for b in &mut state.autopilot_color_banks {
-                    if b == new_name {
-                        *b = old_name.clone();
+                match before_old_color {
+                    Some(c) => {
+                        state.bank_colors.insert(old_name.clone(), c.clone());
+                    }
+                    None => {
+                        state.bank_colors.remove(old_name);
                     }
                 }
+                match before_new_color {
+                    Some(c) => {
+                        state.bank_colors.insert(new_name.clone(), c.clone());
+                    }
+                    None => {
+                        state.bank_colors.remove(new_name);
+                    }
+                }
+                match before_old_tier {
+                    Some(t) => {
+                        state.bank_energy_tiers.insert(old_name.clone(), *t);
+                    }
+                    None => {
+                        state.bank_energy_tiers.remove(old_name);
+                    }
+                }
+                match before_new_tier {
+                    Some(t) => {
+                        state.bank_energy_tiers.insert(new_name.clone(), *t);
+                    }
+                    None => {
+                        state.bank_energy_tiers.remove(new_name);
+                    }
+                }
+                state.autopilot_color_banks = before_autopilot_color_banks.clone();
                 Ok(())
             }
             Self::SetBankColor {
@@ -813,9 +883,11 @@ impl UndoHistory {
         let next_state_id = self.alloc_state_id();
         self.current_state_id = next_state_id;
 
-        if let Some((top, _)) = self.undo_stack.back_mut() {
-            if top.try_merge(cmd.clone()) {
-                return Ok(self.revision);
+        if self.saved_state_id != Some(prev_state_id) {
+            if let Some((top, _)) = self.undo_stack.back_mut() {
+                if top.try_merge(cmd.clone()) {
+                    return Ok(self.revision);
+                }
             }
         }
 
@@ -1314,16 +1386,13 @@ mod tests {
                 },
             )
             .unwrap();
-        history
-            .execute(
-                &mut show,
-                ShowCommand::RenameSceneBank {
-                    old_name: "Bank 1".into(),
-                    new_name: "Main Bank".into(),
-                    affected_scene_ids: vec!["sc_1".into()],
-                },
-            )
-            .unwrap();
+        let rename_cmd = ShowCommand::rename_scene_bank(
+            &show,
+            "Bank 1",
+            "Main Bank",
+            vec!["sc_1".into()],
+        );
+        history.execute(&mut show, rename_cmd).unwrap();
         assert_eq!(show.scenes[0].bank.as_deref(), Some("Main Bank"));
         history.undo(&mut show).unwrap();
         assert_eq!(show.scenes[0].bank.as_deref(), Some("Bank 1"));
@@ -1615,5 +1684,120 @@ mod tests {
         history.redo(&mut show).unwrap();
         assert_eq!(show, after_apply);
         assert_eq!(history.undo_len(), 1);
+    }
+
+    #[test]
+    fn coalesce_does_not_cross_mark_clean_saved_state() {
+        let mut show = ShowState::default();
+        let mut history = UndoHistory::default();
+
+        // Seed fixture
+        show.patch.push(sample_fixture("fx_drag", 1));
+        history.mark_clean();
+
+        // Drag step 1: A -> B, then save (mark_clean)
+        let pos_a = show.patch[0].grid_pos;
+        let mut pos_b = pos_a;
+        pos_b.x = 0.25;
+        history
+            .execute(
+                &mut show,
+                ShowCommand::UpdateFixtureGridPos {
+                    fixture_id: "fx_drag".into(),
+                    before: pos_a,
+                    after: pos_b,
+                    coalesce_key: Some("drag".into()),
+                },
+            )
+            .unwrap();
+        let state_b = show.clone();
+        history.mark_clean();
+        assert!(!history.is_dirty());
+
+        // Drag step 2 with same coalesce key: B -> C
+        let mut pos_c = pos_b;
+        pos_c.x = 0.75;
+        history
+            .execute(
+                &mut show,
+                ShowCommand::UpdateFixtureGridPos {
+                    fixture_id: "fx_drag".into(),
+                    before: pos_b,
+                    after: pos_c,
+                    coalesce_key: Some("drag".into()),
+                },
+            )
+            .unwrap();
+        assert!(history.is_dirty());
+
+        // Undoing once must return to saved state B and clear dirty flag
+        history.undo(&mut show).unwrap();
+        assert_eq!(show, state_b);
+        assert!(
+            !history.is_dirty(),
+            "undoing back to the saved state must mark history clean"
+        );
+    }
+
+    #[test]
+    fn rename_scene_bank_collision_preserves_metadata_and_reverts_cleanly() {
+        let mut show = ShowState::default();
+        show.scenes.push(SceneDef {
+            id: "sc_a".into(),
+            name: "Scene A".into(),
+            bank: Some("BankA".into()),
+            target_group: None,
+            priority: 100,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: super::super::xml::DurationUnit::Beats,
+            block_refs: Vec::new(),
+            timeline_ref: None,
+        });
+        show.scenes.push(SceneDef {
+            id: "sc_b".into(),
+            name: "Scene B".into(),
+            bank: Some("BankB".into()),
+            target_group: None,
+            priority: 100,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: super::super::xml::DurationUnit::Beats,
+            block_refs: Vec::new(),
+            timeline_ref: None,
+        });
+        // BankB has color, tier, and autopilot color-bank entry; BankA has its own color & autopilot entry
+        show.bank_colors.insert("BankA".into(), "#AA0000".into());
+        show.bank_colors.insert("BankB".into(), "#00BB00".into());
+        show.bank_energy_tiers
+            .insert("BankB".into(), EnergyTier::High);
+        show.autopilot_color_banks = vec!["BankA".into(), "BankB".into()];
+
+        let original = show.clone();
+        let cmd = ShowCommand::rename_scene_bank(&show, "BankA", "BankB", vec!["sc_a".into()]);
+
+        cmd.apply(&mut show).unwrap();
+        // Destination BankB must not have duplicate autopilot entries and should keep its metadata
+        assert_eq!(
+            show.autopilot_color_banks
+                .iter()
+                .filter(|b| b.as_str() == "BankB")
+                .count(),
+            1,
+            "autopilot_color_banks must not contain duplicate BankB entries after collision rename"
+        );
+        assert_eq!(
+            show.bank_colors.get("BankB").map(String::as_str),
+            Some("#00BB00"),
+            "existing destination bank color should be preserved on collision"
+        );
+
+        cmd.revert(&mut show).unwrap();
+        assert_eq!(
+            show, original,
+            "reverting RenameSceneBank on collision must restore exact ShowState"
+        );
     }
 }

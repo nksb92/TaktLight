@@ -781,6 +781,8 @@ export function FixtureGrid2D({
               centerX: gizmoState.centerX,
               centerY: gizmoState.centerY,
               transform: shaderEl.transform,
+              boxHalfX: boxSpanX * 0.5,
+              boxHalfY: boxSpanY * 0.5,
             });
             if (isColor) {
               const linRgb = sampleOklabStopsLinear(

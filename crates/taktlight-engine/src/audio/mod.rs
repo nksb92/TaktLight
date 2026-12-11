@@ -139,6 +139,7 @@ impl AudioClock for MockAudioClock {
 #[derive(Debug, Clone, Default)]
 pub struct AudioAnalysisCache {
     entries: HashMap<String, AudioAnalysisResult>,
+    entries_order: VecDeque<String>,
     pub cache_hits: u64,
     track_energy_entries: HashMap<String, track_energy::TrackEnergyAnalysis>,
     track_energy_order: VecDeque<String>,
@@ -166,12 +167,15 @@ impl AudioAnalysisCache {
 
     pub fn insert(&mut self, transient_sensitivity: f32, result: AudioAnalysisResult) {
         const MAX_AUDIO_CACHE_ENTRIES: usize = 32;
-        if self.entries.len() >= MAX_AUDIO_CACHE_ENTRIES {
-            if let Some(evict_key) = self.entries.keys().next().cloned() {
-                self.entries.remove(&evict_key);
-            }
-        }
         let key = Self::key(&result.sha256, transient_sensitivity);
+        if !self.entries.contains_key(&key) {
+            while self.entries_order.len() >= MAX_AUDIO_CACHE_ENTRIES {
+                if let Some(oldest) = self.entries_order.pop_front() {
+                    self.entries.remove(&oldest);
+                }
+            }
+            self.entries_order.push_back(key.clone());
+        }
         self.entries.insert(key, result);
     }
 
@@ -1412,13 +1416,42 @@ mod tests {
         for k in 0..HALF_FFT_SIZE {
             let dre = (r2c_out[k].re - full_buf[k].re).abs();
             let dim = (r2c_out[k].im - full_buf[k].im).abs();
+        assert!(
+            dre < 1e-3 && dim < 1e-3,
+            "bin {k} mismatch: r2c=({}, {}), full=({}, {})",
+            r2c_out[k].re,
+            r2c_out[k].im,
+            full_buf[k].re,
+            full_buf[k].im
+        );
+    }
+}
+
+    #[test]
+    fn audio_analysis_cache_overwrite_at_capacity_preserves_all_entries() {
+        let mut cache = AudioAnalysisCache::new();
+        let make = |sha: &str| AudioAnalysisResult {
+            sha256: sha.to_string(),
+            sample_rate: 44_100,
+            duration_sec: 10.0,
+            estimated_bpm: 120.0,
+            grid_offset_sec: 0.0,
+            transients: Vec::new(),
+            waveform_peaks: Vec::new(),
+        };
+
+        for i in 0..32 {
+            cache.insert(0.5, make(&format!("sha_{i:02}")));
+        }
+
+        // Re-inserting an existing key at full capacity (32) must not evict another key
+        cache.insert(0.5, make("sha_00"));
+
+        for i in 0..32 {
+            let key = format!("sha_{i:02}");
             assert!(
-                dre < 1e-3 && dim < 1e-3,
-                "bin {k} mismatch: r2c=({}, {}), full=({}, {})",
-                r2c_out[k].re,
-                r2c_out[k].im,
-                full_buf[k].re,
-                full_buf[k].im
+                cache.get(&key, 0.5).is_some(),
+                "expected key {key} to remain cached after overwriting existing key at capacity"
             );
         }
     }

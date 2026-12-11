@@ -563,11 +563,12 @@ In addition to offline Timeline analysis, TaktLight supports live real-time audi
 
 ### 7.3 Regression, Property & Robustness Testing
 
-* **Golden-Frame Tests (`insta`):** Reference shows are evaluated at fixed times (`evaluate_frame(t)` → `[u8; 512]` per universe) and compared against stored snapshots. Any unintended change anywhere in the pipeline breaks a snapshot.
-* **Property Tests (`proptest`):** Mixer output always stays within `0.0..=1.0` for arbitrary layer stacks; the quantizer is monotonic in $v$; $v = 0$ always yields DMX `0`; XML round-trips are lossless for generated shows.
-* **OFL Corpus Conformance:** A test corpus of a few dozen real community OFL fixtures (test data only, not shipped with the app) must parse and expand without errors.
-* **Fuzzing (`cargo-fuzz`):** The OFL `.json` parser, the `.takt.xml` parser, and the target range parser are fuzzed, since they read user-supplied files.
-* **Timing Benchmark (`taktlight-bench`):** The 44 Hz loop cannot be meaningfully unit-tested. A standalone binary runs the real loop with a `MockPacketSink` for 10 minutes and asserts `p99_jitter_us < 500` and `dropped_frames == 0` on the target Windows machine.
+* **Golden-Frame Tests (`insta`):** Reference shows are evaluated at fixed times (`Engine::evaluate_frame(t)` → `[u8; 512]` per universe) in `crates/taktlight-engine/tests/property_and_golden.rs` and compared against committed snapshots under `crates/taktlight-engine/tests/snapshots/`. Any unintended change anywhere in the pipeline breaks a snapshot.
+* **Property Tests (`proptest`):** Implemented in `crates/taktlight-engine/tests/property_and_golden.rs` to verify that mixer operators (`htp`/`ltp`/`add`/`scale`) and RGBW extraction stay finite within `0.0..=1.0`, `quantize_value_u8`/`quantize_value_u16` are monotonic in $v$ with $v = 0$ always yielding DMX `0`, and `.takt.xml` round-trips are lossless for generated shows.
+* **Synthetic OFL Conformance:** Because third-party OFL fixture libraries are not committed to the repository, `ofl_synthetic_conformance_archetypes` validates and expands the built-in `RLCV3` profile plus representative synthetic OFL archetypes (RGBW Par, 16-bit Dimmer + `ShutterStrobe` with `randomTiming`, Color `WheelSlot`, and 2×2 `matrix` with `templateChannels` + `repeatFor: "eachPixelABC"`) 100% offline.
+* **Frontend V8 Coverage Thresholds (`vitest.config.ts`):** Enforced via `npm run test:coverage` in CI: `src/components/*.tsx` >= 95% lines/statements and >= 80% branches; `src/lib/*.ts` >= 85% lines and >= 78% branches. (`src/store/useTaktStore.ts` and `src/App.tsx` are reported in the coverage summary but excluded from hard thresholds due to native Tauri IPC branches.)
+* **Timing Benchmark (`taktlight-bench`):** The 44 Hz loop cannot be meaningfully unit-tested. A standalone binary runs the real loop with a `MockPacketSink` for 10 minutes (or `--duration-sec 10` for smoke runs) and asserts `p99_jitter_us < 500` and `dropped_frames == 0`.
+* **Fuzzing (`cargo-fuzz`, optional/manual):** Parser fuzzing of OFL `.json`, `.takt.xml`, and target ranges is recommended before major parser changes but is not currently wired into automated CI.
 
 ---
 

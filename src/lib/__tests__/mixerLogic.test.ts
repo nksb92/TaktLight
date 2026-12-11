@@ -13,6 +13,7 @@ import {
   evaluateCurve1DScalar,
   evaluateSimulationLayersToDmx,
   evaluateSpatialShader2D,
+  evaluateSpatialShader2DPhase,
   evaluateStepChaseScalar,
   evalUnipolarWaveform,
   extractRgbw,
@@ -725,5 +726,26 @@ describe("mixerLogic", () => {
     expect(bounceRet.activeIndex).toBe(1);
     expect(bounceRet.prevIndex).toBe(2);
     expect(bounceRet.stepLocalSec).toBeCloseTo(0.5, 5);
+  });
+
+  it("evaluateSpatialShader2D mirror_x aligns fold axis to custom boxHalfX quarter-extents", () => {
+    // With centerX=0.5 and custom boxHalfX=0.8, the positive-side quarter-extent is at x = 0.5 + 0.4 = 0.9
+    // (where dx = |0.9 - 0.5| - 0.5 * 0.8 = 0.0). Using RadialWave (symmetric in |dx|),
+    // points equidistant from x = 0.9 (e.g. x = 0.8 and x = 1.0) must produce identical phase.
+    const argsBase = {
+      shader: "radial_wave" as const,
+      basePhaseCycles: 0.1,
+      spatialFreq: 1.0,
+      colorWidth: 1.0,
+      directionDeg: 0,
+      centerX: 0.5,
+      centerY: 0.5,
+      transform: "mirror_x" as const,
+      boxHalfX: 0.8,
+      boxHalfY: 0.5,
+    };
+    const pLeft = evaluateSpatialShader2DPhase({ ...argsBase, normXy: [0.8, 0.5] });
+    const pRight = evaluateSpatialShader2DPhase({ ...argsBase, normXy: [1.0, 0.5] });
+    expect(pLeft).toBeCloseTo(pRight, 5);
   });
 });

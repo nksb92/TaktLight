@@ -26,12 +26,17 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 
 ---
 
-## 3. Data Schemas, Fixtures & IPC Contracts
+## 3. Data Schemas, Security & Multi-Surface Contracts
 
-- **Versioned `.takt.xml` Backward Compatibility:** `ShowState` uses `CURRENT_SHOW_SCHEMA_VERSION` (`1.2`). New XML elements/attributes must use `#[serde(default)]` and `skip_serializing_if` when empty so older `.takt.xml` shows load cleanly. Breaking schema changes require a pure migration function (`migrate_vX_to_vY`) and round-trip tests.
+- **Versioned `.takt.xml` Backward Compatibility:** `ShowState` uses `CURRENT_SHOW_SCHEMA_VERSION` in `crates/taktlight-engine/src/show/xml.rs`. New XML elements/attributes must use `#[serde(default)]` and `skip_serializing_if` when empty so older `.takt.xml` shows load cleanly. Breaking schema changes require a pure migration function (`migrate_vX_to_vY`) and round-trip tests.
 - **No Bundled Third-Party OFL Libraries:** Do not commit third-party Open Fixture Library collections to the repository. Ship only the built-in `RLCV3` standard profile (`fixtures/user/rlcv3.json`) and minimal test fixtures.
-- **Strict Rust ↔ TypeScript Contract Parity:** Keep `src-tauri/src/lib.rs` commands/DTOs (`EngineSnapshotDto`, `ShowSnapshotDto`), `src/lib/*Logic.ts`, and `src/store/useTaktStore.ts` strictly synchronized.
+- **Four-Surface Contract Parity:** Keep authored commands, runtime actions, and DTOs (`EngineSnapshotDto`, `ShowSnapshotDto`) strictly synchronized across all four control surfaces:
+  1. Tauri IPC (`src-tauri/src/lib.rs`)
+  2. Local HTTP/WebSocket API, OpenAPI 3.1 spec, and JSON Schemas (`src-tauri/src/api/{routes,ws,openapi,schemas}.rs`)
+  3. MCP tool/resource definitions and stdio wrapper (`src-tauri/src/api/mcp.rs`, `crates/taktlight-mcp`)
+  4. React/Zustand store and logic (`src/lib/*Logic.ts`, `src/store/useTaktStore.ts`)
 - **Web Simulation Fallback:** Every Tauri IPC action added to `useTaktStore.ts` must provide a browser/simulation fallback when `isTauriEnvironment()` is false so Vite dev mode and Vitest component tests work without the native Tauri shell.
+- **Local API & Bundle Security:** Bind the local HTTP/WS server (`src-tauri/src/api/mod.rs`) strictly to `127.0.0.1`, keep it disabled by default for venue network safety, and enforce optional `bearer_token` auth uniformly across REST, WebSocket, and `/mcp`. Enforce path-traversal rejection and SHA-256 manifest verification on `.takt.zip` archives (`crates/taktlight-engine/src/show/bundle.rs`).
 
 ---
 
@@ -47,15 +52,17 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 
 ---
 
-## 5. Testing, Verification & Documentation Discipline
+## 5. Testing, Cross-Platform Parity & Release Discipline
 
-- **Test-First / Mandatory Verification:** Every Rust engine or UI change must include unit or component tests and pass before completion:
-  - Rust engine: `cargo test -p taktlight-engine --lib`
-  - Tauri backend: `cargo test -p taktlight-app`
+- **Test-First / Mandatory Verification:** Every Rust engine, API/MCP, or UI change must include unit or component tests and pass before completion:
+  - Rust engine (unit, XML parity, UDP loopback, `proptest` property tests, `insta` golden frames, and synthetic OFL conformance): `cargo test -p taktlight-engine`
+  - Tauri backend & HTTP/WS/MCP API: `cargo test -p taktlight-app`
+  - MCP stdio wrapper: `cargo test -p taktlight-mcp`
   - TypeScript typecheck: `npx tsc --noEmit`
-  - Frontend test suite: `npm run test -- --run`
-- **Keep Docs Current:** Update `docs/FEATURES.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, and `README.md` whenever user-facing capabilities, `.takt.xml` elements, or runtime pipelines change.
-- **Versioning:** Release versions follow calendar versioning (`YYYY.M.D`) synchronized via `scripts/sync-version.mjs` (`build-release.bat`). Do not hand-edit divergent versions across `Cargo.toml`, `package.json`, and `src-tauri/tauri.conf.json`.
+  - Frontend test suite & V8 coverage gate (`vitest.config.ts` enforces `src/components/*.tsx` >= 95% lines/statements and >= 80% branches; `src/lib/*.ts` >= 85% lines and >= 78% branches; enforced in CI): `npm run test:coverage` (or `npm run test -- --run` for fast local iteration)
+- **Windows & Linux Parity:** Guard OS-specific behavior cleanly with `#[cfg(target_os = ...)]` (such as WASAPI vs. PipeWire/PulseAudio loopback in `crates/taktlight-engine/src/audio/live.rs` and thread scheduling in `crates/taktlight-engine/src/engine/runner.rs`), and keep `build-release.bat`, `scripts/build-linux-release.sh`, and `.github/workflows/{ci,release}.yml` aligned.
+- **Keep Docs Current:** Update `docs/FEATURES.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, and `README.md` whenever user-facing capabilities, `.takt.xml` elements, API/MCP endpoints, or runtime pipelines change.
+- **Versioning:** Release versions follow calendar versioning (`YYYY.M.D`, no leading zeros) synchronized via `scripts/sync-version.mjs` (`npm run version:sync`). Do not hand-edit divergent versions across `Cargo.toml`, `package.json`, `package-lock.json`, and `src-tauri/tauri.conf.json`.
 
 ---
 

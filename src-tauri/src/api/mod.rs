@@ -654,4 +654,62 @@ mod tests {
             .unwrap();
         assert!(!stopped.running);
     }
+
+    #[tokio::test]
+    async fn patch_fixture_endpoint_applies_multi_field_update_atomically_in_one_undo_step() {
+        let (_app, router) = build_test_router(None);
+
+        let (st, patched) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/show/patch",
+            Some(json!({
+                "profile_id": "standard/rlcv3.json",
+                "mode_name": "8 Segments (RGB + Dimmer)",
+                "name_prefix": "Tube",
+                "count": 1,
+                "universe": 1,
+                "address": 1,
+                "rollover_split": false,
+                "grid_start_x": 0.2,
+                "grid_start_y": 0.3,
+                "grid_step_x": 0.1,
+                "grid_step_y": 0.0
+            })),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let fx_before = patched["show"]["patch"][0].clone();
+        let fx_id = fx_before["id"].as_str().unwrap().to_string();
+
+        // Send a single PATCH modifying universe/address, grid_pos, calibration, and role together
+        let (st, after_patch) = send_json(
+            &router,
+            Method::PATCH,
+            &format!("/api/v1/show/patch/{fx_id}"),
+            Some(json!({
+                "universe": 2,
+                "address": 17,
+                "rollover_split": false,
+                "grid_pos": { "x": 0.8, "y": 0.7, "rotation": 45.0, "scale_x": 0.2, "scale_y": 0.1 },
+                "calibration": { "gamma": 1.8, "min_dimmer_dmx": 5, "max_dimmer_dmx": 240, "white_mode": "add", "white_gain": 0.8 },
+                "role": "wash"
+            })),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(after_patch["show"]["patch"][0]["universe"], 2);
+        assert_eq!(after_patch["show"]["patch"][0]["address"], 17);
+
+        // One single POST /api/v1/show/undo must revert ALL 4 fields at once
+        let (st, after_undo) =
+            send_json(&router, Method::POST, "/api/v1/show/undo", None, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(
+            after_undo["show"]["patch"][0], fx_before,
+            "single HTTP PATCH must be reverted completely by a single undo step"
+        );
+    }
 }

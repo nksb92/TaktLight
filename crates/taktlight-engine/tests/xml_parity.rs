@@ -431,8 +431,8 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
         let mut peak_rgb = 0u8;
         let mut sum_rgb = 0u64;
         let mut count_rgb = 0u64;
-        for k in 0..16 {
-            let t = 0.0625 * (k as f64) * (60.0 / 128.0) * 4.0;
+        for k in 0..32 {
+            let t = 0.03125 * (k as f64) * (60.0 / 128.0) * 4.0;
             let f = Engine::evaluate_frame(
                 &plan,
                 &ClockInput { t_sec: t, frame_index: 20 + k as u64 },

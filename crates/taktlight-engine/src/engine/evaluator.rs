@@ -174,6 +174,7 @@ impl Engine {
                 let val = ch
                     .universe_index
                     .and_then(|u_idx| universes.get(u_idx))
+                    .filter(|_| (1..=512).contains(&ch.dmx_address))
                     .map(|u| u.dmx[(ch.dmx_address - 1) as usize])
                     .unwrap_or(0);
                 match &ch.role {
@@ -259,6 +260,7 @@ impl Engine {
                     let val = ch
                         .universe_index
                         .and_then(|u_idx| universes.get(u_idx))
+                        .filter(|_| (1..=512).contains(&ch.dmx_address))
                         .map(|u| u.dmx[(ch.dmx_address - 1) as usize])
                         .unwrap_or(0);
                     match &ch.role {
@@ -3401,5 +3403,77 @@ mod tests {
         let f_end = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 4.6, frame_index: 3 }, &rt, &mut qs);
         assert_eq!(f_end.universes[0].dmx[2], 0);
         assert!(f_end.universes[0].dmx[4] > 230);
+    }
+
+    #[test]
+    fn evaluate_frame_handles_out_of_range_dmx_address_without_panic() {
+        let mut plan = RenderPlan::default();
+        plan.cell_count = 1;
+        plan.cells.push(crate::state::plan::CompiledCell {
+            fixture_index: 0,
+            fixture_id: "fx_oob".into(),
+            cell_index: 0,
+            pixel_key: "1".into(),
+            canvas_xy: [0.5, 0.5],
+        });
+        let mut fx = crate::state::plan::CompiledFixture {
+            id: "fx_oob".into(),
+            name: "OOB".into(),
+            profile: "test".into(),
+            mode: "test".into(),
+            calibration: crate::show::patch::FixtureCalibration::default(),
+            role: None,
+            cell_start: 0,
+            cell_count: 1,
+            channels: vec![
+                crate::state::plan::CompiledChannelSlot {
+                    universe_id: 1,
+                    universe_index: Some(0),
+                    dmx_address: 0, // Underflow hazard: 0 - 1
+                    name: "Master".into(),
+                    default_value: 0,
+                    target: ChannelTarget::Fixture,
+                    role: ChannelRole::Intensity,
+                    fine_channel_offset: None,
+                    wheel_slot_oklabs: Vec::new(),
+                },
+                crate::state::plan::CompiledChannelSlot {
+                    universe_id: 1,
+                    universe_index: Some(0),
+                    dmx_address: 513, // Out-of-bounds hazard: index 512
+                    name: "Red".into(),
+                    default_value: 0,
+                    target: ChannelTarget::Cell {
+                        cell_index: 0,
+                        pixel_key: "1".into(),
+                    },
+                    role: ChannelRole::ColorIntensity {
+                        color: OflColor::Red,
+                    },
+                    fine_channel_offset: None,
+                    wheel_slot_oklabs: Vec::new(),
+                },
+            ],
+            has_hardware_shutter: false,
+            fixture_has_master_intensity: false,
+            has_fixture_white: false,
+            cell_has_dedicated_intensity: Vec::new(),
+            cell_has_white: Vec::new(),
+        };
+        fx.compute_precomputed_flags();
+        plan.fixtures.push(fx);
+
+        let rt = RuntimeControl::new();
+        let mut qs = QuantizerState::default();
+        let frame = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 0.0,
+                frame_index: 0,
+            },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(frame.cell_preview_rgbd, vec![0, 0, 0, 0]);
     }
 }

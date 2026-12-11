@@ -39,10 +39,10 @@ jobs:
       - name: Run Rust tests
         run: cargo test
 
-      - name: Run TypeScript check, Vitest, and Vite build
+      - name: Run TypeScript check, Vitest coverage, and Vite build
         run: |
           npx tsc --noEmit
-          npm run test -- --run
+          npm run test:coverage
           npm run build
 
   test-linux:
@@ -55,17 +55,25 @@ jobs:
 
       - name: Install Tauri v2 Linux system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libasound2-dev \
-            libgtk-3-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libssl-dev \
-            pkg-config \
-            libxdo-dev
+          for attempt in 1 2 3; do
+            if sudo apt-get update -o Acquire::Retries=5 && sudo apt-get install -y --fix-missing -o Acquire::Retries=5 \
+              libwebkit2gtk-4.1-dev \
+              libasound2-dev \
+              libgtk-3-dev \
+              libayatana-appindicator3-dev \
+              librsvg2-dev \
+              patchelf \
+              libssl-dev \
+              pkg-config \
+              libxdo-dev; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "apt-get failed (attempt $attempt/3), retrying in 5s..."
+            sleep 5
+          done
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -85,10 +93,10 @@ jobs:
       - name: Run Rust tests
         run: cargo test
 
-      - name: Run TypeScript check, Vitest, and Vite build
+      - name: Run TypeScript check, Vitest coverage, and Vite build
         run: |
           npx tsc --noEmit
-          npm run test -- --run
+          npm run test:coverage
           npm run build
 
   test:
