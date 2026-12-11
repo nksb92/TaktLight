@@ -22,7 +22,8 @@ use crate::state::runtime::RuntimeControl;
 
 use super::automation::{evaluate_automation_curve, CompiledClipPhaseLut};
 use super::evaluators::{
-    evaluate_curve_1d_phase, evaluate_spatial_shader_2d_phase, evaluate_step_chase_phase,
+    evaluate_curve_1d_phase, evaluate_spatial_shader_2d_phase_with_bounds,
+    evaluate_step_chase_phase,
     resolve_gizmo_half_extents,
     Shader2DKind, Waveform1D,
 };
@@ -84,7 +85,7 @@ impl BeatClockAnchor {
     }
 
     pub fn beat_at(&self, t_sec: f64) -> f64 {
-        self.beat_anchor + (t_sec - self.t_anchor_sec) * (self.effective_bpm() / 60.0)
+        self.beat_anchor + (t_sec - self.t_anchor_sec).max(0.0) * (self.effective_bpm() / 60.0)
     }
 
     /// Monotonic musical beat counter integrated strictly at musical BPM (`self.bpm`),
@@ -107,9 +108,10 @@ impl BeatClockAnchor {
         if new_bpm.is_nan() {
             return;
         }
-        self.beat_anchor = self.beat_at(t_now_sec);
-        self.musical_beat_anchor = self.musical_beat_at(t_now_sec);
-        self.t_anchor_sec = t_now_sec;
+        let t_eff = t_now_sec.max(self.t_anchor_sec);
+        self.beat_anchor = self.beat_at(t_eff);
+        self.musical_beat_anchor = self.musical_beat_at(t_eff);
+        self.t_anchor_sec = t_eff;
         self.bpm = new_bpm.clamp(20.0, 300.0);
     }
 
@@ -1216,7 +1218,7 @@ fn fold_fx_block_into_states(
                     {
                         continue;
                     }
-                    let s = evaluate_spatial_shader_2d_phase(
+                    let s = evaluate_spatial_shader_2d_phase_with_bounds(
                         parsed_shader,
                         canvas_xy,
                         base_phase,
@@ -1226,6 +1228,8 @@ fn fold_fx_block_into_states(
                         *center_x,
                         *center_y,
                         transform.as_deref(),
+                        Some(box_half_x),
+                        Some(box_half_y),
                     );
                     if trait_name == "color" {
                         let rgb = sample_color_element_linear(
@@ -3484,5 +3488,129 @@ mod tests {
         let (_, c_after) = eval_at(5.5);
         assert!((c_after[0].dimmer - 1.0).abs() < 1e-3);
         assert!(c_after[0].color[2] > 0.95 && c_after[0].color[0] < 0.05);
+    }
+
+    #[test]
+    fn spatial_shader_2d_mirror_x_uses_custom_box_half_x() {
+        // Build a minimal 2-cell RenderPlan with cells symmetric around the positive quarter-extent
+        // of a custom box_half_x = 0.8 centered at 0.5: quarter-extent = 0.5 + 0.5 * 0.8 = 0.9.
+        // Cells at x = 0.8 and x = 1.0 are equidistant (0.1) from x = 0.9.
+        let mut plan = RenderPlan::default();
+        plan.cell_count = 2;
+        plan.cells.push(crate::state::plan::CompiledCell {
+            fixture_index: 0,
+            fixture_id: "fx_1".into(),
+            cell_index: 0,
+            pixel_key: "1".into(),
+            canvas_xy: [0.8, 0.5],
+        });
+        plan.cells.push(crate::state::plan::CompiledCell {
+            fixture_index: 0,
+            fixture_id: "fx_1".into(),
+            cell_index: 1,
+            pixel_key: "2".into(),
+            canvas_xy: [1.0, 0.5],
+        });
+        plan.fixtures.push(crate::state::plan::CompiledFixture {
+            id: "fx_1".into(),
+            name: "F1".into(),
+            profile: "test".into(),
+            mode: "test".into(),
+            calibration: crate::show::patch::FixtureCalibration::default(),
+            role: None,
+            cell_start: 0,
+            cell_count: 2,
+            channels: Vec::new(),
+            has_hardware_shutter: false,
+            fixture_has_master_intensity: false,
+            has_fixture_white: false,
+            cell_has_dedicated_intensity: Vec::new(),
+            cell_has_white: Vec::new(),
+        });
+        plan.fx_blocks.push(FxBlockDef {
+            id: "fx_mirror".into(),
+            name: "Mirror Box".into(),
+            target_group: None,
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![FxElementDef::SpatialShader2D {
+                trait_name: "dimmer".into(),
+                shader: "radial_wave".into(),
+                op: "ltp".into(),
+                palette_ref: None,
+                inline_colors: Vec::new(),
+                rate_cycles: Some(1.0),
+                rate_beats: Some(4.0),
+                speed_hz: None,
+                spatial_freq: 1.0,
+                color_width: 1.0,
+                direction_deg: 0.0,
+                center_x: 0.5,
+                center_y: 0.5,
+                box_half_x: Some(0.8),
+                box_half_y: Some(0.5),
+                transform: Some("mirror_x".into()),
+                phase_offset: Some(0.1),
+                gradient: 1.0,
+                grayscale: false,
+                value_stops: Vec::new(),
+            }],
+        });
+        let scene = SceneDef {
+            id: "sc_mirror".into(),
+            name: "Mirror Scene".into(),
+            bank: None,
+            target_group: Some("all".into()),
+            priority: 100,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: vec!["fx_mirror".into()],
+            timeline_ref: None,
+        };
+        plan.scenes.push(scene.clone());
+
+        let mut rt = RuntimeControl::new();
+        rt.trigger_scene(&scene, 0.0);
+        let (_, cells) = evaluate_scenes_and_live_layers(
+            &plan,
+            &ClockInput {
+                t_sec: 0.0,
+                frame_index: 0,
+            },
+            &rt,
+        );
+        assert!(cells[0].dimmer_touched && cells[1].dimmer_touched);
+        assert!(
+            cells[0].dimmer > 0.01 && cells[1].dimmer > 0.01,
+            "expected non-zero shader dimmer: cell[0]={}, cell[1]={}",
+            cells[0].dimmer,
+            cells[1].dimmer
+        );
+        assert!(
+            (cells[0].dimmer - cells[1].dimmer).abs() < 1e-4,
+            "mirror_x with custom box_half_x=0.8 must be symmetric around x=0.9: cell[0]={} vs cell[1]={}",
+            cells[0].dimmer,
+            cells[1].dimmer
+        );
+    }
+
+    #[test]
+    fn beat_clock_anchor_does_not_desync_visual_and_musical_beats_on_backward_timestamp() {
+        let mut clock = BeatClockAnchor::new(120.0); // 2 beats/sec
+        clock.set_bpm_phase_continuous(120.0, 10.0);
+        assert!((clock.beat_at(10.0) - 20.0).abs() < 1e-9);
+        assert!((clock.musical_beat_at(10.0) - 20.0).abs() < 1e-9);
+
+        // Out-of-order / slightly earlier timestamp (e.g., negative latency offset or jitter)
+        clock.set_bpm_phase_continuous(120.0, 9.95);
+        assert!(
+            (clock.beat_at(10.0) - clock.musical_beat_at(10.0)).abs() < 1e-9,
+            "visual beat ({}) and musical beat ({}) permanently desynchronized after t_sec < t_anchor_sec",
+            clock.beat_at(10.0),
+            clock.musical_beat_at(10.0)
+        );
     }
 }

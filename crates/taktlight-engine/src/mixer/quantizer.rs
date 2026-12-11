@@ -114,11 +114,15 @@ pub fn quantize_value_u16(
     max_dmx: u8,
     apply_deadzone: bool,
 ) -> u16 {
+    if !v.is_finite() {
+        return 0;
+    }
     let v = v.clamp(0.0, 1.0);
     if v <= 0.0 {
         return 0;
     }
-    let v_gamma = v.powf(gamma.max(0.1));
+    let safe_gamma = if gamma.is_finite() { gamma.max(0.1) } else { 1.0 };
+    let v_gamma = v.powf(safe_gamma);
     if apply_deadzone {
         let min_16 = (min_dmx as f32) * 257.0;
         let max_16 = (max_dmx.max(min_dmx) as f32) * 257.0;
@@ -947,5 +951,30 @@ mod tests {
         );
         // round(0.5 * 65535) = 32768 = 0x8000 -> coarse 128, fine 0
         assert_eq!(dmx, [128, 0]);
+    }
+
+    #[test]
+    fn quantize_value_u16_guards_non_finite_value_and_gamma_matching_u8() {
+        // Non-finite v must return 0 (even with deadzone min_dmx > 0)
+        assert_eq!(quantize_value_u16(f32::NAN, 2.2, 10, 255, true), 0);
+        assert_eq!(quantize_value_u16(f32::INFINITY, 2.2, 10, 255, true), 0);
+        assert_eq!(quantize_value_u16(f32::NEG_INFINITY, 2.2, 10, 255, true), 0);
+
+        // Non-finite gamma must fall back to linear gamma = 1.0 (matching quantize_value_u8)
+        let u8_inf_g = quantize_value_u8(0.5, f32::INFINITY, 10, 255, true);
+        let u16_inf_g = quantize_value_u16(0.5, f32::INFINITY, 10, 255, true);
+        assert_eq!(
+            (u16_inf_g >> 8) as u8,
+            u8_inf_g,
+            "quantize_value_u16 with gamma=INF should fall back to gamma=1.0 like quantize_value_u8"
+        );
+
+        let u8_nan_g = quantize_value_u8(0.5, f32::NAN, 10, 255, true);
+        let u16_nan_g = quantize_value_u16(0.5, f32::NAN, 10, 255, true);
+        assert_eq!(
+            (u16_nan_g >> 8) as u8,
+            u8_nan_g,
+            "quantize_value_u16 with gamma=NAN should fall back to gamma=1.0 like quantize_value_u8"
+        );
     }
 }

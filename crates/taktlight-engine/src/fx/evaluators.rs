@@ -273,12 +273,42 @@ pub fn evaluate_spatial_shader_2d_phase(
     center_y: f32,
     transform: Option<&str>,
 ) -> f32 {
-    let box_half_norm = spatial_freq_to_box_half_norm(spatial_freq);
+    evaluate_spatial_shader_2d_phase_with_bounds(
+        shader,
+        norm_xy,
+        base_phase_cycles,
+        spatial_freq,
+        color_width,
+        direction_deg,
+        center_x,
+        center_y,
+        transform,
+        None,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_spatial_shader_2d_phase_with_bounds(
+    shader: Shader2DKind,
+    norm_xy: [f32; 2],
+    base_phase_cycles: f64,
+    spatial_freq: f32,
+    color_width: f32,
+    direction_deg: f32,
+    center_x: f32,
+    center_y: f32,
+    transform: Option<&str>,
+    box_half_x: Option<f32>,
+    box_half_y: Option<f32>,
+) -> f32 {
+    let (resolved_hx, resolved_hy) =
+        resolve_gizmo_half_extents(spatial_freq, box_half_x, box_half_y);
     let mut dx = norm_xy[0] - center_x;
     let mut dy = norm_xy[1] - center_y;
     match transform {
-        Some("mirror_x") => dx = dx.abs() - 0.5 * box_half_norm,
-        Some("mirror_y") => dy = dy.abs() - 0.5 * box_half_norm,
+        Some("mirror_x") => dx = dx.abs() - 0.5 * resolved_hx,
+        Some("mirror_y") => dy = dy.abs() - 0.5 * resolved_hy,
         Some("invert") => {
             dx = -dx;
             dy = -dy;
