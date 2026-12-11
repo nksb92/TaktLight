@@ -859,46 +859,26 @@ async fn update_fixture_handler(
     Json(req): Json<UpdateFixturePatchReq>,
 ) -> Result<Json<ShowSnapshotDto>, ApiError> {
     ctx.check_auth(&headers, None)?;
-    let mut last_snap = None;
-
-    if let (Some(u), Some(a)) = (req.universe, req.address) {
-        last_snap = Some(
-            ctx.app
-                .move_fixture_patch(&fixture_id, u, a, req.rollover_split)
-                .map_err(ApiError::from_engine_err)?,
-        );
-    } else if req.universe.is_some() || req.address.is_some() {
+    if req.universe.is_some() ^ req.address.is_some() {
         return Err(ApiError::validation(
             "Both 'universe' and 'address' must be supplied together to move a fixture patch",
             None,
         ));
     }
 
-    if let Some(pos) = req.grid_pos {
-        last_snap = Some(
-            ctx.app
-                .update_fixture_grid_pos(&fixture_id, pos, None)
-                .map_err(ApiError::from_engine_err)?,
-        );
-    }
-
-    if let Some(cal) = req.calibration {
-        last_snap = Some(
-            ctx.app
-                .update_fixture_calibration(&fixture_id, cal, None)
-                .map_err(ApiError::from_engine_err)?,
-        );
-    }
-
-    if let Some(role_opt) = req.role {
-        last_snap = Some(
-            ctx.app
-                .update_fixture_role(&fixture_id, role_opt)
-                .map_err(ApiError::from_engine_err)?,
-        );
-    }
-
-    Ok(Json(last_snap.unwrap_or_else(|| ctx.app.show_snapshot())))
+    let snap = ctx
+        .app
+        .update_fixture_patch_atomic(
+            &fixture_id,
+            req.universe,
+            req.address,
+            req.rollover_split,
+            req.grid_pos,
+            req.calibration,
+            req.role,
+        )
+        .map_err(ApiError::from_engine_err)?;
+    Ok(Json(snap))
 }
 
 async fn unpatch_fixture_handler(

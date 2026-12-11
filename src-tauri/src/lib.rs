@@ -1100,20 +1100,52 @@ impl AppState {
     }
 
     pub fn unpatch_fixture(&self, fixture_id: &str) -> Result<ShowSnapshotDto, String> {
-        let removed = {
+        let (removed, group_updates) = {
             let show = self.show_state.read();
-            show.patch
+            let removed = show
+                .patch
                 .iter()
                 .find(|f| f.id == fixture_id)
                 .cloned()
-                .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?
+                .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?;
+            let group_updates: Vec<ShowCommand> = show
+                .groups
+                .iter()
+                .filter(|g| g.targets.iter().any(|t| t == fixture_id))
+                .map(|g| {
+                    let mut updated = g.clone();
+                    updated.targets.retain(|t| t != fixture_id);
+                    ShowCommand::UpsertGroup {
+                        before: Some(g.clone()),
+                        after: updated,
+                    }
+                })
+                .collect();
+            (removed, group_updates)
         };
         let name = removed.name.clone();
-        self.execute_show_command(
-            ShowCommand::UnpatchFixture { removed },
+        let cmd = if group_updates.is_empty() {
+            ShowCommand::UnpatchFixture { removed }
+        } else {
+            let mut commands = Vec::with_capacity(1 + group_updates.len());
+            commands.push(ShowCommand::UnpatchFixture { removed });
+            commands.extend(group_updates);
+            ShowCommand::Batch {
+                label: format!("Removed {name} from patch"),
+                commands,
+            }
+        };
+        let res = self.execute_show_command(
+            cmd,
             Some(format!("Removed {name} from patch")),
             false,
-        )
+        )?;
+        self.update_runtime(|rt| {
+            if rt.identified_fixture_id.as_deref() == Some(fixture_id) {
+                rt.identified_fixture_id = None;
+            }
+        });
+        Ok(res)
     }
 
     pub fn update_fixture_grid_pos(
@@ -1195,6 +1227,97 @@ impl AppState {
             Some(toast),
             false,
         )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_fixture_patch_atomic(
+        &self,
+        fixture_id: &str,
+        universe: Option<u16>,
+        address: Option<u16>,
+        rollover_split: bool,
+        grid_pos: Option<GridPos>,
+        calibration: Option<FixtureCalibration>,
+        role: Option<Option<FixtureRole>>,
+    ) -> Result<ShowSnapshotDto, String> {
+        let (commands, toast) = {
+            let show = self.show_state.read();
+            let fx = show
+                .patch
+                .iter()
+                .find(|f| f.id == fixture_id)
+                .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?;
+            let mut cmds = Vec::new();
+            let mut toast = None;
+
+            if let (Some(u), Some(a)) = (universe, address) {
+                let outcome = find_placement(
+                    &show.patch,
+                    &show.network_outputs.universes,
+                    &fx.name,
+                    u,
+                    a,
+                    fx.channel_count,
+                    rollover_split,
+                    Some(fixture_id),
+                )
+                .map_err(|e| e.to_string())?;
+                toast = Some(if outcome.moved_from_requested || outcome.was_split {
+                    outcome.toast_message
+                } else {
+                    format!("{} moved to U{}.{:03}", fx.name, outcome.universe, outcome.address)
+                });
+                cmds.push(ShowCommand::MoveFixturePatch {
+                    fixture_id: fixture_id.to_string(),
+                    before_universe: fx.universe,
+                    before_address: fx.address,
+                    after_universe: outcome.universe,
+                    after_address: outcome.address,
+                    auto_created_universes: outcome.auto_create_universes,
+                });
+            }
+
+            if let Some(pos) = grid_pos {
+                cmds.push(ShowCommand::UpdateFixtureGridPos {
+                    fixture_id: fixture_id.to_string(),
+                    before: fx.grid_pos,
+                    after: pos,
+                    coalesce_key: None,
+                });
+            }
+
+            if let Some(cal) = calibration {
+                cmds.push(ShowCommand::UpdateFixtureCalibration {
+                    fixture_id: fixture_id.to_string(),
+                    before: fx.calibration,
+                    after: cal,
+                    coalesce_key: None,
+                });
+            }
+
+            if let Some(role_opt) = role {
+                if fx.role != role_opt {
+                    cmds.push(ShowCommand::UpdateFixtureRoles {
+                        changes: vec![(fixture_id.to_string(), fx.role, role_opt)],
+                    });
+                }
+            }
+
+            (cmds, toast)
+        };
+
+        if commands.is_empty() {
+            return Ok(self.show_snapshot());
+        }
+        let cmd = if commands.len() == 1 {
+            commands.into_iter().next().unwrap()
+        } else {
+            ShowCommand::Batch {
+                label: format!("Updated fixture {fixture_id}"),
+                commands,
+            }
+        };
+        self.execute_show_command(cmd, toast, false)
     }
 
     pub fn delete_user_fixture(&self, id: &str) -> Result<(), String> {
@@ -2108,11 +2231,20 @@ impl AppState {
             .cloned()
             .ok_or_else(|| format!("group '{id}' not found"))?;
         let label = removed.name.clone();
-        self.execute_show_command(
+        let mut res = self.execute_show_command(
             ShowCommand::DeleteGroup { removed },
             Some(format!("Deleted group {label}")),
             false,
-        )
+        )?;
+        {
+            let mut show = self.show_state.write();
+            show.group_mixer_strips.remove(id);
+        }
+        res.show.group_mixer_strips.remove(id);
+        self.update_runtime(|rt| {
+            rt.group_dimmer_overrides.remove(id);
+        });
+        Ok(res)
     }
 
     pub fn upsert_fx_block(&self, block: FxBlockDef) -> Result<ShowSnapshotDto, String> {
@@ -2302,16 +2434,28 @@ impl AppState {
         if affected_scene_ids.is_empty() {
             let mut show = self.show_state.write();
             if let Some(color) = show.bank_colors.remove(from) {
-                show.bank_colors.insert(to.to_string(), color);
-            }
-            if let Some(tier) = show.bank_energy_tiers.remove(from) {
-                show.bank_energy_tiers.insert(to.to_string(), tier);
-            }
-            for b in &mut show.autopilot_color_banks {
-                if b == from {
-                    *b = to.to_string();
+                if !show.bank_colors.contains_key(to) {
+                    show.bank_colors.insert(to.to_string(), color);
                 }
             }
+            if let Some(tier) = show.bank_energy_tiers.remove(from) {
+                if !show.bank_energy_tiers.contains_key(to) {
+                    show.bank_energy_tiers.insert(to.to_string(), tier);
+                }
+            }
+            let mut seen_to = false;
+            let mut next_color_banks = Vec::with_capacity(show.autopilot_color_banks.len());
+            for b in &show.autopilot_color_banks {
+                let mapped = if b == from { to } else { b.as_str() };
+                if mapped == to {
+                    if seen_to {
+                        continue;
+                    }
+                    seen_to = true;
+                }
+                next_color_banks.push(mapped.to_string());
+            }
+            show.autopilot_color_banks = next_color_banks;
             let cell_count = self.plan.load().cell_count as usize;
             self.energy_profiles_cache
                 .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
@@ -2319,12 +2463,12 @@ impl AppState {
             self.sync_running_autopilot_with_profile();
             return Ok(self.build_show_snapshot(None, false));
         }
+        let rename_cmd = {
+            let show = self.show_state.read();
+            ShowCommand::rename_scene_bank(&show, from, to, affected_scene_ids)
+        };
         let res = self.execute_show_command(
-            ShowCommand::RenameSceneBank {
-                old_name: from.to_string(),
-                new_name: to.to_string(),
-                affected_scene_ids,
-            },
+            rename_cmd,
             Some(format!("Renamed bank {from} to {to}")),
             false,
         )?;
@@ -6820,5 +6964,86 @@ mod tests {
         let linux_script = std::fs::read_to_string(repo_root.join("scripts/build-linux-release.sh"))
             .expect("scripts/build-linux-release.sh should be readable");
         assert!(linux_script.contains("--bundles deb,appimage"));
+    }
+
+    #[test]
+    fn unpatch_fixture_and_delete_group_prune_stale_runtime_and_show_references() {
+        let state = AppState::new(false);
+        let patched = state
+            .patch_fixtures(
+                "standard/rlcv3.json",
+                "8 Segments (RGB + Dimmer)",
+                "Tube",
+                1,
+                1,
+                1,
+                false,
+            )
+            .expect("patch fixture");
+        let fx_id = patched.show.patch[0].id.clone();
+
+        // Add group targeting the fixture, set mixer strip & runtime dimmer override, and identify the fixture
+        state
+            .upsert_group(FixtureGroupDef {
+                id: "grp_stage".into(),
+                name: "Stage".into(),
+                targets: vec![fx_id.clone()],
+                order: Default::default(),
+            })
+            .expect("upsert group");
+        state.set_group_mixer_strip(
+            "grp_stage",
+            Some(GroupMixerStripDef {
+                dimmer: 0.6,
+                ..Default::default()
+            }),
+        );
+        state.set_group_dimmer_override("grp_stage".into(), Some(0.4));
+        state.set_identified_fixture(Some(fx_id.clone()));
+
+        // 1. Unpatch fixture must clear identified_fixture_id AND prune fixture from groups[*].targets
+        let after_unpatch = state.unpatch_fixture(&fx_id).expect("unpatch fixture");
+        assert!(
+            state.snapshot().identified_fixture_id.is_none(),
+            "unpatching identified fixture must clear rt.identified_fixture_id"
+        );
+        let grp = after_unpatch
+            .show
+            .groups
+            .iter()
+            .find(|g| g.id == "grp_stage")
+            .expect("group still exists");
+        assert!(
+            !grp.targets.contains(&fx_id),
+            "unpatching fixture must remove its ID from show.groups[*].targets"
+        );
+
+        // Undo unpatch restores both fixture and its group target membership
+        let after_undo_unpatch = state.undo().expect("undo unpatch");
+        assert_eq!(after_undo_unpatch.show.patch.len(), 1);
+        let grp_restored = after_undo_unpatch
+            .show
+            .groups
+            .iter()
+            .find(|g| g.id == "grp_stage")
+            .unwrap();
+        assert!(grp_restored.targets.contains(&fx_id));
+
+        // 2. Delete group must clear rt.group_dimmer_overrides AND show.group_mixer_strips
+        let after_del_grp = state.delete_group("grp_stage").expect("delete group");
+        assert!(
+            !state
+                .snapshot()
+                .group_dimmer_overrides
+                .contains_key("grp_stage"),
+            "deleting group must clear stale rt.group_dimmer_overrides entry"
+        );
+        assert!(
+            !after_del_grp
+                .show
+                .group_mixer_strips
+                .contains_key("grp_stage"),
+            "deleting group must remove orphaned show.group_mixer_strips entry"
+        );
     }
 }
