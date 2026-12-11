@@ -93,8 +93,9 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
 * **Automated GitHub Releases:** Pushing a `vYYYY.M.D` tag (e.g. `git tag v2026.12.11 && git push origin v2026.12.11`) triggers `.github/workflows/release.yml`, which runs tests and builds both Windows (`.exe` + NSIS) and Linux (`.deb` + `.AppImage`) packages with combined `SHA256SUMS.txt` and publishes the GitHub Release automatically.
 
 ### Running Tests
-* **Rust engine & backend tests:** `cargo test`
+* **Rust engine & backend tests (including `proptest` & `insta` golden frames):** `cargo test`
 * **Frontend typecheck & Vitest suite:** `npx tsc --noEmit` and `npm run test -- --run`
+* **Frontend V8 coverage gate (enforced in CI):** `npm run test:coverage` (`src/components/*.tsx` >= 95% lines/statements, >= 80% branches; `src/lib/*.ts` >= 85% lines, >= 78% branches)
 
 ### User Data Directory (Windows & Linux)
 All runtime user data is stored under `%APPDATA%\TaktLight\` on Windows or `$XDG_CONFIG_HOME/TaktLight/` (`~/.config/TaktLight/`) on Linux:

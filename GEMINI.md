@@ -55,11 +55,11 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 ## 5. Testing, Cross-Platform Parity & Release Discipline
 
 - **Test-First / Mandatory Verification:** Every Rust engine, API/MCP, or UI change must include unit or component tests and pass before completion:
-  - Rust engine: `cargo test -p taktlight-engine`
+  - Rust engine (unit, XML parity, UDP loopback, `proptest` property tests, `insta` golden frames, and synthetic OFL conformance): `cargo test -p taktlight-engine`
   - Tauri backend & HTTP/WS/MCP API: `cargo test -p taktlight-app`
   - MCP stdio wrapper: `cargo test -p taktlight-mcp`
   - TypeScript typecheck: `npx tsc --noEmit`
-  - Frontend test suite: `npm run test -- --run`
+  - Frontend test suite & V8 coverage gate (`vitest.config.ts` enforces `src/components/*.tsx` >= 95% lines/statements and >= 80% branches; `src/lib/*.ts` >= 85% lines and >= 78% branches; enforced in CI): `npm run test:coverage` (or `npm run test -- --run` for fast local iteration)
 - **Windows & Linux Parity:** Guard OS-specific behavior cleanly with `#[cfg(target_os = ...)]` (such as WASAPI vs. PipeWire/PulseAudio loopback in `crates/taktlight-engine/src/audio/live.rs` and thread scheduling in `crates/taktlight-engine/src/engine/runner.rs`), and keep `build-release.bat`, `scripts/build-linux-release.sh`, and `.github/workflows/{ci,release}.yml` aligned.
 - **Keep Docs Current:** Update `docs/FEATURES.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, and `README.md` whenever user-facing capabilities, `.takt.xml` elements, API/MCP endpoints, or runtime pipelines change.
 - **Versioning:** Release versions follow calendar versioning (`YYYY.M.D`, no leading zeros) synchronized via `scripts/sync-version.mjs` (`npm run version:sync`). Do not hand-edit divergent versions across `Cargo.toml`, `package.json`, `package-lock.json`, and `src-tauri/tauri.conf.json`.

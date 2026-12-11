@@ -11,6 +11,7 @@
     "tauri": "tauri",
     "version:sync": "node scripts/sync-version.mjs",
     "test": "vitest",
+    "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "test:ui-layout": "playwright test e2e/ui-layout-audit.spec.ts",
     "test:e2e:tauri": "playwright test --config=playwright.tauri.config.ts",

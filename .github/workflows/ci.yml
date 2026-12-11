@@ -39,10 +39,10 @@ jobs:
       - name: Run Rust tests
         run: cargo test
 
-      - name: Run TypeScript check, Vitest, and Vite build
+      - name: Run TypeScript check, Vitest coverage, and Vite build
         run: |
           npx tsc --noEmit
-          npm run test -- --run
+          npm run test:coverage
           npm run build
 
   test-linux:
@@ -85,10 +85,10 @@ jobs:
       - name: Run Rust tests
         run: cargo test
 
-      - name: Run TypeScript check, Vitest, and Vite build
+      - name: Run TypeScript check, Vitest coverage, and Vite build
         run: |
           npx tsc --noEmit
-          npm run test -- --run
+          npm run test:coverage
           npm run build
 
   test:
