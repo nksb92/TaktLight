@@ -4906,9 +4906,9 @@ fn resolve_audio_in_folder_command(
 
     let mut matches = Vec::new();
     for requested in file_names {
-        let base = PathBuf::from(&requested)
-            .file_name()
-            .and_then(|n| n.to_str())
+        let base = requested
+            .rsplit(['/', '\\'])
+            .find(|seg| !seg.is_empty())
             .unwrap_or(&requested)
             .to_ascii_lowercase();
         if let Some(found) = by_lower_name.get(&base) {

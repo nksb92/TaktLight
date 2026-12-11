@@ -128,9 +128,9 @@ fn validate_archive_rel_path(path: &str) -> Result<(), BundleError> {
 }
 
 fn sanitize_archive_filename(raw_name: &str, fallback_stem: &str) -> String {
-    let base = Path::new(raw_name)
-        .file_name()
-        .and_then(|n| n.to_str())
+    let base = raw_name
+        .rsplit(['/', '\\'])
+        .find(|seg| !seg.is_empty())
         .unwrap_or(fallback_stem);
 
     let mut out = String::with_capacity(base.len());
