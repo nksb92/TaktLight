@@ -710,7 +710,6 @@ mod tests {
 
     #[test]
     fn evaluates_multi_track_timeline_with_clip_fades_and_scene_busking_overlay() {
-        use crate::ofl::library::FixtureLibrary;
         use crate::show::compiler::compile_render_plan;
         use crate::show::patch::{FixtureCalibration, FixtureInstance};
         use crate::show::spatial::GridPos;
@@ -942,7 +941,6 @@ mod tests {
 
     #[test]
     fn single_gamma_preserves_orange_and_blue_dmx_and_srgb_preview_roundtrip() {
-        use crate::ofl::library::FixtureLibrary;
         use crate::show::compiler::compile_render_plan;
         use crate::show::patch::{FixtureCalibration, FixtureInstance};
         use crate::show::spatial::GridPos;
@@ -1048,7 +1046,6 @@ mod tests {
 
     #[test]
     fn color_only_scene_stays_strictly_dark_until_dimmer_or_master_raised() {
-        use crate::ofl::library::FixtureLibrary;
         use crate::show::compiler::compile_render_plan;
         use crate::show::patch::{FixtureCalibration, FixtureInstance};
         use crate::show::spatial::GridPos;
@@ -1181,7 +1178,6 @@ mod tests {
 
     #[test]
     fn scene_duration_seconds_vs_beats_controls_fx_cycle_length() {
-        use crate::ofl::library::FixtureLibrary;
         use crate::show::compiler::compile_render_plan;
         use crate::show::patch::{FixtureCalibration, FixtureInstance};
         use crate::show::spatial::GridPos;
@@ -1297,7 +1293,6 @@ mod tests {
 
     #[test]
     fn all_six_fx_scene_types_adapt_parameters_and_produce_plausible_dmx() {
-        use crate::ofl::library::FixtureLibrary;
         use crate::show::compiler::compile_render_plan;
         use crate::show::patch::{FixtureCalibration, FixtureInstance};
         use crate::show::spatial::{GridPos, OrderRule};
@@ -1771,7 +1766,6 @@ mod tests {
 
     #[test]
     fn edge_cases_zero_and_single_cell_split_universe_dangling_refs_and_xml_dmx_invariance() {
-        use crate::ofl::library::FixtureLibrary;
         use crate::show::compiler::compile_render_plan;
         use crate::show::patch::{FixtureCalibration, FixtureInstance};
         use crate::show::spatial::{GridPos, OrderRule};
@@ -1962,7 +1956,6 @@ mod tests {
 
     #[test]
     fn static_spatial_shader_2d_freezes_over_time_and_respects_phase_offset() {
-        use crate::ofl::library::FixtureLibrary;
         use crate::show::compiler::compile_render_plan;
         use crate::show::patch::{FixtureCalibration, FixtureInstance};
         use crate::show::spatial::GridPos;
@@ -2288,7 +2281,6 @@ mod tests {
 
     #[test]
     fn timeline_clip_speed_and_dimmer_automation_modulates_dmx_and_color_mappings() {
-        use crate::ofl::library::FixtureLibrary;
         use crate::show::compiler::compile_render_plan;
         use crate::show::patch::{FixtureCalibration, FixtureInstance};
         use crate::show::spatial::GridPos;
@@ -2507,7 +2499,6 @@ mod tests {
             EnergyAutoPilotController,
         };
         use crate::audio::energy::EnergyTier;
-        use crate::ofl::library::FixtureLibrary;
         use crate::show::compiler::compile_render_plan;
         use crate::show::patch::{FixtureCalibration, FixtureInstance, FixtureRole};
         use crate::show::spatial::GridPos;

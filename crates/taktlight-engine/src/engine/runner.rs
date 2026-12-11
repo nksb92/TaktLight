@@ -39,6 +39,80 @@ pub const SACN_DISCOVERY_INTERVAL_SEC: f64 = 10.0;
 pub const SACN_TERMINATION_GAP: Duration = Duration::from_millis(20);
 pub const NIC_RECONNECT_INTERVAL: Duration = Duration::from_secs(2);
 
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinuxRealtimeMode {
+    SchedFifo,
+    NiceBoost,
+    Normal,
+}
+
+#[cfg(target_os = "linux")]
+struct LinuxRealtimeGuard {
+    mode: LinuxRealtimeMode,
+    prev_policy: libc::c_int,
+    prev_param: libc::sched_param,
+}
+
+#[cfg(target_os = "linux")]
+impl LinuxRealtimeGuard {
+    fn activate() -> Self {
+        let mut prev_policy: libc::c_int = libc::SCHED_OTHER;
+        let mut prev_param: libc::sched_param = unsafe { std::mem::zeroed() };
+        let thread = unsafe { libc::pthread_self() };
+        let got_prev =
+            unsafe { libc::pthread_getschedparam(thread, &mut prev_policy, &mut prev_param) == 0 };
+
+        // Attempt SCHED_FIFO priority 20 when the process holds CAP_SYS_NICE or rtprio PAM limits.
+        let mut fifo_param: libc::sched_param = unsafe { std::mem::zeroed() };
+        fifo_param.sched_priority = 20;
+        let fifo_ok = unsafe {
+            libc::pthread_setschedparam(thread, libc::SCHED_FIFO, &fifo_param) == 0
+        };
+        if fifo_ok {
+            return Self {
+                mode: LinuxRealtimeMode::SchedFifo,
+                prev_policy: if got_prev {
+                    prev_policy
+                } else {
+                    libc::SCHED_OTHER
+                },
+                prev_param,
+            };
+        }
+
+        // Unprivileged fallback: request a moderate nice boost for the 44 Hz thread (ignores EACCES/EPERM).
+        let nice_ok = unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, -10) == 0 };
+        let mode = if nice_ok {
+            LinuxRealtimeMode::NiceBoost
+        } else {
+            LinuxRealtimeMode::Normal
+        };
+        Self {
+            mode,
+            prev_policy,
+            prev_param,
+        }
+    }
+
+    #[allow(dead_code)]
+    fn mode(&self) -> LinuxRealtimeMode {
+        self.mode
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for LinuxRealtimeGuard {
+    fn drop(&mut self) {
+        if self.mode == LinuxRealtimeMode::SchedFifo {
+            unsafe {
+                let thread = libc::pthread_self();
+                let _ = libc::pthread_setschedparam(thread, self.prev_policy, &self.prev_param);
+            }
+        }
+    }
+}
+
 #[cfg(windows)]
 struct WindowsRealtimeGuard {
     timer_period_set: bool,
@@ -645,8 +719,10 @@ pub fn run_realtime_loop_with_sink(
 ) -> JitterStats {
     #[cfg(windows)]
     let _rt_guard = WindowsRealtimeGuard::activate();
+    #[cfg(target_os = "linux")]
+    let _rt_guard = LinuxRealtimeGuard::activate();
 
-    // 2 ms spin cushion prevents Windows WaitableTimer wakeups (>700 us) from overshooting the deadline
+    // 2 ms spin cushion prevents OS timer wakeups from overshooting the 44 Hz deadline
     let sleeper = SpinSleeper::new(2_000_000);
     let mut transmitter = TickTransmitter::new(config.cid, config.source_name);
     let mut jitter = JitterTracker::new();
@@ -1293,5 +1369,18 @@ mod tests {
             err.contains("firewall blocked UDP socket"),
             "unexpected network error message: {err}"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_realtime_guard_activates_and_drops_cleanly() {
+        let guard = LinuxRealtimeGuard::activate();
+        assert!(matches!(
+            guard.mode(),
+            LinuxRealtimeMode::SchedFifo
+                | LinuxRealtimeMode::NiceBoost
+                | LinuxRealtimeMode::Normal
+        ));
+        drop(guard);
     }
 }

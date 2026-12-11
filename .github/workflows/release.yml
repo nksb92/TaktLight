@@ -1,4 +1,4 @@
-name: Release Windows Build
+name: Release Builds (Windows & Linux)
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Optional version override (YYYY.M.D, e.g. 2026.11.25). Defaults to today's date."
+        description: "Optional version override (YYYY.M.D, e.g. 2026.12.11). Defaults to today's date."
         required: false
         type: string
 
@@ -16,8 +16,11 @@ permissions:
 
 jobs:
   build-windows:
-    name: Build & Publish Windows Release
+    name: Build Windows Release
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     defaults:
       run:
         shell: pwsh
@@ -65,58 +68,185 @@ jobs:
           npm run test -- --run
 
       - name: Build Tauri release (EXE + NSIS installer)
-        run: npm run tauri -- build
+        run: npm run tauri -- build --bundles nsis
 
-      - name: Generate SHA256SUMS.txt
+      - name: Build taktlight-mcp stdio wrapper
+        run: cargo build --release -p taktlight-mcp
+
+      - name: Generate SHA256SUMS-windows.txt
         run: |
           $ver = "${{ steps.version.outputs.version }}"
           $installer = Get-Item "target\release\bundle\nsis\TaktLight_${ver}_x64-setup.exe"
           $portable = Get-Item "target\release\taktlight-app.exe"
-          $out = "target\release\bundle\nsis\SHA256SUMS.txt"
-          $lines = foreach ($f in @($installer, $portable)) {
+          $mcp = Get-Item "target\release\taktlight-mcp.exe"
+          $out = "target\release\bundle\nsis\SHA256SUMS-windows.txt"
+          $lines = foreach ($f in @($installer, $portable, $mcp)) {
             $hash = (Get-FileHash -Algorithm SHA256 -Path $f.FullName).Hash.ToLower()
             "$hash  $($f.Name)"
           }
           Set-Content -Path $out -Value $lines -Encoding ascii
           Get-Content $out
 
-      - name: Upload workflow artifacts
+      - name: Upload Windows workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: taktlight-windows-${{ steps.version.outputs.version }}
           path: |
             target/release/bundle/nsis/TaktLight_${{ steps.version.outputs.version }}_x64-setup.exe
             target/release/taktlight-app.exe
-            target/release/bundle/nsis/SHA256SUMS.txt
+            target/release/taktlight-mcp.exe
+            target/release/bundle/nsis/SHA256SUMS-windows.txt
 
-      - name: Publish GitHub Release
-        if: github.ref_type == 'tag'
+  build-linux:
+    name: Build Linux Release (.deb + AppImage)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Tauri v2 Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libasound2-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            pkg-config \
+            libxdo-dev \
+            file
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: swatinem/rust-cache@v2
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Resolve and sync release version
+        id: version
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            VER="${GITHUB_REF_NAME#v}"
+          elif [ -n "${{ inputs.version }}" ]; then
+            VER="${{ inputs.version }}"
+            VER="${VER#v}"
+          else
+            VER="$(date -u +'%Y.%-m.%-d')"
+          fi
+          node scripts/sync-version.mjs "$VER"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Run Rust tests
+        run: cargo test
+
+      - name: Run TypeScript check and Vitest suite
+        run: |
+          npx tsc --noEmit
+          npm run test -- --run
+
+      - name: Build Tauri Linux bundles (.deb + AppImage)
+        env:
+          NO_STRIP: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npm run tauri -- build --bundles deb,appimage
+
+      - name: Build taktlight-mcp stdio wrapper
+        run: cargo build --release -p taktlight-mcp
+
+      - name: Stage Linux artifacts and generate SHA256SUMS-linux.txt
+        run: |
+          mkdir -p target/release/linux-dist
+          cp target/release/bundle/deb/*.deb target/release/linux-dist/
+          cp target/release/bundle/appimage/*.AppImage target/release/linux-dist/
+          cp target/release/taktlight-mcp target/release/linux-dist/taktlight-mcp-linux-x64
+          (
+            cd target/release/linux-dist
+            sha256sum *.deb *.AppImage taktlight-mcp-linux-x64 > SHA256SUMS-linux.txt
+            cat SHA256SUMS-linux.txt
+          )
+
+      - name: Upload Linux workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: taktlight-linux-${{ steps.version.outputs.version }}
+          path: |
+            target/release/linux-dist/*.deb
+            target/release/linux-dist/*.AppImage
+            target/release/linux-dist/taktlight-mcp-linux-x64
+            target/release/linux-dist/SHA256SUMS-linux.txt
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-linux]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: taktlight-windows-${{ needs.build-windows.outputs.version }}
+          path: release-assets
+
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: taktlight-linux-${{ needs.build-linux.outputs.version }}
+          path: release-assets
+
+      - name: Combine checksums and publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: ${{ needs.build-windows.outputs.version }}
+          TAG: ${{ github.ref_name }}
         run: |
-          $ver = "${{ steps.version.outputs.version }}"
-          $tag = "${{ github.ref_name }}"
-          $installer = "target\release\bundle\nsis\TaktLight_${ver}_x64-setup.exe"
-          $portable = "target\release\taktlight-app.exe"
-          $checksums = "target\release\bundle\nsis\SHA256SUMS.txt"
+          cd release-assets
+          cat SHA256SUMS-windows.txt SHA256SUMS-linux.txt > SHA256SUMS.txt
+          rm -f SHA256SUMS-windows.txt SHA256SUMS-linux.txt
 
-          $notes = @(
-            "### Downloads (Windows x64)"
-            "- ``TaktLight_${ver}_x64-setup.exe`` — Windows NSIS installer (recommended)"
-            "- ``taktlight-app.exe`` — Portable standalone executable"
-            "- ``SHA256SUMS.txt`` — SHA-256 verification hashes"
-            ""
-            "> **Windows SmartScreen Notice:** This release is unsigned. On first launch, Windows SmartScreen may show an `"Unknown publisher`" warning; choose **More info -> Run anyway** to proceed."
-          ) -join "`n"
+          DEB_FILE="$(ls *.deb | head -n 1)"
+          APPIMAGE_FILE="$(ls *.AppImage | head -n 1)"
 
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $installer $portable $checksums --clobber
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } else {
-            gh release create $tag $installer $portable $checksums `
-              --title "TaktLight $ver" `
-              --notes $notes `
+          NOTES=$(cat <<EOF
+          ### Downloads (Windows x64)
+          - \`TaktLight_${VER}_x64-setup.exe\` — Windows NSIS installer (recommended)
+          - \`taktlight-app.exe\` — Portable standalone executable
+          - \`taktlight-mcp.exe\` — Standalone MCP stdio wrapper
+
+          ### Downloads (Linux x64)
+          - \`${DEB_FILE}\` — Debian/Ubuntu package
+          - \`${APPIMAGE_FILE}\` — Portable AppImage (\`chmod +x\` to run)
+          - \`taktlight-mcp-linux-x64\` — Standalone MCP stdio wrapper
+
+          ### Verification
+          - \`SHA256SUMS.txt\` — Combined SHA-256 verification hashes
+
+          > **Windows SmartScreen Notice:** This release is unsigned. On first launch, Windows SmartScreen may show an "Unknown publisher" warning; choose **More info -> Run anyway** to proceed.
+          EOF
+          )
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ./* --clobber
+          else
+            gh release create "$TAG" ./* \
+              --title "TaktLight ${VER}" \
+              --notes "$NOTES" \
               --generate-notes
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+          fi

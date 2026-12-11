@@ -1436,7 +1436,102 @@ fn compute_deque_median_and_p90(deque: &VecDeque<f32>, scratch: &mut Vec<f32>) -
     (med, p90)
 }
 
-/// Enumerates host audio capture devices (plus Windows WASAPI loopback output devices).
+/// Returns true when a Linux ALSA/PipeWire/PulseAudio source name represents a
+/// system-audio loopback or output monitor source.
+pub fn is_linux_monitor_device_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    lower.ends_with(".monitor")
+        || lower.starts_with("monitor of ")
+        || lower.contains("monitor of ")
+        || lower.contains(".monitor")
+        || lower.contains("loopback")
+        || lower.contains("snd_aloop")
+}
+
+/// Parses `pactl list short sources` output and extracts PipeWire/PulseAudio monitor source names.
+pub fn parse_pactl_monitor_sources(output: &str) -> Vec<String> {
+    let mut sources = Vec::new();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut cols = trimmed.split_whitespace();
+        let _idx = cols.next();
+        let Some(source_name) = cols.next() else {
+            continue;
+        };
+        if is_linux_monitor_device_name(source_name)
+            && !sources.iter().any(|existing: &String| existing == source_name)
+        {
+            sources.push(source_name.to_string());
+        }
+    }
+    sources
+}
+
+/// Orders Linux ALSA/PipeWire/PulseAudio capture device indices for loopback mode:
+/// 1. Exact `requested_name` match (if present in ALSA input devices)
+/// 2. Explicit monitor/loopback devices (`*.monitor`, `Monitor of ...`, `Loopback`)
+/// 3. PipeWire / PulseAudio virtual ALSA capture bridges (`pipewire`, `pulse`)
+/// 4. Remaining devices in enumeration order as fallback
+pub fn select_linux_loopback_candidate_indices(
+    device_names: &[String],
+    requested_name: Option<&str>,
+) -> Vec<usize> {
+    let mut ordered = Vec::with_capacity(device_names.len());
+    let mut push_unique = |idx: usize| {
+        if !ordered.contains(&idx) {
+            ordered.push(idx);
+        }
+    };
+
+    if let Some(target) = requested_name {
+        if let Some(idx) = device_names.iter().position(|name| name == target) {
+            push_unique(idx);
+        }
+    }
+
+    for (idx, name) in device_names.iter().enumerate() {
+        if is_linux_monitor_device_name(name) {
+            push_unique(idx);
+        }
+    }
+
+    for (idx, name) in device_names.iter().enumerate() {
+        let lower = name.trim().to_ascii_lowercase();
+        if lower == "pipewire" || lower == "pulse" || lower.contains("pipewire") || lower.contains("pulse") {
+            push_unique(idx);
+        }
+    }
+
+    for idx in 0..device_names.len() {
+        push_unique(idx);
+    }
+
+    ordered
+}
+
+#[cfg(target_os = "linux")]
+fn discover_linux_pactl_monitor_sources() -> Vec<String> {
+    let Ok(out) = std::process::Command::new("pactl")
+        .args(["list", "short", "sources"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    parse_pactl_monitor_sources(&stdout)
+}
+
+/// Enumerates host audio capture devices (plus Windows WASAPI loopback output devices
+/// and Linux PipeWire/PulseAudio monitor sources).
 pub fn list_audio_input_devices() -> Vec<AudioInputDeviceInfo> {
     let host = cpal::default_host();
     let default_in_name = host
@@ -1448,9 +1543,13 @@ pub fn list_audio_input_devices() -> Vec<AudioInputDeviceInfo> {
         for dev in inputs {
             if let Ok(name) = dev.name() {
                 let is_default = default_in_name.as_deref() == Some(name.as_str());
+                #[cfg(target_os = "linux")]
+                let is_loopback = is_linux_monitor_device_name(&name);
+                #[cfg(not(target_os = "linux"))]
+                let is_loopback = false;
                 devices.push(AudioInputDeviceInfo {
                     name,
-                    is_loopback: false,
+                    is_loopback,
                     is_default,
                 });
             }
@@ -1473,6 +1572,21 @@ pub fn list_audio_input_devices() -> Vec<AudioInputDeviceInfo> {
                         is_default,
                     });
                 }
+            }
+        }
+    }
+
+    // On Linux (PipeWire/PulseAudio), surface monitor sources discovered via `pactl`
+    // when ALSA enumeration does not list them individually.
+    #[cfg(target_os = "linux")]
+    {
+        for source_name in discover_linux_pactl_monitor_sources() {
+            if !devices.iter().any(|d| d.name == source_name) {
+                devices.push(AudioInputDeviceInfo {
+                    name: source_name,
+                    is_loopback: true,
+                    is_default: false,
+                });
             }
         }
     }
@@ -1733,6 +1847,28 @@ fn open_capture_stream(
             }
             if let Some(d) = host.default_output_device() {
                 candidates.push((d, true));
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            if let Ok(inputs) = host.input_devices() {
+                let mut input_devs: Vec<(String, cpal::Device)> = Vec::new();
+                for dev in inputs {
+                    if let Ok(name) = dev.name() {
+                        input_devs.push((name, dev));
+                    }
+                }
+                let names: Vec<String> = input_devs.iter().map(|(n, _)| n.clone()).collect();
+                let order =
+                    select_linux_loopback_candidate_indices(&names, cfg.device_name.as_deref());
+                let mut slots: Vec<Option<cpal::Device>> =
+                    input_devs.into_iter().map(|(_, d)| Some(d)).collect();
+                for idx in order {
+                    if let Some(dev) = slots.get_mut(idx).and_then(Option::take) {
+                        // Linux ALSA/PipeWire/PulseAudio monitor sources are opened as standard input streams.
+                        candidates.push((dev, false));
+                    }
+                }
             }
         }
         if let Some(d) = host.default_input_device() {
@@ -3087,6 +3223,77 @@ mod tests {
         assert!(
             (bpm85 - 85.0).abs() <= 4.0,
             "genuine 85 BPM ballad with soft 8th-note hi-hats must stay at ~85 BPM (got {bpm85})"
+        );
+    }
+
+    #[test]
+    fn linux_monitor_device_name_detection() {
+        assert!(is_linux_monitor_device_name(
+            "alsa_output.pci-0000_00_1f.3.analog-stereo.monitor"
+        ));
+        assert!(is_linux_monitor_device_name(
+            "Monitor of Built-in Audio Analog Stereo"
+        ));
+        assert!(is_linux_monitor_device_name("hw:CARD=Loopback,DEV=0"));
+        assert!(is_linux_monitor_device_name("snd_aloop_capture"));
+
+        assert!(!is_linux_monitor_device_name(""));
+        assert!(!is_linux_monitor_device_name("default"));
+        assert!(!is_linux_monitor_device_name("pipewire"));
+        assert!(!is_linux_monitor_device_name(
+            "alsa_input.usb-Focusrite_Scarlett_2i2.analog-stereo"
+        ));
+    }
+
+    #[test]
+    fn parse_pactl_monitor_sources_extracts_unique_monitors() {
+        let sample = "\
+42\talsa_output.pci-0000_00_1f.3.analog-stereo.monitor\tPipeWire\ts32le 2ch 48000Hz\tRUNNING
+43\talsa_input.pci-0000_00_1f.3.analog-stereo\tPipeWire\ts32le 2ch 48000Hz\tSUSPENDED
+44\talsa_output.usb-Focusrite_2i2.analog-stereo.monitor\tPipeWire\tfloat32le 2ch 48000Hz\tIDLE
+45\talsa_output.pci-0000_00_1f.3.analog-stereo.monitor\tPipeWire\ts32le 2ch 48000Hz\tRUNNING
+
+malformed_single_col
+";
+        let monitors = parse_pactl_monitor_sources(sample);
+        assert_eq!(
+            monitors,
+            vec![
+                "alsa_output.pci-0000_00_1f.3.analog-stereo.monitor".to_string(),
+                "alsa_output.usb-Focusrite_2i2.analog-stereo.monitor".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn select_linux_loopback_candidate_indices_prefers_exact_then_monitor_then_pipewire() {
+        let devices = vec![
+            "default".to_string(),
+            "alsa_input.mic".to_string(),
+            "pipewire".to_string(),
+            "alsa_output.speakers.monitor".to_string(),
+            "pulse".to_string(),
+        ];
+
+        // No explicit request: monitor first, then pipewire/pulse bridges, then remaining
+        assert_eq!(
+            select_linux_loopback_candidate_indices(&devices, None),
+            vec![3, 2, 4, 0, 1]
+        );
+
+        // Explicit request present in ALSA list takes highest priority
+        assert_eq!(
+            select_linux_loopback_candidate_indices(&devices, Some("pulse")),
+            vec![4, 3, 2, 0, 1]
+        );
+
+        // Explicit pactl monitor name not in ALSA list still prioritizes ALSA monitors and pipewire/pulse
+        assert_eq!(
+            select_linux_loopback_candidate_indices(
+                &devices,
+                Some("alsa_output.hdmi.monitor")
+            ),
+            vec![3, 2, 4, 0, 1]
         );
     }
 }

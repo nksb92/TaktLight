@@ -47,8 +47,9 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
   * **Opt-In Localhost HTTP / WebSocket API (`127.0.0.1`):** Disabled by default for venue safety, with optional Bearer token auth, Live Runtime endpoints, undoable Show Authoring endpoints, bidirectional WebSocket events, OpenAPI 3.1 (`/openapi.json`), versioned JSON Schemas, and an offline interactive API explorer (`/docs`).
   * **MCP Server for AI-Assisted Show Authoring:** Built-in Streamable HTTP (`POST /mcp`) plus standalone `taktlight-mcp` stdio wrapper binary exposing 18 validated tools (fixture grid patching, color harmony palettes, BPM/transient-snapped timeline clips, custom OFL validation/saving, live runtime control) and 8 read-only `taktlight://` resources with copy-paste configs for Claude Desktop, Cursor, Antigravity, and generic MCP hosts.
   * **Portable `.takt.zip` Show Bundles:** Self-contained export/import bundling `show.takt.xml`, custom user OFL `.json` fixture profiles, and linked audio tracks with SHA-256 verification.
+* **Cross-Platform Desktop Support (Windows & Linux):**
+  * Native Windows (NSIS installer + portable EXE) and Linux (`.deb` + `AppImage`) releases with automated `windows-latest` and `ubuntu-latest` CI/CD pipelines, PipeWire/PulseAudio monitor source loopback discovery, and optional Linux `SCHED_FIFO` / nice priority guard for the 44 Hz DMX loop.
 * **Future Roadmap:**
-  * Native Linux builds (`.deb`, `AppImage`) & PipeWire/PulseAudio loopback parity (Drop 5).
   * Moving-light expansion: 16-bit `Pan/Tilt` traits, XY Pad, Lissajous motion curves, per-fixture `<StageBounds>`, and Art-Net RDM (Drop 6).
   * Secure Ed25519-signed in-app updates (Drop 7) and complete user/developer documentation site (Drop 8).
 
@@ -78,21 +79,25 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
 * **Rust toolchain** (`rustup`, `cargo`)
 * **Node.js** (v18+) and `npm`
 * **Windows 10/11** with WebView2 Runtime (preinstalled on Windows 11)
+* **Linux (Ubuntu/Debian):** `sudo apt-get install libwebkit2gtk-4.1-dev libasound2-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev pkg-config libxdo-dev file`
 
-### Build Scripts (Windows)
-* **Release Build (Standalone EXE + NSIS Installer):** Run `build-release.bat`
+### Build Scripts (Windows & Linux)
+* **Windows Release Build (Standalone EXE + NSIS Installer):** Run `build-release.bat`
   * Automatically stamps the current calendar version (`YYYY.M.D`, e.g. `2026.11.25`) across `Cargo.toml`, `package.json`, `package-lock.json`, and `src-tauri/tauri.conf.json` via `scripts/sync-version.mjs` (pass an explicit version argument such as `build-release.bat 2026.11.25-rc1` to override).
-  * Outputs `target\release\taktlight-app.exe` and `target\release\bundle\nsis\TaktLight_<version>_x64-setup.exe`.
-* **Debug Build (Standalone Debug EXE):** Run `build-debug.bat`
+  * Outputs `target\release\taktlight-app.exe`, `target\release\taktlight-mcp.exe`, and `target\release\bundle\nsis\TaktLight_<version>_x64-setup.exe`.
+* **Windows Debug Build (Standalone Debug EXE):** Run `build-debug.bat`
   * Outputs `target\debug\taktlight-app.exe` with embedded frontend assets, console output, and DevTools enabled.
-* **Automated GitHub Releases:** Pushing a `vYYYY.M.D` tag (e.g. `git tag v2026.11.25 && git push origin v2026.11.25`) triggers `.github/workflows/release.yml`, which syncs the version, runs Rust and frontend tests, builds the Windows installer + portable EXE + `SHA256SUMS.txt`, and publishes the GitHub Release automatically.
+* **Linux Release Build (`.deb` + `AppImage`):** Run `./scripts/build-linux-release.sh`
+  * Syncs version, runs Rust and frontend tests, builds `.deb`, `.AppImage`, and `taktlight-mcp-linux-x64`, and writes `target/release/linux-dist/SHA256SUMS-linux.txt`.
+* **Linux System Audio Loopback (PipeWire / PulseAudio):** Select **System Default Output [Loopback]** or a detected `*.monitor` source in **Live Control -> Live Audio Input**; if using ALSA `pipewire`/`pulse` bridge, route the desired monitor sink via `pavucontrol` or `qpwgraph`.
+* **Automated GitHub Releases:** Pushing a `vYYYY.M.D` tag (e.g. `git tag v2026.12.11 && git push origin v2026.12.11`) triggers `.github/workflows/release.yml`, which runs tests and builds both Windows (`.exe` + NSIS) and Linux (`.deb` + `.AppImage`) packages with combined `SHA256SUMS.txt` and publishes the GitHub Release automatically.
 
 ### Running Tests
 * **Rust engine & backend tests:** `cargo test`
 * **Frontend typecheck & Vitest suite:** `npx tsc --noEmit` and `npm run test -- --run`
 
-### User Data Directory (Windows)
-All runtime user data is stored under `%APPDATA%\TaktLight\`:
+### User Data Directory (Windows & Linux)
+All runtime user data is stored under `%APPDATA%\TaktLight\` on Windows or `$XDG_CONFIG_HOME/TaktLight/` (`~/.config/TaktLight/`) on Linux:
 * `fixtures\user\` — custom imported and authored OFL `.json` profiles (override path via `TAKTLIGHT_FIXTURES_DIR`)
 * `recent_projects.txt` — recently opened `.takt.xml` shows
 * `untitled.takt.xml.autosave` — fallback crash-recovery autosave

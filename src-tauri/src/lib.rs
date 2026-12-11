@@ -4906,9 +4906,9 @@ fn resolve_audio_in_folder_command(
 
     let mut matches = Vec::new();
     for requested in file_names {
-        let base = PathBuf::from(&requested)
-            .file_name()
-            .and_then(|n| n.to_str())
+        let base = requested
+            .rsplit(['/', '\\'])
+            .find(|seg| !seg.is_empty())
             .unwrap_or(&requested)
             .to_ascii_lowercase();
         if let Some(found) = by_lower_name.get(&base) {
@@ -6775,5 +6775,50 @@ mod tests {
         assert!(!redone_to_saved.is_dirty);
 
         let _ = std::fs::remove_file(&temp_path);
+    }
+
+    #[test]
+    fn linux_packaging_and_ci_workflows_are_configured() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let repo_root = manifest_dir
+            .parent()
+            .expect("src-tauri should have repo root parent");
+
+        let tauri_conf_raw = std::fs::read_to_string(manifest_dir.join("tauri.conf.json"))
+            .expect("tauri.conf.json should be readable");
+        let tauri_conf: serde_json::Value =
+            serde_json::from_str(&tauri_conf_raw).expect("tauri.conf.json should be valid JSON");
+
+        assert_eq!(tauri_conf["bundle"]["category"], "Music");
+        assert_eq!(tauri_conf["bundle"]["linux"]["deb"]["section"], "sound");
+        assert!(tauri_conf["bundle"]["linux"]["appimage"].is_object());
+        let icons = tauri_conf["bundle"]["icon"]
+            .as_array()
+            .expect("bundle.icon should be an array");
+        assert!(
+            icons
+                .iter()
+                .any(|v| v.as_str() == Some("icons/128x128.png")),
+            "Linux desktop packaging requires PNG icons"
+        );
+
+        let ci_yml = std::fs::read_to_string(repo_root.join(".github/workflows/ci.yml"))
+            .expect("ci.yml should be readable");
+        assert!(ci_yml.contains("ubuntu-latest"));
+        assert!(ci_yml.contains("libwebkit2gtk-4.1-dev"));
+        assert!(ci_yml.contains("libasound2-dev"));
+        assert!(ci_yml.contains("libayatana-appindicator3-dev"));
+
+        let release_yml = std::fs::read_to_string(repo_root.join(".github/workflows/release.yml"))
+            .expect("release.yml should be readable");
+        assert!(release_yml.contains("build-linux:"));
+        assert!(release_yml.contains("ubuntu-latest"));
+        assert!(release_yml.contains("--bundles deb,appimage"));
+        assert!(release_yml.contains("SHA256SUMS-linux.txt"));
+        assert!(release_yml.contains("publish-release:"));
+
+        let linux_script = std::fs::read_to_string(repo_root.join("scripts/build-linux-release.sh"))
+            .expect("scripts/build-linux-release.sh should be readable");
+        assert!(linux_script.contains("--bundles deb,appimage"));
     }
 }
