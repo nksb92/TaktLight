@@ -376,4 +376,40 @@ describe("timelineLogic", () => {
     expect(r3.cur.duration_sec).toBeCloseTo(7.9, 4);
     expect(r3.cur.transition_in_sec).toBeCloseTo(0.1, 3);
   });
+
+  it("preserves time_stretch speed, clears right-split transition_in_sec, and avoids micro-overlaps at 140 BPM", () => {
+    const existing: TimeInterval[] = [
+      {
+        start_sec: 0,
+        duration_sec: 4,
+        fade_in_sec: 0,
+        fade_out_sec: 0,
+        transition_in_sec: 1.0,
+        time_stretch: true,
+        source_duration_sec: 8,
+      },
+    ];
+    // 140 BPM beat boundary: 1 beat = 60/140 = 3/7 ~= 0.428571428571s
+    const incoming: TimeInterval = {
+      start_sec: 3 / 7,
+      duration_sec: 6 / 7,
+      fade_in_sec: 0,
+      fade_out_sec: 0,
+    };
+
+    const { clips } = applySingleTrackOverwrite(incoming, existing);
+    expect(clips).toHaveLength(3);
+    const [left, mid, right] = clips;
+
+    // 1. Adjacent segments must not overlap even at sub-millisecond beat grid times
+    expect(clipsOverlap(left.start_sec, left.duration_sec, mid.start_sec, mid.duration_sec)).toBe(false);
+    expect(clipsOverlap(mid.start_sec, mid.duration_sec, right.start_sec, right.duration_sec)).toBe(false);
+
+    // 2. Right-hand split segment must not inherit transition_in_sec from the original clip head
+    expect(right.transition_in_sec ?? 0).toBe(0);
+
+    // 3. time_stretch ratio (source_duration_sec / duration_sec == 2.0) must be preserved on split fragments
+    expect((left.source_duration_sec ?? 0) / left.duration_sec).toBeCloseTo(2.0, 3);
+    expect((right.source_duration_sec ?? 0) / right.duration_sec).toBeCloseTo(2.0, 3);
+  });
 });

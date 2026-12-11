@@ -1336,6 +1336,8 @@ export function evaluateSpatialShader2DPhase(args: {
   centerX: number;
   centerY: number;
   transform?: string | null;
+  boxHalfX?: number | null;
+  boxHalfY?: number | null;
 }): number {
   const {
     shader,
@@ -1347,15 +1349,25 @@ export function evaluateSpatialShader2DPhase(args: {
     centerX,
     centerY,
     transform,
+    boxHalfX,
+    boxHalfY,
   } = args;
   const patternScale = Math.min(10, Math.max(0.25, 1 / Math.max(0.05, spatialFreq)));
   const boxHalfNorm = patternScaleToBoxHalfNorm(patternScale);
+  const resolvedHalfX =
+    typeof boxHalfX === "number" && Number.isFinite(boxHalfX)
+      ? Math.max(0.05, Math.min(2, boxHalfX))
+      : boxHalfNorm;
+  const resolvedHalfY =
+    typeof boxHalfY === "number" && Number.isFinite(boxHalfY)
+      ? Math.max(0.05, Math.min(2, boxHalfY))
+      : boxHalfNorm;
   let dx = normXy[0] - centerX;
   let dy = normXy[1] - centerY;
   if (transform === "mirror_x") {
-    dx = Math.abs(dx) - 0.5 * boxHalfNorm;
+    dx = Math.abs(dx) - 0.5 * resolvedHalfX;
   } else if (transform === "mirror_y") {
-    dy = Math.abs(dy) - 0.5 * boxHalfNorm;
+    dy = Math.abs(dy) - 0.5 * resolvedHalfY;
   } else if (transform === "invert") {
     dx = -dx;
     dy = -dy;
@@ -2441,6 +2453,8 @@ export function evaluateSimulationLayersToDmx(args: {
             centerX: elem.center_x,
             centerY: elem.center_y,
             transform: elem.transform,
+            boxHalfX,
+            boxHalfY,
           });
           if (isColor) {
             const rgb = sampleColorPal(

@@ -252,15 +252,27 @@ export function applySingleTrackOverwrite<T extends TimeInterval>(
       continue;
     }
 
+    const scaleSourceDur = (newDur: number) =>
+      clip.time_stretch && clip.source_duration_sec != null && cDur > 1e-6
+        ? {
+            source_duration_sec: Number(
+              (clip.source_duration_sec * (newDur / cDur)).toFixed(6),
+            ),
+          }
+        : {};
+
     // 3. Encompassing -> split into left + right segments
     if (cStart < inStart - EPS && cEnd > inEnd + EPS) {
-      const leftDur = Number((inStart - cStart).toFixed(3));
-      const rightDur = Number((cEnd - inEnd).toFixed(3));
+      const leftStart = Number(cStart.toFixed(6));
+      const leftDur = Number(Math.max(0, inStart - leftStart).toFixed(6));
+      const rightStart = Number(inEnd.toFixed(6));
+      const rightDur = Number(Math.max(0, cEnd - rightStart).toFixed(6));
       if (leftDur >= minDur) {
         result.push({
           ...clip,
-          start_sec: Number(cStart.toFixed(3)),
+          start_sec: leftStart,
           duration_sec: leftDur,
+          ...scaleSourceDur(leftDur),
           ...(clip.fade_in_sec !== undefined
             ? { fade_in_sec: Math.min(clip.fade_in_sec, leftDur * 0.5) }
             : {}),
@@ -279,8 +291,10 @@ export function applySingleTrackOverwrite<T extends TimeInterval>(
       if (rightDur >= minDur) {
         result.push({
           ...clip,
-          start_sec: Number(inEnd.toFixed(3)),
+          start_sec: rightStart,
           duration_sec: rightDur,
+          ...scaleSourceDur(rightDur),
+          ...(clip.transition_in_sec !== undefined ? { transition_in_sec: 0 } : {}),
           ...(clip.fade_in_sec !== undefined ? { fade_in_sec: 0 } : {}),
           ...(clip.fade_out_sec !== undefined
             ? { fade_out_sec: Math.min(clip.fade_out_sec, rightDur * 0.5) }
@@ -289,7 +303,7 @@ export function applySingleTrackOverwrite<T extends TimeInterval>(
             ? {
                 automation_curves: sliceAutomationCurvesForTrim(
                   clip.automation_curves,
-                  inEnd - cStart,
+                  rightStart - cStart,
                   rightDur,
                 ),
               }
@@ -301,12 +315,14 @@ export function applySingleTrackOverwrite<T extends TimeInterval>(
 
     // 4. Tail of existing clip overlapped -> trim end to inStart
     if (cStart < inStart - EPS && cEnd > inStart + EPS) {
-      const nextDur = Number((inStart - cStart).toFixed(3));
+      const nextStart = Number(cStart.toFixed(6));
+      const nextDur = Number(Math.max(0, inStart - nextStart).toFixed(6));
       if (nextDur >= minDur) {
         result.push({
           ...clip,
-          start_sec: Number(cStart.toFixed(3)),
+          start_sec: nextStart,
           duration_sec: nextDur,
+          ...scaleSourceDur(nextDur),
           ...(clip.fade_in_sec !== undefined
             ? { fade_in_sec: Math.min(clip.fade_in_sec, nextDur * 0.5) }
             : {}),
@@ -329,12 +345,14 @@ export function applySingleTrackOverwrite<T extends TimeInterval>(
 
     // 5. Head of existing clip overlapped -> trim start to inEnd
     if (cStart < inEnd - EPS && cEnd > inEnd + EPS) {
-      const nextDur = Number((cEnd - inEnd).toFixed(3));
+      const nextStart = Number(inEnd.toFixed(6));
+      const nextDur = Number(Math.max(0, cEnd - nextStart).toFixed(6));
       if (nextDur >= minDur) {
         result.push({
           ...clip,
-          start_sec: Number(inEnd.toFixed(3)),
+          start_sec: nextStart,
           duration_sec: nextDur,
+          ...scaleSourceDur(nextDur),
           ...(clip.fade_in_sec !== undefined
             ? { fade_in_sec: Math.min(clip.fade_in_sec, nextDur * 0.5) }
             : {}),
@@ -345,7 +363,7 @@ export function applySingleTrackOverwrite<T extends TimeInterval>(
             ? {
                 automation_curves: sliceAutomationCurvesForTrim(
                   clip.automation_curves,
-                  inEnd - cStart,
+                  nextStart - cStart,
                   nextDur,
                 ),
               }
