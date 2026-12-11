@@ -4485,6 +4485,7 @@ dependencies = [
  "if-addrs",
  "insta",
  "jsonschema",
+ "libc",
  "midir",
  "parking_lot",
  "proptest",

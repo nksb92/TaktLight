@@ -154,3 +154,15 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 * **Portable Show Bundles (`.takt.zip`):**
   * Packages `show.takt.xml`, referenced custom user OFL `.json` fixture profiles (`fixtures/`), deduplicated timeline audio tracks (`audio/`), and a SHA-256 `manifest.json` into a single transferable archive (`File -> Export Bundle / Import Bundle`).
   * Verifies every archive entry path (blocking path traversal / zip-slip), validates every SHA-256 digest and OFL schema on import, extracts verified audio assets, and loads the imported show as a single undoable transaction.
+
+---
+
+## 9. Linux Desktop, Audio & CI/CD Parity
+
+* **Native Linux Packaging (`.deb` & `AppImage`):**
+  * Configured Tauri v2 Linux desktop metadata (`category: AudioVideo`, `.deb` sound section, `AppImage` bundling) and local Linux release builder (`scripts/build-linux-release.sh`) producing `.deb`, `.AppImage`, `taktlight-mcp-linux-x64`, and `SHA256SUMS-linux.txt`.
+  * Automated `ubuntu-latest` test job in `.github/workflows/ci.yml` and multi-platform Windows + Linux release build & combined publishing pipeline in `.github/workflows/release.yml`.
+* **PipeWire / PulseAudio Loopback Parity (`audio/live.rs`):**
+  * Detects Linux monitor/loopback sources (`*.monitor`, `Monitor of ...`, `Loopback`, `snd_aloop`) across ALSA and `pactl list short sources` (PipeWire / PulseAudio), prioritizing monitor and PipeWire/PulseAudio virtual capture bridges when loopback mode is active.
+* **Linux 44 Hz Thread Priority Guard (`engine/runner.rs`):**
+  * `LinuxRealtimeGuard` requests `SCHED_FIFO` (priority 20) when `CAP_SYS_NICE` / `rtprio` PAM limits permit, falls back to `setpriority(PRIO_PROCESS, 0, -10)` nice boost, and degrades gracefully to normal scheduling for unprivileged desktop sessions without failing startup.
