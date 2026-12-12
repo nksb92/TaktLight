@@ -229,11 +229,13 @@ jobs:
       - name: Combine checksums and publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           VER: ${{ needs.build-windows.outputs.version }}
           TAG: ${{ github.ref_name }}
         run: |
           cd release-assets
-          cat SHA256SUMS-windows.txt SHA256SUMS-linux.txt > SHA256SUMS.txt
+          ls -la
+          { tr -d '\r' < SHA256SUMS-windows.txt; cat SHA256SUMS-linux.txt; } > SHA256SUMS.txt
           rm -f SHA256SUMS-windows.txt SHA256SUMS-linux.txt
 
           DEB_FILE="$(ls *.deb | head -n 1)"
