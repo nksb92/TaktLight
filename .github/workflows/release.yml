@@ -73,14 +73,21 @@ jobs:
       - name: Build taktlight-mcp stdio wrapper
         run: cargo build --release -p taktlight-mcp
 
-      - name: Generate SHA256SUMS-windows.txt
+      - name: Stage Windows artifacts and generate SHA256SUMS-windows.txt
         run: |
           $ver = "${{ steps.version.outputs.version }}"
-          $installer = Get-Item "target\release\bundle\nsis\TaktLight_${ver}_x64-setup.exe"
-          $portable = Get-Item "target\release\taktlight-app.exe"
-          $mcp = Get-Item "target\release\taktlight-mcp.exe"
-          $out = "target\release\bundle\nsis\SHA256SUMS-windows.txt"
-          $lines = foreach ($f in @($installer, $portable, $mcp)) {
+          $dist = "target\release\windows-dist"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          Copy-Item "target\release\bundle\nsis\TaktLight_${ver}_x64-setup.exe" $dist
+          Copy-Item "target\release\taktlight-app.exe" $dist
+          Copy-Item "target\release\taktlight-mcp.exe" $dist
+          $files = @(
+            Get-Item "$dist\TaktLight_${ver}_x64-setup.exe"
+            Get-Item "$dist\taktlight-app.exe"
+            Get-Item "$dist\taktlight-mcp.exe"
+          )
+          $out = "$dist\SHA256SUMS-windows.txt"
+          $lines = foreach ($f in $files) {
             $hash = (Get-FileHash -Algorithm SHA256 -Path $f.FullName).Hash.ToLower()
             "$hash  $($f.Name)"
           }
@@ -92,10 +99,10 @@ jobs:
         with:
           name: taktlight-windows-${{ steps.version.outputs.version }}
           path: |
-            target/release/bundle/nsis/TaktLight_${{ steps.version.outputs.version }}_x64-setup.exe
-            target/release/taktlight-app.exe
-            target/release/taktlight-mcp.exe
-            target/release/bundle/nsis/SHA256SUMS-windows.txt
+            target/release/windows-dist/TaktLight_${{ steps.version.outputs.version }}_x64-setup.exe
+            target/release/windows-dist/taktlight-app.exe
+            target/release/windows-dist/taktlight-mcp.exe
+            target/release/windows-dist/SHA256SUMS-windows.txt
 
   build-linux:
     name: Build Linux Release (.deb + AppImage)
