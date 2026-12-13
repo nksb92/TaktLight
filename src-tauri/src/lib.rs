@@ -5189,16 +5189,27 @@ pub fn validate_allowed_docs_url(url: &str) -> Result<String, String> {
     if trimmed.chars().any(|c| {
         c.is_whitespace()
             || c.is_control()
-            || matches!(c, '"' | '\'' | '`' | ';' | '|' | '&' | '<' | '>')
+            || matches!(
+                c,
+                '"' | '\'' | '`' | ';' | '|' | '&' | '<' | '>' | '@' | '\\'
+            )
     }) {
         return Err("Documentation URL contains disallowed characters".to_string());
     }
     if trimmed.contains("..") {
         return Err("Documentation URL must not contain '..' path segments".to_string());
     }
+    let allowed_loopback = if let Some(rest) = trimmed.strip_prefix("http://127.0.0.1:") {
+        let port_str = rest.split(['/', '?', '#']).next().unwrap_or("");
+        !port_str.is_empty()
+            && port_str.chars().all(|c| c.is_ascii_digit())
+            && port_str.parse::<u16>().is_ok_and(|p| p > 0)
+    } else {
+        false
+    };
     let allowed_prefix = trimmed.starts_with("https://nksb92.github.io/TaktLight/")
         || trimmed.starts_with("https://github.com/nksb92/TaktLight/")
-        || trimmed.starts_with("http://127.0.0.1:");
+        || allowed_loopback;
     if !allowed_prefix {
         return Err(format!(
             "Disallowed documentation URL origin: '{trimmed}'"
@@ -7144,5 +7155,9 @@ mod tests {
             "https://nksb92.github.io/TaktLight/guide/quickstart/ --evil"
         )
         .is_err());
+        assert!(validate_allowed_docs_url("http://127.0.0.1:8765@evil.com/phish").is_err());
+        assert!(validate_allowed_docs_url("http://127.0.0.1:notaport/docs").is_err());
+        assert!(validate_allowed_docs_url("http://127.0.0.1:0/docs").is_err());
+        assert!(validate_allowed_docs_url("http://127.0.0.1:8765\\..\\secret").is_err());
     }
 }

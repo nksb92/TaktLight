@@ -35,6 +35,54 @@ describe("helpLinks — URL resolution and Tauri/Web opening", () => {
     }
   });
 
+  it("verifies every HELP_TOPICS docFile and heading anchor exists in docs/", () => {
+    const rawDocs = import.meta.glob<string>("../../../docs/**/*.md", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    const docsByRelPath = new Map<string, string>();
+    for (const [globPath, content] of Object.entries(rawDocs)) {
+      const idx = globPath.indexOf("/docs/");
+      if (idx >= 0) {
+        docsByRelPath.set(globPath.slice(idx + "/docs/".length), content);
+      }
+    }
+    const slugify = (raw: string) =>
+      raw
+        .trim()
+        .toLowerCase()
+        .replace(/[`*_~]/g, "")
+        .replace(/&amp;|&/g, "")
+        .replace(/[^a-z0-9\s-]/g, "")
+        .replace(/\s+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "");
+
+    for (const id of Object.keys(HELP_TOPICS) as HelpTopicId[]) {
+      const def = HELP_TOPICS[id];
+      const md = docsByRelPath.get(def.docFile);
+      expect(md, `Missing docs/${def.docFile} for ${id}`).toBeDefined();
+      if (def.anchor && md) {
+        const slugs = new Set<string>();
+        let inFence = false;
+        for (const line of md.split(/\r?\n/)) {
+          if (/^\s*```/.test(line)) {
+            inFence = !inFence;
+            continue;
+          }
+          if (inFence) continue;
+          const m = /^#{1,6}\s+(.+?)\s*#*$/.exec(line);
+          if (m) slugs.add(slugify(m[1]));
+        }
+        expect(
+          slugs.has(def.anchor),
+          `Missing anchor '#${def.anchor}' in docs/${def.docFile} for ${id}`,
+        ).toBe(true);
+      }
+    }
+  });
+
   it("opens help URLs via window.open in web fallback mode", async () => {
     const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
     const url = await openHelpTopic("apiMcp");

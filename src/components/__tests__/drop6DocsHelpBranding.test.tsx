@@ -52,6 +52,22 @@ describe("Drop 6 — Brand Logo, HelpLink, and TopStatusBar Help Menu", () => {
       "_blank",
       "noopener,noreferrer",
     );
+
+    rerender(<HelpLink topic="studio" label="Studio Docs" />);
+    fireEvent.click(screen.getByTestId("help-link-studio"));
+    expect(openSpy).toHaveBeenCalledWith(
+      `${DOCS_BASE_URL}/guide/workspaces/#studio`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+
+    rerender(<HelpLink topic="timeline" />);
+    fireEvent.click(screen.getByTestId("help-link-timeline"));
+    expect(openSpy).toHaveBeenCalledWith(
+      `${DOCS_BASE_URL}/guide/workspaces/#timeline`,
+      "_blank",
+      "noopener,noreferrer",
+    );
   });
 
   it("opens and navigates every entry in the TopStatusBar Help menu", () => {

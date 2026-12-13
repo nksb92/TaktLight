@@ -474,6 +474,7 @@ export function PatchView() {
               <span>Auto-Detect Categories</span>
             </button>
           )}
+          <HelpLink topic="patch" label="Patch Docs" />
         </div>
       </section>
 
@@ -1174,12 +1175,9 @@ export function PatchView() {
       <section className="grid grid-cols-1 gap-4">
         <div className="bg-slate border border-steel rounded-panel p-3 flex flex-col gap-3">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <h2 className="font-sans text-sm font-semibold text-frost">
-                Fixture Calibration Inspector
-              </h2>
-              <HelpLink topic="patch" label="Patch Docs" />
-            </div>
+            <h2 className="font-sans text-sm font-semibold text-frost">
+              Fixture Calibration Inspector
+            </h2>
             {selectedFixture && (
               <span className="font-mono text-xs text-ember">
                 {selectedFixture.name} ({selectedFixture.id})
