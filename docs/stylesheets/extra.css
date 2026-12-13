@@ -1,0 +1,43 @@
+/* AGE Design System V1.0 — TaktLight Documentation Theme */
+
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #0A0F18;
+  --md-default-bg-color--light: #0D1117;
+  --md-default-bg-color--lighter: #111827;
+  --md-default-bg-color--lightest: #1A2030;
+  --md-default-fg-color: #E8EEF6;
+  --md-default-fg-color--light: #8898A8;
+  --md-default-fg-color--lighter: #4A5A6A;
+  --md-default-fg-color--lightest: #1A2535;
+  --md-primary-fg-color: #111827;
+  --md-primary-fg-color--light: #1A2535;
+  --md-primary-fg-color--dark: #0A0F18;
+  --md-primary-bg-color: #F2F6FB;
+  --md-accent-fg-color: #FF5500;
+  --md-accent-fg-color--transparent: rgba(255, 85, 0, 0.14);
+  --md-typeset-a-color: #FF6E1A;
+  --md-code-bg-color: #0D1117;
+  --md-code-fg-color: #E8EEF6;
+  --md-footer-bg-color: #0D1117;
+  --md-footer-bg-color--dark: #0A0F18;
+}
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #0A0F18;
+  --md-primary-bg-color: #F2F6FB;
+  --md-accent-fg-color: #FF5500;
+  --md-typeset-a-color: #D94400;
+}
+
+.md-header {
+  border-bottom: 1px solid #4A5A6A;
+}
+
+.md-typeset table:not([class]) {
+  border: 1px solid #273549;
+  border-radius: 6px;
+}
+
+.md-typeset code {
+  border-radius: 4px;
+}
