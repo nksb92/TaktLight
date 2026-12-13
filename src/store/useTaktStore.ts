@@ -1400,7 +1400,9 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
         const ic = el.inline_colors && el.inline_colors.length > 0 ? ` inline_colors="${escFn(el.inline_colors.join(","))}"` : "";
         const vs = el.value_stops && el.value_stops.length > 0 ? ` value_stops="${el.value_stops.join(",")}"` : "";
         const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
-        return `${indent}<SpatialShader2D trait="${escFn(el.trait)}" op="${escFn(el.op)}" shader="${escFn(el.shader)}"${pr}${rb}${sh}${rc}${po} spatial_freq="${el.spatial_freq}"${cw}${gr}${gs}${tr}${ic}${vs} direction_deg="${el.direction_deg}" center_x="${el.center_x}" center_y="${el.center_y}" />`;
+        const bhx = el.box_half_x != null ? ` box_half_x="${el.box_half_x}"` : "";
+        const bhy = el.box_half_y != null ? ` box_half_y="${el.box_half_y}"` : "";
+        return `${indent}<SpatialShader2D trait="${escFn(el.trait)}" op="${escFn(el.op)}" shader="${escFn(el.shader)}"${pr}${rb}${sh}${rc}${po} spatial_freq="${el.spatial_freq}"${cw}${gr}${gs}${tr}${ic}${vs} direction_deg="${el.direction_deg}" center_x="${el.center_x}" center_y="${el.center_y}"${bhx}${bhy} />`;
       })
       .join("\n");
 
@@ -2023,6 +2025,14 @@ function parseShowXmlLocally(
           direction_deg: Number(child.getAttribute("direction_deg") ?? 0),
           center_x: Number(child.getAttribute("center_x") ?? 0.5),
           center_y: Number(child.getAttribute("center_y") ?? 0.5),
+          box_half_x:
+            child.getAttribute("box_half_x") !== null
+              ? Number(child.getAttribute("box_half_x"))
+              : null,
+          box_half_y:
+            child.getAttribute("box_half_y") !== null
+              ? Number(child.getAttribute("box_half_y"))
+              : null,
         });
       } else if (tag === "SceneSequence") {
         const pmRaw = (child.getAttribute("playback_mode") ?? "loop")
