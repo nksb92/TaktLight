@@ -1,0 +1,131 @@
+# Troubleshooting & FAQ
+
+Use these diagnostic checklists to resolve common DMX network, firewall, timing, audio, and automation issues quickly.
+
+---
+
+## No DMX Output
+
+Walk through this checklist top-to-bottom when physical fixtures stay dark:
+
+1. **Check the DMX Monitor First:** Open the **Monitor** tab in TaktLight.
+   * **All channels are `0` in Monitor:** The issue is inside the show/live state, not the network. Verify:
+     * **BLACKOUT** in the Top Status Bar is OFF.
+     * **Grand Master** is raised above `0%`.
+     * At least one scene or dimmer look is active (or test a fixture using **Patch → Locate / Identify**).
+     * A fixture that has both a `Dimmer` channel and `RGB` channels requires *both* non-zero Dimmer and non-zero Color to light up.
+   * **Channels show non-zero values in Monitor, but physical lights stay dark:** The issue is network/addressing/cabling. Continue below.
+2. **Verify Output Toggle & NIC Selection:**
+   * Confirm the **Output** button in the Top Status Bar is **ON**.
+   * Confirm the **Network Adapter** dropdown is set to your Ethernet lighting NIC (not `Offline` and not Wi-Fi when your DMX node is wired over Ethernet).
+   * Check for a red **`NET ERR`** banner in Monitor.
+3. **Check Universe Protocol & Mode:**
+   * Verify the fixture's **Universe** in Patch matches your node's configured protocol (**Art-Net** vs **sACN**) and universe number (see [Universe Numbering](#universe-numbering)).
+   * If using **Art-Net Unicast**, confirm the target IP matches your node's exact IPv4 address and that `ping <node-ip>` succeeds.
+4. **Check Physical DMX Addressing & Cabling:**
+   * Confirm the fixture's DMX dip switches / OLED display match both the **Start Address** and **Channel Mode** selected in Patch.
+   * Check 3-pin/5-pin XLR polarity, DMX termination (`120 Ω` terminator on the last fixture), and ensure your node port is configured as **DMX Output** (not DMX Input).
+
+---
+
+## Firewall and Ports
+
+Operating system firewalls frequently block incoming `ArtPollReply` discovery packets or outgoing broadcast/multicast UDP streams on public networks.
+
+| Protocol | Transport & Port | Notes |
+| :--- | :--- | :--- |
+| **Art-Net v4** | `UDP 6454` | `ArtDmx`, `ArtSync`, `ArtPoll` / `ArtPollReply`, `ArtTimeCode` |
+| **sACN (ANSI E1.31)** | `UDP 5568` | Multicast (`239.255.x.x`) and Unicast |
+| **Ableton Link** | `UDP 20808` | Multicast (`224.76.78.75`) peer discovery & beat sync |
+| **Local HTTP / WS / MCP** | `TCP 8765` *(default)* | Bound strictly to `127.0.0.1` loopback (no firewall rule needed) |
+
+### Windows Defender Firewall
+1. Ensure your lighting Ethernet connection is set to **Private** (or allow TaktLight on both Private and Public profiles).
+2. Allow `taktlight-app.exe` (or open UDP ports `6454` and `5568`) via **Windows Security → Firewall & network protection → Allow an app through firewall**, or in an elevated PowerShell prompt:
+   ```powershell
+   New-NetFirewallRule -DisplayName "TaktLight Art-Net (UDP 6454)" -Direction Inbound -Protocol UDP -LocalPort 6454 -Action Allow
+   New-NetFirewallRule -DisplayName "TaktLight sACN (UDP 5568)" -Direction Inbound -Protocol UDP -LocalPort 5568 -Action Allow
+   ```
+
+### Linux (`ufw` / `firewalld`)
+```bash
+# UFW (Ubuntu / Debian)
+sudo ufw allow 6454/udp comment "TaktLight Art-Net"
+sudo ufw allow 5568/udp comment "TaktLight sACN"
+
+# firewalld (Fedora / RHEL)
+sudo firewall-cmd --add-port=6454/udp --add-port=5568/udp --permanent
+sudo firewall-cmd --reload
+```
+
+---
+
+## Universe Numbering
+
+A classic source of "first universe dark, second universe shifted by one" bugs is mixing **0-based Art-Net** with **1-based sACN/TaktLight** numbering:
+
+* **TaktLight** always labels universes starting at **`1`** (`U1`, `U2`, `U3`, …).
+* **Art-Net** addresses universes starting at **`0`** (`Net 0, SubNet 0, Uni 0` = TaktLight `U1`).
+* **sACN** addresses universes starting at **`1`** (`sACN Universe 1` = TaktLight `U1`).
+
+If your Art-Net node's web interface asks for a 0-based universe and you entered `1`, it is actually listening to TaktLight **`U2`** (`Net 0 / Sub 0 / Uni 1`). Set the node to `0` or update TaktLight Universe `1`'s Art-Net `Uni` field to `1`.
+
+---
+
+## Beat-Grid Alignment
+
+If timeline clips or Auto Timeline zones drift off the beat:
+
+1. **Half-Time / Double-Time BPM:** Electronic and drum-and-bass tracks often analyze at `×2` or `×0.5` of your desired phrasing (e.g., `174` vs `87 BPM`). Use the **`×0.5`** / **`×2`** buttons in the Auto Timeline Beat Grid section.
+2. **Downbeat Phase Shift:** If beats line up but bar `1` starts on beat `2` or `3`, click **`−1 beat`** or **`+1 beat`** to align phrases cleanly before generating clips.
+3. **Fine Offset & Per-Machine Audio Latency:**
+   * Adjust **`grid_offset_sec`** (`−10 ms` / `+10 ms` nudge) to align the track's first transient to the grid.
+   * If audio speakers or Bluetooth/USB interfaces introduce delay relative to light output, tune the signed **Latency Offset** (`-500 ms` to `+500 ms`) in Timeline settings.
+
+---
+
+## Audio Input and Loopback
+
+* **Meters Stay Flat (Digital Silence):**
+  * **Windows:** Confirm **System Loopback** is toggled ON when capturing music played on the same PC, and verify the selected playback device matches Windows' active audio output device.
+  * **Linux:** Choose **System Default Output [Loopback]** or a `*.monitor` source under **Live → Audio Input**, and confirm the stream is routed to the active sink in `pavucontrol` or `qpwgraph`.
+* **Energy Auto-Pilot Stays Stuck in `Low` or `High`:**
+  * Leave **Auto-Gain (AGC)** enabled so TaktLight normalizes volume across tracks automatically over its rolling window.
+  * Check your audio interface input gain — heavy clipping reduces dynamic contrast between breakdowns and drops.
+* **No Beat Lock on Ambient/Orchestral Music:**
+  * This is expected and handled automatically: Energy Auto-Pilot shifts weight toward mid-band energy, widens scene fades, and suppresses harsh strobes when `tempo_confidence` is low.
+
+---
+
+## Missing Assets and Recovery
+
+* **Missing Fixture Profile Dialog:** If you open a `.takt.xml` referencing a custom OFL profile not present on the current machine, click **Import Missing Fixture JSON...** in the recovery modal (or prefer exporting **`.takt.zip` Show Bundles**, which embed custom OFL fixtures automatically).
+* **Missing Audio File Dialog:** Use **Scan Folder** in the Missing Audio modal to relink moved audio files automatically with SHA-256 verification.
+* **Crash Recovery (`.autosave`):** If TaktLight closes unexpectedly, a recovery banner appears on the next startup to restore your latest automatic snapshot (`untitled.takt.xml.autosave` or `<show>.takt.xml.autosave`).
+* **Diagnostic Logs:** Share or inspect the rolling log file (`2 MiB` rotation) when reporting bugs:
+  * **Windows:** `%APPDATA%\TaktLight\logs\taktlight.log`
+  * **Linux:** `~/.config/TaktLight/logs/taktlight.log`
+
+---
+
+## API and MCP Issues
+
+* **`401 Unauthorized`:** Bearer token authentication is enabled in **View → Automation & API...**. Include `-H "Authorization: Bearer <TOKEN>"` on HTTP/MCP calls or `?token=<TOKEN>` on WebSocket URLs.
+* **Connection Refused (`127.0.0.1:8765`):** The Local API is disabled by default. Enable it in **View → Automation & API...** and verify no other application is occupying port `8765` (or change the port).
+* **`taktlight-mcp` Refuses Remote URL:** By design, `taktlight-mcp` enforces loopback-only (`127.0.0.1` / `localhost` / `::1`) connections for venue safety. Run the MCP host on the same machine as TaktLight.
+
+---
+
+## FAQ
+
+### Why does TaktLight run at 44 Hz?
+DMX512-A physically transmits a full 512-channel frame in ~22.7 ms (`~44.0 frames/second`). Running the Rust evaluation loop at an exact `44.0 Hz` (`22,727 µs`) cadence minimizes frame aliasing and guarantees deterministic strobe and fade timing without saturating Ethernet DMX nodes.
+
+### Can I use TaktLight without physical DMX hardware?
+Yes. TaktLight automatically falls back to an internal `OfflineSink` when no Ethernet interface is active. You can design full shows, preview every pixel live on the **2D Stage Grid**, inspect all 512 channels in **Monitor**, and test all curated shows in `examples/`.
+
+### Does TaktLight require an internet connection?
+No. TaktLight is strictly offline-first: OFL JSON schemas, fonts (`DM Sans` / `Fira Code`), the local API explorer (`/docs`), and all real-time DSP run completely locally with zero cloud services or telemetry.
+
+### Can I move shows between Windows and Linux?
+Yes. `.takt.xml` and `.takt.zip` bundles are 100% cross-platform. Use **File → Export Bundle (.takt.zip)...** to package your `.takt.xml`, custom OFL `.json` fixture profiles, and timeline audio files into one SHA-256 verified archive.

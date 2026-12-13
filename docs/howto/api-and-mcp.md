@@ -1,0 +1,283 @@
+# API, MCP & Automation Guides
+
+TaktLight includes an opt-in, localhost-only **HTTP REST + WebSocket API** (with OpenAPI 3.1 spec and offline explorer) and a **Model Context Protocol (MCP)** server for AI-assisted show authoring. External scripts and AI assistants mutate `ShowState` (through the same validated, undoable `ShowCommand` pipeline as the UI) or `RuntimeControl` (lock-free live actions), while the 44 Hz Rust engine retains exclusive ownership of DMX frame generation and network output.
+
+---
+
+## Enabling Local API
+
+For venue network safety, the Local API is **disabled by default** and binds strictly to **`127.0.0.1`** (never exposed to LAN/Wi-Fi).
+
+1. Open **View → Automation & API...** in TaktLight's Top Status Bar.
+2. Enable **Local HTTP / WebSocket Server** and choose a port (`1024–65535`, default **`8765`**).
+3. *(Strongly recommended)* Click **Generate Token** to set a random **Bearer Token**, then click **Apply**.
+4. Once running, the Top Status Bar shows **`API :8765`** and you can open the built-in offline API Explorer at `http://127.0.0.1:8765/docs`.
+
+### Localhost Security Best Practices
+* **Always enable a Bearer Token** when other desktop apps or browsers run on the same show machine. Pass `Authorization: Bearer <token>` on all HTTP/MCP requests and `?token=<token>` (or the `Authorization` header) on WebSocket connections.
+* **Keep tokens out of git repositories:** Store tokens in environment variables (`TAKTLIGHT_API_TOKEN`) rather than committing them in scripts or shared MCP configs.
+* **Disable the API during unattended venue shows** if no external automation or Companion controller is actively required.
+* **Loopback Enforcement:** Both the server (`127.0.0.1`) and the standalone `taktlight-mcp` stdio wrapper reject non-loopback target URLs.
+
+---
+
+## HTTP API Reference
+
+Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
+
+### System, OpenAPI & JSON Schemas
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/health` | Server health, version, active port, WS client count, `show_revision`, `output_enabled` (no auth required). |
+| `GET` | `/openapi.json` (or `/api/v1/openapi.json`) | Full OpenAPI 3.1.0 specification. |
+| `GET` | `/docs` (or `/api/v1/docs`) | Offline interactive local API explorer (zero CDN). |
+| `GET` | `/api/v1/schemas/ws-events.json` | Draft 2020-12 JSON Schema for WebSocket events. |
+| `GET` | `/api/v1/schemas/error.json` | Draft 2020-12 JSON Schema for API error payloads. |
+| `GET` | `/api/v1/mcp/configs` | Copy-paste MCP client configuration snippets for Claude Desktop, Cursor, Antigravity, and generic hosts. |
+
+### Live Runtime Control Surface (Lock-Free, No Undo)
+| Method | Endpoint | JSON Body / Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/runtime/snapshot` | Current `EngineSnapshotDto` (Grand Master, Blackout, BPM, active scenes, telemetry, Auto-Pilot). |
+| `POST` | `/api/v1/runtime/blackout` | `{ "active": true }` — Toggle global blackout. |
+| `POST` | `/api/v1/runtime/grand-master` | `{ "value": 0.85 }` — Set Grand Master (`0.0..1.0`). |
+| `POST` | `/api/v1/runtime/output` | `{ "enabled": true }` — Enable or disable UDP DMX transmission. |
+| `POST` | `/api/v1/runtime/scenes/:scene_id/trigger` | Trigger a scene live. |
+| `POST` | `/api/v1/runtime/scenes/:scene_id/release` | Release an active scene with fade-out. |
+| `POST` | `/api/v1/runtime/scenes/release-all` | Release all active live scenes. |
+| `POST` | `/api/v1/runtime/tempo/bpm` | `{ "bpm": 128.0 }` — Set live BPM (`20..300`). |
+| `POST` | `/api/v1/runtime/tempo/tap` | Trigger Tempo Tap beat detection. |
+| `POST` | `/api/v1/runtime/tempo/sync-tap` | Re-align downbeat phase without changing locked BPM. |
+| `POST` | `/api/v1/runtime/tempo/mode` | `{ "mode": "tempo" \| "sync" }` — Switch tap button mode. |
+| `POST` | `/api/v1/runtime/speed` | `{ "multiplier": 1.0, "frozen": false }` — Global Speed Master. |
+| `POST` | `/api/v1/runtime/flash-strobe` | `{ "active": true }` — Momentary Flash/Strobe override. |
+| `POST` | `/api/v1/runtime/groups/:group_id/dimmer` | `{ "dimmer": 0.75 }` — Per-group live dimmer override. |
+| `POST` / `DELETE` | `/api/v1/runtime/park` | Park a channel `{ "universe": 1, "channel": 1, "value": 255 }` or clear all parked channels (`DELETE`). |
+| `POST` | `/api/v1/runtime/timeline/transport` | `{ "timeline_id": "tl_1", "playing": true, "playhead_sec": 0.0 }` — Control timeline transport. |
+| `POST` | `/api/v1/runtime/autopilot` | Configure/toggle Energy Auto-Pilot (`enabled`, `profile_id`, `tier_lock`, etc.). |
+| `POST` | `/api/v1/runtime/autopilot/next` | `{ "kind": "scene" \| "color" }` — Step Energy Auto-Pilot to next scene or color palette. |
+
+### Show Authoring Surface (Validated & Undoable)
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/show` | Complete `ShowSnapshotDto` (`show`, `revision`, `can_undo`, `can_redo`). |
+| `POST` | `/api/v1/show/undo` / `/api/v1/show/redo` | Undo or redo the latest `ShowCommand`. |
+| `GET` | `/api/v1/show/xml` | Export current show as `.takt.xml`. |
+| `GET` / `PUT` | `/api/v1/show/universes` | List or configure Art-Net/sACN universes. |
+| `GET` / `POST` | `/api/v1/show/patch` | List patched fixtures or batch-patch with 2D layout (`row`, `grid`, `arc`, `auto`). |
+| `PATCH` / `DELETE` | `/api/v1/show/patch/:fixture_id` | Re-address, update calibration/role/grid position, or unpatch a fixture. |
+| `GET` / `PUT` / `DELETE` | `/api/v1/show/groups` & `/:id` | Manage fixture/cell groups and spatial ordering. |
+| `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/color` & `/:id` | Manage OKLAB multi-stop `<ColorPalette>` presets. |
+| `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/dimmer` & `/:id` | Manage `<DimmerPalette>` presets. |
+| `GET` / `PUT` / `DELETE` | `/api/v1/show/fx` & `/:id` | Manage procedural `<FxBlock>` definitions. |
+| `GET` / `PUT` / `DELETE` | `/api/v1/show/scenes` & `/:id` | Manage `<Scene>` definitions. |
+| `GET` / `PUT` / `DELETE` | `/api/v1/show/timelines` & `/:id` | Manage `<Timeline>` definitions. |
+| `POST` | `/api/v1/show/timelines/:id/clips` | Place clips with optional `beat`/`bar`/`kick`/`snare` snapping. |
+| `POST` | `/api/v1/show/timelines/:id/analyze` | Run offline dual-band FFT transient & BPM analysis. |
+| `GET` / `POST` / `DELETE` | `/api/v1/fixtures`, `/validate`, `/*id` | List, validate, save, inspect, or delete OFL `.json` fixture profiles. |
+| `POST` | `/api/v1/show/bundle/export` & `/import` | Export or import SHA-256 verified portable `.takt.zip` show bundles. |
+
+---
+
+## WebSocket API
+
+Connect to **`ws://127.0.0.1:8765/api/v1/ws`** (append `?token=<token>` or send `Authorization: Bearer <token>` when authentication is enabled).
+
+### Server Events
+* `hello` — Sent immediately upon connect with `schema_version`, `api_version`, `show_revision`, and full `runtime` snapshot.
+* `show_updated` — Emitted whenever `ShowState` changes (UI, REST, or MCP).
+* `runtime_updated` — Emitted on live runtime changes (blackout, Grand Master, scene triggers, tempo, Auto-Pilot).
+* `fixtures_updated` — Emitted when custom OFL fixture profiles are added or removed.
+
+### Low-Latency Client Commands
+Send JSON frames over the WebSocket to trigger live actions without HTTP overhead:
+
+```json
+{ "type": "subscribe", "topics": ["runtime", "show"] }
+{ "type": "trigger_scene", "scene_id": "sc_col_cyber" }
+{ "type": "set_grand_master", "value": 0.9 }
+{ "type": "set_blackout", "active": false }
+{ "type": "sync_tap" }
+{ "type": "set_speed_multiplier", "multiplier": 2.0 }
+{ "type": "set_flash_strobe", "active": true }
+{ "type": "ping" }
+```
+
+---
+
+## Automation Examples
+
+### 1. `curl` (Linux / macOS / Git Bash)
+```bash
+export TAKT_URL="http://127.0.0.1:8765"
+export TAKT_TOKEN="your-bearer-token"
+
+# Check health
+curl -s "$TAKT_URL/api/v1/health"
+
+# Set BPM to 128 and trigger a scene
+curl -s -X POST "$TAKT_URL/api/v1/runtime/tempo/bpm" \
+  -H "Authorization: Bearer $TAKT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"bpm": 128.0}'
+
+curl -s -X POST "$TAKT_URL/api/v1/runtime/scenes/sc_wash_cyber/trigger" \
+  -H "Authorization: Bearer $TAKT_TOKEN"
+
+# Toggle Blackout ON
+curl -s -X POST "$TAKT_URL/api/v1/runtime/blackout" \
+  -H "Authorization: Bearer $TAKT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"active": true}'
+```
+
+### 2. PowerShell (Windows)
+```powershell
+$headers = @{ Authorization = "Bearer $env:TAKTLIGHT_API_TOKEN" }
+Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/v1/runtime/grand-master" `
+  -Method Post -Headers $headers -ContentType "application/json" `
+  -Body '{"value": 0.75}'
+```
+
+### 3. Python (Standard Library Live Trigger + `websockets` Monitor)
+```python
+import json
+import os
+import urllib.request
+
+BASE_URL = os.environ.get("TAKTLIGHT_API_URL", "http://127.0.0.1:8765")
+TOKEN = os.environ.get("TAKTLIGHT_API_TOKEN", "")
+
+def takt_post(path: str, payload: dict | None = None) -> dict:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else b""
+    headers = {"Content-Type": "application/json"}
+    if TOKEN:
+        headers["Authorization"] = f"Bearer {TOKEN}"
+    req = urllib.request.Request(f"{BASE_URL}{path}", data=data, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        raw = resp.read().decode("utf-8")
+        return json.loads(raw) if raw else {}
+
+# Drop-in show cue sequence
+takt_post("/api/v1/runtime/blackout", {"active": False})
+takt_post("/api/v1/runtime/grand-master", {"value": 1.0})
+takt_post("/api/v1/runtime/tempo/bpm", {"bpm": 128.0})
+takt_post("/api/v1/runtime/autopilot", {"enabled": True})
+```
+
+### 4. Bitfocus Companion (`generic-http`)
+1. Add a **Generic HTTP (`generic-http`)** connection in Companion with Base URL `http://127.0.0.1:8765`.
+2. Add custom header `Authorization: Bearer <YOUR_TOKEN>` (if token auth is enabled).
+3. Assign Stream Deck buttons to `POST` actions:
+   * **Blackout ON:** URI `/api/v1/runtime/blackout`, Body `{"active": true}`
+   * **Blackout OFF:** URI `/api/v1/runtime/blackout`, Body `{"active": false}`
+   * **Sync Tap (Phase Lock):** URI `/api/v1/runtime/tempo/sync-tap`
+   * **Double Speed (`2x`):** URI `/api/v1/runtime/speed`, Body `{"multiplier": 2.0, "frozen": false}`
+   * **Next Auto-Pilot Color:** URI `/api/v1/runtime/autopilot/next`, Body `{"kind": "color"}`
+   * **Trigger Scene:** URI `/api/v1/runtime/scenes/<scene_id>/trigger`
+
+---
+
+## MCP Server Setup
+
+TaktLight speaks MCP protocol **`2025-03-26`** over two transports:
+* **Built-in Streamable HTTP (`POST http://127.0.0.1:8765/mcp`):** Zero extra binary required — ideal for Cursor, Antigravity, and modern HTTP MCP hosts.
+* **Standalone stdio wrapper (`taktlight-mcp`):** Lightweight Rust binary shipped alongside every release — ideal for Claude Desktop and stdio-only MCP hosts.
+
+You can copy pre-filled configs anytime from **View → Automation & API... → MCP**.
+
+### Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`)
+```json
+{
+  "mcpServers": {
+    "taktlight": {
+      "command": "taktlight-mcp",
+      "args": [],
+      "env": {
+        "TAKTLIGHT_API_URL": "http://127.0.0.1:8765",
+        "TAKTLIGHT_API_TOKEN": "<YOUR_TAKTLIGHT_BEARER_TOKEN>"
+      }
+    }
+  }
+}
+```
+*(If `taktlight-mcp` is not on your `PATH`, specify the full path such as `C:\\Program Files\\TaktLight\\taktlight-mcp.exe` or `/usr/local/bin/taktlight-mcp`.)*
+
+### Cursor (`.cursor/mcp.json`)
+```json
+{
+  "mcpServers": {
+    "taktlight": {
+      "url": "http://127.0.0.1:8765/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_TAKTLIGHT_BEARER_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+### Antigravity (`~/.gemini/antigravity/mcp_config.json`)
+```json
+{
+  "mcpServers": {
+    "taktlight": {
+      "serverUrl": "http://127.0.0.1:8765/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_TAKTLIGHT_BEARER_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+---
+
+## MCP Tools and Resources
+
+### 8 Read-Only Inspection Resources
+Always let your AI agent inspect live state before authoring:
+* `taktlight://show/summary` — Show metadata, revision, BPM, counts, and entity IDs.
+* `taktlight://show/patch` — All patched fixtures, universes, 2D coordinates, calibration, and roles.
+* `taktlight://show/palettes` — Named Color & Dimmer palettes.
+* `taktlight://show/groups` — Named fixture/cell groups and spatial order rules.
+* `taktlight://show/scenes` — Scenes, bank colors, and reusable FX library blocks.
+* `taktlight://show/timelines` — Timelines, tempo maps, tracks, clips, markers, and loops.
+* `taktlight://runtime/state` — Live `EngineSnapshotDto` (BPM, active scenes, Grand Master, Blackout).
+* `taktlight://fixtures/library` — Available OFL fixture summaries, profile IDs, mode names, and pixel counts.
+
+### 18 Validated MCP Tools
+| Category | Tool Name | Purpose |
+| :--- | :--- | :--- |
+| **Network & Patch** | `configure_universe` | Create/update an Art-Net v4 or sACN universe (`1..64`). |
+| | `patch_fixture_grid` | Batch-patch 1–64 fixtures with collision checks and `row`/`grid`/`arc`/`auto` 2D stage placement. |
+| | `move_fixture_patch` | Re-address an existing fixture to a new universe/channel. |
+| | `unpatch_fixture` | Remove a fixture by ID. |
+| | `upsert_fixture_group` | Create/update a fixture or cell-range group (`fx_001:0..7`) with 1D spatial ordering. |
+| **Palettes & FX** | `create_color_palette` | Create explicit multi-stop palettes or auto-generate `analogous`, `complementary`, `triadic`, or `monochrome` harmonies from `base_hex`. |
+| | `create_dimmer_palette` | Create/update a normalized `0.0..1.0` dimmer palette. |
+| | `upsert_fx_block` | Create/update a `static_trait`, `curve_1d`, `step_chase`, `spatial_shader_2d`, or `scene_sequence` block. |
+| | `upsert_scene` | Create/update a bank-organized scene referencing FX blocks or a timeline. |
+| **Timeline** | `analyze_timeline_audio` | Run offline dual-band FFT analysis on a WAV file (or synthetic beat track) to get BPM & kick/snare transients. |
+| | `upsert_timeline` | Create/update a timeline with tempo map, markers, loop brackets, and tracks. |
+| | `place_timeline_clips` | Populate clips snapped to `beat`, `bar`, `kick`, `snare`, or `any_transient`. |
+| **OFL Fixtures** | `validate_ofl_fixture` | Validate custom OFL `.json` offline against embedded schemas. |
+| | `save_ofl_fixture` | Validate and persist a custom OFL profile under `user/<slug>.json`. |
+| **Live & Safety** | `control_runtime` | Live Grand Master, Blackout, scene trigger/release, BPM, Tap/Sync Tap, speed multiplier/freeze, and timeline transport. |
+| | `undo_show` / `redo_show` | Undo or redo the latest show mutation. |
+| | `export_show_bundle` | Export a SHA-256 verified portable `.takt.zip` show bundle. |
+
+---
+
+## AI Show Authoring
+
+Because every MCP authoring call maps to TaktLight's reversible `ShowCommand` pipeline, you can ask your AI assistant to automate repetitive setup work safely and press `Ctrl+Z` if you want to revert:
+
+* **Patch a Rig in Seconds:**
+  > *"Read `taktlight://fixtures/library`, configure Universe 1 as Art-Net unicast to `2.0.0.10`, and patch 8 vertical 24-segment RLCV3 tubes in an arc across the back of the stage with `pixel_bar` roles."*
+* **Build Coordinated Palettes & Banks:**
+  > *"Create four triadic and analogous OKLAB color palettes for a cyberpunk theme, create a `Center Out` group of all tubes, and author a `Low`, `Medium`, and `High` scene set with 2D plasma and radial waves."*
+* **Author a Custom OFL Fixture from a DMX Chart:**
+  > *"Convert this 7-channel RGBW par manual into an OFL JSON profile, run `validate_ofl_fixture`, fix any schema warnings, and save it via `save_ofl_fixture` as `venue_rgbw_par`."*
+* **Populate Transient-Snapped Timeline Accents:**
+  > *"Run `analyze_timeline_audio` on `D:/Shows/opener.wav`, then place 0.25-second blinder flash clips snapped to every `kick` transient during the drop (`45s` to `75s`)."*
