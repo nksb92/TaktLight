@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="20%" r="80%">
+      <stop offset="0%" stop-color="#19253A"/>
+      <stop offset="55%" stop-color="#0E1523"/>
+      <stop offset="100%" stop-color="#0A0F18"/>
+    </radialGradient>
+    <radialGradient id="emberGlow" cx="50%" cy="46%" r="44%">
+      <stop offset="0%" stop-color="#FF5500" stop-opacity="0.24"/>
+      <stop offset="65%" stop-color="#FF5500" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#FF5500" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="barTopGrad" x1="104" y1="112" x2="408" y2="188" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF7824"/>
+      <stop offset="48%" stop-color="#FF5500"/>
+      <stop offset="100%" stop-color="#DE4300"/>
+    </linearGradient>
+    <linearGradient id="barStemGrad" x1="256" y1="220" x2="256" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6D1A"/>
+      <stop offset="58%" stop-color="#FF5500"/>
+      <stop offset="100%" stop-color="#D94400"/>
+    </linearGradient>
+    <linearGradient id="dotGrad" x1="332" y1="328" x2="408" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF7F2A"/>
+      <stop offset="55%" stop-color="#FF5500"/>
+      <stop offset="100%" stop-color="#D94400"/>
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="256" y1="16" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4A5A6A" stop-opacity="0.85"/>
+      <stop offset="50%" stop-color="#273549" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#1A2535" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+
+  <!-- App Icon Squircle Surface -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bgGrad)"/>
+  <rect x="18" y="18" width="476" height="476" rx="110" stroke="url(#rimGrad)" stroke-width="4"/>
+
+  <!-- Subtle Stage LED Ambient Halo -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#emberGlow)"/>
+
+  <!-- Top Crossbar LED Segment -->
+  <rect x="104" y="112" width="304" height="76" rx="38" fill="url(#barTopGrad)"/>
+  <rect x="128" y="120" width="256" height="8" rx="4" fill="#FFD8BF" fill-opacity="0.22"/>
+
+  <!-- Vertical Stem LED Segment -->
+  <rect x="218" y="220" width="76" height="184" rx="38" fill="url(#barStemGrad)"/>
+  <rect x="228" y="242" width="8" height="140" rx="4" fill="#FFD8BF" fill-opacity="0.16"/>
+
+  <!-- Bottom-Right Downbeat Accent LED Dot -->
+  <rect x="332" y="328" width="76" height="76" rx="38" fill="url(#dotGrad)"/>
+  <rect x="348" y="336" width="44" height="7" rx="3.5" fill="#FFD8BF" fill-opacity="0.22"/>
+</svg>

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 96" width="420" height="96" fill="none">
+  <defs>
+    <radialGradient id="wmBgL" cx="50%" cy="22%" r="78%">
+      <stop offset="0%" stop-color="#192438"/>
+      <stop offset="55%" stop-color="#0E1522"/>
+      <stop offset="100%" stop-color="#0A0F18"/>
+    </radialGradient>
+    <linearGradient id="wmTopL" x1="20" y1="22" x2="76" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF7A26"/>
+      <stop offset="50%" stop-color="#FF5500"/>
+      <stop offset="100%" stop-color="#E24300"/>
+    </linearGradient>
+    <linearGradient id="wmStemL" x1="48" y1="42" x2="48" y2="75" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6E1A"/>
+      <stop offset="100%" stop-color="#D94400"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="88" height="88" rx="20" fill="url(#wmBgL)"/>
+  <rect x="20" y="21" width="56" height="14" rx="7" fill="url(#wmTopL)"/>
+  <rect x="41" y="41" width="14" height="34" rx="7" fill="url(#wmStemL)"/>
+  <rect x="62" y="61" width="14" height="14" rx="7" fill="#FF6E1A"/>
+  <text x="112" y="54" fill="#0A0F18" font-family="'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="38" font-weight="700" letter-spacing="3.5">TAKTLIGHT</text>
+  <text x="114" y="76" fill="#4A5A6A" font-family="'Fira Code', ui-monospace, SFMono-Regular, monospace" font-size="11.5" font-weight="500" letter-spacing="2.2">ETHERNET DMX512 · 44 HZ ENGINE</text>
+</svg>
