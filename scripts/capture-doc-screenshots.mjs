@@ -75,6 +75,15 @@ async function main() {
         deviceScaleFactor: 1,
       });
       const page = await context.newPage();
+      const runtimeErrors = [];
+      page.on("pageerror", (err) => {
+        runtimeErrors.push(`pageerror: ${err.message}`);
+      });
+      page.on("console", (msg) => {
+        if (msg.type() === "error") {
+          runtimeErrors.push(`console.error: ${msg.text()}`);
+        }
+      });
       await page.goto(url, { waitUntil: "load" });
       await page
         .locator('[data-testid="bottom-nav-dock"]')
@@ -205,6 +214,13 @@ async function main() {
       }
       await page.screenshot({ path: path.join(OUT_DIR, "automation-api-modal.png") });
       console.log("Captured automation-api-modal.png");
+
+      if (runtimeErrors.length > 0) {
+        throw new Error(
+          `Detected ${runtimeErrors.length} runtime console/page error(s) during screenshot capture:\n${runtimeErrors.join("\n")}`,
+        );
+      }
+      console.log("Verified zero console.error / pageerror exceptions across all 7 views.");
     } finally {
       await browser.close();
     }
