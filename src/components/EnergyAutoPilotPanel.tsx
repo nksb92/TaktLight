@@ -29,6 +29,7 @@ import {
   formatFixtureRoleLabel,
 } from "../lib/patchLogic";
 import { useTaktStore } from "../store/useTaktStore";
+import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
 
@@ -389,6 +390,7 @@ export function EnergyAutoPilotPanel() {
                 <span>Resume</span>
               </button>
             )}
+            <HelpLink topic="energyAutoPilot" />
 
             <button
               type="button"

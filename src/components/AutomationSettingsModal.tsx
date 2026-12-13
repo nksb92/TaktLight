@@ -14,6 +14,7 @@ import {
   validateApiPort,
 } from "../lib/automationEcosystemLogic";
 import { useTaktStore } from "../store/useTaktStore";
+import { HelpLink } from "./HelpLink";
 
 type AutomationTab = "api" | "mcp";
 
@@ -112,6 +113,7 @@ export function AutomationSettingsModal() {
                 ? `LISTENING 127.0.0.1:${apiStatus.port}`
                 : "API STOPPED"}
             </span>
+            <HelpLink topic="apiMcp" label="API & MCP Docs" />
           </div>
           <button
             type="button"

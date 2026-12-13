@@ -7,6 +7,7 @@ import {
   UniverseConfig,
   useTaktStore,
 } from "../store/useTaktStore";
+import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
 
@@ -179,6 +180,8 @@ export function DmxMonitor() {
             512 Channel DMX Monitor (U{selectedUniverseId}.001 to U
             {selectedUniverseId}.512)
           </h2>
+          <HelpLink topic="monitor" />
+          <HelpLink topic="troubleshooting" label="DMX FAQ" />
           {isPreviewUniverse && (
             <span
               data-testid="monitor-preview-universe-badge"

@@ -1,5 +1,6 @@
 import {
   Archive,
+  BookOpen,
   Camera,
   ChevronDown,
   ChevronRight,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { type ChangeEvent, memo, useEffect, useRef, useState } from "react";
 import pkg from "../../package.json";
+import { openHelpTopic } from "../lib/helpLinks";
 import {
   type EnergyTier,
   formatEnergyTierShortLabel,
@@ -34,6 +36,7 @@ import {
 } from "../store/useTaktStore";
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
+import { TaktLightLogo } from "./TaktLightLogo";
 
 function selectionToKey(sel: AdapterSelection): string {
   if (sel.mode === "auto") return "auto";
@@ -152,7 +155,9 @@ export function TopStatusBar() {
 
   const openFileInputRef = useRef<HTMLInputElement | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
-  const [openMenu, setOpenMenu] = useState<"file" | "view" | null>(null);
+  const [openMenu, setOpenMenu] = useState<"file" | "view" | "help" | null>(
+    null,
+  );
   const [recentSubmenuOpen, setRecentSubmenuOpen] = useState(false);
 
   const handleOpenProject = async () => {
@@ -255,8 +260,8 @@ export function TopStatusBar() {
     <header className="shrink-0 bg-slate-dark border-b border-steel px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
       {/* Brand + App Menus + Frame Timing Telemetry */}
       <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-1.5 h-6 rounded-full bg-ember" />
+        <div className="flex items-center gap-2">
+          <TaktLightLogo className="w-6 h-6 shrink-0" />
           <span className="font-sans font-semibold text-base tracking-wide text-mist">
             TAKTLIGHT
           </span>
@@ -641,6 +646,126 @@ export function TopStatusBar() {
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-ember" />
                   <span>Reset Layout</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="menu-help-btn"
+              aria-expanded={openMenu === "help"}
+              onClick={() =>
+                setOpenMenu((cur) => (cur === "help" ? null : "help"))
+              }
+              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-xs transition-colors ${
+                openMenu === "help"
+                  ? "bg-slate border-ember text-frost"
+                  : "bg-ink border-steel text-mist hover:border-fog"
+              }`}
+            >
+              <span>Help</span>
+              <ChevronDown className="w-3 h-3 text-fog" />
+            </button>
+
+            {openMenu === "help" && (
+              <div
+                role="menu"
+                data-testid="menu-help-dropdown"
+                className="absolute left-0 top-full mt-1 z-50 min-w-[235px] rounded-md border border-steel bg-slate-dark py-1 shadow-2xl font-mono text-xs flex flex-col"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-help-quickstart"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void openHelpTopic("quickstart");
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-ember" />
+                  <span>Quickstart Guide</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-help-workspaces"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void openHelpTopic("workspaces");
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 text-cobalt" />
+                  <span>Workspace Reference</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-help-hardware"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void openHelpTopic("hardwareNetwork");
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <Network className="w-3.5 h-3.5 text-pine" />
+                  <span>Hardware &amp; Network</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-help-programming"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void openHelpTopic("showProgramming");
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-plum" />
+                  <span>Show Programming</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-help-api"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void openHelpTopic("apiMcp");
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <Plug className="w-3.5 h-3.5 text-ember" />
+                  <span>API, MCP &amp; Automation</span>
+                </button>
+                <div className="my-1 border-t border-steel/70" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-help-starter-shows"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void openHelpTopic("starterShows");
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <FolderOpen className="w-3.5 h-3.5 text-fog" />
+                  <span>Starter Shows (examples/)</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-help-troubleshooting"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void openHelpTopic("troubleshooting");
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <Cpu className="w-3.5 h-3.5 text-signal" />
+                  <span>Troubleshooting &amp; FAQ</span>
                 </button>
               </div>
             )}

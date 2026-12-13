@@ -23,6 +23,7 @@ import {
   type WhiteMode,
 } from "../lib/patchLogic";
 import { type UniverseConfig, useTaktStore } from "../store/useTaktStore";
+import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 
 interface CellOwnership {
@@ -1173,9 +1174,12 @@ export function PatchView() {
       <section className="grid grid-cols-1 gap-4">
         <div className="bg-slate border border-steel rounded-panel p-3 flex flex-col gap-3">
           <div className="flex items-center justify-between">
-            <h2 className="font-sans text-sm font-semibold text-frost">
-              Fixture Calibration Inspector
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="font-sans text-sm font-semibold text-frost">
+                Fixture Calibration Inspector
+              </h2>
+              <HelpLink topic="patch" label="Patch Docs" />
+            </div>
             {selectedFixture && (
               <span className="font-mono text-xs text-ember">
                 {selectedFixture.name} ({selectedFixture.id})

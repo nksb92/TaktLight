@@ -32,6 +32,7 @@ import {
   WhiteChannelPosition,
 } from "../lib/oflBuilder";
 import { useTaktStore } from "../store/useTaktStore";
+import { HelpLink } from "./HelpLink";
 
 const CATEGORIES = [
   "Pixel Bar",
@@ -733,6 +734,7 @@ export function FixtureBuilder() {
             <h1 className="font-sans text-base font-semibold text-frost truncate max-w-[260px]">
               {draft.name || "Untitled Fixture"}
             </h1>
+            <HelpLink topic="fixtures" label="OFL Guide" />
             <span
               data-testid="fixture-builder-context-banner"
               className={`font-mono text-[10px] px-2 py-0.5 rounded border shrink-0 ${

@@ -25,6 +25,7 @@ import {
   type TimelineDef,
 } from "../lib/mixerLogic";
 import { useTaktStore } from "../store/useTaktStore";
+import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
 
@@ -181,6 +182,7 @@ export function AutoTimelinePanel({
             Auto Timeline
           </span>
           <HelpTooltip text="Analyze one music clip on the timeline to detect BPM, downbeat, and energy zones, then generate editable Color, FX, and Accent tracks." />
+          <HelpLink topic="autoTimeline" />
         </div>
         <button
           type="button"
