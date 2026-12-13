@@ -1,5 +1,6 @@
-<p align="center">
-  <img src="assets/brand/taktlight-wordmark-dark.svg" alt="TaktLight" width="380">
+<p align="center" class="brand-wordmark">
+  <img src="assets/brand/taktlight-wordmark-dark.svg" alt="TaktLight" width="380" class="brand-wordmark-dark">
+  <img src="assets/brand/taktlight-wordmark-light.svg" alt="TaktLight" width="380" class="brand-wordmark-light">
 </p>
 
 # TaktLight Documentation

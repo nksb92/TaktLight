@@ -4,6 +4,8 @@ site_url: https://nksb92.github.io/TaktLight/
 repo_url: https://github.com/nksb92/TaktLight
 repo_name: nksb92/TaktLight
 edit_uri: edit/main/docs/
+exclude_docs: |
+  archive/
 
 theme:
   name: material

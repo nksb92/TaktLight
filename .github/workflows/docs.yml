@@ -6,12 +6,16 @@ on:
     paths:
       - "docs/**"
       - "mkdocs.yml"
+      - "src/lib/helpLinks.ts"
+      - "scripts/check-docs-links.mjs"
       - ".github/workflows/docs.yml"
   pull_request:
     branches: [main]
     paths:
       - "docs/**"
       - "mkdocs.yml"
+      - "src/lib/helpLinks.ts"
+      - "scripts/check-docs-links.mjs"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 

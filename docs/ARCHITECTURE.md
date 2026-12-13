@@ -625,3 +625,19 @@ All additions are backward-compatible (`#[serde(default)]` + `skip_serializing_i
 ### 10.3 MCP Server (`src-tauri/src/api/mcp.rs` & `crates/taktlight-mcp/`)
 * **Dual Transport:** Built-in JSON-RPC 2.0 Streamable HTTP handler at `POST /mcp` (protocol `2025-03-26`, reusing Bearer auth and `AppState` command validation) plus a standalone zero-dependency loopback-only stdio wrapper binary (`crates/taktlight-mcp`) for stdio-only hosts such as Claude Desktop.
 * **Resources & Tools:** Exposes 8 read-only `taktlight://` inspection resources and 18 schema-validated show-authoring and runtime tools, alongside dynamically generated host config snippets at `GET /api/v1/mcp/configs` and `get_mcp_client_configs_command`.
+
+---
+
+## 11. Drop 5: Linux Desktop, Audio & Scheduling Parity
+
+* **Packaging & CI/CD:** `src-tauri/tauri.conf.json` configures Linux desktop metadata (`category: Music`, `.deb` `sound` section, `AppImage` bundling), mirrored by `scripts/build-linux-release.sh` and multi-OS jobs in `.github/workflows/{ci,release}.yml` (`windows-latest` + `ubuntu-latest`).
+* **PipeWire / PulseAudio Loopback (`crates/taktlight-engine/src/audio/live.rs`):** Under `#[cfg(target_os = "linux")]`, live audio enumeration inspects ALSA capture devices plus `pactl list short sources` to surface `*.monitor` loopback sinks and virtual PipeWire/PulseAudio bridges alongside hardware inputs.
+* **44 Hz Real-Time Guard (`crates/taktlight-engine/src/engine/runner.rs`):** `LinuxRealtimeGuard` requests `SCHED_FIFO` (priority 20) when permitted by `CAP_SYS_NICE` / PAM `rtprio`, falls back to `setpriority(PRIO_PROCESS, 0, -10)`, and degrades cleanly to standard scheduling on unprivileged desktops.
+
+---
+
+## 12. Drop 6: Documentation Site, In-App Help & Brand Pipeline
+
+* **Searchable Documentation Site (`mkdocs.yml`, `.github/workflows/docs.yml`):** Publishes `docs/` via MkDocs Material (`slate` AGE dark theme + light theme toggle, client-side search, strict link checking, excluding `docs/archive/`). `scripts/check-docs-links.mjs` validates all in-app help anchors, `mkdocs.yml` navigation completeness, relative markdown links, and image assets.
+* **Allowlisted In-App Help (`src/lib/helpLinks.ts`, `src/components/HelpLink.tsx`, `src-tauri/src/lib.rs`):** Contextual `<HelpLink>` buttons across Patch, Studio, Live Control, Energy Auto-Pilot, Timeline, Auto Timeline, Fixture Builder, DMX Monitor, and Automation Settings plus the Top Status Bar Help menu invoke `open_docs_url`. Rust enforces a strict origin/character/port allowlist (`validate_allowed_docs_url`) before launching the OS browser (`rundll32` on Windows, `xdg-open` on Linux, `open` on macOS), with a `window.open` fallback in Web Simulation mode.
+* **Brand Asset Pipeline (`docs/assets/brand/`, `scripts/generate-brand-icons.mjs`):** Source SVGs define the segmented **"T."** LED-bar mark (full-color, transparent, dark/light monochrome, and dark/light wordmarks) and regenerate `src-tauri/icons/` (`32x32.png`, `128x128.png`, `128x128@2x.png`, multi-resolution `icon.ico`), `public/favicon.svg`, `public/splashscreen.html`, and `<TaktLightLogo />`.

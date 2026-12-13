@@ -90,7 +90,7 @@ If timeline clips or Auto Timeline zones drift off the beat:
 
 * **Meters Stay Flat (Digital Silence):**
   * **Windows:** Confirm **System Loopback** is toggled ON when capturing music played on the same PC, and verify the selected playback device matches Windows' active audio output device.
-  * **Linux:** Choose **System Default Output [Loopback]** or a `*.monitor` source under **Live → Audio Input**, and confirm the stream is routed to the active sink in `pavucontrol` or `qpwgraph`.
+  * **Linux:** Choose **System Default Output [Loopback]** or a `*.monitor` source under **Live → Audio**, and confirm the stream is routed to the active sink in `pavucontrol` or `qpwgraph`.
 * **Energy Auto-Pilot Stays Stuck in `Low` or `High`:**
   * Leave **Auto-Gain (AGC)** enabled so TaktLight normalizes volume across tracks automatically over its rolling window.
   * Check your audio interface input gain — heavy clipping reduces dynamic contrast between breakdowns and drops.

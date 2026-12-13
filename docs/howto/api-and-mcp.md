@@ -50,14 +50,14 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `POST` | `/api/v1/runtime/tempo/bpm` | `{ "bpm": 128.0 }` — Set live BPM (`20..300`). |
 | `POST` | `/api/v1/runtime/tempo/tap` | Trigger Tempo Tap beat detection. |
 | `POST` | `/api/v1/runtime/tempo/sync-tap` | Re-align downbeat phase without changing locked BPM. |
-| `POST` | `/api/v1/runtime/tempo/mode` | `{ "mode": "tempo" \| "sync" }` — Switch tap button mode. |
+| `POST` | `/api/v1/runtime/tempo/mode` | `{ "mode": "tempo_tap" \| "sync_tap" }` — Switch tap button mode. |
 | `POST` | `/api/v1/runtime/speed` | `{ "multiplier": 1.0, "frozen": false }` — Global Speed Master. |
 | `POST` | `/api/v1/runtime/flash-strobe` | `{ "active": true }` — Momentary Flash/Strobe override. |
-| `POST` | `/api/v1/runtime/groups/:group_id/dimmer` | `{ "dimmer": 0.75 }` — Per-group live dimmer override. |
-| `POST` / `DELETE` | `/api/v1/runtime/park` | Park a channel `{ "universe": 1, "channel": 1, "value": 255 }` or clear all parked channels (`DELETE`). |
+| `POST` | `/api/v1/runtime/groups/:group_id/dimmer` | `{ "value": 0.75 }` (or `{ "value": null }` to clear) — Per-group live dimmer override. |
+| `POST` / `DELETE` | `/api/v1/runtime/park` | Park a channel `{ "universe": 1, "channel": 1, "value": 255 }` (or `null` to unpark) or clear all parked channels (`DELETE`, optional `?universe=1`). |
 | `POST` | `/api/v1/runtime/timeline/transport` | `{ "timeline_id": "tl_1", "playing": true, "playhead_sec": 0.0 }` — Control timeline transport. |
-| `POST` | `/api/v1/runtime/autopilot` | Configure/toggle Energy Auto-Pilot (`enabled`, `profile_id`, `tier_lock`, etc.). |
-| `POST` | `/api/v1/runtime/autopilot/next` | `{ "kind": "scene" \| "color" }` — Step Energy Auto-Pilot to next scene or color palette. |
+| `POST` | `/api/v1/runtime/autopilot` | Configure/toggle Energy Auto-Pilot (`enabled`, `profile_id`, `tier_locked`, `forced_tier`, `resume_if_paused`). |
+| `POST` | `/api/v1/runtime/autopilot/next` | `{ "kind": "scene" \| "color" \| "both" }` — Step Energy Auto-Pilot to next scene, color palette, or both. |
 
 ### Show Authoring Surface (Validated & Undoable)
 | Method | Endpoint | Purpose |
@@ -90,18 +90,25 @@ Connect to **`ws://127.0.0.1:8765/api/v1/ws`** (append `?token=<token>` or send 
 * `show_updated` — Emitted whenever `ShowState` changes (UI, REST, or MCP).
 * `runtime_updated` — Emitted on live runtime changes (blackout, Grand Master, scene triggers, tempo, Auto-Pilot).
 * `fixtures_updated` — Emitted when custom OFL fixture profiles are added or removed.
+* `subscribed` / `pong` / `error` — Control acknowledgments for `subscribe` and `ping`, or structured `error` frames.
 
 ### Low-Latency Client Commands
 Send JSON frames over the WebSocket to trigger live actions without HTTP overhead:
 
 ```json
-{ "type": "subscribe", "topics": ["runtime", "show"] }
+{ "type": "subscribe", "topics": ["runtime", "show", "fixtures"] }
 { "type": "trigger_scene", "scene_id": "sc_col_cyber" }
+{ "type": "release_scene", "scene_id": "sc_col_cyber" }
+{ "type": "release_all_scenes" }
 { "type": "set_grand_master", "value": 0.9 }
 { "type": "set_blackout", "active": false }
+{ "type": "set_live_bpm", "bpm": 128.0 }
+{ "type": "tap_tempo" }
 { "type": "sync_tap" }
 { "type": "set_speed_multiplier", "multiplier": 2.0 }
+{ "type": "set_speed_frozen", "frozen": false }
 { "type": "set_flash_strobe", "active": true }
+{ "type": "set_timeline_transport", "timeline_id": "tl_1", "playing": true, "playhead_sec": 0.0 }
 { "type": "ping" }
 ```
 
@@ -123,7 +130,7 @@ curl -s -X POST "$TAKT_URL/api/v1/runtime/tempo/bpm" \
   -H "Content-Type: application/json" \
   -d '{"bpm": 128.0}'
 
-curl -s -X POST "$TAKT_URL/api/v1/runtime/scenes/sc_wash_cyber/trigger" \
+curl -s -X POST "$TAKT_URL/api/v1/runtime/scenes/sc_col_cyber/trigger" \
   -H "Authorization: Bearer $TAKT_TOKEN"
 
 # Toggle Blackout ON
@@ -165,6 +172,28 @@ takt_post("/api/v1/runtime/blackout", {"active": False})
 takt_post("/api/v1/runtime/grand-master", {"value": 1.0})
 takt_post("/api/v1/runtime/tempo/bpm", {"bpm": 128.0})
 takt_post("/api/v1/runtime/autopilot", {"enabled": True})
+```
+
+Optional async WebSocket monitor (`pip install websockets`):
+
+```python
+import asyncio
+import json
+import os
+import websockets
+
+WS_URL = os.environ.get("TAKTLIGHT_WS_URL", "ws://127.0.0.1:8765/api/v1/ws")
+TOKEN = os.environ.get("TAKTLIGHT_API_TOKEN", "")
+
+async def monitor() -> None:
+    uri = f"{WS_URL}?token={TOKEN}" if TOKEN else WS_URL
+    async with websockets.connect(uri) as ws:
+        await ws.send(json.dumps({"type": "subscribe", "topics": ["runtime", "show"]}))
+        async for raw in ws:
+            msg = json.loads(raw)
+            print(msg.get("event"), msg.get("reason", ""))
+
+asyncio.run(monitor())
 ```
 
 ### 4. Bitfocus Companion (`generic-http`)

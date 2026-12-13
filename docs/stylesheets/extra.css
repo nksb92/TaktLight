@@ -41,3 +41,12 @@
 .md-typeset code {
   border-radius: 4px;
 }
+
+/* Responsive dark/light hero wordmark for MkDocs Material color schemes */
+[data-md-color-scheme="slate"] .brand-wordmark-light {
+  display: none;
+}
+
+[data-md-color-scheme="default"] .brand-wordmark-dark {
+  display: none;
+}

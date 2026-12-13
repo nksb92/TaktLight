@@ -37,7 +37,7 @@ Open **Patch** from the bottom dock to configure DMX universes, address fixtures
 * **Cross-Universe Rollover:** Choose whether fixtures that exceed channel `512` split across the universe boundary or jump whole to the next fitting block (with warnings if adjacent universes use different protocols).
 * **Locate / Identify:** Forces the selected fixture to full open white (`100%`) so you can verify DMX cabling and start addresses on stage without creating temporary scenes.
 * **Per-Fixture Calibration:**
-  * **Gamma ($\gamma$):** Perceptual dimmer curve (default `2.2`, applied exactly once in Stage 4; linear `0.0` always quantizes to exact DMX `0`).
+  * **Gamma (γ):** Perceptual dimmer curve (default `2.2`, applied exactly once in Stage 4; linear `0.0` always quantizes to exact DMX `0`).
   * **Min / Max Dimmer DMX:** Deadzone clamp for fixtures whose LEDs flicker near the bottom or saturate near the top.
   * **RGBW White Extraction:** `Off`, `Replace`, or `Add` with `White Gain` for 4-color RGBW/RGBWW fixtures.
 * **Fixture Roles (Auto-Pilot & Auto Timeline):** Assign `Wash`, `Pixel Bar`, `Blinder`, or `Strobe` (or run one-click **Auto-Detect Roles** from OFL metadata) to enable concurrent role-aware lanes in Energy Auto-Pilot and Auto Timeline.
@@ -82,9 +82,9 @@ Open **Live** from the bottom dock for hands-on busking, tempo synchronization, 
 * **Group Mixer Strips:** Per-group Dimmer, Hue Shift, Saturation, Strobe rate/toggle, `Full`, `Exclusive Full`, `Flash`, `Exclusive Flash`, and `Blackout`.
 * **Live I/O Sub-Tabs:**
   * **MIDI (`midir`):** Connect USB-MIDI input/output ports, click any bindable control with **MIDI Learn** to map Note/CC messages, and enable outgoing MIDI LED feedback.
-  * **Audio Input (`cpal`):** Select microphone, line-in, or system audio loopback (Windows WASAPI / Linux PipeWire & PulseAudio `*.monitor`) with Auto-Gain (AGC), kick/snare detection, live beat sync, kick flash, and RMS dimmer/speed modulation.
+  * **Audio (`cpal`):** Select microphone, line-in, or system audio loopback (Windows WASAPI / Linux PipeWire & PulseAudio `*.monitor`) with Auto-Gain (AGC), kick/snare detection, live beat sync, kick flash, and RMS dimmer/speed modulation.
   * **Auto-Pilot:** Configure 4-tier Music Energy Auto-Pilot (`Silence`, `Low`, `Medium`, `High`), named Mood Profiles, lock/override tiers, step to next scene/color, and tune per-tier modifiers.
-  * **External Sync:** Lock BPM, beat phase, or timeline playhead to **Ableton Link**, **MIDI Clock (24 PPQN)**, or **Art-Net Timecode (`ArtTimeCode`)**.
+  * **Sync:** Lock BPM, beat phase, or timeline playhead to **Ableton Link**, **MIDI Clock (24 PPQN)**, or **Art-Net Timecode (`ArtTimeCode`)**.
 
 ---
 

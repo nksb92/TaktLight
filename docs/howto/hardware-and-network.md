@@ -104,7 +104,7 @@ TaktLight uses **`midir`** for zero-driver USB-MIDI input and outgoing LED feedb
 Live audio-reactive mode and **Energy Auto-Pilot** can listen to a microphone/line-in interface or directly capture the music playing out of your computer (DJ software, browser, DAW, or media player) via loopback.
 
 ### Windows (WASAPI Loopback)
-1. Open **Live → Audio Input**.
+1. Open **Live → Audio**.
 2. Toggle **System Loopback** on and choose your playback device (for example, `Speakers (Realtek Audio) [Loopback]` or your DJ audio interface output).
 3. Leave **Auto-Gain (AGC)** enabled for consistent energy classification across loud and quiet tracks.
 4. Play music and confirm the 4-band level meters (`Sub`, `Low-Mid`, `Mid`, `High`) and BPM confidence indicator respond smoothly.
@@ -112,7 +112,7 @@ Live audio-reactive mode and **Energy Auto-Pilot** can listen to a microphone/li
 ### Linux (PipeWire / PulseAudio)
 Because raw Linux ALSA does not expose output sinks as loopback inputs automatically, TaktLight scans PipeWire/PulseAudio monitor sources (`*.monitor`) via `pactl`:
 
-1. Open **Live → Audio Input** and select **System Default Output [Loopback]** or a specific `*.monitor` device.
+1. Open **Live → Audio** and select **System Default Output [Loopback]** or a specific `*.monitor` device.
 2. If you want to route a specific application (such as Mixxx, Rekordbox via Wine, or Spotify) instead of the whole desktop output, open **`pavucontrol`** (Recording tab) or **`qpwgraph`** and connect the desired sink's `monitor` output to TaktLight's capture stream.
 3. On minimal ALSA-only setups without PipeWire/PulseAudio, load the kernel loopback module (`sudo modprobe snd-aloop`) and select the `Loopback` capture device.
 
@@ -120,7 +120,7 @@ Because raw Linux ALSA does not expose output sinks as loopback inputs automatic
 
 ## External Sync
 
-Open **Live → External Sync** to lock TaktLight's live tempo or timeline playhead to external show equipment:
+Open **Live → Sync** to lock TaktLight's live tempo or timeline playhead to external show equipment:
 
 | Source | What It Locks | Setup Notes |
 | :--- | :--- | :--- |
