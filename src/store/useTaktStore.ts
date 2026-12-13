@@ -5209,6 +5209,18 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       });
       savedProjectFileHandle = fileHandle;
       get().applyShowSnapshot(snapshot, { markClean: true, replaceBanks: true });
+      set({
+        selectedFixtureInstanceId: null,
+        selectedFixtureIds: [],
+        selectedCellIndices: [],
+        selectedTimelineClip: null,
+        selectedTimelineTransition: null,
+        activeGroupFilterId: "all",
+        activeScenes: [],
+        activeTimelineId: snapshot.show.timelines[0]?.id ?? null,
+        timelinePlaying: false,
+        timelinePlayheadSec: 0,
+      });
       await get().checkShowAudioFiles();
       return;
     }
@@ -5243,6 +5255,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         exclusiveFlashActive: false,
       };
     }
+    const importedBpm =
+      Number.isFinite(imported.bpm) && imported.bpm >= 20 && imported.bpm <= 300
+        ? imported.bpm
+        : 120;
     set({
       showState: imported,
       universes: imported.network_outputs.universes,
@@ -5256,6 +5272,19 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       autopilotColorBanks: [...(imported.autopilot_color_banks ?? [])],
       keyBindings: { ...(imported.key_bindings ?? {}) },
       groupMixerStrips: importedGroupStrips,
+      activeScenes: [],
+      activeTimelineId: imported.timelines[0]?.id ?? null,
+      timelinePlaying: false,
+      timelinePlayheadSec: 0,
+      liveBpm: importedBpm,
+      selectedSceneId: imported.scenes[0]?.id ?? null,
+      selectedFixtureInstanceId: null,
+      selectedFixtureIds: [],
+      selectedCellIndices: [],
+      selectedTimelineClip: null,
+      selectedTimelineTransition: null,
+      activeGroupFilterId: "all",
+      parkedChannels: {},
       projectLoadNonce: state.projectLoadNonce + 1,
       patchToast: "Imported .takt.xml show",
       showRevision: nextRev,
