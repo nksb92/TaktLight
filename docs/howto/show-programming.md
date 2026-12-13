@@ -32,6 +32,8 @@ Every scene in TaktLight is composed of one or more **FX Blocks** (`<FxBlock>`) 
 
 > **Tip — 2D Shader Gizmos:** When a 2D Spatial Shader is selected in Studio, use the on-canvas bounding box gizmo to drag, rotate, scale, or click **Auto-Fit** so sweeps and radial waves align exactly with your stage truss geometry.
 
+![2D Spatial Shader Gizmo and Multi-Stop Color Palette Controls](../assets/screenshots/studio-workspace.png)
+
 ---
 
 ## Scenes and Sequences
@@ -65,6 +67,8 @@ Create a **Scene Sequence** to step automatically through existing scenes withou
 
 For full DSP details (AGC, spectral flux bands, hysteresis dwell), see [ENERGY_AUTOPILOT_SPEC.md](../ENERGY_AUTOPILOT_SPEC.md).
 
+![Energy Auto-Pilot Panel Inside Live Control](../assets/screenshots/live-control.png)
+
 ---
 
 ## Auto Timeline Workflow
@@ -84,6 +88,8 @@ For full DSP details (AGC, spectral flux bands, hysteresis dwell), see [ENERGY_A
    * Try different **Seed** numbers or **New Tracks (Take N)** mode to compare variations — every generation is a single atomic **Undo** (`Ctrl+Z`).
    * Fine-tune individual clips afterward using the **Speed** and **Dimmer** Keyframe Automation Drawer!
 
+![Timeline Keyframe Automation Curves, Section Markers and A/B Loop Region](../assets/screenshots/timeline-automation.png)
+
 ---
 
 ## Custom OFL Fixtures
@@ -99,6 +105,8 @@ TaktLight natively loads **Open Fixture Library (OFL) `.json`** profiles and val
    * **Multi-Cell Pixel Bars / Matrices:** Configure `matrix.pixelCount` (e.g., `[8, 1, 1]`), `pixelGroups`, and `templateChannels` (`Red $pixelKey`, `Green $pixelKey`, `Blue $pixelKey`) so TaktLight expands each pixel cell on the 2D Stage Grid.
    * **Modes:** List each DMX channel mode supported by your hardware (for example, `4-Channel RGBD` and `25-Channel 8-Segment`).
 4. Click **Validate** to verify zero schema errors, then **Save** to store it under `fixtures/user/<slug>.json`.
+
+![OFL Fixture Builder — Multi-Cell Pixel Layout and Schema Validation](../assets/screenshots/fixture-builder.png)
 
 ### Minimal Valid 4-Channel RGB + Dimmer Example
 ```json

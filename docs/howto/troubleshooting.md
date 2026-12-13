@@ -15,6 +15,8 @@ Walk through this checklist top-to-bottom when physical fixtures stay dark:
      * At least one scene or dimmer look is active (or test a fixture using **Patch → Locate / Identify**).
      * A fixture that has both a `Dimmer` channel and `RGB` channels requires *both* non-zero Dimmer and non-zero Color to light up.
    * **Channels show non-zero values in Monitor, but physical lights stay dark:** The issue is network/addressing/cabling. Continue below.
+
+![DMX Monitor — Verifying Live Channel Output and 44 Hz Frame Timing](../assets/screenshots/dmx-monitor.png)
 2. **Verify Output Toggle & NIC Selection:**
    * Confirm the **Output** button in the Top Status Bar is **ON**.
    * Confirm the **Network Adapter** dropdown is set to your Ethernet lighting NIC (not `Offline` and not Wi-Fi when your DMX node is wired over Ethernet).

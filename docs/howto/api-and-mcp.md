@@ -13,6 +13,8 @@ For venue network safety, the Local API is **disabled by default** and binds str
 3. *(Strongly recommended)* Click **Generate Token** to set a random **Bearer Token**, then click **Apply**.
 4. Once running, the Top Status Bar shows **`API :8765`** and you can open the built-in offline API Explorer at `http://127.0.0.1:8765/docs`.
 
+![Local HTTP/WebSocket API and MCP Settings Modal](../assets/screenshots/automation-api-modal.png)
+
 ### Localhost Security Best Practices
 * **Always enable a Bearer Token** when other desktop apps or browsers run on the same show machine. Pass `Authorization: Bearer <token>` on all HTTP/MCP requests and `?token=<token>` (or the `Authorization` header) on WebSocket connections.
 * **Keep tokens out of git repositories:** Store tokens in environment variables (`TAKTLIGHT_API_TOKEN`) rather than committing them in scripts or shared MCP configs.

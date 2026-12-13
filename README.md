@@ -12,6 +12,12 @@
 
 Designed as a streamlined studio lighting controller inspired by the **Daslight 5** workflow, TaktLight focuses on Ethernet lighting rigs: a deterministic **44 Hz Rust real-time engine**, **Art-Net v4** and **sACN (ANSI E1.31)** output, native **Open Fixture Library (OFL) `.json`** profiles, a **2D spatial fixture grid**, a normalized **float Trait-Space Mixer**, procedural **1D/2D FX blocks**, **Scene Sequences**, **Live Busking controls**, and audio-synced **Timelines** with offline transient detection.
 
+![TaktLight Studio Workspace — Scene Banks, 2D Spatial Stage Grid & Interactive 2D Shader Gizmo](docs/assets/screenshots/studio-workspace.png)
+
+| Live Control, Busking & Energy Auto-Pilot | Multi-Track Timeline & Bezier Keyframe Automation |
+| :---: | :---: |
+| ![TaktLight Live Control & Energy Auto-Pilot](docs/assets/screenshots/live-control.png) | ![TaktLight Multi-Track Timeline & Keyframe Curves](docs/assets/screenshots/timeline-automation.png) |
+
 ---
 
 ## Core Features

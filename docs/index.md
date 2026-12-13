@@ -8,6 +8,8 @@
 
 All real-time DMX frame evaluation (`44.0 Hz`), OKLAB/linear-sRGB trait mixing, audio DSP, and Art-Net v4 / sACN network I/O run deterministically inside the pure-Rust engine with zero cloud dependencies.
 
+![TaktLight Studio Workspace](assets/screenshots/studio-workspace.png)
+
 ---
 
 ## Start Here

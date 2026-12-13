@@ -44,6 +44,8 @@ TaktLight ships with the built-in **RLCV3** standard profile (`standard/rlcv3.js
 5. Optional: Click **Auto-Detect Roles** (or assign `Wash`, `Pixel Bar`, `Blinder`, or `Strobe` per fixture) so Energy Auto-Pilot and Auto Timeline automatically tailor effects to each fixture type.
 6. Benchtop test: Select a patched fixture and click **Locate / Identify** to drive that fixture to full white and confirm DMX addressing on the physical rig.
 
+![Patch View — 512-Channel Universe Grid and Fixture Roles](../assets/screenshots/patch-view.png)
+
 ---
 
 ## 4. Arrange the 2D Stage Grid & Groups
@@ -66,6 +68,8 @@ TaktLight evaluates 1D ordering rules and 2D spatial shaders directly from each 
    * Choose a **1D Curve Oscillator** (`Sine`, `Triangle`, `Saw`, `Pulse`), **Step Chase**, or **2D Spatial Shader** (`Linear Sweep`, `Radial Pulse`, `Angular Pinwheel`, `Plasma Noise`).
 4. Toggle **BPM / Beats** timing to lock effect cycles to the live beat clock.
 
+![Studio Workspace — 2D Spatial Shader Gizmo and Scene Banks](../assets/screenshots/studio-workspace.png)
+
 ---
 
 ## 6. Trigger Your First Live Look
@@ -77,6 +81,8 @@ TaktLight evaluates 1D ordering rules and 2D spatial shaders directly from each 
    * Try the global **Speed Master** (`0.25x`–`4x`, `Freeze`) or momentary **Flash / Strobe** buttons.
 4. Try one-click **Energy Auto-Pilot**: click the **AUTO** pill in the Top Status Bar to let live audio drive 4-tier automated scenes and palette rotations immediately.
 5. Save your project with **File → Save** (`Ctrl+S`) as a `.takt.xml` file (or export a portable `.takt.zip` bundle via **File → Export Bundle (.takt.zip)...**).
+
+![Live Control Console — Scene Pads, 2D Stage Preview, Tempo Tap and Energy Auto-Pilot](../assets/screenshots/live-control.png)
 
 ---
 

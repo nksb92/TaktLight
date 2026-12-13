@@ -30,6 +30,8 @@ The Top Status Bar remains visible across all workspaces and is reserved strictl
 
 Open **Patch** from the bottom dock to configure DMX universes, address fixtures, set calibration curves, and assign Auto-Pilot roles.
 
+![Patch View — Dual-Universe 512-Channel DMX Footprint Grid](../assets/screenshots/patch-view.png)
+
 * **Universe Bar & Protocol Config:** Switch between universes (`U1`, `U2`, …) and configure each independently as **Art-Net v4** (`Broadcast` or `Unicast`, `Net`/`SubNet`/`Uni`) or **sACN E1.31** (`Multicast` or `Unicast`, `sACN Universe`, `Priority`).
 * **512-Channel Address Grid:** Visual map of all 512 DMX channels per universe with collision detection, drag-and-drop placement, click-to-move, ghost footprint previews, and batch auto-patching.
 * **Cross-Universe Rollover:** Choose whether fixtures that exceed channel `512` split across the universe boundary or jump whole to the next fitting block (with warnings if adjacent universes use different protocols).
@@ -45,6 +47,8 @@ Open **Patch** from the bottom dock to configure DMX universes, address fixtures
 ## Studio
 
 The **Studio** workspace is TaktLight's main show-authoring environment combining the **2D Stage Grid**, **Palettes & Controls**, **Scene & FX Manager**, and docked **Timeline**.
+
+![Studio Workspace — Scene Banks, FX Inspector, Palettes and 2D Stage Grid](../assets/screenshots/studio-workspace.png)
 
 ### 2D Stage Grid
 * Pan and zoom (`15%–1200%`), negative coordinates, optional snap-to-grid, auto-fit framing, rotation handles, and marquee multi-selection.
@@ -68,6 +72,8 @@ The **Studio** workspace is TaktLight's main show-authoring environment combinin
 
 Open **Live** from the bottom dock for hands-on busking, tempo synchronization, MIDI hardware control, live audio input, and Energy Auto-Pilot.
 
+![Live Control Workspace — Scene Pads, 2D Stage Preview, Speed Master and Auto-Pilot](../assets/screenshots/live-control.png)
+
 * **Live Stage Preview & Scene Pads:** Trigger/release scenes across banks with live visual feedback and one-click **Release All**.
 * **Switchable Tempo Tap / Sync Tap:**
   * **Tempo Tap:** Tap consecutive beats to calculate a new BPM and align phase.
@@ -85,6 +91,8 @@ Open **Live** from the bottom dock for hands-on busking, tempo synchronization, 
 ## Timeline
 
 Access the **Multi-Track Timeline** docked inside Studio (or expand it to full width via the Timeline expand toggle) to program tightly synchronized music lightshows.
+
+![Multi-Track Timeline — Tracks, Section Markers, A/B Loop Region and Bezier Speed Curve Editor](../assets/screenshots/timeline-automation.png)
 
 * **Audio Tracks & Clock Lock:** Drag `.wav` (16/24-bit PCM, 32-bit float), `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aac`, or `.opus` files onto a music track. Playback locks to the Rust engine's `InterpolatedAudioClock` with adjustable per-machine latency offset (`-500 ms` to `+500 ms`).
 * **Offline Transient & Beat Detection:** Streaming dual-band FFT spectral-flux detector marks kicks (`40–140 Hz`) and snares (`1.5–8 kHz`), estimates BPM, aligns the beat grid, and supports one-click **Kicks** auto-fill.
@@ -110,6 +118,8 @@ Open the **Auto Timeline** panel inside the Timeline workspace to generate an ed
 
 Open **Fixtures** from the bottom dock to browse, inspect, import, export, and author **Open Fixture Library (OFL) `.json`** profiles.
 
+![Fixture Builder — Visual OFL Editor and Schema Validation](../assets/screenshots/fixture-builder.png)
+
 * **Visual Builder & Raw JSON Editor:** Edit fixture metadata, physical dimensions, channels, capabilities (`Intensity`, `ColorIntensity`, `ShutterStrobe`, `WheelSlot`, `Fine` 16-bit), multi-cell `matrix` / `pixelGroups` / `templateChannels`, and operating modes side by side.
 * **Offline Schema Validation:** Validates every change against TaktLight's compile-time embedded OFL JSON schemas with exact field diagnostics.
 * **User Library Persistence:** Saved profiles are written to the local user fixtures directory (`fixtures/user/`) and embedded automatically inside saved `.takt.xml` shows and `.takt.zip` bundles for portability.
@@ -119,6 +129,8 @@ Open **Fixtures** from the bottom dock to browse, inspect, import, export, and a
 ## Monitor
 
 Open **Monitor** from the bottom dock (or click the **44.0 Hz** pill in the Top Status Bar) for live diagnostics and low-level DMX inspection.
+
+![DMX Monitor — 44 Hz Frame Timing Jitter Histogram, 512-Channel Inspector and Channel Park](../assets/screenshots/dmx-monitor.png)
 
 * **512-Channel Universe Table:** Displays real-time output values per channel in `DEC` (`0–255`), `HEX` (`00–FF`), or `PCT` (`0–100%`) along with owning fixture name and channel function.
 * **Channel Park:** Click any channel to lock a session-only manual override (`0–255`) that bypasses scenes, timelines, Grand Master, and Blackout (useful for house lights, work lights, or fixture testing). Use **Clear All Parked** to release all overrides.
@@ -130,6 +142,8 @@ Open **Monitor** from the bottom dock (or click the **44.0 Hz** pill in the Top 
 ## Automation and Settings
 
 Open **View → Automation & API...** to manage external integrations and portable bundles:
+
+![Automation, Local HTTP/WebSocket API and MCP Settings Modal](../assets/screenshots/automation-api-modal.png)
 
 * **Local HTTP / WebSocket Server:** Disabled by default and bound strictly to `127.0.0.1`. Configure port (default `8765`), generate or rotate an optional **Bearer Token**, and copy URLs for the offline interactive API Explorer (`/docs`), OpenAPI 3.1 spec (`/openapi.json`), and WebSocket endpoint (`/api/v1/ws`).
 * **MCP Client Configs:** Copy ready-to-paste JSON configurations for **Claude Desktop** (`taktlight-mcp` stdio), **Cursor** (Streamable HTTP), **Antigravity** (Streamable HTTP), and generic MCP hosts.
