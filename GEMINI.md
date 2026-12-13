@@ -61,7 +61,10 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   - TypeScript typecheck: `npx tsc --noEmit`
   - Frontend test suite & V8 coverage gate (`vitest.config.ts` enforces `src/components/*.tsx` >= 95% lines/statements and >= 80% branches; `src/lib/*.ts` >= 85% lines and >= 78% branches; enforced in CI): `npm run test:coverage` (or `npm run test -- --run` for fast local iteration)
 - **Windows & Linux Parity:** Guard OS-specific behavior cleanly with `#[cfg(target_os = ...)]` (such as WASAPI vs. PipeWire/PulseAudio loopback in `crates/taktlight-engine/src/audio/live.rs` and thread scheduling in `crates/taktlight-engine/src/engine/runner.rs`), and keep `build-release.bat`, `scripts/build-linux-release.sh`, and `.github/workflows/{ci,release}.yml` aligned.
-- **Keep Docs Current:** Update `docs/FEATURES.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, and `README.md` whenever user-facing capabilities, `.takt.xml` elements, API/MCP endpoints, or runtime pipelines change.
+- **Keep Docs Current:** Every feature and drop after Drop 6 must update all affected documentation before the task is considered complete:
+  - Technical & project docs: `docs/FEATURES.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, and `README.md`.
+  - User manual & How-To guides: `docs/index.md`, `docs/guide/{quickstart,workspaces,starter-shows}.md`, and `docs/howto/{hardware-and-network,show-programming,api-and-mcp,troubleshooting}.md` (covering new workflows, API/MCP/WebSocket endpoints, `.takt.xml` elements, and troubleshooting entries).
+  - Starter shows & contextual in-app help: update curated `.takt.xml` starter shows in `examples/` when applicable, keep `src/lib/helpLinks.ts` and contextual `<HelpLink>` buttons synchronized with heading anchors, and keep `mkdocs.yml` navigation in sync.
 - **Versioning:** Release versions follow calendar versioning (`YYYY.M.D`, no leading zeros) synchronized via `scripts/sync-version.mjs` (`npm run version:sync`). Do not hand-edit divergent versions across `Cargo.toml`, `package.json`, `package-lock.json`, and `src-tauri/tauri.conf.json`.
 
 ---
