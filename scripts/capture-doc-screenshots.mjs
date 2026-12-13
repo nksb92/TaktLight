@@ -71,7 +71,7 @@ async function main() {
     const browser = await chromium.launch();
     try {
       const context = await browser.newContext({
-        viewport: { width: 1440, height: 900 },
+        viewport: { width: 1920, height: 1080 },
         deviceScaleFactor: 1,
       });
       const page = await context.newPage();
@@ -104,12 +104,17 @@ async function main() {
       await page.locator('[data-testid="scene-tile-sc_2d_sweep"]').click();
       await page.waitForTimeout(150);
       await page.locator('[data-testid="trigger-scene-sc_2d_sweep"]').click();
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(450);
+      const gizmoFitBtn = page.locator('[data-testid="gizmo-fit-btn"]');
+      if (await gizmoFitBtn.count()) {
+        await gizmoFitBtn.click();
+        await page.waitForTimeout(250);
+      }
       const fitBtn = page.locator("button", { hasText: "Fit All" }).first();
       if (await fitBtn.count()) {
         await fitBtn.click().catch(() => undefined);
         await page.mouse.move(10, 10);
-        await page.waitForTimeout(250);
+        await page.waitForTimeout(300);
       }
       await dismissToastIfPresent(page);
       await page.screenshot({ path: path.join(OUT_DIR, "studio-workspace.png") });
