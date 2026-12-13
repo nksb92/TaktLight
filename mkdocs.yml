@@ -1,0 +1,76 @@
+site_name: TaktLight Documentation
+site_description: Offline-first, Ethernet-native DMX512 lighting controller and show designer (44 Hz Rust engine, Art-Net v4, sACN, OFL, Live Busking, Auto Timeline, HTTP/WS API & MCP).
+site_url: https://nksb92.github.io/TaktLight/
+repo_url: https://github.com/nksb92/TaktLight
+repo_name: nksb92/TaktLight
+edit_uri: edit/main/docs/
+exclude_docs: |
+  archive/
+
+theme:
+  name: material
+  logo: assets/brand/taktlight-mark-transparent.svg
+  favicon: assets/brand/taktlight-mark.svg
+  palette:
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+  font:
+    text: DM Sans
+    code: Fira Code
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - toc.follow
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.details
+
+nav:
+  - Home: index.md
+  - User Manual:
+      - Quickstart Guide: guide/quickstart.md
+      - Workspace Reference: guide/workspaces.md
+      - Starter Show Examples: guide/starter-shows.md
+  - How-To Guides:
+      - Hardware & Network Recipes: howto/hardware-and-network.md
+      - Show Programming Workflows: howto/show-programming.md
+      - API, MCP & Automation: howto/api-and-mcp.md
+      - Troubleshooting & FAQ: howto/troubleshooting.md
+  - Reference & Specs:
+      - Feature Overview: FEATURES.md
+      - Architecture: ARCHITECTURE.md
+      - Energy Auto-Pilot Spec: ENERGY_AUTOPILOT_SPEC.md
+      - Roadmap: ROADMAP.md

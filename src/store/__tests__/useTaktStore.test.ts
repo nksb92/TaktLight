@@ -854,4 +854,32 @@ describe("useTaktStore", () => {
       "Colors Tubes": "#A855F7",
     });
   });
+
+  it("clears stale active scenes and syncs liveBpm when importing a new project", async () => {
+    const store = useTaktStore.getState();
+    const firstSceneId = store.showState.scenes[0]?.id;
+    expect(firstSceneId).toBeDefined();
+    await store.triggerScene(firstSceneId!);
+    expect(useTaktStore.getState().activeScenes.length).toBeGreaterThan(0);
+
+    const newShowXml = `<?xml version="1.0" encoding="UTF-8"?>
+<TaktLightShow version="1.3" name="Club 128" bpm="128">
+  <NetworkOutputs frame_rate_hz="44" adapter="auto" offline_fallback="true" artsync="true">
+    <Universe id="1" protocol="artnet" mode="broadcast" net="0" subnet="0" uni="0"/>
+  </NetworkOutputs>
+  <Palettes/>
+  <Patch/>
+  <Groups/>
+  <FxLibrary/>
+  <Scenes>
+    <Scene id="sc_club_1" name="Club One" bank="Colors" priority="10" fade_in_sec="0.2" fade_out_sec="0.2" duration_value="4" duration_unit="beats"/>
+  </Scenes>
+  <Timelines/>
+</TaktLightShow>`;
+
+    await useTaktStore.getState().importShowXml(newShowXml);
+    expect(useTaktStore.getState().activeScenes).toEqual([]);
+    expect(useTaktStore.getState().liveBpm).toBe(128);
+    expect(useTaktStore.getState().selectedSceneId).toBe("sc_club_1");
+  });
 });

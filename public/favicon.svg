@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <radialGradient id="fBg" cx="50%" cy="22%" r="78%">
+      <stop offset="0%" stop-color="#192438"/>
+      <stop offset="100%" stop-color="#0A0F18"/>
+    </radialGradient>
+    <linearGradient id="fTop" x1="12" y1="13" x2="52" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF7A26"/>
+      <stop offset="55%" stop-color="#FF5500"/>
+      <stop offset="100%" stop-color="#E24300"/>
+    </linearGradient>
+    <linearGradient id="fStem" x1="32" y1="27" x2="32" y2="51" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6E1A"/>
+      <stop offset="100%" stop-color="#D94400"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#fBg)" stroke="#4A5A6A" stroke-opacity="0.7" stroke-width="1.5"/>
+  <rect x="13" y="14" width="38" height="10" rx="5" fill="url(#fTop)"/>
+  <rect x="27" y="28" width="10" height="23" rx="5" fill="url(#fStem)"/>
+  <rect x="41" y="41" width="10" height="10" rx="5" fill="#FF6E1A"/>
+</svg>

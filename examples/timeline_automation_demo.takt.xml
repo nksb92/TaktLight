@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TaktLightShow version="1.3" name="Timeline Automation Demo" bpm="128">
+  <NetworkOutputs frame_rate_hz="44" adapter="auto" offline_fallback="true" artsync="true">
+    <Universe id="1" protocol="artnet" mode="broadcast" net="0" subnet="0" uni="0"/>
+  </NetworkOutputs>
+  <Palettes>
+    <ColorPalette id="pal_intro_ice" name="Intro Ice" hex_start="#0044FF" hex_end="#00EEFF" colors="#0044FF,#00EEFF"/>
+    <ColorPalette id="pal_build_violet" name="Build Violet" hex_start="#6600FF" hex_end="#FF00AA" colors="#6600FF,#FF00AA"/>
+    <ColorPalette id="pal_drop_ember" name="Drop Ember" hex_start="#FF2200" hex_end="#FFAA00" colors="#FF2200,#FF5500,#FFAA00"/>
+    <ColorPalette id="pal_outro_warm" name="Outro Tungsten" hex_start="#FFE0A3" hex_end="#CC4400" colors="#FFE0A3,#CC4400"/>
+    <DimmerPalette id="dim_full" name="Full 100%" value_start="1" value_end="1"/>
+  </Palettes>
+  <Patch>
+    <FixtureInstance id="tl_tube_1" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube 1" universe="1" address="1" channel_count="73" role="pixel_bar">
+      <GridPos x="0.2" y="0.52" rotation="90" scale_x="0.52" scale_y="0.055"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="tl_tube_2" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube 2" universe="1" address="74" channel_count="73" role="pixel_bar">
+      <GridPos x="0.4" y="0.52" rotation="90" scale_x="0.52" scale_y="0.055"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="tl_tube_3" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube 3" universe="1" address="147" channel_count="73" role="pixel_bar">
+      <GridPos x="0.6" y="0.52" rotation="90" scale_x="0.52" scale_y="0.055"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="tl_tube_4" profile="standard/rlcv3.json" mode="24 Segments (RGB + Dimmer)" name="Tube 4" universe="1" address="220" channel_count="73" role="pixel_bar">
+      <GridPos x="0.8" y="0.52" rotation="90" scale_x="0.52" scale_y="0.055"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="tl_wash_1" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Wash 1" universe="1" address="293" channel_count="4" role="wash">
+      <GridPos x="0.2" y="0.14" rotation="0" scale_x="0.065" scale_y="0.065"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="tl_wash_2" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Wash 2" universe="1" address="297" channel_count="4" role="wash">
+      <GridPos x="0.4" y="0.14" rotation="0" scale_x="0.065" scale_y="0.065"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="tl_wash_3" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Wash 3" universe="1" address="301" channel_count="4" role="wash">
+      <GridPos x="0.6" y="0.14" rotation="0" scale_x="0.065" scale_y="0.065"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+    <FixtureInstance id="tl_wash_4" profile="standard/rlcv3.json" mode="1 Segment (RGB + Dimmer)" name="Wash 4" universe="1" address="305" channel_count="4" role="wash">
+      <GridPos x="0.8" y="0.14" rotation="0" scale_x="0.065" scale_y="0.065"/>
+      <Calibration gamma="2.2" min_dimmer_dmx="0" max_dimmer_dmx="255" white_mode="replace" white_gain="1"/>
+    </FixtureInstance>
+  </Patch>
+  <Groups>
+    <Group id="grp_tl_tubes" name="Timeline Tubes" order="linear">
+      <Target ref="tl_tube_1"/>
+      <Target ref="tl_tube_2"/>
+      <Target ref="tl_tube_3"/>
+      <Target ref="tl_tube_4"/>
+    </Group>
+    <Group id="grp_tl_washes" name="Timeline Washes" order="center_out">
+      <Target ref="tl_wash_1"/>
+      <Target ref="tl_wash_2"/>
+      <Target ref="tl_wash_3"/>
+      <Target ref="tl_wash_4"/>
+    </Group>
+    <Group id="grp_tl_all" name="All Fixtures" order="linear">
+      <Target ref="tl_tube_1"/>
+      <Target ref="tl_tube_2"/>
+      <Target ref="tl_tube_3"/>
+      <Target ref="tl_tube_4"/>
+      <Target ref="tl_wash_1"/>
+      <Target ref="tl_wash_2"/>
+      <Target ref="tl_wash_3"/>
+      <Target ref="tl_wash_4"/>
+    </Group>
+  </Groups>
+  <FxLibrary>
+    <FxBlock id="blk_bed_ice" name="Color Bed: Ice" target_group="grp_tl_all" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_intro_ice" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_bed_violet" name="Color Bed: Violet" target_group="grp_tl_all" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_build_violet" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_bed_ember" name="Color Bed: Ember" target_group="grp_tl_all" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_drop_ember" order="linear"/>
+    </FxBlock>
+    <FxBlock id="blk_bed_warm" name="Color Bed: Warm" target_group="grp_tl_all" duration_beats="4" loop="true">
+      <StaticTrait trait="color" op="ltp" palette_ref="pal_outro_warm" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_intro_breathe" name="Intro Tube Breathe" target_group="grp_tl_tubes" duration_beats="8" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="sine" amplitude="0.3" offset="0.45" rate_beats="8" phase_deg="0" phase_spread_deg="120" duty="0.5" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_build_chase" name="Accelerating Build Chase" target_group="grp_tl_tubes" duration_beats="4" loop="true">
+      <StaticTrait trait="dimmer" op="ltp" value_start="0.18" value_end="0.18"/>
+      <StepChase trait="dimmer" op="htp" step_beats="2" one_way="false" active_ratio="0.4" fade="0.35" amplitude="1" order="center_out"/>
+    </FxBlock>
+    <FxBlock id="blk_drop_radial" name="Drop 2D Radial Surge" target_group="grp_tl_tubes" duration_beats="4" loop="true">
+      <SpatialShader2D trait="color" op="ltp" shader="radial_wave" palette_ref="pal_drop_ember" rate_beats="2" spatial_freq="1.1" direction_deg="0" center_x="0.5" center_y="0.5" box_half_x="0.4" box_half_y="0.35"/>
+      <Curve1D trait="dimmer" op="ltp" waveform="saw" amplitude="0.78" offset="0.22" rate_beats="1" phase_deg="0" phase_spread_deg="180" duty="0.5" order="mirror"/>
+    </FxBlock>
+    <FxBlock id="blk_wash_pulse" name="Wash Beat Pulse" target_group="grp_tl_washes" duration_beats="4" loop="true">
+      <Curve1D trait="dimmer" op="ltp" waveform="triangle" amplitude="0.7" offset="0.3" rate_beats="2" phase_deg="0" phase_spread_deg="180" duty="0.5" order="odd_even"/>
+    </FxBlock>
+  </FxLibrary>
+  <Scenes>
+    <Scene id="sc_bed_ice" name="Bed: Intro Ice" bank="Color Beds" priority="5" fade_in_sec="0.4" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_bed_ice"/>
+    </Scene>
+    <Scene id="sc_bed_violet" name="Bed: Build Violet" bank="Color Beds" priority="5" fade_in_sec="0.4" fade_out_sec="0.4" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_bed_violet"/>
+    </Scene>
+    <Scene id="sc_bed_ember" name="Bed: Drop Ember" bank="Color Beds" priority="5" fade_in_sec="0.2" fade_out_sec="0.3" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_bed_ember"/>
+    </Scene>
+    <Scene id="sc_bed_warm" name="Bed: Outro Warm" bank="Color Beds" priority="5" fade_in_sec="0.6" fade_out_sec="0.8" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_bed_warm"/>
+    </Scene>
+    <Scene id="sc_intro_breathe" name="Intro Breathe" bank="Timeline FX" priority="15" fade_in_sec="0.5" fade_out_sec="0.5" duration_value="8" duration_unit="beats">
+      <BlockRef ref="blk_intro_breathe"/>
+    </Scene>
+    <Scene id="sc_build_chase" name="Build Chase" bank="Timeline FX" priority="15" fade_in_sec="0.2" fade_out_sec="0.2" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_build_chase"/>
+    </Scene>
+    <Scene id="sc_drop_radial" name="Drop Radial" bank="Timeline FX" priority="20" fade_in_sec="0.1" fade_out_sec="0.25" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_drop_radial"/>
+    </Scene>
+    <Scene id="sc_wash_pulse" name="Wash Pulse" bank="Timeline FX" priority="15" fade_in_sec="0.2" fade_out_sec="0.3" duration_value="4" duration_unit="beats">
+      <BlockRef ref="blk_wash_pulse"/>
+    </Scene>
+    <Scene id="sc_timeline_launch" name="Play Demo Timeline" bank="Timelines" priority="10" fade_in_sec="0" fade_out_sec="0" duration_value="4" duration_unit="beats" timeline_ref="tl_automation_demo"/>
+  </Scenes>
+  <Timelines>
+    <Timeline id="tl_automation_demo" name="Automation Showcase (128 BPM)" duration_sec="30" grid_offset_sec="0" loop_timeline="true" loop_region_enabled="true" loop_in_sec="7.5" loop_out_sec="22.5">
+      <TempoMap>
+        <Tempo at_sec="0" bpm="128"/>
+      </TempoMap>
+      <Markers>
+        <Marker id="mk_intro" time_sec="0" label="Intro" color="#2255AA"/>
+        <Marker id="mk_build" time_sec="7.5" label="Build" color="#8833AA"/>
+        <Marker id="mk_drop" time_sec="15" label="Drop" color="#FF5500"/>
+        <Marker id="mk_outro" time_sec="22.5" label="Outro" color="#4A5A6A"/>
+      </Markers>
+      <Track id="trk_color_bed" name="Color Underlay" track_type="color" target_group="grp_tl_all">
+        <Clip ref_scene="sc_bed_ice" start_sec="0" duration_sec="7.5" fade_in_sec="1.0" fade_out_sec="0" time_stretch="false"/>
+        <Clip ref_scene="sc_bed_violet" start_sec="7.5" duration_sec="7.5" fade_in_sec="0" fade_out_sec="0" transition_in_sec="0.75" time_stretch="false"/>
+        <Clip ref_scene="sc_bed_ember" start_sec="15" duration_sec="7.5" fade_in_sec="0" fade_out_sec="0" transition_in_sec="0.25" time_stretch="false"/>
+        <Clip ref_scene="sc_bed_warm" start_sec="22.5" duration_sec="7.5" fade_in_sec="0" fade_out_sec="1.5" transition_in_sec="1.0" time_stretch="false"/>
+      </Track>
+      <Track id="trk_fx_tubes" name="Pixel Bar FX" track_type="effect" target_group="grp_tl_tubes">
+        <Clip ref_scene="sc_intro_breathe" start_sec="0" duration_sec="7.5" fade_in_sec="1.2" fade_out_sec="0.3" time_stretch="false">
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.25" interpolation="ease_in_out"/>
+            <Keyframe time_sec="7.5" value="0.7" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_build_chase" start_sec="7.5" duration_sec="7.5" fade_in_sec="0.2" fade_out_sec="0" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="0.75" interpolation="bezier" out_x="0.65" out_y="0.05"/>
+            <Keyframe time_sec="7.5" value="3.5" interpolation="linear" in_x="0.85" in_y="0.95"/>
+          </AutomationCurve>
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.55" interpolation="ease_in"/>
+            <Keyframe time_sec="7.5" value="1" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_drop_radial" palette_override="pal_drop_ember" start_sec="15" duration_sec="7.5" fade_in_sec="0" fade_out_sec="0.4" time_stretch="false">
+          <AutomationCurve target="speed">
+            <Keyframe time_sec="0" value="1.5" interpolation="ease_out"/>
+            <Keyframe time_sec="7.5" value="1" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+        <Clip ref_scene="sc_intro_breathe" palette_override="pal_outro_warm" start_sec="22.5" duration_sec="7.5" fade_in_sec="0.4" fade_out_sec="2.0" time_stretch="false">
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.7" interpolation="ease_out"/>
+            <Keyframe time_sec="7.5" value="0.1" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+      </Track>
+      <Track id="trk_fx_washes" name="Wash FX" track_type="effect" target_group="grp_tl_washes">
+        <Clip ref_scene="sc_wash_pulse" start_sec="7.5" duration_sec="15" fade_in_sec="0.5" fade_out_sec="0.8" time_stretch="false">
+          <AutomationCurve target="dimmer">
+            <Keyframe time_sec="0" value="0.4" interpolation="ease_in"/>
+            <Keyframe time_sec="7.5" value="1" interpolation="linear"/>
+            <Keyframe time_sec="15" value="0.85" interpolation="linear"/>
+          </AutomationCurve>
+        </Clip>
+      </Track>
+    </Timeline>
+  </Timelines>
+</TaktLightShow>

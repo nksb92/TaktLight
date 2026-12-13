@@ -278,7 +278,7 @@ test.describe("UI Out-of-Box & Alignment Audit", () => {
         {
           name: "studio",
           navigate: async () => {
-            await page.getByRole("button", { name: /Studio \/ 2D Grid/i }).click();
+            await page.locator("footer nav button", { hasText: /^Studio$/ }).click();
             await page.waitForTimeout(150);
           },
         },

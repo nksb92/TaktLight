@@ -1,8 +1,22 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/taktlight-wordmark-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/taktlight-wordmark-light.svg">
+    <img alt="TaktLight" src="docs/assets/brand/taktlight-wordmark-dark.svg" width="400">
+  </picture>
+</p>
+
 # TaktLight
 
 **TaktLight** (*Takt* = musical beat and deterministic clock cycle) is an offline-first, Ethernet-native DMX512 lighting controller and show designer built with **Tauri v2 (Rust + React/TypeScript)**.
 
 Designed as a streamlined studio lighting controller inspired by the **Daslight 5** workflow, TaktLight focuses on Ethernet lighting rigs: a deterministic **44 Hz Rust real-time engine**, **Art-Net v4** and **sACN (ANSI E1.31)** output, native **Open Fixture Library (OFL) `.json`** profiles, a **2D spatial fixture grid**, a normalized **float Trait-Space Mixer**, procedural **1D/2D FX blocks**, **Scene Sequences**, **Live Busking controls**, and audio-synced **Timelines** with offline transient detection.
+
+![TaktLight Studio Workspace — Scene Banks, 2D Spatial Stage Grid & Interactive 2D Shader Gizmo](docs/assets/screenshots/studio-workspace.png)
+
+| Live Control, Busking & Energy Auto-Pilot | Multi-Track Timeline & Bezier Keyframe Automation |
+| :---: | :---: |
+| ![TaktLight Live Control & Energy Auto-Pilot](docs/assets/screenshots/live-control.png) | ![TaktLight Multi-Track Timeline & Keyframe Curves](docs/assets/screenshots/timeline-automation.png) |
 
 ---
 
@@ -49,17 +63,26 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
   * **Portable `.takt.zip` Show Bundles:** Self-contained export/import bundling `show.takt.xml`, custom user OFL `.json` fixture profiles, and linked audio tracks with SHA-256 verification.
 * **Cross-Platform Desktop Support (Windows & Linux):**
   * Native Windows (NSIS installer + portable EXE) and Linux (`.deb` + `AppImage`) releases with automated `windows-latest` and `ubuntu-latest` CI/CD pipelines, PipeWire/PulseAudio monitor source loopback discovery, and optional Linux `SCHED_FIFO` / nice priority guard for the 44 Hz DMX loop.
+* **Documentation, Starter Shows & In-App Help:**
+  * Structured user manual, workspace reference, task-oriented How-To guides (Hardware & Network, Show Programming, API & MCP, Troubleshooting & FAQ), curated `.takt.xml` starter shows in `examples/`, searchable GitHub Pages documentation site (`https://nksb92.github.io/TaktLight/`), contextual in-app Help links, and modernized segmented **"T."** brand identity & desktop icons.
 * **Future Roadmap:**
-  * Moving-light expansion: 16-bit `Pan/Tilt` traits, XY Pad, Lissajous motion curves, per-fixture `<StageBounds>`, and Art-Net RDM (Drop 6).
-  * Secure Ed25519-signed in-app updates (Drop 7) and complete user/developer documentation site (Drop 8).
+  * Moving-light expansion: 16-bit `Pan/Tilt`, beam/optical traits, extended color & Virtual Dimmer, `<StageBounds>`, and Art-Net RDM (Drop 7), followed by secure Ed25519-signed in-app updates (Drop 8), DJ Link & Hybrid Sync (Drop 9), and UX Simplification & DJ Waveforms (Drop 10). See [docs/ROADMAP.md](./docs/ROADMAP.md) for Drops 7–15.
 
 ---
 
 ## Documentation & Repository Ground Rules
 
-* [GEMINI.md](./GEMINI.md) — Engineering ground rules, real-time invariants, schema compatibility, AGE Design System constraints, and mandatory test commands.
+* **[Online Documentation Site](https://nksb92.github.io/TaktLight/)** — Searchable user manual, How-To guides, API/MCP reference, and Troubleshooting FAQ (built from `docs/`).
+* [Quickstart Guide](./docs/guide/quickstart.md) — First-launch Art-Net/sACN setup, OFL patching, 2D stage layout, and live look walkthrough.
+* [Workspace Reference](./docs/guide/workspaces.md) — Complete guide to Patch, Studio, Live Control, Timeline, Auto Timeline, Fixtures, Monitor, and Automation Settings.
+* [Starter Show Examples](./examples/README.md) — Ready-to-run `.takt.xml` demo projects (`starter_wash_rig`, `pixel_bar_fx_showcase`, `autopilot_club_rig`, `timeline_automation_demo`).
+* [Hardware & Network Recipes](./docs/howto/hardware-and-network.md) — Art-Net/sACN setup, static IPs (Windows/Linux), Ethernet DMX nodes, USB-MIDI, and WASAPI/PipeWire audio loopback.
+* [Show Programming Workflows](./docs/howto/show-programming.md) — OKLAB palettes, 1D/2D procedural FX, Energy Auto-Pilot tuning, Auto Timeline refinement, and custom OFL fixture authoring.
+* [API, MCP & Automation Guides](./docs/howto/api-and-mcp.md) — Localhost HTTP/WebSocket API, `curl`/Python/Companion examples, 18 MCP tools, client configs, and localhost security.
+* [Troubleshooting & FAQ](./docs/howto/troubleshooting.md) — No DMX output checklist, OS firewalls (`UDP 6454`/`5568`), 0-based vs. 1-based universes, beat grids, and audio loopback diagnostics.
+* [GEMINI.md](./GEMINI.md) — Engineering ground rules, real-time invariants, schema compatibility, AGE Design System constraints, doc-sync policy, and mandatory test commands.
 * [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — System architecture, OFL `.json` and `.takt.xml` schemas, and the 4-stage 44 Hz Rust pipeline.
-* [docs/FEATURES.md](./docs/FEATURES.md) — Complete inventory of implemented features across engine, Live Control, Energy Auto-Pilot, and Timeline.
+* [docs/FEATURES.md](./docs/FEATURES.md) — Complete inventory of implemented features across engine, Live Control, Energy Auto-Pilot, Timeline, automation, and docs.
 * [docs/ENERGY_AUTOPILOT_SPEC.md](./docs/ENERGY_AUTOPILOT_SPEC.md) — Technical specification for live music energy estimation, AGC, hysteresis, and automated scene/palette selection.
 * [docs/ROADMAP.md](./docs/ROADMAP.md) — Phased feature drops and implementation status.
 

@@ -32,6 +32,7 @@ import {
   useTaktStore,
 } from "../store/useTaktStore";
 import { EnergyAutoPilotPanel } from "./EnergyAutoPilotPanel";
+import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { LiveStagePreview2D } from "./LiveStagePreview2D";
 import { NumericSlider } from "./NumericSlider";
@@ -237,9 +238,12 @@ export function LiveControlView() {
             className="flex-1 bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2.5 min-h-0 overflow-hidden"
           >
           <div className="flex items-center justify-between gap-2 border-b border-steel/60 pb-2">
-            <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
-              Live Scene Pads
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
+                Live Scene Pads
+              </h2>
+              <HelpLink topic="liveControl" />
+            </div>
             <div className="flex items-center gap-2">
               <span className="font-mono text-[11px] text-fog">
                 {activeSceneIdSet.size} / {showState.scenes.length} active

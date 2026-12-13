@@ -166,3 +166,17 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Detects Linux monitor/loopback sources (`*.monitor`, `Monitor of ...`, `Loopback`, `snd_aloop`) across ALSA and `pactl list short sources` (PipeWire / PulseAudio), prioritizing monitor and PipeWire/PulseAudio virtual capture bridges when loopback mode is active.
 * **Linux 44 Hz Thread Priority Guard (`engine/runner.rs`):**
   * `LinuxRealtimeGuard` requests `SCHED_FIFO` (priority 20) when `CAP_SYS_NICE` / `rtprio` PAM limits permit, falls back to `setpriority(PRIO_PROCESS, 0, -10)` nice boost, and degrades gracefully to normal scheduling for unprivileged desktop sessions without failing startup.
+
+---
+
+## 10. Documentation, Starter Shows, In-App Help & Brand Identity
+
+* **User Manual & Task-Oriented How-To Guides (`docs/`):**
+  * Structured [Quickstart Guide](./guide/quickstart.md), [Workspace Reference](./guide/workspaces.md), [Starter Show Examples](./guide/starter-shows.md), [Hardware & Network Recipes](./howto/hardware-and-network.md), [Show Programming Workflows](./howto/show-programming.md), [API, MCP & Automation Guides](./howto/api-and-mcp.md), and [Troubleshooting & FAQ](./howto/troubleshooting.md).
+  * Published as a searchable GitHub Pages documentation site (`mkdocs.yml`, AGE Design System dark theme CSS, and `.github/workflows/docs.yml`).
+* **Curated Starter Show Library (`examples/`):**
+  * Ready-to-run, hardware-free `.takt.xml` starter shows (`starter_wash_rig.takt.xml`, `pixel_bar_fx_showcase.takt.xml`, `autopilot_club_rig.takt.xml`, `timeline_automation_demo.takt.xml`) using only the built-in `RLCV3` profile and continuously validated in `cargo test -p taktlight-engine`.
+* **Contextual In-App Help Links:**
+  * Top Status Bar **Help** menu plus contextual `<HelpLink>` controls across Patch, Studio, Live Control, Energy Auto-Pilot, Timeline, Auto Timeline, Fixture Builder, DMX Monitor, and Automation Settings, backed by offline `HelpTooltip` summaries, a strictly allowlisted `open_docs_url` Tauri IPC command, Web Simulation `window.open` fallback, and automated Vitest docs-link integrity tests.
+* **Modernized Brand Identity & Multi-Target Icons:**
+  * Segmented **"T."** LED-bar vector brand identity (`docs/assets/brand/` full-color, transparent, monochrome light/dark, and responsive dark/light wordmarks), regenerated `src-tauri/icons/` (`.png` + multi-resolution `.ico`), `public/favicon.svg`, splashscreen branding, and in-app `<TaktLightLogo />` component.

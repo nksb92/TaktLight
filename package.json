@@ -1,7 +1,7 @@
 {
   "name": "taktlight-ui",
   "private": true,
-  "version": "2026.12.12",
+  "version": "2026.12.13",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -16,6 +16,7 @@
     "test:ui-layout": "playwright test e2e/ui-layout-audit.spec.ts",
     "test:e2e:tauri": "playwright test --config=playwright.tauri.config.ts",
     "test:dmx-sniff": "node scripts/dmx-sniffer-cli.mjs",
+    "docs:check": "node scripts/check-docs-links.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

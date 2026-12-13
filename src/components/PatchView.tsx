@@ -23,6 +23,7 @@ import {
   type WhiteMode,
 } from "../lib/patchLogic";
 import { type UniverseConfig, useTaktStore } from "../store/useTaktStore";
+import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 
 interface CellOwnership {
@@ -473,6 +474,7 @@ export function PatchView() {
               <span>Auto-Detect Categories</span>
             </button>
           )}
+          <HelpLink topic="patch" label="Patch Docs" />
         </div>
       </section>
 

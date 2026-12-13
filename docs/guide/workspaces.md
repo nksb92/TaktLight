@@ -1,0 +1,153 @@
+# Workspace Reference
+
+TaktLight organizes show design and live operation into a fixed **Top Status Bar**, a centered **Bottom Navigation Dock** (`Patch`, `Studio`, `Live`, `Fixtures`, `Monitor`), and contextual panels. This reference documents every workspace view and its primary controls.
+
+---
+
+## Top Bar and Menus
+
+The Top Status Bar remains visible across all workspaces and is reserved strictly for global file/view actions, output safety, and 44 Hz engine telemetry.
+
+* **File Menu:**
+  * `New Project` (`Ctrl+N`), `Open Project...` (`Ctrl+O`), `Open Recent`, `Save` (`Ctrl+S`), `Save As...` (`Ctrl+Shift+S`), `Close Project`, and `Exit` (desktop).
+  * `Export Bundle (.takt.zip)...` / `Import Bundle (.takt.zip)...` for self-contained portable show archives (XML + custom OFL fixtures + deduplicated audio + SHA-256 manifest).
+  * `Autosave` toggle (`ON` by default; writes `.autosave` snapshots every 20 revisions or 60 seconds for startup crash recovery).
+* **View Menu:**
+  * Toggle **FX Inspector** and **2D Grid & Dock** visibility in Studio, or **Reset Layout**.
+  * Toggle **Key Mapping Overlay** to inspect and assign keyboard shortcuts on live triggers.
+  * **Snapshot Live Output** captures the current live DMX look into a new authored scene.
+  * **Automation & API...** opens the Local HTTP/WebSocket API and MCP configuration modal.
+* **Help Menu:** Direct links to the Quickstart Guide, Workspace Reference, Hardware & Network Recipes, Show Programming Workflows, API & MCP Reference, Troubleshooting & FAQ, and Starter Shows.
+* **44 Hz Telemetry & Nodes Pill:** Shows live engine frame rate (`44.0 Hz`) and discovered online Art-Net `ArtPoll` nodes. Turns red if frame drops occur; clicking opens the **DMX Monitor**.
+* **AUTO Pill:** One-click global toggle for **Energy Auto-Pilot** showing the current energy tier (`SILENCE`, `LOW`, `MED`, `HIGH`, or `PAUSED` during manual busking override).
+* **Undo / Redo:** Reverses or reapplies authored `ShowState` mutations (`Ctrl+Z` / `Ctrl+Y`). Live runtime changes (Grand Master, Blackout, scene triggers) never clutter Undo history or dirty `.takt.xml`.
+* **Network Adapter & Output Toggle:** Select `Auto`, `Offline`, or a specific IPv4 NIC, and enable/disable live UDP DMX packet transmission.
+* **Grand Master & BLACKOUT:** Global dimmer scaling (`0%–100%`) and instant all-zero blackout override (bypassed only by explicitly parked channels in DMX Monitor).
+
+---
+
+## Patch
+
+Open **Patch** from the bottom dock to configure DMX universes, address fixtures, set calibration curves, and assign Auto-Pilot roles.
+
+![Patch View — Dual-Universe 512-Channel DMX Footprint Grid](../assets/screenshots/patch-view.png)
+
+* **Universe Bar & Protocol Config:** Switch between universes (`U1`, `U2`, …) and configure each independently as **Art-Net v4** (`Broadcast` or `Unicast`, `Net`/`SubNet`/`Uni`) or **sACN E1.31** (`Multicast` or `Unicast`, `sACN Universe`, `Priority`).
+* **512-Channel Address Grid:** Visual map of all 512 DMX channels per universe with collision detection, drag-and-drop placement, click-to-move, ghost footprint previews, and batch auto-patching.
+* **Cross-Universe Rollover:** Choose whether fixtures that exceed channel `512` split across the universe boundary or jump whole to the next fitting block (with warnings if adjacent universes use different protocols).
+* **Locate / Identify:** Forces the selected fixture to full open white (`100%`) so you can verify DMX cabling and start addresses on stage without creating temporary scenes.
+* **Per-Fixture Calibration:**
+  * **Gamma (γ):** Perceptual dimmer curve (default `2.2`, applied exactly once in Stage 4; linear `0.0` always quantizes to exact DMX `0`).
+  * **Min / Max Dimmer DMX:** Deadzone clamp for fixtures whose LEDs flicker near the bottom or saturate near the top.
+  * **RGBW White Extraction:** `Off`, `Replace`, or `Add` with `White Gain` for 4-color RGBW/RGBWW fixtures.
+* **Fixture Roles (Auto-Pilot & Auto Timeline):** Assign `Wash`, `Pixel Bar`, `Blinder`, or `Strobe` (or run one-click **Auto-Detect Roles** from OFL metadata) to enable concurrent role-aware lanes in Energy Auto-Pilot and Auto Timeline.
+
+---
+
+## Studio
+
+The **Studio** workspace is TaktLight's main show-authoring environment combining the **2D Stage Grid**, **Palettes & Controls**, **Scene & FX Manager**, and docked **Timeline**.
+
+![Studio Workspace — Scene Banks, FX Inspector, Palettes and 2D Stage Grid](../assets/screenshots/studio-workspace.png)
+
+### 2D Stage Grid
+* Pan and zoom (`15%–1200%`), negative coordinates, optional snap-to-grid, auto-fit framing, rotation handles, and marquee multi-selection.
+* Toggle between **Fixtures** mode (whole fixtures) and **Cells** mode (individual pixels on multi-segment bars/matrices) with quick pattern selectors (`1/2`, `1/3`, `1/4`, `Invert`, `Clear`).
+* Live per-cell RGB/dimmer preview driven directly from the Rust engine's evaluated frame (including Color Wheels, software/hardware strobe gating, and parked channels).
+* **Interactive 2D Shader Gizmos:** When editing a 2D Spatial Shader (`Linear Sweep`, `Radial Pulse`, `Angular Pinwheel`, `Plasma Noise`), drag, scale, rotate, or **Fit / Auto-Fit** the shader bounding box directly on the stage canvas.
+
+### Palettes & Controls
+* Create named **Color Palettes** (multi-stop OKLAB gradients) and **Dimmer Palettes** (`0.0..1.0`).
+* Editing a palette automatically updates every FX block, scene, and timeline clip that references it.
+* Manage **Fixture Groups** and 1D spatial ordering (`Linear`, `Reverse`, `Center Out`, `Mirror`, `Odd/Even`, `Blocks`).
+
+### Scene & FX Manager
+* Organize scenes into color-coded **Banks** with exclusive or stacked playback and per-scene `Fade In` / `Fade Out` times.
+* Compose scenes from reusable **FX Blocks** (`Static Trait`, `1D Curve Oscillator`, `Step Chase`, `2D Spatial Matrix Shader`) or build multi-step **Scene Sequences** (`Loop`, `One-Shot`, `Bounce`).
+* Tag Studio Banks with Auto-Pilot roles (`Idle`, `Low`, `Medium`, `High`, `Color`) for deterministic Energy Auto-Pilot and Auto Timeline selection.
+
+---
+
+## Live Control
+
+Open **Live** from the bottom dock for hands-on busking, tempo synchronization, MIDI hardware control, live audio input, and Energy Auto-Pilot.
+
+![Live Control Workspace — Scene Pads, 2D Stage Preview, Speed Master and Auto-Pilot](../assets/screenshots/live-control.png)
+
+* **Live Stage Preview & Scene Pads:** Trigger/release scenes across banks with live visual feedback and one-click **Release All**.
+* **Switchable Tempo Tap / Sync Tap:**
+  * **Tempo Tap:** Tap consecutive beats to calculate a new BPM and align phase.
+  * **Sync Tap:** Keep a fixed numeric BPM locked (for example, `128.0 BPM` from a DJ deck) and tap to re-zero downbeat phase immediately without changing the BPM.
+* **Busking Speed Master & Flash/Strobe:** Global rate multipliers (`0.25x`, `0.5x`, `1x`, `2x`, `4x`, `Freeze`) and momentary `Flash / Strobe` applied lock-free via `RuntimeControl`.
+* **Group Mixer Strips:** Per-group Dimmer, Hue Shift, Saturation, Strobe rate/toggle, `Full`, `Exclusive Full`, `Flash`, `Exclusive Flash`, and `Blackout`.
+* **Live I/O Sub-Tabs:**
+  * **MIDI (`midir`):** Connect USB-MIDI input/output ports, click any bindable control with **MIDI Learn** to map Note/CC messages, and enable outgoing MIDI LED feedback.
+  * **Audio (`cpal`):** Select microphone, line-in, or system audio loopback (Windows WASAPI / Linux PipeWire & PulseAudio `*.monitor`) with Auto-Gain (AGC), kick/snare detection, live beat sync, kick flash, and RMS dimmer/speed modulation.
+  * **Auto-Pilot:** Configure 4-tier Music Energy Auto-Pilot (`Silence`, `Low`, `Medium`, `High`), named Mood Profiles, lock/override tiers, step to next scene/color, and tune per-tier modifiers.
+  * **Sync:** Lock BPM, beat phase, or timeline playhead to **Ableton Link**, **MIDI Clock (24 PPQN)**, or **Art-Net Timecode (`ArtTimeCode`)**.
+
+---
+
+## Timeline
+
+Access the **Multi-Track Timeline** docked inside Studio (or expand it to full width via the Timeline expand toggle) to program tightly synchronized music lightshows.
+
+![Multi-Track Timeline — Tracks, Section Markers, A/B Loop Region and Bezier Speed Curve Editor](../assets/screenshots/timeline-automation.png)
+
+* **Audio Tracks & Clock Lock:** Drag `.wav` (16/24-bit PCM, 32-bit float), `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aac`, or `.opus` files onto a music track. Playback locks to the Rust engine's `InterpolatedAudioClock` with adjustable per-machine latency offset (`-500 ms` to `+500 ms`).
+* **Offline Transient & Beat Detection:** Streaming dual-band FFT spectral-flux detector marks kicks (`40–140 Hz`) and snares (`1.5–8 kHz`), estimates BPM, aligns the beat grid, and supports one-click **Kicks** auto-fill.
+* **NLE Clip Editing:** Drag scenes or FX blocks onto `Color` or `Effect` tracks with non-overlapping overwrite/trim/split, fade-in/fade-out handles, centered abutting clip crossfades (`transition_in_sec`), time-stretch scaling, and magnetic snap to beats, transients, markers, and edges.
+* **Keyframe Automation Drawer (Speed & Dimmer):** Open the curve editor on any clip to draw **Speed** (`0.0x` freeze to `4.0x` lane / `8.0x` numeric, integrated via precomputed cumulative phase LUTs so scrubbing never reverses phase) and **Dimmer** (`0%–100%`) envelopes with `Linear`, `Ease In`, `Ease Out`, `Ease In-Out`, and cubic `Bezier` handles.
+* **A/B Loop Regions & Section Markers:** Set loop brackets (`I` / `O` or ruler drag) to rehearse drops continuously, and place color-coded section markers (`M` to add, `[` / `]` to jump).
+* **Missing-Audio Relinking:** If an audio file moves between machines, the Missing Audio dialog scans folders and verifies matches by SHA-256 hash.
+
+---
+
+## Auto Timeline
+
+Open the **Auto Timeline** panel inside the Timeline workspace to generate an editable, music-synced lightshow automatically from an audio clip:
+
+1. **Analyze:** Computes a whole-track 4-tier energy curve (`Silence`, `Low`, `Medium`, `High`), downbeat phase, and phrase offset with zero-phase smoothing, overlaying the energy curve and tier ribbon directly on the waveform.
+2. **Verify Beat Grid:** Check BPM (`×0.5` / `×2`), shift downbeats (`−1` / `+1` beat), nudge grid offset (`−10` / `+10 ms`), and sync the `TempoMap`.
+3. **Edit Zones:** Review automatically detected bar-snapped sections (`Intro`, `Build`, `Drop`, `Breakdown`, `Outro`). Drag boundaries, right-click to split/merge/delete/rename, or override any zone's energy tier. Edits persist in `.takt.xml`.
+4. **Generate & Re-Roll:** Choose Energy Profile, excluded tiers (e.g., exclude `Silence`), scope (`Full Track` or `A/B Loop Region`), track mode (`Replace Generated` or `New Tracks`), deterministic seed, and accent/drop-hit options. Generation commits as a single undoable transaction (`Ctrl+Z`).
+
+---
+
+## Fixtures
+
+Open **Fixtures** from the bottom dock to browse, inspect, import, export, and author **Open Fixture Library (OFL) `.json`** profiles.
+
+![Fixture Builder — Visual OFL Editor and Schema Validation](../assets/screenshots/fixture-builder.png)
+
+* **Visual Builder & Raw JSON Editor:** Edit fixture metadata, physical dimensions, channels, capabilities (`Intensity`, `ColorIntensity`, `ShutterStrobe`, `WheelSlot`, `Fine` 16-bit), multi-cell `matrix` / `pixelGroups` / `templateChannels`, and operating modes side by side.
+* **Offline Schema Validation:** Validates every change against TaktLight's compile-time embedded OFL JSON schemas with exact field diagnostics.
+* **User Library Persistence:** Saved profiles are written to the local user fixtures directory (`fixtures/user/`) and embedded automatically inside saved `.takt.xml` shows and `.takt.zip` bundles for portability.
+
+---
+
+## Monitor
+
+Open **Monitor** from the bottom dock (or click the **44.0 Hz** pill in the Top Status Bar) for live diagnostics and low-level DMX inspection.
+
+![DMX Monitor — 44 Hz Frame Timing Jitter Histogram, 512-Channel Inspector and Channel Park](../assets/screenshots/dmx-monitor.png)
+
+* **512-Channel Universe Table:** Displays real-time output values per channel in `DEC` (`0–255`), `HEX` (`00–FF`), or `PCT` (`0–100%`) along with owning fixture name and channel function.
+* **Channel Park:** Click any channel to lock a session-only manual override (`0–255`) that bypasses scenes, timelines, Grand Master, and Blackout (useful for house lights, work lights, or fixture testing). Use **Clear All Parked** to release all overrides.
+* **Frame Timing Jitter Histogram:** Visualizes real-time 44 Hz loop timing (`mean`, `p99`, `max`, `dropped frames`) to confirm `< 500 µs` real-time stability.
+* **Discovered Art-Net Nodes & `NET ERR` Banner:** Lists every responding `ArtPollReply` node (IP, port, `BindIndex`, short name, online status) and surfaces socket errors immediately.
+
+---
+
+## Automation and Settings
+
+Open **View → Automation & API...** to manage external integrations and portable bundles:
+
+![Automation, Local HTTP/WebSocket API and MCP Settings Modal](../assets/screenshots/automation-api-modal.png)
+
+* **Local HTTP / WebSocket Server:** Disabled by default and bound strictly to `127.0.0.1`. Configure port (default `8765`), generate or rotate an optional **Bearer Token**, and copy URLs for the offline interactive API Explorer (`/docs`), OpenAPI 3.1 spec (`/openapi.json`), and WebSocket endpoint (`/api/v1/ws`).
+* **MCP Client Configs:** Copy ready-to-paste JSON configurations for **Claude Desktop** (`taktlight-mcp` stdio), **Cursor** (Streamable HTTP), **Antigravity** (Streamable HTTP), and generic MCP hosts.
+* **User Data Directory:**
+  * **Windows:** `%APPDATA%\TaktLight\`
+  * **Linux:** `$XDG_CONFIG_HOME/TaktLight/` (`~/.config/TaktLight/`)
+  * Contains `fixtures/user/`, `live_io_config.json`, `recent_projects.txt`, `untitled.takt.xml.autosave`, and rolling `logs/taktlight.log`.

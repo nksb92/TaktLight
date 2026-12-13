@@ -102,6 +102,7 @@ import {
 } from "../lib/liveControlLogic";
 import { AutoTimelinePanel } from "./AutoTimelinePanel";
 import { ClipAutomationDrawer } from "./ClipAutomationDrawer";
+import { HelpLink } from "./HelpLink";
 import { TimelineRightInspector } from "./TimelineRightInspector";
 
 type DragMode =
@@ -3769,6 +3770,8 @@ export function TimelineEditor({
                 <span>Inspector</span>
               </button>
             )}
+
+            <HelpLink topic="timeline" />
 
             {onToggleExpand && (
               <button

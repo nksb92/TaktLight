@@ -2,7 +2,7 @@
 
 Target reader: an implementation agent working phase by phase. Every phase ends with a green test run. Do not start a phase before the previous one passes verification.
 
-Source of truth for scope: [ROADMAP.md, Drop 3](./ROADMAP.md). Ground rules: [GEMINI.md](../GEMINI.md). Read both before starting.
+Source of truth for scope: [ROADMAP.md, Drop 3](../ROADMAP.md). Ground rules: [GEMINI.md](../../GEMINI.md). Read both before starting.
 
 ---
 

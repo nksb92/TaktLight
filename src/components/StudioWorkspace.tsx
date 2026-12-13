@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import type { OrderRuleStr } from "../lib/patchLogic";
 import { DEFAULT_STUDIO_LAYOUT, useTaktStore } from "../store/useTaktStore";
 import { FixtureGrid2D } from "./FixtureGrid2D";
+import { HelpLink } from "./HelpLink";
 import { PalettesAndControls } from "./PalettesAndControls";
 import { SceneAndFxManager } from "./SceneAndFxManager";
 import { SplitHandle } from "./SplitHandle";
@@ -354,6 +355,8 @@ export function StudioWorkspace() {
             </div>
           </details>
         </div>
+
+        <HelpLink topic="studio" label="Studio Docs" />
       </section>
 
       {/* Bottom Split Dock: Full-width Expanded Timeline OR Left = 2D Grid, Right = Timeline / EDIT */}

@@ -5179,6 +5179,80 @@ fn close_splashscreen(app: tauri::AppHandle) {
     }
 }
 
+/// Strictly validates external documentation or local API explorer URLs before
+/// handing them to the OS browser launcher.
+pub fn validate_allowed_docs_url(url: &str) -> Result<String, String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 {
+        return Err("Documentation URL is empty or exceeds maximum length".to_string());
+    }
+    if trimmed.chars().any(|c| {
+        c.is_whitespace()
+            || c.is_control()
+            || matches!(
+                c,
+                '"' | '\'' | '`' | ';' | '|' | '&' | '<' | '>' | '@' | '\\'
+            )
+    }) {
+        return Err("Documentation URL contains disallowed characters".to_string());
+    }
+    if trimmed.contains("..") {
+        return Err("Documentation URL must not contain '..' path segments".to_string());
+    }
+    let allowed_loopback = if let Some(rest) = trimmed.strip_prefix("http://127.0.0.1:") {
+        let port_str = rest.split(['/', '?', '#']).next().unwrap_or("");
+        !port_str.is_empty()
+            && port_str.chars().all(|c| c.is_ascii_digit())
+            && port_str.parse::<u16>().is_ok_and(|p| p > 0)
+    } else {
+        false
+    };
+    let allowed_prefix = trimmed.starts_with("https://nksb92.github.io/TaktLight/")
+        || trimmed.starts_with("https://github.com/nksb92/TaktLight/")
+        || allowed_loopback;
+    if !allowed_prefix {
+        return Err(format!(
+            "Disallowed documentation URL origin: '{trimmed}'"
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+#[tauri::command]
+fn open_docs_url(url: String) -> Result<(), String> {
+    let safe_url = validate_allowed_docs_url(&url)?;
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &safe_url])
+            .spawn()
+            .map_err(|e| format!("Failed to open browser: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&safe_url)
+            .spawn()
+            .map_err(|e| format!("Failed to open browser: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&safe_url)
+            .spawn()
+            .map_err(|e| format!("Failed to open browser: {e}"))?;
+        return Ok(());
+    }
+
+    #[allow(unreachable_code)]
+    Err("Opening documentation URLs is unsupported on this platform".to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if let Some(app_data) = resolve_app_data_dir() {
@@ -5328,6 +5402,7 @@ pub fn run() {
             get_mcp_client_configs_command,
             log_frontend_error,
             close_splashscreen,
+            open_docs_url,
         ])
         .build(tauri::generate_context!())
         .expect("error while building TaktLight application");
@@ -7045,5 +7120,44 @@ mod tests {
                 .contains_key("grp_stage"),
             "deleting group must remove orphaned show.group_mixer_strips entry"
         );
+    }
+
+    #[test]
+    fn validate_allowed_docs_url_enforces_origin_and_character_safety() {
+        assert!(validate_allowed_docs_url(
+            "https://nksb92.github.io/TaktLight/guide/quickstart/"
+        )
+        .is_ok());
+        assert!(validate_allowed_docs_url(
+            "https://nksb92.github.io/TaktLight/howto/api-and-mcp/#mcp-server-setup"
+        )
+        .is_ok());
+        assert!(validate_allowed_docs_url(
+            "https://github.com/nksb92/TaktLight/tree/main/examples"
+        )
+        .is_ok());
+        assert!(validate_allowed_docs_url("http://127.0.0.1:8765/docs").is_ok());
+
+        // Reject arbitrary origins, protocols, traversal, and shell metacharacters
+        assert!(validate_allowed_docs_url("").is_err());
+        assert!(validate_allowed_docs_url("file:///C:/Windows/System32/calc.exe").is_err());
+        assert!(validate_allowed_docs_url("javascript:alert(1)").is_err());
+        assert!(validate_allowed_docs_url("https://example.com/phishing").is_err());
+        assert!(validate_allowed_docs_url(
+            "https://nksb92.github.io/TaktLight/guide/../secret"
+        )
+        .is_err());
+        assert!(validate_allowed_docs_url(
+            "https://nksb92.github.io/TaktLight/guide/quickstart/&calc"
+        )
+        .is_err());
+        assert!(validate_allowed_docs_url(
+            "https://nksb92.github.io/TaktLight/guide/quickstart/ --evil"
+        )
+        .is_err());
+        assert!(validate_allowed_docs_url("http://127.0.0.1:8765@evil.com/phish").is_err());
+        assert!(validate_allowed_docs_url("http://127.0.0.1:notaport/docs").is_err());
+        assert!(validate_allowed_docs_url("http://127.0.0.1:0/docs").is_err());
+        assert!(validate_allowed_docs_url("http://127.0.0.1:8765\\..\\secret").is_err());
     }
 }
