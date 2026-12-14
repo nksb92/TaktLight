@@ -106,12 +106,25 @@ export const ENERGY_TIERS: readonly EnergyTier[] = [
 export const DEFAULT_AUTOPILOT_BANK = "__autopilot__";
 export const DEFAULT_AUTOPILOT_COLOR_BANK = "__autopilot_color__";
 
+export type RotateMode = "auto" | "hold" | "custom";
+
+export function getRotateMode(
+  auto: boolean | undefined,
+  beats: number,
+): RotateMode {
+  if (auto) return "auto";
+  if (beats <= 0) return "hold";
+  return "custom";
+}
+
 export interface EnergyTierRuleDef {
   scene_ids: string[];
   palette_ids: string[];
   keep_baked_scene_colors: boolean;
   effect_rotate_beats: number;
   color_rotate_beats: number;
+  effect_rotate_auto?: boolean;
+  color_rotate_auto?: boolean;
   speed_multiplier: number | null;
   transition_fade_sec: number | null;
   kick_flash_enabled: boolean | null;
@@ -219,6 +232,8 @@ export function createDefaultEnergyTierRule(
         keep_baked_scene_colors: false,
         effect_rotate_beats: 0,
         color_rotate_beats: 0,
+        effect_rotate_auto: false,
+        color_rotate_auto: false,
         speed_multiplier: null,
         transition_fade_sec: 2.0,
         kick_flash_enabled: false,
@@ -232,6 +247,8 @@ export function createDefaultEnergyTierRule(
         keep_baked_scene_colors: false,
         effect_rotate_beats: 32,
         color_rotate_beats: 64,
+        effect_rotate_auto: true,
+        color_rotate_auto: true,
         speed_multiplier: null,
         transition_fade_sec: 1.6,
         kick_flash_enabled: false,
@@ -245,6 +262,8 @@ export function createDefaultEnergyTierRule(
         keep_baked_scene_colors: false,
         effect_rotate_beats: 16,
         color_rotate_beats: 32,
+        effect_rotate_auto: true,
+        color_rotate_auto: true,
         speed_multiplier: null,
         transition_fade_sec: 0.8,
         kick_flash_enabled: null,
@@ -258,6 +277,8 @@ export function createDefaultEnergyTierRule(
         keep_baked_scene_colors: false,
         effect_rotate_beats: 16,
         color_rotate_beats: 32,
+        effect_rotate_auto: true,
+        color_rotate_auto: true,
         speed_multiplier: null,
         transition_fade_sec: 0.25,
         kick_flash_enabled: null,

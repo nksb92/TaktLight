@@ -205,6 +205,22 @@ describe("Energy Auto-Pilot UI & Store Workflow", () => {
     fireEvent.click(screen.getByTestId("autopilot-tier-rules-toggle"));
     fireEvent.click(screen.getByTestId("autopilot-tier-tab-high"));
 
+    // New profiles default High tier to Auto rotation (numeric inputs hidden until Fixed is chosen)
+    const effModeSelect = screen.getByTestId(
+      "autopilot-effect-rotate-mode",
+    ) as HTMLSelectElement;
+    const colModeSelect = screen.getByTestId(
+      "autopilot-color-rotate-mode",
+    ) as HTMLSelectElement;
+    expect(effModeSelect.value).toBe("auto");
+    expect(colModeSelect.value).toBe("auto");
+    expect(screen.queryByTestId("autopilot-effect-rotate-input")).toBeNull();
+    expect(screen.queryByTestId("autopilot-color-rotate-input")).toBeNull();
+
+    // Switch FX & Color Rotate to Fixed to reveal beat inputs
+    fireEvent.change(effModeSelect, { target: { value: "custom" } });
+    fireEvent.change(colModeSelect, { target: { value: "custom" } });
+
     const effInput = screen.getByTestId("autopilot-effect-rotate-input");
     const colInput = screen.getByTestId("autopilot-color-rotate-input");
     const spdSelect = screen.getByTestId("autopilot-speed-multiplier-select");
@@ -235,6 +251,8 @@ describe("Energy Auto-Pilot UI & Store Workflow", () => {
     fireEvent.blur(ceilInput);
 
     const saved = useTaktStore.getState().showState.energy_profiles?.[0];
+    expect(saved?.high.effect_rotate_auto).toBe(false);
+    expect(saved?.high.color_rotate_auto).toBe(false);
     expect(saved?.high.effect_rotate_beats).toBe(48);
     expect(saved?.high.color_rotate_beats).toBe(96);
     expect(saved?.high.speed_multiplier).toBe(2);
@@ -243,9 +261,17 @@ describe("Energy Auto-Pilot UI & Store Workflow", () => {
     expect(saved?.high.transition_fade_sec).toBeCloseTo(0.5);
     expect(saved?.high.dimmer_ceiling).toBeCloseTo(0.75);
 
-    // Switch tier tab to Low (where optional fields could be null/undefined) and back to High
+    // Switch tier tab to Low (still Auto by default), Silence (Hold by default), and back to High
     fireEvent.click(screen.getByTestId("autopilot-tier-tab-low"));
     expect((screen.getByTestId("autopilot-speed-multiplier-select") as HTMLSelectElement).value).toBe("");
+    expect((screen.getByTestId("autopilot-effect-rotate-mode") as HTMLSelectElement).value).toBe("auto");
+    fireEvent.click(screen.getByTestId("autopilot-tier-tab-silence"));
+    expect((screen.getByTestId("autopilot-effect-rotate-mode") as HTMLSelectElement).value).toBe("hold");
+    // Toggle Hold -> Fixed -> Auto on Silence and verify Low retains Auto
+    fireEvent.change(screen.getByTestId("autopilot-effect-rotate-mode"), { target: { value: "auto" } });
+    fireEvent.change(screen.getByTestId("autopilot-effect-rotate-mode"), { target: { value: "hold" } });
+    fireEvent.change(screen.getByTestId("autopilot-color-rotate-mode"), { target: { value: "auto" } });
+    fireEvent.change(screen.getByTestId("autopilot-color-rotate-mode"), { target: { value: "hold" } });
     fireEvent.click(screen.getByTestId("autopilot-tier-tab-high"));
 
     expect((screen.getByTestId("autopilot-effect-rotate-input") as HTMLInputElement).value).toBe("48");
@@ -256,8 +282,13 @@ describe("Energy Auto-Pilot UI & Store Workflow", () => {
     // Round-trip through .takt.xml export & import
     const xml = await useTaktStore.getState().exportShowXml();
     expect(xml).toContain("<EnergyProfiles>");
+    expect(xml).toContain('effect_rotate_auto="true"');
+    expect(xml).toContain('color_rotate_auto="true"');
     await useTaktStore.getState().importShowXml(xml);
     const reimported = useTaktStore.getState().showState.energy_profiles?.[0];
+    expect(reimported?.low.effect_rotate_auto).toBe(true);
+    expect(reimported?.high.effect_rotate_auto).toBe(false);
+    expect(reimported?.high.color_rotate_auto).toBe(false);
     expect(reimported?.high.effect_rotate_beats).toBe(48);
     expect(reimported?.high.color_rotate_beats).toBe(96);
     expect(reimported?.high.speed_multiplier).toBe(2);
