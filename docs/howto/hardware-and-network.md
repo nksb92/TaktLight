@@ -97,6 +97,22 @@ TaktLight uses **`midir`** for zero-driver USB-MIDI input and outgoing LED feedb
 5. Move a fader, turn a knob, or press a pad on your hardware controller. TaktLight records the MIDI channel, message type (`CC` or `Note`), and control number inside `.takt.xml` (`<MidiMappings>`).
 6. With an **Output Port** connected, TaktLight sends Note/CC feedback back to your controller so active scenes, Blackout, and Auto-Pilot pads stay illuminated in sync with the engine.
 
+### MIDI Presets, Banking, and Soft-Takeover
+1. **One-Click Controller Presets:** In **Live → MIDI**, pick a built-in hardware template (**Akai APC Mini mk2**, **Novation Launchpad**, or **Behringer X-Touch Mini**) and click **Apply Preset**. TaktLight maps your show's current scenes, fixture groups, transport buttons, Auto-Pilot controls, and first Hazer lane across **Banks 1–2** in one undoable transaction (`Ctrl+Z`).
+2. **Multi-Bank Pages (`Bank 1–8`):** Switch pages with the `Bank 1–8` buttons, keys `1`–`8` (when the MIDI tab is open), or bound hardware `MIDI Bank Prev` / `MIDI Bank Next` pads. Global bindings (`bank` unset) remain active on every bank, while banked pads and faders switch cleanly with synced LED feedback.
+3. **Fader Pickup / Soft-Takeover:** Leave **Pickup: ON** enabled when using non-motorized faders. After switching MIDI banks or adjusting a slider in the UI, moving a physical fader will **not** jump DMX levels until the physical knob/fader crosses or reaches the current software value (indicated by the `Pickup ↑/↓` badge).
+
+---
+
+## Hazer and Fogger Safety Lanes
+
+Atmospheric units (hazers, foggers, CO₂ jets) require stricter guardrails than LED lighting fixtures. Open **Live → Atmo** to configure dedicated `<HazerLanes>` in `.takt.xml`:
+
+* **Explicit Arming Interlock (`SAFE` / `ARMED`):** Every lane boots **SAFE (disarmed)** and forces DMX `0` on both Output and Fan channels regardless of slider position or MIDI/API burst commands. Click **ARMED** explicitly before firing haze.
+* **Bounded `Max Burst` Cutoff:** Every burst command (`BURST` button, MIDI `Hazer Burst`, or REST API) is clamped to the lane's configured `max_burst_sec` (`1–60 s`) and auto-terminates deterministically inside the 44 Hz Rust engine even if the UI is busy or disconnected.
+* **Maximum Output Ceiling (`Max DMX`):** Caps the output channel below `255` (for example, `220`) to protect venues with sensitive optical smoke detectors.
+* **Blackout, Grand Master & Auto-Pilot Immunity:** Armed hazer lanes are evaluated in Stage 4.5 after lighting mixing so toggling **BLACKOUT**, pulling **Grand Master** to `0%`, firing **Flash/Strobe**, or running **Energy Auto-Pilot** never accidentally kills or surges atmospheric machines. Only **E-STOP ALL**, disarming the lane, or manual **Channel Park** in DMX Monitor overrides the lane.
+
 ---
 
 ## Audio Loopback

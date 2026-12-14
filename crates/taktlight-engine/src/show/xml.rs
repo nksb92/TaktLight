@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::audio::autopilot::{EnergyProfileDef, EnergyTierRuleDef};
 use crate::audio::energy::EnergyTier;
-use crate::midi::{MidiBindingDef, MidiMessageKind, MidiTarget, MIDI_CHANNEL_OMNI};
+use crate::midi::{MidiBindingDef, MidiMessageKind, MidiTarget, MAX_MIDI_BANKS, MIDI_CHANNEL_OMNI};
 use crate::state::plan::{ArtNetOutputMode, ProtocolKind, SacnOutputMode, UniverseConfig};
 
 use super::auto_timeline_def::{
@@ -561,6 +561,32 @@ impl Default for GroupMixerStripDef {
     }
 }
 
+fn default_hazer_max_dmx() -> u8 {
+    255
+}
+
+fn default_hazer_max_burst_sec() -> f32 {
+    10.0
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HazerLaneDef {
+    pub id: String,
+    pub name: String,
+    pub universe: u16,
+    pub output_channel: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fan_channel: Option<u16>,
+    #[serde(default = "default_hazer_max_dmx")]
+    pub max_output_dmx: u8,
+    #[serde(default = "default_hazer_max_burst_sec")]
+    pub max_burst_sec: f32,
+    #[serde(default)]
+    pub cooldown_sec: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixture_id: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ShowState {
     pub version: String,
@@ -599,6 +625,8 @@ pub struct ShowState {
     pub midi_mappings: Vec<MidiBindingDef>,
     #[serde(default)]
     pub energy_profiles: Vec<EnergyProfileDef>,
+    #[serde(default)]
+    pub hazer_lanes: Vec<HazerLaneDef>,
 }
 
 impl Default for ShowState {
@@ -624,6 +652,7 @@ impl Default for ShowState {
             embedded_fixtures: BTreeMap::new(),
             midi_mappings: Vec::new(),
             energy_profiles: Vec::new(),
+            hazer_lanes: Vec::new(),
         }
     }
 }
@@ -670,6 +699,8 @@ struct TaktLightShowXml {
     midi_mappings: MidiMappingsXml,
     #[serde(rename = "EnergyProfiles", default, skip_serializing_if = "EnergyProfilesXml::is_empty")]
     energy_profiles: EnergyProfilesXml,
+    #[serde(rename = "HazerLanes", default, skip_serializing_if = "HazerLanesXml::is_empty")]
+    hazer_lanes: HazerLanesXml,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -798,6 +829,40 @@ impl MidiMappingsXml {
     }
 }
 
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct HazerLanesXml {
+    #[serde(rename = "HazerLane", default)]
+    entries: Vec<HazerLaneXml>,
+}
+
+impl HazerLanesXml {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct HazerLaneXml {
+    #[serde(rename = "@id")]
+    id: String,
+    #[serde(rename = "@name")]
+    name: String,
+    #[serde(rename = "@universe")]
+    universe: u16,
+    #[serde(rename = "@output_channel")]
+    output_channel: u16,
+    #[serde(rename = "@fan_channel", default, skip_serializing_if = "Option::is_none")]
+    fan_channel: Option<u16>,
+    #[serde(rename = "@max_output_dmx", default = "default_hazer_max_dmx")]
+    max_output_dmx: u8,
+    #[serde(rename = "@max_burst_sec", default = "default_hazer_max_burst_sec")]
+    max_burst_sec: f32,
+    #[serde(rename = "@cooldown_sec", default)]
+    cooldown_sec: f32,
+    #[serde(rename = "@fixture_id", default, skip_serializing_if = "Option::is_none")]
+    fixture_id: Option<String>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct MidiBindingXml {
     #[serde(rename = "@id")]
@@ -814,6 +879,8 @@ struct MidiBindingXml {
     target_ref: Option<String>,
     #[serde(rename = "@multiplier", default, skip_serializing_if = "Option::is_none")]
     multiplier: Option<f32>,
+    #[serde(rename = "@bank", default, skip_serializing_if = "Option::is_none")]
+    bank: Option<u8>,
     #[serde(rename = "@feedback", default = "default_true")]
     feedback_enabled: bool,
     #[serde(rename = "@feedback_on", default = "default_xml_feedback_on")]
@@ -2633,6 +2700,20 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                         MidiTarget::AutoPilotLockTier => ("autopilot_lock_tier", None, None),
                         MidiTarget::AutoPilotNextScene => ("autopilot_next_scene", None, None),
                         MidiTarget::AutoPilotNextColor => ("autopilot_next_color", None, None),
+                        MidiTarget::MidiBankPrev => ("midi_bank_prev", None, None),
+                        MidiTarget::MidiBankNext => ("midi_bank_next", None, None),
+                        MidiTarget::MidiBankSelect { bank } => {
+                            ("midi_bank_select", Some(bank.to_string()), None)
+                        }
+                        MidiTarget::HazerArm { lane_id } => {
+                            ("hazer_arm", Some(lane_id.clone()), None)
+                        }
+                        MidiTarget::HazerBurst { lane_id } => {
+                            ("hazer_burst", Some(lane_id.clone()), None)
+                        }
+                        MidiTarget::HazerLevel { lane_id } => {
+                            ("hazer_level", Some(lane_id.clone()), None)
+                        }
                     };
                     MidiBindingXml {
                         id: b.id.clone(),
@@ -2642,6 +2723,7 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                         target_type: target_type.to_string(),
                         target_ref,
                         multiplier,
+                        bank: b.bank.map(|bk| bk.min(MAX_MIDI_BANKS - 1)),
                         feedback_enabled: b.feedback_enabled,
                         feedback_on_value: b.feedback_on_value & 0x7F,
                         feedback_off_value: b.feedback_off_value & 0x7F,
@@ -2690,6 +2772,23 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                             rule_to_xml(EnergyTier::High, &p.high),
                         ],
                     }
+                })
+                .collect(),
+        },
+        hazer_lanes: HazerLanesXml {
+            entries: show
+                .hazer_lanes
+                .iter()
+                .map(|h| HazerLaneXml {
+                    id: h.id.clone(),
+                    name: h.name.clone(),
+                    universe: h.universe,
+                    output_channel: h.output_channel,
+                    fan_channel: h.fan_channel,
+                    max_output_dmx: h.max_output_dmx,
+                    max_burst_sec: h.max_burst_sec.clamp(1.0, 60.0),
+                    cooldown_sec: h.cooldown_sec.clamp(0.0, 120.0),
+                    fixture_id: h.fixture_id.clone(),
                 })
                 .collect(),
         },
@@ -3233,6 +3332,30 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
             "autopilot_lock_tier" => Some(MidiTarget::AutoPilotLockTier),
             "autopilot_next_scene" => Some(MidiTarget::AutoPilotNextScene),
             "autopilot_next_color" => Some(MidiTarget::AutoPilotNextColor),
+            "midi_bank_prev" => Some(MidiTarget::MidiBankPrev),
+            "midi_bank_next" => Some(MidiTarget::MidiBankNext),
+            "midi_bank_select" => entry
+                .target_ref
+                .as_deref()
+                .and_then(|s| s.trim().parse::<u8>().ok())
+                .map(|bank| MidiTarget::MidiBankSelect {
+                    bank: bank.min(MAX_MIDI_BANKS - 1),
+                }),
+            "hazer_arm" => entry
+                .target_ref
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|lane_id| MidiTarget::HazerArm { lane_id }),
+            "hazer_burst" => entry
+                .target_ref
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|lane_id| MidiTarget::HazerBurst { lane_id }),
+            "hazer_level" => entry
+                .target_ref
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|lane_id| MidiTarget::HazerLevel { lane_id }),
             _ => None,
         };
         if let Some(target) = target {
@@ -3246,6 +3369,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 kind,
                 number: entry.number & 0x7F,
                 target,
+                bank: entry.bank.map(|bk| bk.min(MAX_MIDI_BANKS - 1)),
                 feedback_enabled: entry.feedback_enabled,
                 feedback_on_value: entry.feedback_on_value & 0x7F,
                 feedback_off_value: entry.feedback_off_value & 0x7F,
@@ -3364,6 +3488,23 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
         embedded_fixtures,
         midi_mappings,
         energy_profiles,
+        hazer_lanes: parsed
+            .hazer_lanes
+            .entries
+            .into_iter()
+            .filter(|h| h.universe >= 1 && (1..=512).contains(&h.output_channel))
+            .map(|h| HazerLaneDef {
+                id: h.id.trim().to_string(),
+                name: h.name.trim().to_string(),
+                universe: h.universe,
+                output_channel: h.output_channel,
+                fan_channel: h.fan_channel.filter(|c| (1..=512).contains(c)),
+                max_output_dmx: h.max_output_dmx,
+                max_burst_sec: h.max_burst_sec.clamp(1.0, 60.0),
+                cooldown_sec: h.cooldown_sec.clamp(0.0, 120.0),
+                fixture_id: h.fixture_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            })
+            .collect(),
     })
 }
 
@@ -3893,6 +4034,7 @@ mod tests {
                 kind: MidiMessageKind::ControlChange,
                 number: 7,
                 target: MidiTarget::GrandMaster,
+                bank: None,
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
@@ -3905,6 +4047,7 @@ mod tests {
                 target: MidiTarget::SceneTrigger {
                     scene_id: "sc_intro".into(),
                 },
+                bank: Some(1),
                 feedback_enabled: false,
                 feedback_on_value: 64,
                 feedback_off_value: 2,
@@ -3915,16 +4058,54 @@ mod tests {
                 kind: MidiMessageKind::Note,
                 number: 42,
                 target: MidiTarget::SpeedMultiplier { multiplier: 2.0 },
+                bank: None,
+                feedback_enabled: true,
+                feedback_on_value: 127,
+                feedback_off_value: 0,
+            },
+            MidiBindingDef {
+                id: "m_bank_next".into(),
+                channel: 0,
+                kind: MidiMessageKind::Note,
+                number: 101,
+                target: MidiTarget::MidiBankNext,
+                bank: None,
+                feedback_enabled: true,
+                feedback_on_value: 127,
+                feedback_off_value: 0,
+            },
+            MidiBindingDef {
+                id: "m_hz_burst".into(),
+                channel: 0,
+                kind: MidiMessageKind::Note,
+                number: 119,
+                target: MidiTarget::HazerBurst {
+                    lane_id: "hz_main".into(),
+                },
+                bank: None,
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
             },
         ];
+        show.hazer_lanes = vec![HazerLaneDef {
+            id: "hz_main".into(),
+            name: "Main Stage Hazer".into(),
+            universe: 1,
+            output_channel: 500,
+            fan_channel: Some(501),
+            max_output_dmx: 220,
+            max_burst_sec: 12.0,
+            cooldown_sec: 5.0,
+            fixture_id: None,
+        }];
 
         let xml_out = serialize_show_xml(&show).expect("serialize v1.2");
         assert!(xml_out.contains("<MidiMappings>"));
+        assert!(xml_out.contains("<HazerLanes>"));
         let parsed = deserialize_show_xml(&xml_out).expect("deserialize v1.2");
         assert_eq!(parsed.midi_mappings, show.midi_mappings);
+        assert_eq!(parsed.hazer_lanes, show.hazer_lanes);
     }
 
     #[test]

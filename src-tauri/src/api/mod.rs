@@ -712,4 +712,116 @@ mod tests {
             "single HTTP PATCH must be reverted completely by a single undo step"
         );
     }
+
+    #[tokio::test]
+    async fn drop8_hazer_safety_lanes_and_midi_banking_presets_api_contract() {
+        let (_app, router) = build_test_router(None);
+
+        // 1. List and apply MIDI controller preset
+        let (st, presets) = send_json(&router, Method::GET, "/api/v1/show/midi/presets", None, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(presets.as_array().unwrap().len(), 3);
+
+        let (st, applied) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/show/midi/presets",
+            Some(json!({ "preset_id": "akai_apc_mini_mk2", "replace_existing": true })),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(!applied["show"]["midi_mappings"].as_array().unwrap().is_empty());
+
+        // 2. Switch MIDI bank and toggle soft-takeover
+        let (st, bank_snap) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/runtime/midi/bank",
+            Some(json!({ "bank": 2 })),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(bank_snap["midi_status"]["active_bank"], 2);
+
+        let (st, st_snap) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/runtime/midi/soft-takeover",
+            Some(json!({ "enabled": false })),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(st_snap["midi_status"]["soft_takeover_enabled"], false);
+
+        // 3. Author a hazer safety lane, verify disarmed burst fails, arm, burst, disarm-all
+        let (st, hz_show) = send_json(
+            &router,
+            Method::PUT,
+            "/api/v1/show/hazers",
+            Some(json!({
+                "id": "hz_main",
+                "name": "Stage Hazer",
+                "universe": 1,
+                "output_channel": 500,
+                "fan_channel": 501,
+                "max_output_dmx": 220,
+                "max_burst_sec": 6.0,
+                "cooldown_sec": 0.0
+            })),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(hz_show["show"]["hazer_lanes"].as_array().unwrap().len(), 1);
+
+        // Burst while disarmed must be rejected
+        let (st, _) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/runtime/hazers/hz_main/burst",
+            Some(json!({ "duration_sec": 3.0 })),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Arm -> Burst succeeds
+        let (st, armed_snap) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/runtime/hazers/hz_main/arm",
+            Some(json!({ "armed": true })),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(armed_snap["hazer_runtime"]["hz_main"]["armed"], true);
+
+        let (st, burst_snap) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/runtime/hazers/hz_main/burst",
+            Some(json!({ "duration_sec": 3.0, "level": 0.9 })),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(burst_snap["hazer_runtime"]["hz_main"]["burst_active"], true);
+
+        // Emergency disarm-all clears arming and active burst
+        let (st, estop_snap) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/runtime/hazers/disarm-all",
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(estop_snap["hazer_runtime"]["hz_main"]["armed"], false);
+        assert_eq!(estop_snap["hazer_runtime"]["hz_main"]["burst_active"], false);
+    }
 }

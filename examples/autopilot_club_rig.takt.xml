@@ -179,4 +179,7 @@
       <Tier name="high" scene_ids="sc_med_groove" palette_ids="pal_fire,pal_warm" keep_baked_scene_colors="false" effect_rotate_beats="32" color_rotate_beats="32" speed_multiplier="1" transition_fade_sec="0.8" kick_flash_enabled="false" kick_flash_divider="8" dimmer_ceiling="0.9"/>
     </Profile>
   </EnergyProfiles>
+  <HazerLanes>
+    <HazerLane id="hz_club_main" name="Main Club Hazer" universe="1" output_channel="500" fan_channel="501" max_output_dmx="220" max_burst_sec="8" cooldown_sec="4"/>
+  </HazerLanes>
 </TaktLightShow>

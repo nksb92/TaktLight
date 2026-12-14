@@ -461,6 +461,12 @@ export interface WaveformPeak {
   max: number;
 }
 
+export interface WaveformBandPeak {
+  low: number;
+  mid: number;
+  high: number;
+}
+
 export interface AudioAnalysisResult {
   sha256: string;
   sample_rate: number;
@@ -469,6 +475,7 @@ export interface AudioAnalysisResult {
   grid_offset_sec: number;
   transients: TransientMarker[];
   waveform_peaks: WaveformPeak[];
+  waveform_band_peaks?: WaveformBandPeak[];
 }
 
 export interface ColorPaletteDef {
@@ -1782,14 +1789,25 @@ export function analyzeSyntheticTimelineAudio(args: {
 
   const peakCount = Math.max(20, Math.min(800, Math.round(durationSec * 20)));
   const waveform_peaks: WaveformPeak[] = [];
+  const waveform_band_peaks: WaveformBandPeak[] = [];
   for (let i = 0; i < peakCount; i++) {
     const t = (i / peakCount) * durationSec;
-    const hitDist = transients.reduce(
-      (min, m) => Math.min(min, Math.abs(t - m.time_sec)),
-      1,
+    const nearest = transients.reduce<{ dist: number; band: TransientBand | null }>(
+      (best, m) => {
+        const d = Math.abs(t - m.time_sec);
+        return d < best.dist ? { dist: d, band: m.band } : best;
+      },
+      { dist: 1, band: null },
     );
-    const amp = hitDist < 0.08 ? 0.9 : 0.12 + 0.08 * Math.sin(i * 0.7);
+    const amp = nearest.dist < 0.08 ? 0.9 : 0.12 + 0.08 * Math.sin(i * 0.7);
     waveform_peaks.push({ min: -amp, max: amp });
+    const isKick = nearest.dist < 0.08 && nearest.band === "kick";
+    const isSnare = nearest.dist < 0.08 && nearest.band === "snare";
+    waveform_band_peaks.push({
+      low: Number((isKick ? 0.92 : 0.25 + 0.12 * Math.abs(Math.sin(i * 0.3))).toFixed(3)),
+      mid: Number((isSnare ? 0.72 : 0.35 + 0.2 * Math.abs(Math.cos(i * 0.5))).toFixed(3)),
+      high: Number((isSnare ? 0.88 : 0.14 + 0.1 * Math.abs(Math.sin(i * 1.1))).toFixed(3)),
+    });
   }
 
   return {
@@ -1800,6 +1818,7 @@ export function analyzeSyntheticTimelineAudio(args: {
     grid_offset_sec: transients.find((m) => m.band === "kick")?.time_sec ?? offset,
     transients,
     waveform_peaks,
+    waveform_band_peaks,
   };
 }
 

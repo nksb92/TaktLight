@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use taktlight_engine::audio::autopilot::{AutoPilotNextKind, EnergyAutoPilotConfig};
 use taktlight_engine::audio::{AudioAnalysisResult, TransientBand, TransientMarker};
 use taktlight_engine::fx::scene::TapSyncMode;
+use taktlight_engine::midi::{MidiControllerPresetId, MidiControllerPresetInfo};
 use taktlight_engine::ofl::library::{FixtureDetail, FixtureSummary};
 use taktlight_engine::show::beat_grid::{beat_at_time, time_at_beat};
 use taktlight_engine::show::patch::{
@@ -20,8 +21,8 @@ use taktlight_engine::show::patch::{
 use taktlight_engine::show::spatial::GridPos;
 use taktlight_engine::show::undo::ShowCommand;
 use taktlight_engine::show::xml::{
-    ClipDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef, SceneDef,
-    TimelineDef, TrackDef, TrackType,
+    ClipDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef, HazerLaneDef,
+    SceneDef, TimelineDef, TrackDef, TrackType,
 };
 use taktlight_engine::state::plan::UniverseConfig;
 
@@ -72,6 +73,13 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
         .route("/api/v1/runtime/timeline/transport", post(runtime_timeline_transport_handler))
         .route("/api/v1/runtime/autopilot", post(runtime_autopilot_handler))
         .route("/api/v1/runtime/autopilot/next", post(runtime_autopilot_next_handler))
+        .route("/api/v1/runtime/midi/bank", post(runtime_midi_bank_handler))
+        .route("/api/v1/runtime/midi/soft-takeover", post(runtime_midi_soft_takeover_handler))
+        .route("/api/v1/runtime/hazers/:id/arm", post(runtime_hazer_arm_handler))
+        .route("/api/v1/runtime/hazers/:id/levels", post(runtime_hazer_levels_handler))
+        .route("/api/v1/runtime/hazers/:id/burst", post(runtime_hazer_burst_handler))
+        .route("/api/v1/runtime/hazers/:id/stop-burst", post(runtime_hazer_stop_burst_handler))
+        .route("/api/v1/runtime/hazers/disarm-all", post(runtime_hazer_disarm_all_handler))
         // Show Authoring control surface (validated, undoable ShowCommand pipeline)
         .route("/api/v1/show", get(show_snapshot_handler))
         .route("/api/v1/show/undo", post(show_undo_handler))
@@ -146,6 +154,16 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
         // Portable .takt.zip Show Bundles
         .route("/api/v1/show/bundle/export", post(export_bundle_handler))
         .route("/api/v1/show/bundle/import", post(import_bundle_handler))
+        // MIDI Controller Presets & Hazer/Fogger Safety Lanes
+        .route(
+            "/api/v1/show/midi/presets",
+            get(list_midi_presets_handler).post(apply_midi_preset_handler),
+        )
+        .route(
+            "/api/v1/show/hazers",
+            get(list_hazer_lanes_handler).put(upsert_hazer_lane_handler),
+        )
+        .route("/api/v1/show/hazers/:id", delete(delete_hazer_lane_handler))
         // MCP Streamable HTTP & Client Config Snippets
         .route("/mcp", post(mcp_http_handler).delete(mcp_delete_handler))
         .route("/api/v1/mcp/configs", get(mcp_configs_handler))
@@ -1470,4 +1488,171 @@ async fn import_bundle_handler(
         .import_show_bundle_from_path(&target, None)
         .map(Json)
         .map_err(ApiError::from_engine_err)
+}
+
+// ---------- MIDI Banking, Soft-Takeover & Presets (Drop 8) ----------
+
+#[derive(Deserialize)]
+struct MidiBankReq {
+    bank: u8,
+}
+
+async fn runtime_midi_bank_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<MidiBankReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    if req.bank >= 8 {
+        return Err(ApiError::validation("bank must be in 0..=7", None));
+    }
+    Ok(Json(ctx.app.set_midi_bank(req.bank)))
+}
+
+#[derive(Deserialize)]
+struct MidiSoftTakeoverReq {
+    enabled: bool,
+}
+
+async fn runtime_midi_soft_takeover_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<MidiSoftTakeoverReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.set_midi_soft_takeover(req.enabled)))
+}
+
+async fn list_midi_presets_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<MidiControllerPresetInfo>>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.list_midi_presets()))
+}
+
+#[derive(Deserialize)]
+struct ApplyMidiPresetReq {
+    preset_id: MidiControllerPresetId,
+    #[serde(default = "default_true")]
+    replace_existing: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+async fn apply_midi_preset_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<ApplyMidiPresetReq>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .apply_midi_preset(req.preset_id, req.replace_existing)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+// ---------- Hazer / Fogger Safety Lanes (Drop 8) ----------
+
+async fn list_hazer_lanes_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<HazerLaneDef>>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.show_state.read().hazer_lanes.clone()))
+}
+
+async fn upsert_hazer_lane_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(lane): Json<HazerLaneDef>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .upsert_hazer_lane(lane)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+async fn delete_hazer_lane_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .delete_hazer_lane(&id)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+#[derive(Deserialize)]
+struct HazerArmReq {
+    armed: bool,
+}
+
+async fn runtime_hazer_arm_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(req): Json<HazerArmReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.set_hazer_armed(&id, req.armed)))
+}
+
+#[derive(Deserialize)]
+struct HazerLevelsReq {
+    output_level: Option<f32>,
+    fan_level: Option<f32>,
+}
+
+async fn runtime_hazer_levels_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(req): Json<HazerLevelsReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(
+        ctx.app.set_hazer_levels(&id, req.output_level, req.fan_level),
+    ))
+}
+
+#[derive(Deserialize)]
+struct HazerBurstReq {
+    duration_sec: Option<f32>,
+    level: Option<f32>,
+}
+
+async fn runtime_hazer_burst_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(req): Json<HazerBurstReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .trigger_hazer_burst(&id, req.duration_sec, req.level)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+async fn runtime_hazer_stop_burst_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.stop_hazer_burst(&id)))
+}
+
+async fn runtime_hazer_disarm_all_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.disarm_all_hazers()))
 }

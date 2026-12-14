@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   Activity,
   AudioLines,
+  ChevronDown,
+  ChevronRight,
   HelpCircle,
   Link2,
   Mic,
@@ -12,6 +14,7 @@ import {
   Sparkles,
   Square,
   Trash2,
+  Wind,
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +24,9 @@ import {
   formatExternalSyncLabel,
   formatMidiBindingSummary,
   formatMidiTargetLabel,
+  MAX_MIDI_BANKS,
+  MIDI_CONTROLLER_PRESETS,
+  type MidiControllerPresetId,
   type MidiTarget,
   SPEED_MULTIPLIER_PRESETS,
   TEMPO_LOCK_CONFIDENCE,
@@ -32,6 +38,7 @@ import {
   useTaktStore,
 } from "../store/useTaktStore";
 import { EnergyAutoPilotPanel } from "./EnergyAutoPilotPanel";
+import { HazerSafetyPanel } from "./HazerSafetyPanel";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { LiveStagePreview2D } from "./LiveStagePreview2D";
@@ -53,6 +60,7 @@ export function LiveControlView() {
   const audioInputDevices = useTaktStore((s) => s.audioInputDevices);
   const externalSync = useTaktStore((s) => s.externalSync);
   const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
+  const hazerRuntime = useTaktStore((s) => s.hazerRuntime);
   const ioTab = useTaktStore((s) => s.liveIoSubTab);
   const setIoTab = useTaktStore((s) => s.setLiveIoSubTab);
 
@@ -72,6 +80,9 @@ export function LiveControlView() {
   const setMidiLearnTarget = useTaktStore((s) => s.setMidiLearnTarget);
   const upsertMidiBinding = useTaktStore((s) => s.upsertMidiBinding);
   const deleteMidiBinding = useTaktStore((s) => s.deleteMidiBinding);
+  const applyMidiPreset = useTaktStore((s) => s.applyMidiPreset);
+  const setMidiBank = useTaktStore((s) => s.setMidiBank);
+  const setMidiSoftTakeover = useTaktStore((s) => s.setMidiSoftTakeover);
   const refreshAudioInputDevices = useTaktStore(
     (s) => s.refreshAudioInputDevices,
   );
@@ -84,6 +95,10 @@ export function LiveControlView() {
   const [selectedLearnType, setSelectedLearnType] =
     useState<MidiTarget["type"]>("grand_master");
   const [selectedLearnRef, setSelectedLearnRef] = useState<string>("");
+  const [selectedPresetId, setSelectedPresetId] =
+    useState<MidiControllerPresetId>("akai_apc_mini_mk2");
+  const [padBankFilter, setPadBankFilter] = useState<string>("__all__");
+  const [advancedAudioOpen, setAdvancedAudioOpen] = useState(false);
 
   const [bpmDraft, setBpmDraft] = useState<string>(
     String(Math.round(liveBpm * 10) / 10),
@@ -124,6 +139,32 @@ export function LiveControlView() {
     void refreshAudioInputDevices();
   }, [refreshMidiPorts, refreshAudioInputDevices]);
 
+  // Live operator keyboard shortcuts: T = Tap/Sync Tempo, 1-8 = MIDI bank (on MIDI tab)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (e.key === "t" || e.key === "T") {
+        e.preventDefault();
+        void tapTempo();
+      } else if (ioTab === "midi" && e.key >= "1" && e.key <= "8") {
+        e.preventDefault();
+        void setMidiBank(Number(e.key) - 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [ioTab, setMidiBank, tapTempo]);
+
   // Poll live audio meters, Energy Auto-Pilot status, MIDI learn/input & external sync status while active in Tauri
   useEffect(() => {
     if (!isTauriEnvironment()) return;
@@ -162,6 +203,18 @@ export function LiveControlView() {
     return map;
   }, [showState.groups]);
 
+  const hazerNames = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const h of showState.hazer_lanes ?? []) map[h.id] = h.name;
+    return map;
+  }, [showState.hazer_lanes]);
+
+  const anyHazerArmed = useMemo(
+    () =>
+      (showState.hazer_lanes ?? []).some((h) => hazerRuntime[h.id]?.armed),
+    [showState.hazer_lanes, hazerRuntime],
+  );
+
   const activeSceneIdSet = useMemo(() => {
     const set = new Set<string>();
     for (const inst of activeScenes) {
@@ -189,6 +242,24 @@ export function LiveControlView() {
   }, [showState.scenes, showState.bank_colors]);
 
   const midiMappings = showState.midi_mappings ?? [];
+  const activeMidiBank = midiStatus.active_bank ?? 0;
+  const softTakeoverEnabled = midiStatus.soft_takeover_enabled ?? true;
+  const pendingPickups = midiStatus.pending_pickups ?? [];
+  const visibleMidiMappings = useMemo(
+    () =>
+      midiMappings.filter(
+        (b) => b.bank === undefined || b.bank === null || b.bank === activeMidiBank,
+      ),
+    [midiMappings, activeMidiBank],
+  );
+  const filteredScenesByBank = useMemo(
+    () =>
+      padBankFilter === "__all__" ||
+      !scenesByBank.some((b) => b.bank === padBankFilter)
+        ? scenesByBank
+        : scenesByBank.filter((b) => b.bank === padBankFilter),
+    [scenesByBank, padBankFilter],
+  );
   const beatPulse = beatPhase < 0.3;
 
   const buildSelectedLearnTarget = (): MidiTarget | null => {
@@ -221,6 +292,24 @@ export function LiveControlView() {
         return { type: "autopilot_next_scene" };
       case "autopilot_next_color":
         return { type: "autopilot_next_color" };
+      case "midi_bank_prev":
+        return { type: "midi_bank_prev" };
+      case "midi_bank_next":
+        return { type: "midi_bank_next" };
+      case "midi_bank_select":
+        return { type: "midi_bank_select", bank: activeMidiBank };
+      case "hazer_arm": {
+        const hid = selectedLearnRef || (showState.hazer_lanes ?? [])[0]?.id;
+        return hid ? { type: "hazer_arm", lane_id: hid } : null;
+      }
+      case "hazer_burst": {
+        const hid = selectedLearnRef || (showState.hazer_lanes ?? [])[0]?.id;
+        return hid ? { type: "hazer_burst", lane_id: hid } : null;
+      }
+      case "hazer_level": {
+        const hid = selectedLearnRef || (showState.hazer_lanes ?? [])[0]?.id;
+        return hid ? { type: "hazer_level", lane_id: hid } : null;
+      }
     }
   };
 
@@ -262,14 +351,57 @@ export function LiveControlView() {
             </div>
           </div>
 
+          {/* Quick Bank Filter Pills when 2+ banks exist */}
+          {scenesByBank.length > 1 && (
+            <div
+              data-testid="live-pad-bank-filters"
+              className="flex flex-wrap items-center gap-1 shrink-0"
+            >
+              <button
+                type="button"
+                aria-pressed={padBankFilter === "__all__"}
+                onClick={() => setPadBankFilter("__all__")}
+                className={`px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                  padBankFilter === "__all__"
+                    ? "bg-frost text-void border-frost font-semibold"
+                    : "bg-ink text-fog border-steel hover:text-mist"
+                }`}
+              >
+                All Banks
+              </button>
+              {scenesByBank.map(({ bank, color }) => {
+                const active = padBankFilter === bank;
+                return (
+                  <button
+                    key={bank}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setPadBankFilter(bank)}
+                    className={`px-2 py-0.5 rounded border font-mono text-[10px] flex items-center gap-1 transition-colors ${
+                      active
+                        ? "bg-ember/25 border-ember text-frost font-semibold"
+                        : "bg-ink text-mist border-steel hover:border-fog"
+                    }`}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: color }}
+                    />
+                    <span>{bank}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="flex-1 overflow-y-auto flex flex-col gap-3 pr-1">
-            {scenesByBank.length === 0 ? (
+            {filteredScenesByBank.length === 0 ? (
               <p className="font-mono text-xs text-fog py-4">
                 No scenes in show. Create scenes in Studio to trigger them live
                 here.
               </p>
             ) : (
-              scenesByBank.map(({ bank, color, scenes }) => (
+              filteredScenesByBank.map(({ bank, color, scenes }) => (
                 <div key={bank} className="flex flex-col gap-1.5">
                   <div className="flex items-center gap-2">
                     <span
@@ -731,6 +863,25 @@ export function LiveControlView() {
                 />
               )}
             </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={ioTab === "hazer"}
+              data-testid="live-subtab-hazer"
+              onClick={() => setIoTab("hazer")}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+                ioTab === "hazer"
+                  ? "bg-ember/25 border border-ember text-frost font-semibold"
+                  : "text-fog hover:text-mist border border-transparent"
+              }`}
+            >
+              <Wind className="w-3.5 h-3.5" />
+              <span>Atmo</span>
+              {anyHazerArmed && (
+                <span className="w-1.5 h-1.5 rounded-full bg-ember animate-pulse" />
+              )}
+            </button>
           </div>
 
           <div className="font-mono text-[11px] text-fog">
@@ -742,12 +893,96 @@ export function LiveControlView() {
           </div>
         </div>
 
-        {/* Sub-Tab 1: MIDI Controllers */}
+        {/* Sub-Tab 1: MIDI Controllers (Presets, Banking & Fader Soft-Takeover) */}
         {ioTab === "midi" && (
           <div
-            className="p-3 flex flex-col gap-3"
+            className="p-3 flex flex-col gap-2.5"
             data-testid="live-midi-panel"
           >
+            {/* Hardware Controller Preset + Bank Switcher + Soft-Takeover Strip */}
+            <div className="bg-pitch border border-steel/70 rounded p-2 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <select
+                    aria-label="MIDI Controller Preset"
+                    data-testid="midi-preset-select"
+                    value={selectedPresetId}
+                    onChange={(e) =>
+                      setSelectedPresetId(e.target.value as MidiControllerPresetId)
+                    }
+                    className="flex-1 min-w-[140px] bg-ink border border-steel rounded px-2 py-1 font-mono text-[11px] text-frost"
+                  >
+                    {MIDI_CONTROLLER_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    data-testid="midi-preset-apply-btn"
+                    onClick={() => void applyMidiPreset(selectedPresetId, true)}
+                    className="px-2.5 py-1 rounded border border-plum bg-plum/25 hover:bg-plum/40 font-mono text-[11px] font-semibold text-frost whitespace-nowrap transition-colors"
+                  >
+                    Apply Preset
+                  </button>
+                  <HelpLink topic="midiPresets" />
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="midi-soft-takeover-toggle"
+                  aria-pressed={softTakeoverEnabled}
+                  onClick={() => void setMidiSoftTakeover(!softTakeoverEnabled)}
+                  title="Fader Pickup / Soft-Takeover prevents DMX level jumps after switching MIDI banks"
+                  className={`px-2 py-1 rounded border font-mono text-[10px] font-semibold transition-colors ${
+                    softTakeoverEnabled
+                      ? "bg-pine/25 border-pine text-frost"
+                      : "bg-ink border-steel text-fog hover:text-mist"
+                  }`}
+                >
+                  Pickup: {softTakeoverEnabled ? "ON" : "OFF"}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1">
+                  <span className="font-mono text-[10px] uppercase text-fog mr-0.5">
+                    Bank
+                  </span>
+                  {Array.from({ length: MAX_MIDI_BANKS }, (_, idx) => {
+                    const active = activeMidiBank === idx;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        data-testid={`midi-bank-btn-${idx + 1}`}
+                        aria-pressed={active}
+                        onClick={() => void setMidiBank(idx)}
+                        className={`w-6 h-5 rounded border font-mono text-[10px] font-semibold transition-colors ${
+                          active
+                            ? "bg-plum border-frost text-frost"
+                            : "bg-ink border-steel text-fog hover:text-mist hover:border-plum/60"
+                        }`}
+                      >
+                        {idx + 1}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {pendingPickups.length > 0 && (
+                  <span
+                    data-testid="midi-pickup-hint-badge"
+                    className="px-2 py-0.5 rounded border border-ember/70 bg-ember/15 font-mono text-[10px] text-frost"
+                  >
+                    Pickup {pendingPickups[0].direction > 0 ? "↑" : "↓"}{" "}
+                    {Math.round(pendingPickups[0].target_value * 100)}%
+                  </span>
+                )}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="flex flex-col gap-1 min-w-0">
                 <label className="font-mono text-[10px] uppercase text-fog">
@@ -831,6 +1066,11 @@ export function LiveControlView() {
                     <option value="autopilot_lock_tier">Auto-Pilot Lock Tier</option>
                     <option value="autopilot_next_scene">Auto-Pilot Next Scene</option>
                     <option value="autopilot_next_color">Auto-Pilot Next Color</option>
+                    <option value="midi_bank_prev">MIDI Bank Prev</option>
+                    <option value="midi_bank_next">MIDI Bank Next</option>
+                    <option value="hazer_arm">Hazer Arm</option>
+                    <option value="hazer_burst">Hazer Burst</option>
+                    <option value="hazer_level">Hazer Level</option>
                   </select>
 
                   {selectedLearnType === "group_dimmer" &&
@@ -927,15 +1167,15 @@ export function LiveControlView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-steel/50">
-                  {midiMappings.length === 0 ? (
+                  {visibleMidiMappings.length === 0 ? (
                     <tr>
                       <td colSpan={4} className="px-3 py-3 text-center text-fog">
-                        No MIDI bindings saved in this show. Use MIDI Learn above
-                        to map faders or pads.
+                        No MIDI bindings in Bank {activeMidiBank + 1}. Apply a
+                        controller preset or use MIDI Learn above.
                       </td>
                     </tr>
                   ) : (
-                    midiMappings.map((b) => (
+                    visibleMidiMappings.map((b) => (
                       <tr key={b.id} className="hover:bg-ink/60">
                         <td className="px-3 py-1.5 text-frost">
                           {formatMidiBindingSummary(b)}
@@ -945,6 +1185,7 @@ export function LiveControlView() {
                             b.target,
                             sceneNames,
                             groupNames,
+                            hazerNames,
                           )}
                         </td>
                         <td className="px-3 py-1.5">
@@ -1121,57 +1362,75 @@ export function LiveControlView() {
                     className="flex-1 min-w-0"
                   />
                 </div>
-                <div className="flex items-center justify-between gap-2 min-w-0">
-                  <HelpTooltip
-                    testId="live-audio-reaction-speed-help"
-                    text="Controls envelope smoothness, flash/accent decay speed, and tempo tracking responsiveness across hardware buffer sizes. Fast genres keep full onset resolution even at low Reaction values."
-                  >
-                    <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
-                      <span>Reaction</span>
-                      <HelpCircle className="w-3 h-3 text-fog" />
-                    </span>
-                  </HelpTooltip>
-                  <NumericSlider
-                    ariaLabel="Audio Reaction Speed"
-                    value={liveAudioConfig.reaction_speed}
-                    defaultValue={0.35}
-                    min={0.05}
-                    max={1}
-                    step={0.01}
-                    displayMultiplier={100}
-                    unit="%"
-                    precision={0}
-                    onChange={(v) =>
-                      void configureLiveAudio({ reaction_speed: v })
-                    }
-                    className="flex-1 min-w-0"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2 min-w-0">
-                  <HelpTooltip
-                    testId="live-audio-phase-offset-help"
-                    text="Beat phase lead/lag offset in milliseconds on top of automatic FFT group-delay compensation. Positive values fire DMX earlier to offset capture buffer or wireless DMX latency; negative values delay lights for Bluetooth/DSP speakers."
-                  >
-                    <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
-                      <span>Phase Lead</span>
-                      <HelpCircle className="w-3 h-3 text-fog" />
-                    </span>
-                  </HelpTooltip>
-                  <NumericSlider
-                    ariaLabel="Audio Phase Lead"
-                    value={liveAudioConfig.phase_offset_ms ?? 0}
-                    defaultValue={0}
-                    min={-150}
-                    max={150}
-                    step={1}
-                    unit=" ms"
-                    precision={0}
-                    onChange={(v) =>
-                      void configureLiveAudio({ phase_offset_ms: v })
-                    }
-                    className="flex-1 min-w-0"
-                  />
-                </div>
+                <button
+                  type="button"
+                  data-testid="live-audio-advanced-toggle"
+                  aria-expanded={advancedAudioOpen}
+                  onClick={() => setAdvancedAudioOpen((v) => !v)}
+                  className="self-start flex items-center gap-1 font-mono text-[10px] text-fog hover:text-mist pt-0.5"
+                >
+                  {advancedAudioOpen ? (
+                    <ChevronDown className="w-3 h-3" />
+                  ) : (
+                    <ChevronRight className="w-3 h-3" />
+                  )}
+                  <span>Advanced Tuning (Reaction &amp; Phase Lead)</span>
+                </button>
+                {advancedAudioOpen && (
+                  <>
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <HelpTooltip
+                        testId="live-audio-reaction-speed-help"
+                        text="Controls envelope smoothness, flash/accent decay speed, and tempo tracking responsiveness across hardware buffer sizes. Fast genres keep full onset resolution even at low Reaction values."
+                      >
+                        <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
+                          <span>Reaction</span>
+                          <HelpCircle className="w-3 h-3 text-fog" />
+                        </span>
+                      </HelpTooltip>
+                      <NumericSlider
+                        ariaLabel="Audio Reaction Speed"
+                        value={liveAudioConfig.reaction_speed}
+                        defaultValue={0.35}
+                        min={0.05}
+                        max={1}
+                        step={0.01}
+                        displayMultiplier={100}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) =>
+                          void configureLiveAudio({ reaction_speed: v })
+                        }
+                        className="flex-1 min-w-0"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <HelpTooltip
+                        testId="live-audio-phase-offset-help"
+                        text="Beat phase lead/lag offset in milliseconds on top of automatic FFT group-delay compensation. Positive values fire DMX earlier to offset capture buffer or wireless DMX latency; negative values delay lights for Bluetooth/DSP speakers."
+                      >
+                        <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
+                          <span>Phase Lead</span>
+                          <HelpCircle className="w-3 h-3 text-fog" />
+                        </span>
+                      </HelpTooltip>
+                      <NumericSlider
+                        ariaLabel="Audio Phase Lead"
+                        value={liveAudioConfig.phase_offset_ms ?? 0}
+                        defaultValue={0}
+                        min={-150}
+                        max={150}
+                        step={1}
+                        unit=" ms"
+                        precision={0}
+                        onChange={(v) =>
+                          void configureLiveAudio({ phase_offset_ms: v })
+                        }
+                        className="flex-1 min-w-0"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Real-time Audio Meters */}
@@ -1482,6 +1741,9 @@ export function LiveControlView() {
             </div>
           </div>
         )}
+
+        {/* Sub-Tab 5: Atmospheric Hazer / Fogger Safety Lanes */}
+        {ioTab === "hazer" && <HazerSafetyPanel />}
       </section>
         </div>
       </div>

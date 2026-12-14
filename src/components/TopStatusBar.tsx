@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Cpu,
+  ExternalLink,
   FilePlus,
   FolderOpen,
   History,
@@ -127,9 +128,14 @@ export function TopStatusBar() {
   const canRedo = useTaktStore((s) => s.canRedo);
   const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
   const localApiStatus = useTaktStore((s) => s.localApiStatus);
+  const releaseCheckStatus = useTaktStore((s) => s.releaseCheckStatus);
 
   const setActiveTab = useTaktStore((s) => s.setActiveTab);
   const setAutomationModalOpen = useTaktStore((s) => s.setAutomationModalOpen);
+  const setReleaseCheckModalOpen = useTaktStore(
+    (s) => s.setReleaseCheckModalOpen,
+  );
+  const setShortcutsModalOpen = useTaktStore((s) => s.setShortcutsModalOpen);
   const exportShowBundle = useTaktStore((s) => s.exportShowBundle);
   const importShowBundle = useTaktStore((s) => s.importShowBundle);
   const configureEnergyAutoPilot = useTaktStore(
@@ -271,6 +277,17 @@ export function TopStatusBar() {
           >
             v{pkg.version}
           </span>
+          {releaseCheckStatus.availableRelease && (
+            <button
+              type="button"
+              data-testid="topbar-release-available-pill"
+              onClick={() => setReleaseCheckModalOpen(true)}
+              className="px-1.5 py-0.5 rounded border border-ember bg-ember/20 text-frost hover:bg-ember/35 font-mono text-[10px] font-semibold flex items-center gap-1 transition-colors"
+            >
+              <ExternalLink className="w-2.5 h-2.5 text-ember" />
+              <span>v{releaseCheckStatus.availableRelease.version}</span>
+            </button>
+          )}
         </div>
 
         {/* File / View Application Menus */}
@@ -766,6 +783,43 @@ export function TopStatusBar() {
                 >
                   <Cpu className="w-3.5 h-3.5 text-signal" />
                   <span>Troubleshooting &amp; FAQ</span>
+                </button>
+                <div className="my-1 border-t border-steel/70" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-help-shortcuts"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShortcutsModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
+                >
+                  <span className="flex items-center gap-2">
+                    <Keyboard className="w-3.5 h-3.5 text-cobalt" />
+                    <span>Keyboard Shortcuts</span>
+                  </span>
+                  <span className="text-[10px] text-fog">?</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-help-check-releases"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setReleaseCheckModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
+                >
+                  <span className="flex items-center gap-2">
+                    <ExternalLink className="w-3.5 h-3.5 text-ember" />
+                    <span>Check for New Releases...</span>
+                  </span>
+                  {releaseCheckStatus.availableRelease && (
+                    <span className="text-[10px] text-ember font-semibold">
+                      NEW
+                    </span>
+                  )}
                 </button>
               </div>
             )}

@@ -151,6 +151,44 @@ impl Engine {
             }
         }
 
+        // Stage 4 Step 6.5: Atmospheric Hazer/Fogger Safety Lanes
+        // Strictly immune to Blackout, Grand Master, Flash/Strobe, and Energy Auto-Pilot.
+        // Requires explicit arming interlock and enforces deterministic max_burst_sec auto-cutoff.
+        for lane in &plan.hazer_lanes {
+            let Some(u_idx) = lane.universe_index else {
+                continue;
+            };
+            let Some(uni) = universes.get_mut(u_idx) else {
+                continue;
+            };
+            let (out_dmx, fan_dmx) = match runtime.hazer_lanes.get(&lane.id) {
+                Some(rt) if rt.armed => {
+                    let burst_on = rt.is_burst_active_at(clock.t_sec, lane.max_burst_sec);
+                    let eff_out = if burst_on {
+                        rt.output_level.max(rt.burst_level)
+                    } else {
+                        rt.output_level
+                    };
+                    let out_val = ((eff_out.clamp(0.0, 1.0) * (lane.max_output_dmx as f32))
+                        .round()
+                        .clamp(0.0, lane.max_output_dmx as f32)) as u8;
+                    let fan_val = ((rt.fan_level.clamp(0.0, 1.0) * 255.0)
+                        .round()
+                        .clamp(0.0, 255.0)) as u8;
+                    (out_val, fan_val)
+                }
+                _ => (0, 0),
+            };
+            if (1..=512).contains(&lane.output_channel) {
+                uni.dmx[(lane.output_channel - 1) as usize] = out_dmx;
+            }
+            if let Some(fan_ch) = lane.fan_channel {
+                if (1..=512).contains(&fan_ch) {
+                    uni.dmx[(fan_ch - 1) as usize] = fan_dmx;
+                }
+            }
+        }
+
         // Stage 4 Step 7: Session-only Channel Park overrides everything including Blackout & Identify
         for (idx, uni_cfg) in plan.universes.iter().enumerate() {
             for (&(parked_uni, parked_ch), &parked_val) in &runtime.parked_channels {
@@ -3475,5 +3513,99 @@ mod tests {
             &mut qs,
         );
         assert_eq!(frame.cell_preview_rgbd, vec![0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn hazer_safety_lane_enforces_arming_blackout_immunity_and_max_burst_cutoff() {
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
+        let mut show = crate::show::xml::ShowState::default();
+        show.hazer_lanes.push(crate::show::xml::HazerLaneDef {
+            id: "hz_1".into(),
+            name: "Main Hazer".into(),
+            universe: 1,
+            output_channel: 500,
+            fan_channel: Some(501),
+            max_output_dmx: 200,
+            max_burst_sec: 4.0,
+            cooldown_sec: 2.0,
+            fixture_id: None,
+        });
+        let plan = crate::show::compiler::compile_render_plan(1, &show, &lib).unwrap();
+        let mut qs = QuantizerState::default();
+
+        // 1. Disarmed: must output 0 even if output_level is 1.0
+        let mut rt = RuntimeControl::new();
+        rt.set_hazer_levels("hz_1", Some(1.0), Some(0.8));
+        assert!(rt
+            .trigger_hazer_burst("hz_1", 3.0, 4.0, 2.0, 1.0, 10.0)
+            .is_err());
+        let f0 = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 10.0,
+                frame_index: 1,
+            },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(f0.universes[0].dmx[499], 0);
+        assert_eq!(f0.universes[0].dmx[500], 0);
+
+        // 2. Armed + Blackout + GM=0: hazer MUST remain immune and respect max_output_dmx
+        rt.set_blackout(true);
+        rt.set_grand_master(0.0);
+        rt.set_hazer_armed("hz_1", true, 10.0);
+        rt.set_hazer_levels("hz_1", Some(0.5), Some(0.5));
+        let f1 = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 10.5,
+                frame_index: 2,
+            },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(f1.universes[0].dmx[499], 100); // 0.5 * 200
+        assert_eq!(f1.universes[0].dmx[500], 128); // 0.5 * 255
+
+        // 3. Burst clamped to max_burst_sec (requested 15s -> clamped to 4s)
+        rt.set_hazer_levels("hz_1", Some(0.0), Some(0.5));
+        rt.trigger_hazer_burst("hz_1", 15.0, 4.0, 2.0, 1.0, 20.0)
+            .expect("burst while armed");
+        let f_during = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 23.5,
+                frame_index: 3,
+            },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(f_during.universes[0].dmx[499], 200); // capped at max_output_dmx
+
+        // After 4.0s (at t=24.1s), burst auto-cuts off deterministically
+        let f_after = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 24.1,
+                frame_index: 4,
+            },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(f_after.universes[0].dmx[499], 0);
+
+        // 4. Channel Park still overrides hazer channel for bench safety
+        rt.set_park(1, 500, Some(77)).unwrap();
+        let f_park = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 24.2,
+                frame_index: 5,
+            },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(f_park.universes[0].dmx[499], 77);
     }
 }

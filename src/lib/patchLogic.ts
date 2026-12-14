@@ -2,6 +2,7 @@ import type { UniverseConfig } from "../store/useTaktStore";
 import type {
   EnergyProfileDef,
   EnergyTier,
+  HazerLaneDef,
   MidiBindingDef,
 } from "./liveControlLogic";
 import type {
@@ -188,6 +189,7 @@ export interface ShowStateDto {
   group_mixer_strips?: Record<string, GroupMixerStripDto>;
   midi_mappings?: MidiBindingDef[];
   energy_profiles?: EnergyProfileDef[];
+  hazer_lanes?: HazerLaneDef[];
 }
 
 export interface UniverseSegment {

@@ -84,8 +84,10 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Global **Speed Master** multipliers (`0.25x`, `0.5x`, `1x`, `2x`, `4x`, and `Freeze`) and momentary `Flash / Strobe` override applied via `RuntimeControl` without recompiling `RenderPlan`.
   * Customizable keyboard bindings (`KeyBindings`) for triggering scenes and busking actions.
 * **MIDI Controller Integration (`midir`):**
-  * USB-MIDI input/output port connection with one-click **MIDI Learn** for Grand Master, Blackout, Tap/Sync, Flash/Strobe, Speed Master, Speed Freeze, Group Dimmers, Scene Triggers, and Energy Auto-Pilot controls (`Toggle`, `Lock Tier`, `Next Scene`, `Next Color`).
-  * Outgoing MIDI Note/CC LED feedback reflecting live toggle, scene, and Auto-Pilot states.
+  * USB-MIDI input/output port connection with one-click **MIDI Learn**, outgoing Note/CC LED feedback, and built-in hardware presets (**Akai APC Mini mk2**, **Novation Launchpad**, **Behringer X-Touch Mini**) dynamically wired to the show's scenes, groups, and hazer lanes.
+  * **Multi-Bank Pages (`Bank 1–8`) & Fader Soft-Takeover:** Switch controller pages via UI buttons, keys `1–8`, or hardware `MIDI Bank Prev/Next` pads while `MidiSoftTakeoverTracker` prevents non-motorized fader jumps until physical pickup/crossing.
+* **Hazer / Fogger Safety Lanes (`<HazerLanes>`):**
+  * Dedicated atmospheric fixture lanes (`Live -> Atmo`) with explicit `SAFE` / `ARMED` interlocks, deterministic `max_burst_sec` auto-cutoff timers enforced inside the 44 Hz Rust loop, `max_output_dmx` safety ceilings, emergency `E-STOP ALL`, and immunity from global Blackout, Grand Master, Flash/Strobe, and Energy Auto-Pilot.
 * **Live Audio-Reactive Engine & Zero-Touch Energy Auto-Pilot (`cpal`):**
   * Real-time line-in, microphone, or Windows WASAPI loopback audio capture with automatic pre-FFT Auto-Gain (rolling 12 s dBFS normalization with digital-silence guard and soft-knee limiting), `dt`-invariant 4-band multi-rate log-spectral-flux detection (4:1 decimated `30–130 Hz` sub/kick, `130–500 Hz` low-mid, `500–2500 Hz` mid/harmonic, `2500–12000 Hz` high) using rolling median/`p90` crest-normalized thresholds and tempo-bounded refractory cooldowns, a 6.5 s tempogram autocorrelation + comb-filter phase tracker driving smooth PLL beat sync, and a 25 ms WASAPI loopback silence watchdog + device failover reconnect.
   * Direct reactive routing for Live Beat Sync, additive Kick Flash overlay (with `reaction_speed` + style-adaptive decay), RMS Dimmer Modulation, and Bass/RMS FX Speed Modulation, with persisted per-machine audio device, loopback, gain/auto-gain, sensitivity, reaction speed, and beat-sync preferences restored automatically on startup.
@@ -105,7 +107,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 * **Offline Audio Analysis & Transient Detection:**
   * Streaming radix-2 FFT dual-band spectral-flux detector identifying low-band kicks (`40 to 140 Hz`) and high-band snares (`1.5 to 8 kHz`) with adjustable sensitivity and SHA-256 analysis caching.
   * Autocorrelation BPM estimation and automatic beat-grid phase alignment.
-  * High-resolution PCM waveform rendering with kick/snare tick overlays and automated kick/snare/beat clip placement (`Kicks` auto-fill with cadence and hit-count limits).
+  * **DJ-Style Multi-Band Waveforms:** Streaming 2nd-order Butterworth 3-band crossover extraction (`<250 Hz` Low, `250 Hz–2.5 kHz` Mid, `>2.5 kHz` High) cached in `AudioAnalysisCache` with layered **3-Band** (Blue/Amber/Frost White, default), **RGB** blended, and classic **Mono** canvas modes (`W` hotkey) plus high-contrast beat/bar grid lines and kick/snare tick overlays (`Kicks` auto-fill with cadence and hit-count limits).
   * Missing-audio relinking with folder scanning and SHA-256 verification.
 * **Clip Keyframe Automation (Speed & Dimmer):**
   * Dedicated timeline Curve Editor drawer supporting both **Speed** (`0.0x` phase freeze to `4.0x` on the lane, up to `8.0x` numeric) and **Dimmer / Opacity** (`0% to 100%`, composed with clip fades).
@@ -148,7 +150,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * **Bidirectional WebSocket Stream (`/api/v1/ws`):** Broadcasts versioned `hello`, `show_updated`, `runtime_updated`, and `fixtures_updated` events and accepts low-latency live runtime JSON commands.
   * **Self-Documenting OpenAPI 3.1 & Offline Explorer:** Serves an OpenAPI 3.1.0 specification (`/openapi.json`), Draft 2020-12 JSON Schemas for WebSocket events (`/api/v1/schemas/ws-events.json`) and error envelopes (`/api/v1/schemas/error.json`), and a zero-CDN interactive local API explorer (`/docs`).
 * **MCP Server for AI-Assisted Show Authoring:**
-  * Exposes 18 validated JSON-Schema tools (`patch_fixture_grid`, `configure_universe`, `create_color_palette` with color harmony generation, `create_dimmer_palette`, `upsert_fx_block`, `upsert_scene`, `analyze_timeline_audio`, `place_timeline_clips` with beat/bar/transient snapping, `validate_ofl_fixture`, `save_ofl_fixture`, `control_runtime`, `undo_show`/`redo_show`, `export_show_bundle`) and 8 read-only `taktlight://` inspection resources.
+  * Exposes 20 validated JSON-Schema tools (`patch_fixture_grid`, `configure_universe`, `create_color_palette` with color harmony generation, `create_dimmer_palette`, `upsert_fx_block`, `upsert_scene`, `analyze_timeline_audio`, `place_timeline_clips` with beat/bar/transient snapping, `validate_ofl_fixture`, `save_ofl_fixture`, `control_runtime`, `upsert_hazer_lane`, `apply_midi_preset`, `undo_show`/`redo_show`, `export_show_bundle`) and 8 read-only `taktlight://` inspection resources.
   * Supports both built-in **Streamable HTTP** (`POST /mcp`) and a standalone zero-bloat **stdio wrapper binary** (`taktlight-mcp`) restricted strictly to loopback connections.
   * Generates copy-paste client configurations inside `View -> Automation & API...` and `GET /api/v1/mcp/configs` for Claude Desktop, Cursor, Antigravity, and generic stdio/HTTP MCP hosts.
 * **Portable Show Bundles (`.takt.zip`):**
@@ -176,7 +178,8 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Published as a searchable GitHub Pages documentation site (`mkdocs.yml`, AGE Design System dark theme CSS, and `.github/workflows/docs.yml`).
 * **Curated Starter Show Library (`examples/`):**
   * Ready-to-run, hardware-free `.takt.xml` starter shows (`starter_wash_rig.takt.xml`, `pixel_bar_fx_showcase.takt.xml`, `autopilot_club_rig.takt.xml`, `timeline_automation_demo.takt.xml`) using only the built-in `RLCV3` profile and continuously validated in `cargo test -p taktlight-engine`.
-* **Contextual In-App Help Links:**
+* **Contextual In-App Help Links & Read-Only Release Check:**
   * Top Status Bar **Help** menu plus contextual `<HelpLink>` controls across Patch, Studio, Live Control, Energy Auto-Pilot, Timeline, Auto Timeline, Fixture Builder, DMX Monitor, and Automation Settings, backed by offline `HelpTooltip` summaries, a strictly allowlisted `open_docs_url` Tauri IPC command, Web Simulation `window.open` fallback, and automated Vitest docs-link integrity tests.
+  * **Read-Only GitHub Release Check (`Help → Check for New Releases...`):** Non-blocking startup check (enabled by default, fails completely silently when offline) that queries GitHub's latest release metadata, displays release notes if a newer version exists, and opens the verified `https://github.com/nksb92/TaktLight/releases/` URL in the OS browser without downloading or executing binaries.
 * **Modernized Brand Identity & Multi-Target Icons:**
   * Segmented **"T."** LED-bar vector brand identity (`docs/assets/brand/` full-color, transparent, monochrome light/dark, and responsive dark/light wordmarks), regenerated `src-tauri/icons/` (`.png` + multi-resolution `.ico`), `public/favicon.svg`, splashscreen branding, and in-app `<TaktLightLogo />` component.

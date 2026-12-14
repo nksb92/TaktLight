@@ -110,6 +110,15 @@ If timeline clips or Auto Timeline zones drift off the beat:
 
 ---
 
+## MIDI Faders and Hazer Safety
+
+* **MIDI Fader Does Not Move DMX Level Immediately After Bank Switch:**
+  * This is **Fader Pickup / Soft-Takeover** protecting your live show from abrupt dimmer jumps. Move the physical fader in the direction shown by the `Pickup ↑/↓` indicator in **Live → MIDI** until it passes the current software value to latch smoothly (or toggle **Pickup: OFF** if using motorized faders).
+* **Hazer / Fogger `BURST` Button Is Disabled or Returns Error:**
+  * Every `<HazerLane>` starts **SAFE (disarmed)** for venue safety. Open **Live → Atmo** and explicitly arm the lane (**SAFE → ARMED**) before setting output levels or triggering a bounded burst.
+
+---
+
 ## API and MCP Issues
 
 * **`401 Unauthorized`:** Bearer token authentication is enabled in **View → Automation & API...**. Include `-H "Authorization: Bearer <TOKEN>"` on HTTP/MCP calls or `?token=<TOKEN>` on WebSocket URLs.

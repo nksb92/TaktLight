@@ -40,6 +40,61 @@ pub struct PaletteOverrideRuntime {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HazerLaneRuntime {
+    pub armed: bool,
+    pub output_level: f32,
+    pub fan_level: f32,
+    pub burst_active: bool,
+    pub burst_start_t_sec: Option<f64>,
+    pub burst_duration_sec: f32,
+    pub burst_level: f32,
+    pub last_burst_end_t_sec: Option<f64>,
+}
+
+impl Default for HazerLaneRuntime {
+    fn default() -> Self {
+        Self {
+            armed: false,
+            output_level: 0.0,
+            fan_level: 0.5,
+            burst_active: false,
+            burst_start_t_sec: None,
+            burst_duration_sec: 5.0,
+            burst_level: 1.0,
+            last_burst_end_t_sec: None,
+        }
+    }
+}
+
+impl HazerLaneRuntime {
+    /// Evaluates whether a burst is still within its safety time window at `t_now_sec`.
+    pub fn is_burst_active_at(&self, t_now_sec: f64, max_burst_sec: f32) -> bool {
+        if !self.armed || !self.burst_active {
+            return false;
+        }
+        let Some(start) = self.burst_start_t_sec else {
+            return false;
+        };
+        let dur = self
+            .burst_duration_sec
+            .clamp(0.1, max_burst_sec.clamp(1.0, 60.0)) as f64;
+        let elapsed = t_now_sec - start;
+        elapsed >= 0.0 && elapsed < dur
+    }
+
+    pub fn burst_remaining_sec_at(&self, t_now_sec: f64, max_burst_sec: f32) -> f32 {
+        if !self.is_burst_active_at(t_now_sec, max_burst_sec) {
+            return 0.0;
+        }
+        let start = self.burst_start_t_sec.unwrap_or(t_now_sec);
+        let dur = self
+            .burst_duration_sec
+            .clamp(0.1, max_burst_sec.clamp(1.0, 60.0)) as f64;
+        ((start + dur) - t_now_sec).max(0.0) as f32
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuntimeControl {
     pub grand_master: f32,
     pub blackout: bool,
@@ -82,6 +137,8 @@ pub struct RuntimeControl {
     pub autopilot_role_banks: Vec<String>,
     #[serde(default)]
     pub autopilot_dimmer_ceiling: Option<(String, f32)>,
+    #[serde(default)]
+    pub hazer_lanes: BTreeMap<String, HazerLaneRuntime>,
 }
 
 impl Default for RuntimeControl {
@@ -109,6 +166,7 @@ impl Default for RuntimeControl {
             autopilot_managed_bank: None,
             autopilot_role_banks: Vec::new(),
             autopilot_dimmer_ceiling: None,
+            hazer_lanes: BTreeMap::new(),
         }
     }
 }
@@ -435,6 +493,103 @@ impl RuntimeControl {
         self.identified_fixture_id = fixture_id
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+    }
+
+    pub fn set_hazer_armed(&mut self, lane_id: &str, armed: bool, t_now_sec: f64) {
+        let key = lane_id.trim();
+        if key.is_empty() {
+            return;
+        }
+        let entry = self.hazer_lanes.entry(key.to_string()).or_default();
+        entry.armed = armed;
+        if !armed {
+            if entry.burst_active {
+                entry.last_burst_end_t_sec = Some(t_now_sec);
+            }
+            entry.burst_active = false;
+            entry.burst_start_t_sec = None;
+        }
+    }
+
+    pub fn set_hazer_levels(
+        &mut self,
+        lane_id: &str,
+        output_level: Option<f32>,
+        fan_level: Option<f32>,
+    ) {
+        let key = lane_id.trim();
+        if key.is_empty() {
+            return;
+        }
+        let entry = self.hazer_lanes.entry(key.to_string()).or_default();
+        if let Some(out) = output_level {
+            if !out.is_nan() {
+                entry.output_level = out.clamp(0.0, 1.0);
+            }
+        }
+        if let Some(fan) = fan_level {
+            if !fan.is_nan() {
+                entry.fan_level = fan.clamp(0.0, 1.0);
+            }
+        }
+    }
+
+    /// Triggers a bounded atmospheric burst. Strictly ignored unless the lane is explicitly armed.
+    pub fn trigger_hazer_burst(
+        &mut self,
+        lane_id: &str,
+        duration_sec: f32,
+        max_burst_sec: f32,
+        cooldown_sec: f32,
+        level: f32,
+        t_now_sec: f64,
+    ) -> Result<(), String> {
+        let key = lane_id.trim();
+        let entry = self
+            .hazer_lanes
+            .get_mut(key)
+            .ok_or_else(|| format!("Hazer lane '{key}' is disarmed"))?;
+        if !entry.armed {
+            return Err(format!("Hazer lane '{key}' must be armed before bursting"));
+        }
+        if cooldown_sec > 0.0 {
+            if let Some(last_end) = entry.last_burst_end_t_sec {
+                let rem = (last_end + cooldown_sec as f64) - t_now_sec;
+                if rem > 0.05 {
+                    return Err(format!(
+                        "Hazer lane '{key}' is in safety cooldown ({rem:.1}s remaining)"
+                    ));
+                }
+            }
+        }
+        let clamped_dur = duration_sec.clamp(0.5, max_burst_sec.clamp(1.0, 60.0));
+        entry.burst_active = true;
+        entry.burst_start_t_sec = Some(t_now_sec);
+        entry.burst_duration_sec = clamped_dur;
+        entry.burst_level = level.clamp(0.0, 1.0);
+        Ok(())
+    }
+
+    pub fn stop_hazer_burst(&mut self, lane_id: &str, t_now_sec: f64) {
+        if let Some(entry) = self.hazer_lanes.get_mut(lane_id.trim()) {
+            if entry.burst_active {
+                entry.last_burst_end_t_sec = Some(t_now_sec);
+            }
+            entry.burst_active = false;
+            entry.burst_start_t_sec = None;
+        }
+    }
+
+    pub fn disarm_all_hazers(&mut self, t_now_sec: f64) {
+        for entry in self.hazer_lanes.values_mut() {
+            if entry.burst_active {
+                entry.last_burst_end_t_sec = Some(t_now_sec);
+            }
+            entry.armed = false;
+            entry.burst_active = false;
+            entry.burst_start_t_sec = None;
+            entry.output_level = 0.0;
+        }
     }
 
     pub fn effective_timeline_playhead_sec(&self, clock_t_sec: f64) -> Option<f64> {

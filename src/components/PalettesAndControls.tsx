@@ -720,23 +720,24 @@ export function PalettesAndControls({
                         inputClassName="w-11 text-[10px]"
                       />
 
-                      <div className="flex items-center justify-center gap-1 pt-0.5 font-mono text-[9px]">
-                        <button
-                          type="button"
-                          onClick={() => setSceneMasterDimmerValue(0)}
-                          title="Master 0%"
-                          className="px-1.5 py-0.5 rounded border border-steel bg-ink text-fog hover:text-signal"
-                        >
-                          0%
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSceneMasterDimmerValue(1)}
-                          title="Master 100%"
-                          className="px-1.5 py-0.5 rounded border border-steel bg-ink text-fog hover:text-pine"
-                        >
-                          100%
-                        </button>
+                      <div className="flex items-center justify-center gap-0.5 pt-0.5 font-mono text-[9px]">
+                        {(
+                          [
+                            { label: "0%", title: "Master 0%", val: 0, hover: "hover:text-signal" },
+                            { label: "50%", title: "Master 50%", val: 0.5, hover: "hover:text-ember" },
+                            { label: "100%", title: "Master 100%", val: 1, hover: "hover:text-pine" },
+                          ] as const
+                        ).map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => setSceneMasterDimmerValue(preset.val)}
+                            title={preset.title}
+                            className={`px-1 py-0.5 rounded border border-steel bg-ink text-fog ${preset.hover}`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
                   </div>
@@ -809,23 +810,24 @@ export function PalettesAndControls({
                       inputClassName="w-11 text-[10px]"
                     />
 
-                    <div className="flex items-center justify-center gap-1 pt-0.5 font-mono text-[9px]">
-                      <button
-                        type="button"
-                        onClick={() => setSceneDimmerValue(0)}
-                        title="Off (0%)"
-                        className="px-1.5 py-0.5 rounded border border-steel bg-ink text-fog hover:text-signal"
-                      >
-                        0%
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSceneDimmerValue(1)}
-                        title="Full (100%)"
-                        className="px-1.5 py-0.5 rounded border border-steel bg-ink text-fog hover:text-pine"
-                      >
-                        100%
-                      </button>
+                    <div className="flex items-center justify-center gap-0.5 pt-0.5 font-mono text-[9px]">
+                      {(
+                        [
+                          { label: "0%", title: "Off (0%)", val: 0, hover: "hover:text-signal" },
+                          { label: "50%", title: "Half (50%)", val: 0.5, hover: "hover:text-ember" },
+                          { label: "100%", title: "Full (100%)", val: 1, hover: "hover:text-pine" },
+                        ] as const
+                      ).map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => setSceneDimmerValue(preset.val)}
+                          title={preset.title}
+                          className={`px-1 py-0.5 rounded border border-steel bg-ink text-fog ${preset.hover}`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>
