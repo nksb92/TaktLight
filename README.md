@@ -64,9 +64,9 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
 * **Cross-Platform Desktop Support (Windows & Linux):**
   * Native Windows (NSIS installer + portable EXE) and Linux (`.deb` + `AppImage`) releases with automated `windows-latest` and `ubuntu-latest` CI/CD pipelines, PipeWire/PulseAudio monitor source loopback discovery, and optional Linux `SCHED_FIFO` / nice priority guard for the 44 Hz DMX loop.
 * **Documentation, Starter Shows & In-App Help:**
-  * Structured user manual, workspace reference, task-oriented How-To guides (Hardware & Network, Show Programming, API & MCP, Troubleshooting & FAQ), curated `.takt.xml` starter shows in `examples/`, searchable GitHub Pages documentation site (`https://nksb92.github.io/TaktLight/`), contextual in-app Help links, and modernized segmented **"T."** brand identity & desktop icons.
+  * Structured user manual, workspace reference, task-oriented How-To guides (Hardware & Network, Show Programming, API & MCP, Troubleshooting & FAQ), curated `.takt.xml` starter shows in `examples/`, searchable GitHub Pages documentation site (`https://nksb92.github.io/TaktLight/`), contextual in-app Help links, read-only offline-safe GitHub Release check (**Help → Check for New Releases...**, enabled by default and silent when offline), and modernized segmented **"T."** brand identity & desktop icons.
 * **Future Roadmap:**
-  * Moving-light expansion: 16-bit `Pan/Tilt`, beam/optical traits, extended color & Virtual Dimmer, `<StageBounds>`, and Art-Net RDM (Drop 7), followed by secure Ed25519-signed in-app updates (Drop 8), DJ Link & Hybrid Sync (Drop 9), and UX Simplification & DJ Waveforms (Drop 10). See [docs/ROADMAP.md](./docs/ROADMAP.md) for Drops 7–15.
+  * UX Simplification, DJ Waveforms & MIDI Ergonomics (Drop 8), optional ENTTEC USB-DMX output (Drop 9), and moving-light expansion with 16-bit `Pan/Tilt`, beam/optical traits, `<StageBounds>`, and Art-Net RDM (Drop 10). See [docs/ROADMAP.md](./docs/ROADMAP.md) for Drops 7–16.
 
 ---
 
@@ -110,10 +110,11 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
   * Outputs `target\release\taktlight-app.exe`, `target\release\taktlight-mcp.exe`, and `target\release\bundle\nsis\TaktLight_<version>_x64-setup.exe`.
 * **Windows Debug Build (Standalone Debug EXE):** Run `build-debug.bat`
   * Outputs `target\debug\taktlight-app.exe` with embedded frontend assets, console output, and DevTools enabled.
+* **Windows Clean Build Artifacts:** Run `clean-build.bat` (full clean of `target\`, `dist\`, `coverage\`, and `test-results\`, keeping `node_modules\`), or `clean-build.bat --fast` to purge stale `taktlight-*` build/incremental/coverage caches while keeping third-party Cargo dependencies cached.
 * **Linux Release Build (`.deb` + `AppImage`):** Run `./scripts/build-linux-release.sh`
   * Syncs version, runs Rust and frontend tests, builds `.deb`, `.AppImage`, and `taktlight-mcp-linux-x64`, and writes `target/release/linux-dist/SHA256SUMS-linux.txt`.
 * **Linux System Audio Loopback (PipeWire / PulseAudio):** Select **System Default Output [Loopback]** or a detected `*.monitor` source in **Live Control -> Live Audio Input**; if using ALSA `pipewire`/`pulse` bridge, route the desired monitor sink via `pavucontrol` or `qpwgraph`.
-* **Automated GitHub Releases:** Pushing a `vYYYY.M.D` tag (e.g. `git tag v2026.12.11 && git push origin v2026.12.11`) triggers `.github/workflows/release.yml`, which runs tests and builds both Windows (`.exe` + NSIS) and Linux (`.deb` + `.AppImage`) packages with combined `SHA256SUMS.txt` and publishes the GitHub Release automatically.
+* **Automated GitHub Releases:** Pushing a `vYYYY.M.D` tag (e.g. `git tag v2026.12.14 && git push origin v2026.12.14`) triggers `.github/workflows/release.yml` (SHA-pinned actions), which runs tests and builds both Windows (`.exe` + NSIS) and Linux (`.deb` + `.AppImage`) packages with combined `SHA256SUMS.txt` and publishes the GitHub Release automatically.
 
 ### Running Tests
 * **Rust engine & backend tests (including `proptest` & `insta` golden frames):** `cargo test`

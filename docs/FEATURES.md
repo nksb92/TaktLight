@@ -176,7 +176,8 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Published as a searchable GitHub Pages documentation site (`mkdocs.yml`, AGE Design System dark theme CSS, and `.github/workflows/docs.yml`).
 * **Curated Starter Show Library (`examples/`):**
   * Ready-to-run, hardware-free `.takt.xml` starter shows (`starter_wash_rig.takt.xml`, `pixel_bar_fx_showcase.takt.xml`, `autopilot_club_rig.takt.xml`, `timeline_automation_demo.takt.xml`) using only the built-in `RLCV3` profile and continuously validated in `cargo test -p taktlight-engine`.
-* **Contextual In-App Help Links:**
+* **Contextual In-App Help Links & Read-Only Release Check:**
   * Top Status Bar **Help** menu plus contextual `<HelpLink>` controls across Patch, Studio, Live Control, Energy Auto-Pilot, Timeline, Auto Timeline, Fixture Builder, DMX Monitor, and Automation Settings, backed by offline `HelpTooltip` summaries, a strictly allowlisted `open_docs_url` Tauri IPC command, Web Simulation `window.open` fallback, and automated Vitest docs-link integrity tests.
+  * **Read-Only GitHub Release Check (`Help → Check for New Releases...`):** Non-blocking startup check (enabled by default, fails completely silently when offline) that queries GitHub's latest release metadata, displays release notes if a newer version exists, and opens the verified `https://github.com/nksb92/TaktLight/releases/` URL in the OS browser without downloading or executing binaries.
 * **Modernized Brand Identity & Multi-Target Icons:**
   * Segmented **"T."** LED-bar vector brand identity (`docs/assets/brand/` full-color, transparent, monochrome light/dark, and responsive dark/light wordmarks), regenerated `src-tauri/icons/` (`.png` + multi-resolution `.ico`), `public/favicon.svg`, splashscreen branding, and in-app `<TaktLightLogo />` component.

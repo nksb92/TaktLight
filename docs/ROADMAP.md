@@ -16,15 +16,16 @@ Features are grouped into focused, themed drops rather than mixed incremental pa
 | **Drop 4** | **Automation & Ecosystem** | Implemented | Local HTTP/WebSocket API (with OpenAPI spec), self-documenting MCP server wrapper, portable `.takt.zip` bundles | Local `127.0.0.1` API bridge & OpenAPI generator, MCP stdio/HTTP server, archive packager |
 | **Drop 5** | **Linux Support** | Implemented | Native Linux builds (`.deb`, `AppImage`), `ubuntu-latest` CI/release pipeline, PipeWire/PulseAudio loopback parity, optional RT thread priority | `tauri.conf.json`, `.github/workflows/`, `audio/live.rs`, `engine/runner.rs` |
 | **Drop 6** | **Documentation & How To** | Implemented | User manual, task oriented How To guides, API & MCP developer docs, hardware/network setup recipes, troubleshooting FAQ, starter shows, in app help links, brand logo & icons, `GEMINI.md` doc-sync rule | `docs/`, `examples/`, `README.md`, `GEMINI.md`, `src-tauri/icons/`, OpenAPI/MCP docs, in app Help links |
-| **Drop 7** | **Moving Heads (M7)** | Planned | 16-bit Pan/Tilt, XY Pad, motion FX, Beam/Optical traits (`Zoom`, `Focus`, `Iris`, `Gobo`, `Prism`, `Frost`), extended color (`RGBAW+UV`, `CMY`) & Virtual Dimmer, per-fixture stage bounds, Art-Net RDM | 16-bit & beam trait quantizer, `<PositionPalette>` / `<BeamPalette>`, `<StageBounds>` schema, RDM packet handler, `docs/` |
-| **Drop 8** | **Secure In-App Updates** | Planned | Tauri v2 in-app updater (Windows NSIS & Linux AppImage), Ed25519 signed `latest.json` manifests, hardened CI signing environment, optional Authenticode code signing | `tauri-plugin-updater`, `tauri-plugin-process`, `tauri.conf.json`, `.github/workflows/release.yml`, Settings UI, `docs/` |
-| **Drop 9** | **DJ Link & Hybrid Sync** | Planned | Pioneer/AlphaTheta Pro DJ Link & Denon StagelinQ ingestion, link-local NIC binding, lock-free beat/phrase sync, hybrid Energy Auto-Pilot drop anticipation, live deck status UI | `sync/{mod,prodjlink,stagelinq}.rs`, `protocol/nic.rs`, `state/runtime.rs`, `src-tauri/src/live_io.rs`, `audio/autopilot.rs`, `TopStatusBar.tsx`, `EnergyAutoPilotPanel.tsx`, `useLiveBeatPhase.ts` |
-| **Drop 10** | **UX Simplification, DJ Waveforms & Polish** | Planned | Control surface simplification & intuitive workflow pass, DJ-style 3-band / RGB frequency-colored timeline waveforms, MIDI presets/banking & fader soft-takeover, Hazer/Fogger safety lanes, minor QoL features (TBD) | `audio/mod.rs` (`AudioAnalysisCache`), `TimelineEditor.tsx`, `LiveControlView.tsx`, `StudioWorkspace.tsx`, `PalettesAndControls.tsx`, `midi/mod.rs`, `state/runtime.rs`, `docs/` |
-| **Drop 11** | **Touch Remote, OSC & DMX In** | Planned | Tablet/phone Web Remote busking surface over local Axum server (opt-in LAN + PIN/token), native UDP OSC In/Out, Art-Net/sACN DMX Input & `HTP`/`LTP` merge | `src-tauri/src/api/`, `sync/osc.rs`, `protocol/{artnet,sacn}.rs`, `state/runtime.rs`, Web Remote UI, `docs/` |
-| **Drop 12** | **Live Show Runner (Setlists, Cue Lists & Rig Morphing)** | Planned | Multi-song Setlist timeline queue, theatrical/band `GO` Cue Lists with fade/wait/follow times, Fixture Cloning / Venue Rig Morphing | `show/xml.rs`, `show/undo.rs`, `engine/evaluator.rs`, `TimelineEditor.tsx`, `LiveControlView.tsx`, `PatchView.tsx`, `docs/` |
-| **Drop 13** | **macOS Support** | Planned | Native Apple Silicon & Intel `.dmg` builds, CI signing & notarization, CoreAudio loopback parity, macOS updater artifacts | `tauri.conf.json`, `.github/workflows/{ci,release}.yml`, `audio/live.rs`, `engine/runner.rs`, `docs/` |
-| **Drop 14** | **3D Preview & Video Pixel Mapping** | Planned | MVR/GDTF visualizer export, lightweight 2.5D/3D beam preview, image/shader/Spout/Syphon/NDI video pixel mapping onto 2D LED matrices | `show/export/`, 2.5D/3D preview canvas, `fx/media.rs`, `src-tauri/src/live_io.rs`, `docs/` |
-| **Drop 15** | **Pro Redundancy & Optional USB-DMX** | Planned | Primary/Backup laptop sACN priority failover & heartbeat sync, optional ENTTEC USB-DMX output sink | `protocol/sink.rs`, `protocol/usb_dmx.rs`, `sync/failover.rs`, `TopStatusBar.tsx`, `docs/` |
+| **Drop 7** | **Secure In-App Updates** | Deferred | Self-modifying in-app updater deferred for supply-chain minimalism; TaktLight ships a read-only, offline-safe GitHub Release check (`Help -> Check for New Releases...`) instead | `src/lib/releaseCheckLogic.ts`, `ReleaseCheckModal.tsx`, `TopStatusBar.tsx` |
+| **Drop 8** | **UX Simplification, DJ Waveforms & Polish** | Planned | Control surface simplification & intuitive workflow pass, DJ-style 3-band / RGB frequency-colored timeline waveforms, MIDI presets/banking & fader soft-takeover, Hazer/Fogger safety lanes, minor QoL features (TBD) | `audio/mod.rs` (`AudioAnalysisCache`), `TimelineEditor.tsx`, `LiveControlView.tsx`, `StudioWorkspace.tsx`, `PalettesAndControls.tsx`, `midi/mod.rs`, `state/runtime.rs`, `docs/` |
+| **Drop 9** | **Optional USB-DMX Output** | Planned | Non-blocking ENTTEC DMX USB Pro & Open DMX serial output sink alongside Art-Net and sACN, hot-plug device detection, per-universe USB-DMX routing | `protocol/sink.rs`, `protocol/usb_dmx.rs`, `TopStatusBar.tsx`, Settings UI, `docs/` |
+| **Drop 10** | **Moving Heads (M7)** | Planned | 16-bit Pan/Tilt, XY Pad, motion FX, Beam/Optical traits (`Zoom`, `Focus`, `Iris`, `Gobo`, `Prism`, `Frost`), extended color (`RGBAW+UV`, `CMY`) & Virtual Dimmer, per-fixture stage bounds, Art-Net RDM | 16-bit & beam trait quantizer, `<PositionPalette>` / `<BeamPalette>`, `<StageBounds>` schema, RDM packet handler, `docs/` |
+| **Drop 11** | **DJ Link & Hybrid Sync** | Planned | Pioneer/AlphaTheta Pro DJ Link & Denon StagelinQ ingestion, link-local NIC binding, lock-free beat/phrase sync, hybrid Energy Auto-Pilot drop anticipation, live deck status UI | `sync/{mod,prodjlink,stagelinq}.rs`, `protocol/nic.rs`, `state/runtime.rs`, `src-tauri/src/live_io.rs`, `audio/autopilot.rs`, `TopStatusBar.tsx`, `EnergyAutoPilotPanel.tsx`, `useLiveBeatPhase.ts` |
+| **Drop 12** | **Touch Remote, OSC & DMX In** | Planned | Tablet/phone Web Remote busking surface over local Axum server (opt-in LAN + PIN/token), native UDP OSC In/Out, Art-Net/sACN DMX Input & `HTP`/`LTP` merge | `src-tauri/src/api/`, `sync/osc.rs`, `protocol/{artnet,sacn}.rs`, `state/runtime.rs`, Web Remote UI, `docs/` |
+| **Drop 13** | **Live Show Runner (Setlists, Cue Lists & Rig Morphing)** | Planned | Multi-song Setlist timeline queue, theatrical/band `GO` Cue Lists with fade/wait/follow times, Fixture Cloning / Venue Rig Morphing | `show/xml.rs`, `show/undo.rs`, `engine/evaluator.rs`, `TimelineEditor.tsx`, `LiveControlView.tsx`, `PatchView.tsx`, `docs/` |
+| **Drop 14** | **macOS Support** | Planned | Native Apple Silicon & Intel `.dmg` builds, CI signing & notarization, CoreAudio loopback parity, macOS updater artifacts | `tauri.conf.json`, `.github/workflows/{ci,release}.yml`, `audio/live.rs`, `engine/runner.rs`, `docs/` |
+| **Drop 15** | **3D Preview & Video Pixel Mapping** | Planned | MVR/GDTF visualizer export, lightweight 2.5D/3D beam preview, image/shader/Spout/Syphon/NDI video pixel mapping onto 2D LED matrices | `show/export/`, 2.5D/3D preview canvas, `fx/media.rs`, `src-tauri/src/live_io.rs`, `docs/` |
+| **Drop 16** | **Pro Redundancy** | Planned | Primary/Backup laptop sACN priority failover & heartbeat sync | `protocol/sink.rs`, `sync/failover.rs`, `TopStatusBar.tsx`, `docs/` |
 
 ---
 
@@ -170,7 +171,70 @@ Focuses on making TaktLight approachable for new and returning lighting operator
 
 ---
 
-## Drop 7: Moving Heads (Roadmap M7)
+## Drop 7: Secure In-App Updates
+
+Enables one-click, cryptographically verified in-app updates from GitHub Releases without requiring users to download and click through installers manually, while preserving TaktLight's offline-first and live-show safety guarantees.
+
+### 1. Tauri v2 Updater Integration & Show-Safe UX
+* **Plugin & Bundle Configuration:** Integrate `tauri-plugin-updater` and `tauri-plugin-process`, enable `createUpdaterArtifacts: true` in `src-tauri/tauri.conf.json`, and point the updater endpoint to GitHub Releases (`latest.json`) for Windows NSIS and Linux `AppImage` builds.
+* **Offline-First & Live-Show Guardrails:** Provide a manual **Check for Updates** control in Settings (plus an optional non-blocking startup check when online that fails silently offline). Display version and release notes before downloading, require explicit user confirmation to install and relaunch, and block restarts while DMX output or a live timeline is active.
+* **Portable Build Fallback:** For users running the standalone portable `taktlight-app.exe`, surface a non-intrusive link to the GitHub Release page rather than attempting an in-place NSIS update.
+
+### 2. Cryptographic Verification & CI/CD Security
+* **Mandatory Ed25519 Signatures:** Generate a passphrase-protected Tauri signing keypair, embed only the public key in `src-tauri/tauri.conf.json`, and enforce HTTPS-only manifest/binary downloads plus strict SemVer anti-downgrade checks.
+* **Hardened Release Pipeline:** Store `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` strictly inside a protected GitHub Deployment Environment scoped to protected `v*` release tags (never exposed to PR workflows), pin third-party actions in `.github/workflows/release.yml` to commit SHAs, and publish signed `.sig` artifacts alongside `latest.json`.
+* **Least-Privilege Capabilities & Key Rotation:** Scope `updater` and `process` relaunch permissions strictly to the `main` window, keep `csp` locked down, and document a key-compromise rotation procedure.
+
+### 3. OS-Level Code Signing (Optional)
+* **Windows Authenticode:** Evaluate OSS-friendly code signing (such as SignPath Foundation or Azure Trusted Signing) in CI so updated NSIS installers pass Windows SmartScreen without "Unknown publisher" warnings.
+
+### 4. Documentation & How-To Updates
+* **Updater & Security Docs:** Document in-app update behavior, portable-build update instructions, Ed25519 signature verification, and signing-key rotation procedures in the user manual, Troubleshooting FAQ, and release docs.
+
+---
+
+## Drop 8: UX Simplification, DJ Waveforms & Polish
+
+Focuses on making day-to-day show programming and live operation noticeably faster and more intuitive, upgrading timeline audio visualization to club-standard DJ waveforms, and bundling a curated round of smaller quality-of-life improvements.
+
+### 1. Software Simplification & Intuitive Controls
+* **Streamlined Control Hierarchy:** Audit `LiveControlView.tsx`, `StudioWorkspace.tsx`, `TimelineEditor.tsx`, and `PalettesAndControls.tsx` to reduce visual clutter, collapse rarely adjusted advanced parameters behind progressive disclosure, and surface primary operator actions with fewer clicks.
+* **Smarter Defaults & Direct Manipulation:** Improve drag-and-drop ergonomics, inline presets, keyboard shortcuts, and sensible out-of-the-box defaults so new and live operators can build or busk a show without hunting through inspector sub-panels.
+* **Consistent Terminology & Feedback:** Unify control labels, tooltips, and active-state indicators across Patch, Studio, Live Control, and Timeline while preserving AGE Design System V1.0 low-copy-density standards.
+
+### 2. DJ-Style Multi-Band Timeline Waveforms
+* **3-Band Spectral Peak Extraction (`audio/mod.rs`):** Extend the offline audio analyzer and `AudioAnalysisCache` to compute and cache per-bin **Low (Bass)**, **Mid**, and **High (Treble)** amplitude envelopes alongside existing full-band peaks.
+* **3-Band & RGB Rendering Modes (`TimelineEditor.tsx`):** Render frequency-colored waveforms directly on the Timeline canvas so musical structure (`Breakdown` vs. `Drop`, kick presence, hi-hat/vocal lift) is immediately readable at a glance:
+  * **3-Band Layered Mode (Default):** Overlaid frequency bands (e.g., **Blue** for Low/Bass, **Amber** for Mid, **White** for High) stacked symmetrically around the centerline, matching modern DJ deck displays.
+  * **RGB Blended Mode (Optional):** Single frequency-tinted waveform blending Low/Mid/High energy into color, selectable per user preference alongside a classic monochrome fallback.
+* **Beat & Bar Grid Legibility:** Ensure downbeat markers, bar lines, and transient ticks stay crisp over dense 3-band waveforms at all timeline zoom levels.
+
+### 3. MIDI Ergonomics & Atmospheric Safety Controls
+* **MIDI Controller Presets, Banking & Soft-Takeover:** Ship ready-to-use mapping templates for common USB-MIDI controllers (such as Akai APC Mini mk2, Novation Launchpad, and Behringer X-Touch Mini), add multi-bank page switching, and implement **fader pickup / soft-takeover** so non-motorized faders do not jump DMX levels when switching banks.
+* **Hazer / Fogger Safety Lanes:** Add dedicated atmospheric/effect fixture controls with explicit arming interlocks, configurable max-burst timers, and immunity from global Blackout, Grand Master, and Energy Auto-Pilot overrides.
+
+### 4. Minor Features & Quality-of-Life Backlog (TBD)
+* **Open Polish Round:** Reserve space in this drop for a curated batch of smaller, high-impact workflow tweaks and operator-requested features identified during Drops 6–7 (scope to be finalized before implementation).
+
+### 5. Documentation & How-To Updates
+* **User Manual & Guides:** Update workspace screenshots, control walkthroughs, MIDI preset/soft-takeover guides, hazer safety instructions, Timeline waveform docs, and finalized QoL features, and refresh any affected in-app help links.
+
+---
+
+## Drop 9: Optional USB-DMX Output
+
+Adds optional native USB-DMX output alongside Art-Net and sACN so operators with existing FTDI/ENTTEC-compatible dongles or compact 1-universe DIY USB-DMX interfaces can drive DMX512 directly from TaktLight without an Ethernet node.
+
+### 1. Non-Blocking USB-DMX Output Sink
+* **ENTTEC Protocol Support (`protocol/usb_dmx.rs`):** Add a non-blocking `PacketSink` implementation supporting **ENTTEC DMX USB Pro** (framed serial messages with hardware DMX timing) and **Open DMX / FTDI** interfaces on a dedicated background I/O thread so serial writes never block the 44 Hz Rust evaluation loop.
+* **Per-Universe Routing & Hot-Plug Discovery:** Enumerate connected USB-DMX adapters in Settings and `TopStatusBar.tsx`, map individual universes to USB-DMX alongside concurrent Art-Net/sACN outputs, and recover cleanly from USB disconnect/reconnect events.
+
+### 2. Documentation & How-To Updates
+* **USB-DMX Setup & Troubleshooting:** Document supported ENTTEC Pro / Open DMX hardware, driver notes (Windows/Linux permissions and `dialout` group), per-universe routing, and serial latency caveats vs. Ethernet nodes in the Hardware & Network Recipes, Troubleshooting FAQ, and in-app help links.
+
+---
+
+## Drop 10: Moving Heads (Roadmap M7)
 
 Extends TaktLight from static LED, pixel-bar, tube, par, and strobe rigs to automated moving fixtures.
 
@@ -193,29 +257,7 @@ Extends TaktLight from static LED, pixel-bar, tube, par, and strobe rigs to auto
 
 ---
 
-## Drop 8: Secure In-App Updates
-
-Enables one-click, cryptographically verified in-app updates from GitHub Releases without requiring users to download and click through installers manually, while preserving TaktLight's offline-first and live-show safety guarantees.
-
-### 1. Tauri v2 Updater Integration & Show-Safe UX
-* **Plugin & Bundle Configuration:** Integrate `tauri-plugin-updater` and `tauri-plugin-process`, enable `createUpdaterArtifacts: true` in `src-tauri/tauri.conf.json`, and point the updater endpoint to GitHub Releases (`latest.json`) for Windows NSIS and Linux `AppImage` builds.
-* **Offline-First & Live-Show Guardrails:** Provide a manual **Check for Updates** control in Settings (plus an optional non-blocking startup check when online that fails silently offline). Display version and release notes before downloading, require explicit user confirmation to install and relaunch, and block restarts while DMX output or a live timeline is active.
-* **Portable Build Fallback:** For users running the standalone portable `taktlight-app.exe`, surface a non-intrusive link to the GitHub Release page rather than attempting an in-place NSIS update.
-
-### 2. Cryptographic Verification & CI/CD Security
-* **Mandatory Ed25519 Signatures:** Generate a passphrase-protected Tauri signing keypair, embed only the public key in `src-tauri/tauri.conf.json`, and enforce HTTPS-only manifest/binary downloads plus strict SemVer anti-downgrade checks.
-* **Hardened Release Pipeline:** Store `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` strictly inside a protected GitHub Deployment Environment scoped to protected `v*` release tags (never exposed to PR workflows), pin third-party actions in `.github/workflows/release.yml` to commit SHAs, and publish signed `.sig` artifacts alongside `latest.json`.
-* **Least-Privilege Capabilities & Key Rotation:** Scope `updater` and `process` relaunch permissions strictly to the `main` window, keep `csp` locked down, and document a key-compromise rotation procedure.
-
-### 3. OS-Level Code Signing (Optional)
-* **Windows Authenticode:** Evaluate OSS-friendly code signing (such as SignPath Foundation or Azure Trusted Signing) in CI so updated NSIS installers pass Windows SmartScreen without "Unknown publisher" warnings.
-
-### 4. Documentation & How-To Updates
-* **Updater & Security Docs:** Document in-app update behavior, portable-build update instructions, Ed25519 signature verification, and signing-key rotation procedures in the user manual, Troubleshooting FAQ, and release docs.
-
----
-
-## Drop 9: DJ Link & Hybrid Sync
+## Drop 11: DJ Link & Hybrid Sync
 
 Integrates club-standard DJ networking protocols directly into TaktLight's lock-free 44 Hz engine and Energy Auto-Pilot pipeline so lighting stays locked to live CDJ/media-player beat grids and anticipates upcoming musical phrases deterministically.
 
@@ -250,35 +292,7 @@ Integrates club-standard DJ networking protocols directly into TaktLight's lock-
 
 ---
 
-## Drop 10: UX Simplification, DJ Waveforms & Polish
-
-Focuses on making day-to-day show programming and live operation noticeably faster and more intuitive, upgrading timeline audio visualization to club-standard DJ waveforms, and bundling a curated round of smaller quality-of-life improvements.
-
-### 1. Software Simplification & Intuitive Controls
-* **Streamlined Control Hierarchy:** Audit `LiveControlView.tsx`, `StudioWorkspace.tsx`, `TimelineEditor.tsx`, and `PalettesAndControls.tsx` to reduce visual clutter, collapse rarely adjusted advanced parameters behind progressive disclosure, and surface primary operator actions with fewer clicks.
-* **Smarter Defaults & Direct Manipulation:** Improve drag-and-drop ergonomics, inline presets, keyboard shortcuts, and sensible out-of-the-box defaults so new and live operators can build or busk a show without hunting through inspector sub-panels.
-* **Consistent Terminology & Feedback:** Unify control labels, tooltips, and active-state indicators across Patch, Studio, Live Control, and Timeline while preserving AGE Design System V1.0 low-copy-density standards.
-
-### 2. DJ-Style Multi-Band Timeline Waveforms
-* **3-Band Spectral Peak Extraction (`audio/mod.rs`):** Extend the offline audio analyzer and `AudioAnalysisCache` to compute and cache per-bin **Low (Bass)**, **Mid**, and **High (Treble)** amplitude envelopes alongside existing full-band peaks.
-* **3-Band & RGB Rendering Modes (`TimelineEditor.tsx`):** Render frequency-colored waveforms directly on the Timeline canvas so musical structure (`Breakdown` vs. `Drop`, kick presence, hi-hat/vocal lift) is immediately readable at a glance:
-  * **3-Band Layered Mode (Default):** Overlaid frequency bands (e.g., **Blue** for Low/Bass, **Amber** for Mid, **White** for High) stacked symmetrically around the centerline, matching modern DJ deck displays.
-  * **RGB Blended Mode (Optional):** Single frequency-tinted waveform blending Low/Mid/High energy into color, selectable per user preference alongside a classic monochrome fallback.
-* **Beat & Bar Grid Legibility:** Ensure downbeat markers, bar lines, and transient ticks stay crisp over dense 3-band waveforms at all timeline zoom levels.
-
-### 3. MIDI Ergonomics & Atmospheric Safety Controls
-* **MIDI Controller Presets, Banking & Soft-Takeover:** Ship ready-to-use mapping templates for common USB-MIDI controllers (such as Akai APC Mini mk2, Novation Launchpad, and Behringer X-Touch Mini), add multi-bank page switching, and implement **fader pickup / soft-takeover** so non-motorized faders do not jump DMX levels when switching banks.
-* **Hazer / Fogger Safety Lanes:** Add dedicated atmospheric/effect fixture controls with explicit arming interlocks, configurable max-burst timers, and immunity from global Blackout, Grand Master, and Energy Auto-Pilot overrides.
-
-### 4. Minor Features & Quality-of-Life Backlog (TBD)
-* **Open Polish Round:** Reserve space in this drop for a curated batch of smaller, high-impact workflow tweaks and operator-requested features identified during Drops 6–9 (scope to be finalized before implementation).
-
-### 5. Documentation & How-To Updates
-* **User Manual & Guides:** Update workspace screenshots, control walkthroughs, MIDI preset/soft-takeover guides, hazer safety instructions, Timeline waveform docs, and finalized QoL features, and refresh any affected in-app help links.
-
----
-
-## Drop 11: Touch Remote, OSC & DMX In
+## Drop 12: Touch Remote, OSC & DMX In
 
 Expands live control beyond the host laptop with touch-friendly remote busking, native OSC interoperability, and external DMX console/fader-wing merging.
 
@@ -297,7 +311,7 @@ Expands live control beyond the host laptop with touch-friendly remote busking, 
 
 ---
 
-## Drop 12: Live Show Runner (Setlists, Cue Lists & Rig Morphing)
+## Drop 13: Live Show Runner (Setlists, Cue Lists & Rig Morphing)
 
 Equips TaktLight for full multi-song concerts, live bands, theatrical cueing, and touring across venues with different lighting rigs.
 
@@ -315,7 +329,7 @@ Equips TaktLight for full multi-song concerts, live bands, theatrical cueing, an
 
 ---
 
-## Drop 13: macOS Support
+## Drop 14: macOS Support
 
 Brings native Apple Silicon and Intel desktop support to macOS, expanding TaktLight to Mac-based DJs and lighting designers while preserving full cross-platform parity.
 
@@ -330,7 +344,7 @@ Brings native Apple Silicon and Intel desktop support to macOS, expanding TaktLi
 
 ---
 
-## Drop 14: 3D Preview & Video Pixel Mapping
+## Drop 15: 3D Preview & Video Pixel Mapping
 
 Adds spatial visualization for moving-head and multi-fixture rigs alongside media-driven pixel mapping for LED bars and matrices.
 
@@ -346,15 +360,12 @@ Adds spatial visualization for moving-head and multi-fixture rigs alongside medi
 
 ---
 
-## Drop 15: Pro Redundancy & Optional USB-DMX
+## Drop 16: Pro Redundancy
 
-Targets mission-critical touring reliability and optional support for legacy USB-DMX hardware.
+Targets mission-critical touring reliability with automatic failover between redundant show laptops.
 
 ### 1. Primary / Backup Laptop Failover
 * **sACN Priority & Heartbeat Failover (`sync/failover.rs`):** Synchronize show state and live triggers between a Primary and Backup TaktLight instance so the standby machine automatically takes over DMX output via sACN priority if the primary laptop drops off the network.
 
-### 2. Optional USB-DMX Output Sink
-* **USB-DMX Hardware Bridge (`protocol/usb_dmx.rs`):** Add an optional non-blocking output sink for standard USB-DMX interfaces (such as ENTTEC DMX USB Pro / Open DMX) alongside Art-Net and sACN for small mobile rigs without Ethernet nodes.
-
-### 3. Documentation & How-To Updates
-* **Redundancy & USB-DMX Guides:** Document Primary/Backup failover network topology, sACN priority configuration, and USB-DMX driver setup in the Hardware & Network Recipes, Troubleshooting FAQ, and in-app help links.
+### 2. Documentation & How-To Updates
+* **Redundancy Guides:** Document Primary/Backup failover network topology and sACN priority configuration in the Hardware & Network Recipes, Troubleshooting FAQ, and in-app help links.

@@ -17,7 +17,7 @@ The Top Status Bar remains visible across all workspaces and is reserved strictl
   * Toggle **Key Mapping Overlay** to inspect and assign keyboard shortcuts on live triggers.
   * **Snapshot Live Output** captures the current live DMX look into a new authored scene.
   * **Automation & API...** opens the Local HTTP/WebSocket API and MCP configuration modal.
-* **Help Menu:** Direct links to the Quickstart Guide, Workspace Reference, Hardware & Network Recipes, Show Programming Workflows, API & MCP Reference, Troubleshooting & FAQ, and Starter Shows.
+* **Help Menu:** Direct links to the Quickstart Guide, Workspace Reference, Hardware & Network Recipes, Show Programming Workflows, API & MCP Reference, Troubleshooting & FAQ, Starter Shows, and **Check for New Releases...** (read-only GitHub release notifier, enabled by default and silent when offline; never downloads or executes installers automatically).
 * **44 Hz Telemetry & Nodes Pill:** Shows live engine frame rate (`44.0 Hz`) and discovered online Art-Net `ArtPoll` nodes. Turns red if frame drops occur; clicking opens the **DMX Monitor**.
 * **AUTO Pill:** One-click global toggle for **Energy Auto-Pilot** showing the current energy tier (`SILENCE`, `LOW`, `MED`, `HIGH`, or `PAUSED` during manual busking override).
 * **Undo / Redo:** Reverses or reapplies authored `ShowState` mutations (`Ctrl+Z` / `Ctrl+Y`). Live runtime changes (Grand Master, Blackout, scene triggers) never clutter Undo history or dirty `.takt.xml`.
