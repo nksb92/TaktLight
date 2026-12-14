@@ -736,6 +736,99 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                     "description": "Returns ready-to-paste client configs for Claude Desktop, Cursor, Antigravity, and generic stdio/HTTP MCP hosts.",
                     "responses": ok_json("McpClientConfigsBundleDto")
                 }
+            },
+            "/api/v1/runtime/midi/bank": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "setMidiBank",
+                    "summary": "Switch active MIDI controller bank (0..7)",
+                    "description": "Switches the active MIDI bank page and resets soft-takeover fader latches so DMX levels do not jump.",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/midi/soft-takeover": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "setMidiSoftTakeover",
+                    "summary": "Toggle MIDI fader pickup / soft-takeover",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/show/midi/presets": {
+                "get": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "listMidiPresets",
+                    "summary": "List built-in USB-MIDI controller presets",
+                    "responses": ok_json("MidiControllerPresetInfo[]")
+                },
+                "post": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "applyMidiPreset",
+                    "summary": "Apply a hardware MIDI controller preset to the current show",
+                    "responses": ok_json("ShowSnapshotDto")
+                }
+            },
+            "/api/v1/show/hazers": {
+                "get": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "listHazerLanes",
+                    "summary": "List atmospheric hazer / fogger safety lanes",
+                    "responses": ok_json("HazerLaneDef[]")
+                },
+                "put": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "upsertHazerLane",
+                    "summary": "Create or update a hazer / fogger safety lane",
+                    "responses": ok_json("ShowSnapshotDto")
+                }
+            },
+            "/api/v1/show/hazers/{id}": {
+                "delete": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "deleteHazerLane",
+                    "summary": "Delete a hazer / fogger safety lane",
+                    "responses": ok_json("ShowSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/hazers/{id}/arm": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "setHazerArmed",
+                    "summary": "Arm or disarm a hazer / fogger safety lane interlock",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/hazers/{id}/levels": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "setHazerLevels",
+                    "summary": "Set armed hazer output and fan levels (immune to Blackout & GM)",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/hazers/{id}/burst": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "triggerHazerBurst",
+                    "summary": "Trigger a max_burst_sec bounded atmospheric burst on an armed lane",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/hazers/{id}/stop-burst": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "stopHazerBurst",
+                    "summary": "Stop an active atmospheric burst immediately",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/hazers/disarm-all": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "disarmAllHazers",
+                    "summary": "Emergency E-Stop disarming all hazer / fogger safety lanes",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
             }
         },
         "components": {

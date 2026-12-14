@@ -724,6 +724,39 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "upsert_hazer_lane",
+            "description": "Create or update an atmospheric Hazer / Fogger safety lane (explicit arming interlock, max-burst cutoff timer, and immunity from Blackout, Grand Master, and Auto-Pilot).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id", "name", "universe", "output_channel"],
+                "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "name": { "type": "string", "minLength": 1 },
+                    "universe": { "type": "integer", "minimum": 1 },
+                    "output_channel": { "type": "integer", "minimum": 1, "maximum": 512 },
+                    "fan_channel": { "type": ["integer", "null"], "minimum": 1, "maximum": 512 },
+                    "max_output_dmx": { "type": "integer", "minimum": 1, "maximum": 255 },
+                    "max_burst_sec": { "type": "number", "minimum": 1.0, "maximum": 60.0 },
+                    "cooldown_sec": { "type": "number", "minimum": 0.0, "maximum": 120.0 }
+                }
+            }
+        }),
+        json!({
+            "name": "apply_midi_preset",
+            "description": "Apply a built-in hardware USB-MIDI controller preset (akai_apc_mini_mk2, novation_launchpad, or behringer_xtouch_mini) wired to the show's current scenes, groups, and hazer lanes.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["preset_id"],
+                "properties": {
+                    "preset_id": {
+                        "type": "string",
+                        "enum": ["akai_apc_mini_mk2", "novation_launchpad", "behringer_xtouch_mini"]
+                    },
+                    "replace_existing": { "type": "boolean" }
+                }
+            }
+        }),
     ]
 }
 
@@ -1295,6 +1328,36 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                     "report": report
                 })),
                 Err(e) => tool_err(e, None),
+            }
+        }
+        "upsert_hazer_lane" => {
+            match serde_json::from_value::<taktlight_engine::show::xml::HazerLaneDef>(args) {
+                Ok(lane) => match app.upsert_hazer_lane(lane) {
+                    Ok(snap) => tool_ok(json!({
+                        "revision": snap.revision,
+                        "hazer_lanes": snap.show.hazer_lanes
+                    })),
+                    Err(e) => tool_err(e, None),
+                },
+                Err(e) => tool_err(format!("Invalid hazer lane payload: {e}"), None),
+            }
+        }
+        "apply_midi_preset" => {
+            #[derive(Deserialize)]
+            struct Args {
+                preset_id: taktlight_engine::midi::MidiControllerPresetId,
+                replace_existing: Option<bool>,
+            }
+            match serde_json::from_value::<Args>(args) {
+                Ok(a) => match app.apply_midi_preset(a.preset_id, a.replace_existing.unwrap_or(true))
+                {
+                    Ok(snap) => tool_ok(json!({
+                        "revision": snap.revision,
+                        "mapping_count": snap.show.midi_mappings.len()
+                    })),
+                    Err(e) => tool_err(e, None),
+                },
+                Err(e) => tool_err(format!("Invalid preset arguments: {e}"), None),
             }
         }
         other => tool_err(format!("Unknown MCP tool '{other}'"), None),

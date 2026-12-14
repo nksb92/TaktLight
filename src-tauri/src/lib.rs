@@ -6,7 +6,7 @@ mod logging;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -41,9 +41,11 @@ use taktlight_engine::engine::runner::{
 use taktlight_engine::frame::flow::FrameCreditGate;
 use taktlight_engine::fx::scene::{ActiveSceneInstance, TapSyncMode};
 use taktlight_engine::midi::{
-    format_midi_event_label, list_midi_ports, match_midi_bindings, MidiAction, MidiBindingDef,
-    MidiDeviceManager, MidiDeviceStatus, MidiEvent, MidiFeedbackSnapshot, MidiMessageKind,
-    MidiTarget,
+    build_midi_controller_preset, format_midi_event_label, list_midi_controller_presets,
+    list_midi_ports, match_midi_bindings_in_bank, MidiAction, MidiBindingDef,
+    MidiControllerPresetId, MidiControllerPresetInfo, MidiDeviceManager, MidiDeviceStatus,
+    MidiEvent, MidiFeedbackSnapshot, MidiMessageKind, MidiSoftTakeoverTracker, MidiTarget,
+    MAX_MIDI_BANKS,
 };
 use taktlight_engine::mixer::traits::SmartControlLayer;
 use taktlight_engine::ofl::expander::{ChannelRole, ExpandedFixtureMode};
@@ -68,7 +70,8 @@ use taktlight_engine::show::spatial::GridPos;
 use taktlight_engine::show::undo::{AutosaveManager, ShowCommand, UndoHistory};
 use taktlight_engine::show::xml::{
     deserialize_show_xml, serialize_show_xml, ColorPaletteDef, DimmerPaletteDef, DurationUnit,
-    FixtureGroupDef, FxBlockDef, GroupMixerStripDef, SceneDef, ShowState, TimelineDef,
+    FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef, SceneDef, ShowState,
+    TimelineDef,
 };
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
@@ -83,6 +86,17 @@ pub struct ParkedChannelDto {
     pub universe: u16,
     pub channel: u16,
     pub value: u8,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct HazerLaneRuntimeDto {
+    pub armed: bool,
+    pub output_level: f32,
+    pub fan_level: f32,
+    pub burst_active: bool,
+    pub burst_remaining_sec: f32,
+    pub burst_duration_sec: f32,
+    pub burst_level: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -124,6 +138,7 @@ pub struct EngineSnapshotDto {
     pub show_revision: u64,
     pub fixture_library_revision: u64,
     pub local_api: LocalApiStatusDto,
+    pub hazer_runtime: BTreeMap<String, HazerLaneRuntimeDto>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -217,6 +232,8 @@ pub struct AppStateInner {
     pub midi_manager: Arc<Mutex<MidiDeviceManager>>,
     pub midi_learn_target: Arc<Mutex<Option<MidiTarget>>>,
     pub midi_last_message: Arc<Mutex<Option<String>>>,
+    pub midi_active_bank: Arc<AtomicU8>,
+    pub midi_soft_takeover: Arc<Mutex<MidiSoftTakeoverTracker>>,
     pub live_audio_capture: Mutex<LiveAudioCapture>,
     allow_live_audio_hardware: bool,
     pub external_sync_source: Arc<RwLock<ExternalSyncSource>>,
@@ -700,6 +717,8 @@ impl AppState {
             midi_manager: Arc::new(Mutex::new(MidiDeviceManager::new())),
             midi_learn_target: Arc::new(Mutex::new(None)),
             midi_last_message: Arc::new(Mutex::new(None)),
+            midi_active_bank: Arc::new(AtomicU8::new(0)),
+            midi_soft_takeover: Arc::new(Mutex::new(MidiSoftTakeoverTracker::new(true))),
             live_audio_capture: Mutex::new(initial_audio_capture),
             allow_live_audio_hardware: start_engine_thread,
             external_sync_source,
@@ -1070,6 +1089,9 @@ impl AppState {
     }
 
     pub fn set_grand_master(&self, value: f32) -> EngineSnapshotDto {
+        self.midi_soft_takeover
+            .lock()
+            .notify_software_value_changed("grand_master");
         self.update_runtime(|rt| rt.set_grand_master(value));
         self.snapshot()
     }
@@ -1449,6 +1471,27 @@ impl AppState {
             show_revision: self.undo_history.lock().revision(),
             fixture_library_revision: self.fixture_library_revision.load(Ordering::Acquire),
             local_api: self.api_server.lock().status(),
+            hazer_runtime: plan
+                .hazer_lanes
+                .iter()
+                .map(|lane| {
+                    let st = rt.hazer_lanes.get(&lane.id).cloned().unwrap_or_default();
+                    let burst_active = st.is_burst_active_at(t_now, lane.max_burst_sec);
+                    let burst_remaining_sec = st.burst_remaining_sec_at(t_now, lane.max_burst_sec);
+                    (
+                        lane.id.clone(),
+                        HazerLaneRuntimeDto {
+                            armed: st.armed,
+                            output_level: st.output_level,
+                            fan_level: st.fan_level,
+                            burst_active,
+                            burst_remaining_sec,
+                            burst_duration_sec: st.burst_duration_sec,
+                            burst_level: st.burst_level,
+                        },
+                    )
+                })
+                .collect(),
         }
     }
 
@@ -2680,6 +2723,9 @@ impl AppState {
         group_id: String,
         value: Option<f32>,
     ) -> EngineSnapshotDto {
+        self.midi_soft_takeover
+            .lock()
+            .notify_software_value_changed(&format!("group:{group_id}"));
         self.update_runtime(|rt| rt.set_group_dimmer_override(group_id, value));
         self.refresh_midi_feedback();
         self.snapshot()
@@ -2702,6 +2748,11 @@ impl AppState {
         let learn = self.midi_learn_target.lock();
         let learn_target = learn.as_ref().map(|t| format!("{t:?}"));
         let last_message = self.midi_last_message.lock().clone();
+        let active_bank = self.midi_active_bank.load(Ordering::Acquire);
+        let (soft_takeover_enabled, pending_pickups) = {
+            let st = self.midi_soft_takeover.lock();
+            (st.enabled, st.pending_pickups())
+        };
         MidiDeviceStatus {
             input_ports,
             output_ports,
@@ -2711,6 +2762,9 @@ impl AppState {
             learn_target,
             last_message,
             last_error: mgr.last_error().map(str::to_string),
+            active_bank,
+            soft_takeover_enabled,
+            pending_pickups,
         }
     }
 
@@ -2752,6 +2806,7 @@ impl AppState {
     fn build_midi_feedback_snapshot(
         rt: &RuntimeControl,
         autopilot: &Mutex<EnergyAutoPilotController>,
+        active_bank: u8,
         t_now: f64,
     ) -> MidiFeedbackSnapshot {
         let active_scene_ids = rt
@@ -2770,6 +2825,17 @@ impl AppState {
             let st = ap.status(None);
             (st.enabled, st.tier_locked)
         };
+        let armed_hazer_ids: Vec<String> = rt
+            .hazer_lanes
+            .iter()
+            .filter(|(_, h)| h.armed)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let hazer_levels: HashMap<String, f32> = rt
+            .hazer_lanes
+            .iter()
+            .map(|(id, h)| (id.clone(), h.output_level))
+            .collect();
         MidiFeedbackSnapshot {
             active_scene_ids,
             blackout: rt.blackout,
@@ -2780,15 +2846,209 @@ impl AppState {
             group_dimmers,
             autopilot_enabled,
             autopilot_tier_locked,
+            active_bank,
+            armed_hazer_ids,
+            hazer_levels,
         }
     }
 
     pub fn refresh_midi_feedback(&self) {
         let rt = self.runtime.load();
         let t_now = self.app_epoch.elapsed().as_secs_f64();
-        let snap = Self::build_midi_feedback_snapshot(&rt, &self.autopilot, t_now);
+        let active_bank = self.midi_active_bank.load(Ordering::Acquire);
+        let snap = Self::build_midi_feedback_snapshot(&rt, &self.autopilot, active_bank, t_now);
         let bindings = self.midi_bindings_cache.load();
         self.midi_manager.lock().send_feedback(&bindings, &snap);
+    }
+
+    pub fn list_midi_presets(&self) -> Vec<MidiControllerPresetInfo> {
+        list_midi_controller_presets()
+    }
+
+    pub fn apply_midi_preset(
+        &self,
+        preset_id: MidiControllerPresetId,
+        replace_existing: bool,
+    ) -> Result<ShowSnapshotDto, String> {
+        let before = self.show_state.read().clone();
+        let scene_ids: Vec<String> = before.scenes.iter().map(|s| s.id.clone()).collect();
+        let group_ids: Vec<String> = before.groups.iter().map(|g| g.id.clone()).collect();
+        let hazer_ids: Vec<String> = before.hazer_lanes.iter().map(|h| h.id.clone()).collect();
+        let generated = build_midi_controller_preset(preset_id, &scene_ids, &group_ids, &hazer_ids);
+        let mut after = before.clone();
+        if replace_existing {
+            after.midi_mappings = generated;
+        } else {
+            for b in generated {
+                if let Some(existing) = after.midi_mappings.iter_mut().find(|x| x.id == b.id) {
+                    *existing = b;
+                } else {
+                    after.midi_mappings.push(b);
+                }
+            }
+        }
+        let res = self.execute_show_command(
+            ShowCommand::ReplaceShowState {
+                before: Box::new(before),
+                after: Box::new(after),
+            },
+            Some("Applied MIDI controller preset".to_string()),
+            false,
+        );
+        self.sync_midi_bindings_cache();
+        self.midi_soft_takeover.lock().on_bank_switch();
+        self.refresh_midi_feedback();
+        res
+    }
+
+    pub fn set_midi_bank(&self, bank: u8) -> EngineSnapshotDto {
+        let clamped = bank.min(MAX_MIDI_BANKS - 1);
+        let prev = self.midi_active_bank.swap(clamped, Ordering::AcqRel);
+        if prev != clamped {
+            self.midi_soft_takeover.lock().on_bank_switch();
+            self.refresh_midi_feedback();
+            let _ = self.api_events_tx.send(ApiEvent::runtime_updated("midi_bank_changed"));
+        }
+        self.snapshot()
+    }
+
+    pub fn set_midi_soft_takeover(&self, enabled: bool) -> EngineSnapshotDto {
+        self.midi_soft_takeover.lock().set_enabled(enabled);
+        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("midi_soft_takeover_changed"));
+        self.snapshot()
+    }
+
+    pub fn upsert_hazer_lane(&self, mut lane: HazerLaneDef) -> Result<ShowSnapshotDto, String> {
+        lane.id = lane.id.trim().to_string();
+        lane.name = lane.name.trim().to_string();
+        if lane.id.is_empty() {
+            return Err("Hazer lane id cannot be empty".to_string());
+        }
+        if lane.name.is_empty() {
+            lane.name = lane.id.clone();
+        }
+        if lane.universe == 0 {
+            return Err("Hazer lane universe must be >= 1".to_string());
+        }
+        if !(1..=512).contains(&lane.output_channel) {
+            return Err("Hazer lane output_channel must be in 1..=512".to_string());
+        }
+        if let Some(fan_ch) = lane.fan_channel {
+            if !(1..=512).contains(&fan_ch) {
+                return Err("Hazer lane fan_channel must be in 1..=512".to_string());
+            }
+        }
+        lane.max_burst_sec = lane.max_burst_sec.clamp(1.0, 60.0);
+        lane.cooldown_sec = lane.cooldown_sec.clamp(0.0, 120.0);
+
+        let before = self
+            .show_state
+            .read()
+            .hazer_lanes
+            .iter()
+            .find(|h| h.id == lane.id)
+            .cloned();
+        self.execute_show_command(
+            ShowCommand::UpsertHazerLane {
+                before,
+                after: lane,
+            },
+            Some("Updated hazer safety lane".to_string()),
+            false,
+        )
+    }
+
+    pub fn delete_hazer_lane(&self, lane_id: &str) -> Result<ShowSnapshotDto, String> {
+        let removed = self
+            .show_state
+            .read()
+            .hazer_lanes
+            .iter()
+            .find(|h| h.id == lane_id)
+            .cloned()
+            .ok_or_else(|| format!("Hazer lane '{lane_id}' not found"))?;
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            rt.set_hazer_armed(lane_id, false, t_now);
+            rt.hazer_lanes.remove(lane_id);
+        });
+        self.execute_show_command(
+            ShowCommand::DeleteHazerLane { removed },
+            Some("Removed hazer safety lane".to_string()),
+            false,
+        )
+    }
+
+    pub fn set_hazer_armed(&self, lane_id: &str, armed: bool) -> EngineSnapshotDto {
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| rt.set_hazer_armed(lane_id, armed, t_now));
+        self.refresh_midi_feedback();
+        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("hazer_arm_changed"));
+        self.snapshot()
+    }
+
+    pub fn set_hazer_levels(
+        &self,
+        lane_id: &str,
+        output_level: Option<f32>,
+        fan_level: Option<f32>,
+    ) -> EngineSnapshotDto {
+        self.midi_soft_takeover
+            .lock()
+            .notify_software_value_changed(&format!("hazer:{lane_id}"));
+        self.update_runtime(|rt| rt.set_hazer_levels(lane_id, output_level, fan_level));
+        self.refresh_midi_feedback();
+        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("hazer_level_changed"));
+        self.snapshot()
+    }
+
+    pub fn trigger_hazer_burst(
+        &self,
+        lane_id: &str,
+        duration_sec: Option<f32>,
+        level: Option<f32>,
+    ) -> Result<EngineSnapshotDto, String> {
+        let lane = self
+            .plan
+            .load()
+            .hazer_lanes
+            .iter()
+            .find(|h| h.id == lane_id)
+            .cloned()
+            .ok_or_else(|| format!("Hazer lane '{lane_id}' not found"))?;
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        let dur = duration_sec.unwrap_or(lane.max_burst_sec.min(5.0));
+        let lvl = level.unwrap_or(1.0);
+        let res = self.update_runtime(|rt| {
+            rt.trigger_hazer_burst(
+                lane_id,
+                dur,
+                lane.max_burst_sec,
+                lane.cooldown_sec,
+                lvl,
+                t_now,
+            )
+        });
+        res?;
+        self.refresh_midi_feedback();
+        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("hazer_burst_triggered"));
+        Ok(self.snapshot())
+    }
+
+    pub fn stop_hazer_burst(&self, lane_id: &str) -> EngineSnapshotDto {
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| rt.stop_hazer_burst(lane_id, t_now));
+        self.refresh_midi_feedback();
+        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("hazer_burst_stopped"));
+        self.snapshot()
+    }
+
+    pub fn disarm_all_hazers(&self) -> EngineSnapshotDto {
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| rt.disarm_all_hazers(t_now));
+        self.refresh_midi_feedback();
+        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("hazer_disarm_all"));
+        self.snapshot()
     }
 
     pub fn sync_midi_bindings_cache(&self) {
@@ -2855,6 +3115,8 @@ impl AppState {
         autopilot_ctrl: &Arc<Mutex<EnergyAutoPilotController>>,
         midi_learn_target: &Arc<Mutex<Option<MidiTarget>>>,
         last_msg: &Arc<Mutex<Option<String>>>,
+        active_bank: &Arc<AtomicU8>,
+        soft_takeover: &Arc<Mutex<MidiSoftTakeoverTracker>>,
         sync_source: &Arc<RwLock<ExternalSyncSource>>,
         clk_tracker: &Arc<Mutex<MidiClockTracker>>,
         midi_manager: &Arc<Mutex<MidiDeviceManager>>,
@@ -2892,12 +3154,53 @@ impl AppState {
         };
 
         if let Some((channel, kind, number, target)) = learned {
+            if kind == MidiMessageKind::ControlChange {
+                let rt_now = runtime.load();
+                match &target {
+                    MidiTarget::GrandMaster => {
+                        soft_takeover.lock().latch_learned_fader(
+                            channel,
+                            number,
+                            "grand_master",
+                            rt_now.grand_master,
+                        );
+                    }
+                    MidiTarget::GroupDimmer { group_id } => {
+                        let cur = rt_now
+                            .group_dimmer_overrides
+                            .get(group_id)
+                            .copied()
+                            .unwrap_or(1.0);
+                        soft_takeover.lock().latch_learned_fader(
+                            channel,
+                            number,
+                            &format!("group:{group_id}"),
+                            cur,
+                        );
+                    }
+                    MidiTarget::HazerLevel { lane_id } => {
+                        let cur = rt_now
+                            .hazer_lanes
+                            .get(lane_id)
+                            .map(|h| h.output_level)
+                            .unwrap_or(0.0);
+                        soft_takeover.lock().latch_learned_fader(
+                            channel,
+                            number,
+                            &format!("hazer:{lane_id}"),
+                            cur,
+                        );
+                    }
+                    _ => {}
+                }
+            }
             let binding = MidiBindingDef {
                 id: format!("midi_{}_{:?}_{}", channel, kind, number).to_lowercase(),
                 channel,
                 kind,
                 number,
                 target,
+                bank: None,
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
@@ -2923,7 +3226,8 @@ impl AppState {
                 bindings_cache.store(Arc::new(updated));
             }
             let rt = runtime.load();
-            let snap = Self::build_midi_feedback_snapshot(&rt, autopilot_ctrl, t_now);
+            let bank_now = active_bank.load(Ordering::Acquire);
+            let snap = Self::build_midi_feedback_snapshot(&rt, autopilot_ctrl, bank_now, t_now);
             let bindings = bindings_cache.load();
             if nonblocking_feedback {
                 if let Some(mut mgr) = midi_manager.try_lock() {
@@ -2964,19 +3268,43 @@ impl AppState {
             _ => {}
         }
 
-        // 3. Match controller bindings and dispatch actions
+        // 3. Match controller bindings for the active bank (+ global bindings) and dispatch actions
         let bindings = bindings_cache.load();
-        let actions = match_midi_bindings(&bindings, event);
+        let cur_bank = active_bank.load(Ordering::Acquire);
+        let actions = match_midi_bindings_in_bank(&bindings, event, cur_bank);
         if actions.is_empty() {
             return;
         }
+        let cc_origin = match event {
+            MidiEvent::ControlChange {
+                channel,
+                controller,
+                ..
+            } => Some((channel, controller)),
+            _ => None,
+        };
         let cur_plan = plan.load();
         {
             let _g = runtime_lock.lock();
             let mut next = (**runtime.load()).clone();
             for action in &actions {
                 match action {
-                    MidiAction::SetGrandMaster { value } => next.set_grand_master(*value),
+                    MidiAction::SetGrandMaster { value } => {
+                        let apply_val = if let Some((ch, cc)) = cc_origin {
+                            soft_takeover.lock().evaluate_cc(
+                                ch,
+                                cc,
+                                "grand_master",
+                                *value,
+                                next.grand_master,
+                            )
+                        } else {
+                            Some(*value)
+                        };
+                        if let Some(v) = apply_val {
+                            next.set_grand_master(v);
+                        }
+                    }
                     MidiAction::ToggleBlackout => next.set_blackout(!next.blackout),
                     MidiAction::SetBlackout { active } => next.set_blackout(*active),
                     MidiAction::TriggerTap => {
@@ -2995,7 +3323,89 @@ impl AppState {
                         autopilot_ctrl.lock().notify_manual_speed_frozen(frozen);
                     }
                     MidiAction::SetGroupDimmer { group_id, value } => {
-                        next.set_group_dimmer_override(group_id.clone(), Some(*value));
+                        let cur_val = next
+                            .group_dimmer_overrides
+                            .get(group_id)
+                            .copied()
+                            .unwrap_or(1.0);
+                        let apply_val = if let Some((ch, cc)) = cc_origin {
+                            soft_takeover.lock().evaluate_cc(
+                                ch,
+                                cc,
+                                &format!("group:{group_id}"),
+                                *value,
+                                cur_val,
+                            )
+                        } else {
+                            Some(*value)
+                        };
+                        if let Some(v) = apply_val {
+                            next.set_group_dimmer_override(group_id.clone(), Some(v));
+                        }
+                    }
+                    MidiAction::MidiBankPrev => {
+                        let prev = active_bank.load(Ordering::Acquire);
+                        let next_b = prev.saturating_sub(1);
+                        if next_b != prev {
+                            active_bank.store(next_b, Ordering::Release);
+                            soft_takeover.lock().on_bank_switch();
+                        }
+                    }
+                    MidiAction::MidiBankNext => {
+                        let prev = active_bank.load(Ordering::Acquire);
+                        let next_b = (prev + 1).min(MAX_MIDI_BANKS - 1);
+                        if next_b != prev {
+                            active_bank.store(next_b, Ordering::Release);
+                            soft_takeover.lock().on_bank_switch();
+                        }
+                    }
+                    MidiAction::MidiBankSelect { bank } => {
+                        let clamped = (*bank).min(MAX_MIDI_BANKS - 1);
+                        let prev = active_bank.swap(clamped, Ordering::AcqRel);
+                        if prev != clamped {
+                            soft_takeover.lock().on_bank_switch();
+                        }
+                    }
+                    MidiAction::ToggleHazerArm { lane_id } => {
+                        let currently_armed = next
+                            .hazer_lanes
+                            .get(lane_id)
+                            .map(|h| h.armed)
+                            .unwrap_or(false);
+                        next.set_hazer_armed(lane_id, !currently_armed, t_now);
+                    }
+                    MidiAction::TriggerHazerBurst { lane_id } => {
+                        if let Some(lane) = cur_plan.hazer_lanes.iter().find(|h| h.id == *lane_id) {
+                            let _ = next.trigger_hazer_burst(
+                                lane_id,
+                                lane.max_burst_sec.min(5.0),
+                                lane.max_burst_sec,
+                                lane.cooldown_sec,
+                                1.0,
+                                t_now,
+                            );
+                        }
+                    }
+                    MidiAction::SetHazerLevel { lane_id, value } => {
+                        let cur_val = next
+                            .hazer_lanes
+                            .get(lane_id)
+                            .map(|h| h.output_level)
+                            .unwrap_or(0.0);
+                        let apply_val = if let Some((ch, cc)) = cc_origin {
+                            soft_takeover.lock().evaluate_cc(
+                                ch,
+                                cc,
+                                &format!("hazer:{lane_id}"),
+                                *value,
+                                cur_val,
+                            )
+                        } else {
+                            Some(*value)
+                        };
+                        if let Some(v) = apply_val {
+                            next.set_hazer_levels(lane_id, Some(v), None);
+                        }
                     }
                     MidiAction::ToggleScene { scene_id } => {
                         let is_active = next
@@ -3114,7 +3524,8 @@ impl AppState {
         }
 
         let rt = runtime.load();
-        let snap = Self::build_midi_feedback_snapshot(&rt, autopilot_ctrl, t_now);
+        let bank_now = active_bank.load(Ordering::Acquire);
+        let snap = Self::build_midi_feedback_snapshot(&rt, autopilot_ctrl, bank_now, t_now);
         if nonblocking_feedback {
             if let Some(mut mgr) = midi_manager.try_lock() {
                 mgr.send_feedback(&bindings, &snap);
@@ -3139,6 +3550,8 @@ impl AppState {
             &self.autopilot,
             &self.midi_learn_target,
             &self.midi_last_message,
+            &self.midi_active_bank,
+            &self.midi_soft_takeover,
             &self.external_sync_source,
             &self.midi_clock_tracker,
             &self.midi_manager,
@@ -3167,6 +3580,8 @@ impl AppState {
         let autopilot_ctrl = Arc::clone(&self.autopilot);
         let learn_target = Arc::clone(&self.midi_learn_target);
         let last_msg = Arc::clone(&self.midi_last_message);
+        let active_bank = Arc::clone(&self.midi_active_bank);
+        let soft_takeover = Arc::clone(&self.midi_soft_takeover);
         let sync_source = Arc::clone(&self.external_sync_source);
         let clk_tracker = Arc::clone(&self.midi_clock_tracker);
         let midi_manager = Arc::clone(&self.midi_manager);
@@ -3187,6 +3602,8 @@ impl AppState {
                 &autopilot_ctrl,
                 &learn_target,
                 &last_msg,
+                &active_bank,
+                &soft_takeover,
                 &sync_source,
                 &clk_tracker,
                 &midi_manager,
@@ -4724,6 +5141,85 @@ fn simulate_midi_event_command(
 }
 
 #[tauri::command]
+fn list_midi_presets_command(state: State<'_, AppState>) -> Vec<MidiControllerPresetInfo> {
+    state.list_midi_presets()
+}
+
+#[tauri::command]
+fn apply_midi_preset_command(
+    state: State<'_, AppState>,
+    preset_id: MidiControllerPresetId,
+    replace_existing: Option<bool>,
+) -> Result<ShowSnapshotDto, String> {
+    state.apply_midi_preset(preset_id, replace_existing.unwrap_or(true))
+}
+
+#[tauri::command]
+fn set_midi_bank_command(state: State<'_, AppState>, bank: u8) -> EngineSnapshotDto {
+    state.set_midi_bank(bank)
+}
+
+#[tauri::command]
+fn set_midi_soft_takeover_command(state: State<'_, AppState>, enabled: bool) -> EngineSnapshotDto {
+    state.set_midi_soft_takeover(enabled)
+}
+
+#[tauri::command]
+fn upsert_hazer_lane_command(
+    state: State<'_, AppState>,
+    lane: HazerLaneDef,
+) -> Result<ShowSnapshotDto, String> {
+    state.upsert_hazer_lane(lane)
+}
+
+#[tauri::command]
+fn delete_hazer_lane_command(
+    state: State<'_, AppState>,
+    lane_id: String,
+) -> Result<ShowSnapshotDto, String> {
+    state.delete_hazer_lane(&lane_id)
+}
+
+#[tauri::command]
+fn set_hazer_armed_command(
+    state: State<'_, AppState>,
+    lane_id: String,
+    armed: bool,
+) -> EngineSnapshotDto {
+    state.set_hazer_armed(&lane_id, armed)
+}
+
+#[tauri::command]
+fn set_hazer_levels_command(
+    state: State<'_, AppState>,
+    lane_id: String,
+    output_level: Option<f32>,
+    fan_level: Option<f32>,
+) -> EngineSnapshotDto {
+    state.set_hazer_levels(&lane_id, output_level, fan_level)
+}
+
+#[tauri::command]
+fn trigger_hazer_burst_command(
+    state: State<'_, AppState>,
+    lane_id: String,
+    duration_sec: Option<f32>,
+    level: Option<f32>,
+) -> Result<EngineSnapshotDto, String> {
+    state.trigger_hazer_burst(&lane_id, duration_sec, level)
+}
+
+#[tauri::command]
+fn stop_hazer_burst_command(state: State<'_, AppState>, lane_id: String) -> EngineSnapshotDto {
+    state.stop_hazer_burst(&lane_id)
+}
+
+#[tauri::command]
+fn disarm_all_hazers_command(state: State<'_, AppState>) -> EngineSnapshotDto {
+    state.disarm_all_hazers()
+}
+
+#[tauri::command]
 fn list_audio_input_devices_command() -> Vec<AudioInputDeviceInfo> {
     list_audio_input_devices()
 }
@@ -5368,6 +5864,17 @@ pub fn run() {
             upsert_midi_binding_command,
             delete_midi_binding_command,
             simulate_midi_event_command,
+            list_midi_presets_command,
+            apply_midi_preset_command,
+            set_midi_bank_command,
+            set_midi_soft_takeover_command,
+            upsert_hazer_lane_command,
+            delete_hazer_lane_command,
+            set_hazer_armed_command,
+            set_hazer_levels_command,
+            trigger_hazer_burst_command,
+            stop_hazer_burst_command,
+            disarm_all_hazers_command,
             list_audio_input_devices_command,
             configure_live_audio_command,
             upsert_energy_profile_command,
