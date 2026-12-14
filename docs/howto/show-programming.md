@@ -62,6 +62,7 @@ Create a **Scene Sequence** to step automatically through existing scenes withou
 ### Tuning Tips for Live Venues
 * **Assign Fixture Roles in Patch:** Mark washes as `Wash`, LED bars/tubes as `Pixel Bar`, blinders as `Blinder`, and strobes as `Strobe` (or click **Auto-Detect Roles**). Auto-Pilot runs coordinated per-role lanes automatically.
 * **Separate Color Banks from Motion Banks:** Place color-only scenes in a `Color`-tagged bank so Auto-Pilot can re-skin active FX with smooth OKLAB palette crossfades every 4–8 bars without resetting chase motion.
+* **Auto vs. Fixed Rotation Pacing:** In **Tier Rules**, **FX Rotate** and **Color Rotate** each support **Auto** (default for `Low`/`Med`/`High`), **Hold** (default for `Idle`), or **Fixed** beat counts. In **Auto** mode, both Live Auto-Pilot and Auto Timeline automatically choose musical phrase lengths (`8–64` beats for FX, ~2× longer for Colors) adapted to energy tier, BPM, and musical texture — switch any field to **Fixed** whenever you want an exact beat interval.
 * **Use Soft Manual Override:** Trigger any scene manually during an Auto-Pilot set to pause Auto-Pilot cleanly (`AUTO · PAUSED`); click the **AUTO** pill again to resume seamlessly on the next beat phrase.
 * **Profile Presets:** Create distinct profiles (e.g., `Club Electronic` with fast high-tier chases + kick flash vs. `Warm Lounge` with gentle sine breathes and warm palettes) and switch between them live.
 
