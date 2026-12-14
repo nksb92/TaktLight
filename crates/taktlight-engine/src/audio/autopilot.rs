@@ -77,6 +77,10 @@ pub struct EnergyTierRuleDef {
     #[serde(default)]
     pub color_rotate_beats: f32,
     #[serde(default)]
+    pub effect_rotate_auto: bool,
+    #[serde(default)]
+    pub color_rotate_auto: bool,
+    #[serde(default)]
     pub speed_multiplier: Option<f32>,
     #[serde(default)]
     pub transition_fade_sec: Option<f32>,
@@ -103,6 +107,8 @@ impl EnergyTierRuleDef {
                 keep_baked_scene_colors: false,
                 effect_rotate_beats: 0.0,
                 color_rotate_beats: 0.0,
+                effect_rotate_auto: false,
+                color_rotate_auto: false,
                 speed_multiplier: None,
                 transition_fade_sec: Some(2.0),
                 kick_flash_enabled: Some(false),
@@ -115,6 +121,8 @@ impl EnergyTierRuleDef {
                 keep_baked_scene_colors: false,
                 effect_rotate_beats: 32.0,
                 color_rotate_beats: 64.0,
+                effect_rotate_auto: true,
+                color_rotate_auto: true,
                 speed_multiplier: None,
                 transition_fade_sec: Some(1.6),
                 kick_flash_enabled: Some(false),
@@ -127,6 +135,8 @@ impl EnergyTierRuleDef {
                 keep_baked_scene_colors: false,
                 effect_rotate_beats: 16.0,
                 color_rotate_beats: 32.0,
+                effect_rotate_auto: true,
+                color_rotate_auto: true,
                 speed_multiplier: None,
                 transition_fade_sec: Some(0.8),
                 kick_flash_enabled: None,
@@ -139,6 +149,8 @@ impl EnergyTierRuleDef {
                 keep_baked_scene_colors: false,
                 effect_rotate_beats: 16.0,
                 color_rotate_beats: 32.0,
+                effect_rotate_auto: true,
+                color_rotate_auto: true,
                 speed_multiplier: None,
                 transition_fade_sec: Some(0.25),
                 kick_flash_enabled: None,
@@ -147,6 +159,54 @@ impl EnergyTierRuleDef {
             },
         }
     }
+}
+
+/// Computes a musical power-of-2 phrase rotation length automatically from the active energy tier,
+/// BPM, rolling musical texture, and a deterministic step seed.
+///
+/// - `EnergyTier::Silence` always returns `0.0` (hold).
+/// - FX rotates on `[8, 16, 32, 64]` beat phrases; Colors rotate ~2x slower on `[16, 32, 64, 128]`.
+/// - Slower tempos (< ~95 BPM) shorten beat counts so looks don't drag in wall-clock time;
+///   faster tempos (> ~145 BPM) lengthen beat counts so transitions aren't frantic.
+/// - `style_axis` (-1.0..+1.0) and `onset_density` (0..1) nudge pacing, while `seed` adds
+///   deterministic phrase-to-phrase organic variation between adjacent phrase lengths.
+pub fn resolve_auto_rotate_beats(
+    tier: EnergyTier,
+    bpm: f32,
+    style_axis: f32,
+    onset_density: f32,
+    is_color: bool,
+    seed: u64,
+) -> f64 {
+    const LADDER: [f64; 6] = [4.0, 8.0, 16.0, 32.0, 64.0, 128.0];
+    let base: f64 = match tier {
+        EnergyTier::Silence => return 0.0,
+        EnergyTier::Low => 3.0,
+        EnergyTier::Medium => 2.0,
+        EnergyTier::High => 1.4,
+    };
+    let color_offset = if is_color { 1.0 } else { 0.0 };
+    let safe_bpm = if bpm.is_finite() && bpm > 20.0 {
+        f64::from(bpm.clamp(40.0, 240.0))
+    } else {
+        120.0
+    };
+    let bpm_shift = (safe_bpm / 120.0).log2() * 0.75;
+    let texture_shift = -f64::from(style_axis.clamp(-1.0, 1.0)) * 0.25
+        - (f64::from(onset_density.clamp(0.0, 1.0)) - 0.5) * 0.35;
+
+    // SplitMix64 hash -> deterministic uniform variation in [-0.45, +0.45]
+    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    let unit = ((z >> 11) as f64) / ((1u64 << 53) as f64); // [0.0, 1.0)
+    let jitter = (unit - 0.5) * 0.90;
+
+    let raw_idx = (base + color_offset + bpm_shift + texture_shift + jitter).round() as isize;
+    let (min_idx, max_idx) = if is_color { (2isize, 5isize) } else { (1isize, 4isize) };
+    let idx = raw_idx.clamp(min_idx, max_idx) as usize;
+    LADDER[idx]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
@@ -2210,6 +2270,8 @@ pub struct EnergyAutoPilotController {
     last_audio_tick_sec: Option<f64>,
     last_estimated_bpm: Option<f32>,
     auto_half_time_active: bool,
+    auto_effect_step: u64,
+    auto_color_step: u64,
 }
 
 impl Default for EnergyAutoPilotController {
@@ -2261,6 +2323,8 @@ impl EnergyAutoPilotController {
             last_audio_tick_sec: None,
             last_estimated_bpm: None,
             auto_half_time_active: false,
+            auto_effect_step: 0,
+            auto_color_step: 0,
         }
     }
 
@@ -2305,6 +2369,8 @@ impl EnergyAutoPilotController {
         self.last_audio_tick_sec = None;
         self.last_estimated_bpm = None;
         self.auto_half_time_active = false;
+        self.auto_effect_step = 0;
+        self.auto_color_step = 0;
     }
 
     pub fn effective_tier(&self) -> EnergyTier {
@@ -2330,6 +2396,51 @@ impl EnergyAutoPilotController {
         let adapt = profile.style_adaptation.clamp(0.0, 1.0);
         let scale = (1.0 - self.style_axis() * 0.25 * adapt).clamp(0.75, 1.35);
         (base_beats * scale).max(1.0) as f64
+    }
+
+    fn resolved_effect_rotate_beats(&self, tier: EnergyTier, profile: &EnergyProfileDef) -> f64 {
+        let rule = profile.rule_for(tier);
+        if rule.effect_rotate_auto {
+            let reading = self.estimator.last_reading();
+            let bpm = self.last_estimated_bpm.unwrap_or(profile.fallback_bpm);
+            let seed = self
+                .rng_state
+                .wrapping_add(self.auto_effect_step.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                ^ ((tier as u64) << 56);
+            resolve_auto_rotate_beats(
+                tier,
+                bpm,
+                self.style_axis(),
+                reading.onset_density,
+                false,
+                seed,
+            )
+        } else {
+            self.effective_rotate_beats(rule.effect_rotate_beats, profile)
+        }
+    }
+
+    fn resolved_color_rotate_beats(&self, tier: EnergyTier, profile: &EnergyProfileDef) -> f64 {
+        let rule = profile.rule_for(tier);
+        if rule.color_rotate_auto {
+            let reading = self.estimator.last_reading();
+            let bpm = self.last_estimated_bpm.unwrap_or(profile.fallback_bpm);
+            let seed = self
+                .rng_state
+                .wrapping_add(self.auto_color_step.wrapping_mul(0xBF58_476D_1CE4_E5B9))
+                ^ ((tier as u64) << 56)
+                ^ 0xC010_C010_C010_C010;
+            resolve_auto_rotate_beats(
+                tier,
+                bpm,
+                self.style_axis(),
+                reading.onset_density,
+                true,
+                seed,
+            )
+        } else {
+            self.effective_rotate_beats(rule.color_rotate_beats, profile)
+        }
     }
 
     fn use_snare_for_accents(&self, style_adaptation: f32) -> bool {
@@ -2650,7 +2761,8 @@ impl EnergyAutoPilotController {
         let (beats_eff, beats_col) = if self.enabled && !self.paused_by_manual {
             if let Some(p) = profile {
                 let rule = p.rule_for(self.effective_tier);
-                let eff = if rule.effect_rotate_beats > 0.0 {
+                let eff_interval = self.resolved_effect_rotate_beats(self.effective_tier, p);
+                let eff = if eff_interval > 0.0 {
                     let next_target = self
                         .next_effect_switch_beat
                         .or_else(|| {
@@ -2660,8 +2772,6 @@ impl EnergyAutoPilotController {
                                 .min_by(|a, b| a.total_cmp(b))
                         })
                         .or_else(|| {
-                            let eff_interval =
-                                self.effective_rotate_beats(rule.effect_rotate_beats, p);
                             compute_next_switch_beat(self.last_effect_switch_beat, eff_interval)
                         });
                     next_target.map(|target| (target - ref_beat).max(0.0) as f32)
@@ -2671,15 +2781,14 @@ impl EnergyAutoPilotController {
                 let has_color_pool = !p.color_scene_ids.is_empty()
                     || !p.role_color_scene_ids.is_empty()
                     || !rule.palette_ids.is_empty();
-                let col = if rule.color_rotate_beats > 0.0
+                let col_interval = self.resolved_color_rotate_beats(self.effective_tier, p);
+                let col = if col_interval > 0.0
                     && !rule.keep_baked_scene_colors
                     && !self.color_paused_by_manual
                     && has_color_pool
                 {
                     self.next_color_switch_beat
                         .or_else(|| {
-                            let col_interval =
-                                self.effective_rotate_beats(rule.color_rotate_beats, p);
                             compute_next_switch_beat(self.last_color_switch_beat, col_interval)
                         })
                         .map(|target| (target - ref_beat).max(0.0) as f32)
@@ -3094,8 +3203,8 @@ impl EnergyAutoPilotController {
         }
 
         let rule = p.rule_for(self.effective_tier);
-        let eff_interval = self.effective_rotate_beats(rule.effect_rotate_beats, p);
-        let col_interval = self.effective_rotate_beats(rule.color_rotate_beats, p);
+        let eff_interval = self.resolved_effect_rotate_beats(self.effective_tier, p);
+        let col_interval = self.resolved_color_rotate_beats(self.effective_tier, p);
         let has_color_pool = !p.color_scene_ids.is_empty()
             || !p.role_color_scene_ids.is_empty()
             || !rule.palette_ids.is_empty();
@@ -3211,7 +3320,7 @@ impl EnergyAutoPilotController {
             Some(cur) => !rule.scene_ids.contains(cur) || !valid_scene_ids.contains(cur),
             None => !rule.scene_ids.is_empty(),
         };
-        let eff_interval = self.effective_rotate_beats(rule.effect_rotate_beats, profile);
+        let eff_interval = self.resolved_effect_rotate_beats(tier, profile);
         self.next_effect_switch_beat =
             compute_next_switch_beat(self.last_effect_switch_beat, eff_interval);
         let effect_due = self
@@ -3273,7 +3382,7 @@ impl EnergyAutoPilotController {
                     None => !rule.palette_ids.is_empty(),
                 }
         };
-        let col_interval = self.effective_rotate_beats(rule.color_rotate_beats, profile);
+        let col_interval = self.resolved_color_rotate_beats(tier, profile);
         let has_color_pool = using_color_bank || !rule.palette_ids.is_empty();
         self.next_color_switch_beat = if !wants_baked && !self.color_paused_by_manual && has_color_pool {
             compute_next_switch_beat(self.last_color_switch_beat, col_interval)
@@ -3338,8 +3447,8 @@ impl EnergyAutoPilotController {
         }
 
         let rule = p.rule_for(self.effective_tier);
-        let eff_interval = self.effective_rotate_beats(rule.effect_rotate_beats, p);
-        let col_interval = self.effective_rotate_beats(rule.color_rotate_beats, p);
+        let eff_interval = self.resolved_effect_rotate_beats(self.effective_tier, p);
+        let col_interval = self.resolved_color_rotate_beats(self.effective_tier, p);
         let has_color_pool = !p.color_scene_ids.is_empty()
             || !p.role_color_scene_ids.is_empty()
             || !rule.palette_ids.is_empty();
@@ -3481,8 +3590,14 @@ impl EnergyAutoPilotController {
         self.last_beat_pos = beat_pos;
 
         let rule = profile.rule_for(tier);
-        let eff_interval = self.effective_rotate_beats(rule.effect_rotate_beats, profile);
-        let col_interval = self.effective_rotate_beats(rule.color_rotate_beats, profile);
+        if pick_scene {
+            self.auto_effect_step = self.auto_effect_step.wrapping_add(1);
+        }
+        if pick_color {
+            self.auto_color_step = self.auto_color_step.wrapping_add(1);
+        }
+        let eff_interval = self.resolved_effect_rotate_beats(tier, profile);
+        let col_interval = self.resolved_color_rotate_beats(tier, profile);
         let reading = self.estimator.last_reading();
         let beatless = reading.beatless_factor >= 0.55;
         let fade_scale = self.effective_fade_scale(profile);
@@ -4014,15 +4129,132 @@ mod tests {
         p.release_sec = 0.5;
         p.low.scene_ids = vec!["sc_low_1".into(), "sc_low_2".into()];
         p.low.palette_ids = vec!["pal_cool".into(), "pal_deep".into()];
+        p.low.effect_rotate_auto = false;
+        p.low.color_rotate_auto = false;
         p.low.effect_rotate_beats = 8.0;
         p.low.color_rotate_beats = 16.0;
+        p.medium.effect_rotate_auto = false;
+        p.medium.color_rotate_auto = false;
         p.high.scene_ids = vec!["sc_hi_1".into(), "sc_hi_2".into(), "sc_hi_3".into()];
         p.high.palette_ids = vec!["pal_fire".into(), "pal_neon".into()];
+        p.high.effect_rotate_auto = false;
+        p.high.color_rotate_auto = false;
         p.high.effect_rotate_beats = 8.0;
         p.high.color_rotate_beats = 16.0;
         p.high.speed_multiplier = Some(2.0);
         p.high.kick_flash_enabled = Some(true);
         p
+    }
+
+    #[test]
+    fn auto_rotate_beats_adapts_to_tier_bpm_color_and_varies_deterministically() {
+        // Silence always holds
+        assert_eq!(
+            resolve_auto_rotate_beats(EnergyTier::Silence, 128.0, 0.0, 0.5, false, 1),
+            0.0
+        );
+        assert_eq!(
+            resolve_auto_rotate_beats(EnergyTier::Silence, 128.0, 0.0, 0.5, true, 1),
+            0.0
+        );
+
+        // Always picks clean power-of-2 musical phrases in valid bounds
+        let valid_fx = [8.0, 16.0, 32.0, 64.0];
+        let valid_col = [16.0, 32.0, 64.0, 128.0];
+        for tier in [EnergyTier::Low, EnergyTier::Medium, EnergyTier::High] {
+            for bpm in [70.0f32, 120.0, 174.0] {
+                for seed in 0..24u64 {
+                    let fx = resolve_auto_rotate_beats(tier, bpm, 0.2, 0.5, false, seed);
+                    let col = resolve_auto_rotate_beats(tier, bpm, 0.2, 0.5, true, seed);
+                    assert!(valid_fx.contains(&fx), "unexpected fx beats {fx}");
+                    assert!(valid_col.contains(&col), "unexpected col beats {col}");
+                    // Same inputs + seed -> color holds ~2x longer than FX
+                    assert!(col >= fx, "color ({col}) should hold at least as long as fx ({fx})");
+                }
+            }
+        }
+
+        // Average phrase length is shorter on High than Low, and slower BPM uses shorter beat counts
+        let avg = |tier: EnergyTier, bpm: f32, is_color: bool| -> f64 {
+            let sum: f64 = (0..64u64)
+                .map(|s| resolve_auto_rotate_beats(tier, bpm, 0.0, 0.5, is_color, s))
+                .sum();
+            sum / 64.0
+        };
+        assert!(avg(EnergyTier::High, 128.0, false) < avg(EnergyTier::Low, 128.0, false));
+        assert!(avg(EnergyTier::Medium, 75.0, false) < avg(EnergyTier::Medium, 170.0, false));
+        assert!(avg(EnergyTier::Medium, 128.0, true) > avg(EnergyTier::Medium, 128.0, false));
+
+        // Deterministic for identical seed, varies across seeds for High tier
+        assert_eq!(
+            resolve_auto_rotate_beats(EnergyTier::High, 128.0, 0.3, 0.7, false, 42),
+            resolve_auto_rotate_beats(EnergyTier::High, 128.0, 0.3, 0.7, false, 42)
+        );
+        let distinct: std::collections::HashSet<u32> = (0..32u64)
+            .map(|s| resolve_auto_rotate_beats(EnergyTier::High, 128.0, 0.3, 0.7, false, s) as u32)
+            .collect();
+        assert!(distinct.len() >= 2, "expected organic variation across seeds, got {distinct:?}");
+    }
+
+    #[test]
+    fn autopilot_auto_rotate_mode_drives_switches_and_reports_countdowns() {
+        let mut p = EnergyProfileDef::new_default("ep_auto", "Auto");
+        assert!(p.low.effect_rotate_auto && p.low.color_rotate_auto);
+        assert!(p.medium.effect_rotate_auto && p.medium.color_rotate_auto);
+        assert!(p.high.effect_rotate_auto && p.high.color_rotate_auto);
+        assert!(!p.silence.effect_rotate_auto && !p.silence.color_rotate_auto);
+
+        p.high.scene_ids = vec!["sc_hi_1".into(), "sc_hi_2".into()];
+        p.high.palette_ids = vec!["pal_fire".into(), "pal_neon".into()];
+        // Even if fixed beat fields are 0, auto mode must still schedule rotations
+        p.high.effect_rotate_beats = 0.0;
+        p.high.color_rotate_beats = 0.0;
+
+        let scenes = vec!["sc_hi_1".into(), "sc_hi_2".into()];
+        let palettes = vec!["pal_fire".into(), "pal_neon".into()];
+        let mut ctrl = EnergyAutoPilotController::new(77);
+        ctrl.configure(
+            EnergyAutoPilotConfig {
+                enabled: true,
+                profile_id: Some(p.id.clone()),
+                tier_locked: false,
+                forced_tier: Some(EnergyTier::High),
+                resume_if_paused: true,
+            },
+            1.0,
+            false,
+            Some(&p),
+            &scenes,
+            &palettes,
+            0.0,
+        );
+
+        let st0 = ctrl.status_at(Some(&p), 0.0);
+        assert!(st0.beats_until_next_effect.is_some());
+        assert!(st0.beats_until_next_color.is_some());
+
+        let mut fx_switches = 0usize;
+        let mut col_switches = 0usize;
+        for beat in 1..=64 {
+            let (_, dec) = ctrl.process_audio_tick(
+                LiveAudioMetrics::default(),
+                (beat as f64) * 0.5,
+                beat as f64,
+                Some(&p),
+                &scenes,
+                &palettes,
+            );
+            if let Some(d) = dec {
+                if d.trigger_scene_id.is_some() {
+                    fx_switches += 1;
+                }
+                if d.palette_override_changed {
+                    col_switches += 1;
+                }
+            }
+        }
+        assert!(fx_switches >= 2, "expected multiple auto FX switches, got {fx_switches}");
+        assert!(col_switches >= 1, "expected at least one auto color switch, got {col_switches}");
     }
 
     #[test]

@@ -805,6 +805,18 @@ struct EnergyTierRuleXml {
     effect_rotate_beats: f32,
     #[serde(rename = "@color_rotate_beats", default)]
     color_rotate_beats: f32,
+    #[serde(
+        rename = "@effect_rotate_auto",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    effect_rotate_auto: bool,
+    #[serde(
+        rename = "@color_rotate_auto",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    color_rotate_auto: bool,
     #[serde(rename = "@speed_multiplier", default, skip_serializing_if = "Option::is_none")]
     speed_multiplier: Option<f32>,
     #[serde(rename = "@transition_fade_sec", default, skip_serializing_if = "Option::is_none")]
@@ -2743,6 +2755,8 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                         keep_baked_scene_colors: r.keep_baked_scene_colors,
                         effect_rotate_beats: r.effect_rotate_beats,
                         color_rotate_beats: r.color_rotate_beats,
+                        effect_rotate_auto: r.effect_rotate_auto,
+                        color_rotate_auto: r.color_rotate_auto,
                         speed_multiplier: r.speed_multiplier,
                         transition_fade_sec: r.transition_fade_sec,
                         kick_flash_enabled: r.kick_flash_enabled,
@@ -3440,6 +3454,8 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 keep_baked_scene_colors: t.keep_baked_scene_colors,
                 effect_rotate_beats: t.effect_rotate_beats.max(0.0),
                 color_rotate_beats: t.color_rotate_beats.max(0.0),
+                effect_rotate_auto: t.effect_rotate_auto,
+                color_rotate_auto: t.color_rotate_auto,
                 speed_multiplier: t.speed_multiplier,
                 transition_fade_sec: t.transition_fade_sec,
                 kick_flash_enabled: t.kick_flash_enabled,
@@ -4243,5 +4259,41 @@ mod tests {
         assert!(parsed.timelines[0].tracks[0].clips[0]
             .palette_override
             .is_none());
+    }
+
+    #[test]
+    fn round_trips_energy_profile_auto_rotate_flags_and_preserves_legacy_false_default() {
+        let mut show = deserialize_show_xml(ARCHITECTURE_REFERENCE_XML).expect("parse reference");
+        let mut prof = EnergyProfileDef::new_default("ep_auto_xml", "Auto XML");
+        prof.low.effect_rotate_auto = true;
+        prof.low.color_rotate_auto = false;
+        prof.low.color_rotate_beats = 48.0;
+        prof.high.effect_rotate_auto = true;
+        prof.high.color_rotate_auto = true;
+        show.energy_profiles = vec![prof];
+
+        let xml_out = serialize_show_xml(&show).expect("serialize auto rotate");
+        assert!(xml_out.contains("effect_rotate_auto=\"true\""));
+        assert!(xml_out.contains("color_rotate_auto=\"true\""));
+
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize auto rotate");
+        let rp = &parsed.energy_profiles[0];
+        assert!(rp.low.effect_rotate_auto);
+        assert!(!rp.low.color_rotate_auto);
+        assert!((rp.low.color_rotate_beats - 48.0).abs() < 1e-4);
+        assert!(rp.high.effect_rotate_auto);
+        assert!(rp.high.color_rotate_auto);
+        assert!(!rp.silence.effect_rotate_auto);
+        assert!(!rp.silence.color_rotate_auto);
+
+        // Legacy XML without *_rotate_auto attributes must deserialize them as false
+        let legacy_xml = xml_out
+            .replace(" effect_rotate_auto=\"true\"", "")
+            .replace(" color_rotate_auto=\"true\"", "");
+        let parsed_legacy = deserialize_show_xml(&legacy_xml).expect("deserialize legacy");
+        let lp = &parsed_legacy.energy_profiles[0];
+        assert!(!lp.low.effect_rotate_auto);
+        assert!(!lp.high.effect_rotate_auto);
+        assert!(!lp.high.color_rotate_auto);
     }
 }

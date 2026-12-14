@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::autopilot::{
-    build_procedural_autopilot_assets_for_roles, palette_mood_weight, role_rotation_scale,
-    EnergyProfileDef, ShuffleBag,
+    build_procedural_autopilot_assets_for_roles, palette_mood_weight, resolve_auto_rotate_beats,
+    role_rotation_scale, EnergyProfileDef, ShuffleBag,
 };
 use crate::audio::energy::EnergyTier;
 use crate::audio::track_energy::TrackEnergyAnalysis;
@@ -710,6 +710,19 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 continue;
             }
             let rule = input.profile.rule_for(cz.remapped_tier);
+            let col_rotate_beats = if rule.color_rotate_auto {
+                let zone_seed = rng ^ ((z_idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                resolve_auto_rotate_beats(
+                    cz.remapped_tier,
+                    input.show.bpm,
+                    0.0,
+                    0.5,
+                    true,
+                    zone_seed,
+                )
+            } else {
+                rule.color_rotate_beats as f64
+            };
             let segs = build_zone_segments(
                 &old_timeline.tempo_map,
                 input.show.bpm,
@@ -717,7 +730,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 settings.beats_per_bar,
                 cz.start_sec,
                 cz.end_sec,
-                rule.color_rotate_beats as f64,
+                col_rotate_beats,
             );
             let boundary_in_fade = rule.transition_fade_sec.unwrap_or(0.8);
             let next_zone_fade = clipped_zones
@@ -868,10 +881,28 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
             }
 
             let scale = role.map(role_rotation_scale).unwrap_or(1.0);
-            let rotate_beats = if rule.effect_rotate_beats <= 0.0 {
+            let zone_seed = rng ^ ((z_idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let base_eff_beats = if rule.effect_rotate_auto {
+                resolve_auto_rotate_beats(tier, input.show.bpm, 0.0, 0.5, false, zone_seed)
+            } else {
+                rule.effect_rotate_beats as f64
+            };
+            let base_col_beats = if rule.color_rotate_auto {
+                resolve_auto_rotate_beats(
+                    tier,
+                    input.show.bpm,
+                    0.0,
+                    0.5,
+                    true,
+                    zone_seed ^ 0xC010_C010_C010_C010,
+                )
+            } else {
+                rule.color_rotate_beats as f64
+            };
+            let rotate_beats = if base_eff_beats <= 0.0 {
                 0.0
             } else {
-                (rule.effect_rotate_beats as f64) * scale
+                base_eff_beats * scale
             };
             let segs = build_zone_segments(
                 &old_timeline.tempo_map,
@@ -896,10 +927,8 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 .unwrap_or(boundary_in_fade);
             let inner_fade = (boundary_in_fade * 0.5).min(0.5);
 
-            let pal_rot_every = if rule.effect_rotate_beats > 0.0 && rule.color_rotate_beats > 0.0 {
-                (rule.color_rotate_beats / rule.effect_rotate_beats)
-                    .round()
-                    .max(1.0) as usize
+            let pal_rot_every = if base_eff_beats > 0.0 && base_col_beats > 0.0 {
+                (base_col_beats / base_eff_beats).round().max(1.0) as usize
             } else {
                 1
             };
@@ -1858,8 +1887,9 @@ mod tests {
             .filter(|t| t.id.starts_with("auto_"))
             .flat_map(|t| t.clips.iter().map(|c| c.ref_scene.clone()))
             .collect();
-        assert_eq!(clips1.len(), clips3.len());
-        // With 2-scene pools, at least one seed differs or test with 3rd seed if coincidentally equal
+        assert!(!clips1.is_empty());
+        assert!(!clips3.is_empty());
+        // With 2-scene pools and Auto rotation lengths, different seeds produce different timelines
         let mut diff = clips1 != clips3;
         if !diff {
             for seed in 100..120u64 {
