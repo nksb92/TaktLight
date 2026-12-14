@@ -17,7 +17,7 @@ The Top Status Bar remains visible across all workspaces and is reserved strictl
   * Toggle **Key Mapping Overlay** to inspect and assign keyboard shortcuts on live triggers.
   * **Snapshot Live Output** captures the current live DMX look into a new authored scene.
   * **Automation & API...** opens the Local HTTP/WebSocket API and MCP configuration modal.
-* **Help Menu:** Direct links to the Quickstart Guide, Workspace Reference, Hardware & Network Recipes, Show Programming Workflows, API & MCP Reference, Troubleshooting & FAQ, Starter Shows, and **Check for New Releases...** (read-only GitHub release notifier, enabled by default and silent when offline; never downloads or executes installers automatically).
+* **Help Menu:** Direct links to the Quickstart Guide, Workspace Reference, Hardware & Network Recipes, Show Programming Workflows, API & MCP Reference, Troubleshooting & FAQ, Starter Shows, **Keyboard Shortcuts (`?`)**, and **Check for New Releases...** (read-only GitHub release notifier, enabled by default and silent when offline; never downloads or executes installers automatically).
 * **44 Hz Telemetry & Nodes Pill:** Shows live engine frame rate (`44.0 Hz`) and discovered online Art-Net `ArtPoll` nodes. Turns red if frame drops occur; clicking opens the **DMX Monitor**.
 * **AUTO Pill:** One-click global toggle for **Energy Auto-Pilot** showing the current energy tier (`SILENCE`, `LOW`, `MED`, `HIGH`, or `PAUSED` during manual busking override).
 * **Undo / Redo:** Reverses or reapplies authored `ShowState` mutations (`Ctrl+Z` / `Ctrl+Y`). Live runtime changes (Grand Master, Blackout, scene triggers) never clutter Undo history or dirty `.takt.xml`.
@@ -74,17 +74,18 @@ Open **Live** from the bottom dock for hands-on busking, tempo synchronization, 
 
 ![Live Control Workspace — Scene Pads, 2D Stage Preview, Speed Master and Auto-Pilot](../assets/screenshots/live-control.png)
 
-* **Live Stage Preview & Scene Pads:** Trigger/release scenes across banks with live visual feedback and one-click **Release All**.
+* **Live Stage Preview & Scene Pads:** Trigger/release scenes across banks with quick **Bank Filter** pills (`All Banks` or focus any single bank), live visual feedback, and one-click **Stop All**. Press **`T`** for Tap/Sync Tempo and **`Shift+B`** for global Blackout.
 * **Switchable Tempo Tap / Sync Tap:**
   * **Tempo Tap:** Tap consecutive beats to calculate a new BPM and align phase.
   * **Sync Tap:** Keep a fixed numeric BPM locked (for example, `128.0 BPM` from a DJ deck) and tap to re-zero downbeat phase immediately without changing the BPM.
 * **Busking Speed Master & Flash/Strobe:** Global rate multipliers (`0.25x`, `0.5x`, `1x`, `2x`, `4x`, `Freeze`) and momentary `Flash / Strobe` applied lock-free via `RuntimeControl`.
-* **Group Mixer Strips:** Per-group Dimmer, Hue Shift, Saturation, Strobe rate/toggle, `Full`, `Exclusive Full`, `Flash`, `Exclusive Flash`, and `Blackout`.
-* **Live I/O Sub-Tabs:**
-  * **MIDI (`midir`):** Connect USB-MIDI input/output ports, click any bindable control with **MIDI Learn** to map Note/CC messages, and enable outgoing MIDI LED feedback.
-  * **Audio (`cpal`):** Select microphone, line-in, or system audio loopback (Windows WASAPI / Linux PipeWire & PulseAudio `*.monitor`) with Auto-Gain (AGC), kick/snare detection, live beat sync, kick flash, and RMS dimmer/speed modulation.
+* **Group Dimmers & Flash:** Per-group live dimmer overrides and momentary Flash/Strobe.
+* **Live I/O & Safety Sub-Tabs:**
+  * **MIDI (`midir`):** Connect USB-MIDI input/output ports, apply one-click hardware presets (**Akai APC Mini mk2**, **Novation Launchpad**, **Behringer X-Touch Mini**), switch **Banks 1–8** (keys `1`–`8`), enable **Fader Pickup / Soft-Takeover** so non-motorized faders never jump DMX levels on bank changes, map controls via **MIDI Learn**, and stream outgoing LED feedback.
+  * **Audio (`cpal`):** Select microphone, line-in, or system audio loopback (Windows WASAPI / Linux PipeWire & PulseAudio `*.monitor`) with Auto-Gain (AGC), kick/snare detection, live beat sync, kick flash, RMS dimmer/speed modulation, and collapsible **Advanced Tuning** (`Reaction` & `Phase Lead`) for a cleaner layout.
   * **Auto-Pilot:** Configure 4-tier Music Energy Auto-Pilot (`Silence`, `Low`, `Medium`, `High`), named Mood Profiles, lock/override tiers, step to next scene/color, and tune per-tier modifiers.
   * **Sync:** Lock BPM, beat phase, or timeline playhead to **Ableton Link**, **MIDI Clock (24 PPQN)**, or **Art-Net Timecode (`ArtTimeCode`)**.
+  * **Atmo (Hazer / Fogger Safety Lanes):** Configure atmospheric DMX lanes with explicit `SAFE` / `ARMED` interlocks, bounded `max_burst_sec` auto-cutoff timers, `Max DMX` caps, `E-STOP ALL`, and strict immunity from global Blackout, Grand Master, Flash/Strobe, and Energy Auto-Pilot.
 
 ---
 
@@ -95,6 +96,7 @@ Access the **Multi-Track Timeline** docked inside Studio (or expand it to full w
 ![Multi-Track Timeline — Tracks, Section Markers, A/B Loop Region and Bezier Speed Curve Editor](../assets/screenshots/timeline-automation.png)
 
 * **Audio Tracks & Clock Lock:** Drag `.wav` (16/24-bit PCM, 32-bit float), `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aac`, or `.opus` files onto a music track. Playback locks to the Rust engine's `InterpolatedAudioClock` with adjustable per-machine latency offset (`-500 ms` to `+500 ms`).
+* **DJ-Style Multi-Band Waveforms (`3-Band` / `RGB` / `Mono`):** Streaming 2nd-order Butterworth 3-band crossover extraction (`<250 Hz` Bass, `250 Hz–2.5 kHz` Mid, `>2.5 kHz` Treble) renders club-standard layered **3-Band** waveforms (Blue Bass, Amber Mid, Frost White Treble) by default, with a toolbar toggle (or **`W`** hotkey) to switch between **3-Band**, **RGB** blended, and classic **Mono** modes while keeping downbeat bar lines and transient ticks crisp at all zoom levels.
 * **Offline Transient & Beat Detection:** Streaming dual-band FFT spectral-flux detector marks kicks (`40–140 Hz`) and snares (`1.5–8 kHz`), estimates BPM, aligns the beat grid, and supports one-click **Kicks** auto-fill.
 * **NLE Clip Editing:** Drag scenes or FX blocks onto `Color` or `Effect` tracks with non-overlapping overwrite/trim/split, fade-in/fade-out handles, centered abutting clip crossfades (`transition_in_sec`), time-stretch scaling, and magnetic snap to beats, transients, markers, and edges.
 * **Keyframe Automation Drawer (Speed & Dimmer):** Open the curve editor on any clip to draw **Speed** (`0.0x` freeze to `4.0x` lane / `8.0x` numeric, integrated via precomputed cumulative phase LUTs so scrubbing never reverses phase) and **Dimmer** (`0%–100%`) envelopes with `Linear`, `Ease In`, `Ease Out`, `Ease In-Out`, and cubic `Bezier` handles.

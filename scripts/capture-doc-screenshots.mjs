@@ -60,6 +60,81 @@ async function dismissToastIfPresent(page) {
   }
 }
 
+/**
+ * Generates a 30-second 128 BPM multi-band club demo WAV buffer (Intro -> Build -> Drop -> Outro)
+ * so the Timeline screenshot showcases TaktLight's DJ 3-Band frequency-colored waveform.
+ */
+function buildDemoMultiBandWavBuffer(durationSec = 30, sampleRate = 22050, bpm = 128) {
+  const numSamples = Math.floor(durationSec * sampleRate);
+  const dataBytes = numSamples * 2;
+  const buf = Buffer.alloc(44 + dataBytes);
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + dataBytes, 4);
+  buf.write("WAVE", 8);
+  buf.write("fmt ", 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); // PCM
+  buf.writeUInt16LE(1, 22); // Mono
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(dataBytes, 40);
+
+  const beatSec = 60 / bpm;
+  let noiseSeed = 1337;
+  const nextNoise = () => {
+    noiseSeed = (noiseSeed * 1664525 + 1013904223) >>> 0;
+    return (noiseSeed / 0xffffffff) * 2 - 1;
+  };
+
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate;
+    const beatPos = t / beatSec;
+    const beatFrac = beatPos - Math.floor(beatPos);
+    const barIdx = Math.floor(beatPos / 4);
+    const halfBeatFrac = (beatPos * 2) - Math.floor(beatPos * 2);
+
+    // 4-bar Intro (0..3), 4-bar Build (4..7), 4-bar Drop (8..11), 4-bar Outro (12+)
+    const isIntro = barIdx < 4;
+    const isBuild = barIdx >= 4 && barIdx < 8;
+    const isDrop = barIdx >= 8 && barIdx < 12;
+
+    let sample = 0;
+    // Low sub/kick (<200 Hz) — include clean beat-1 intro kick so downbeat aligns to 0.0s
+    if (isDrop || isBuild || (isIntro && Math.floor(beatPos) % 2 === 0)) {
+      const kickEnv = Math.exp(-beatFrac * 14);
+      const kickFreq = 55 + 95 * Math.exp(-beatFrac * 24);
+      const kickAmp = isDrop ? 0.85 : isBuild ? 0.55 : 0.42;
+      sample += kickEnv * Math.sin(2 * Math.PI * kickFreq * beatFrac * beatSec) * kickAmp;
+    }
+
+    // Mid chord / synth pad (400-1400 Hz)
+    const midGain = isIntro ? 0.25 : isBuild ? 0.4 + ((barIdx - 4) / 4) * 0.4 : isDrop ? 0.58 : 0.22;
+    const chord =
+      Math.sin(2 * Math.PI * 520 * t) * 0.5 +
+      Math.sin(2 * Math.PI * 780 * t) * 0.35 +
+      Math.sin(2 * Math.PI * 1040 * t) * 0.25;
+    sample += chord * midGain * (0.65 + 0.35 * Math.sin(2 * Math.PI * beatPos * 0.5));
+
+    // High hi-hats / riser (>3 kHz)
+    if (isDrop || isBuild) {
+      const hatRate = isBuild && barIdx >= 6 ? 4 : 2;
+      const hatFrac = (beatPos * hatRate) - Math.floor(beatPos * hatRate);
+      const hatEnv = Math.exp(-hatFrac * 24);
+      const hiTone = nextNoise() * 0.65 + Math.sin(2 * Math.PI * 6200 * t) * 0.35;
+      sample += hiTone * hatEnv * (isDrop ? 0.52 : 0.38);
+    } else if (halfBeatFrac < 0.08) {
+      sample += Math.sin(2 * Math.PI * 5400 * t) * 0.16;
+    }
+
+    const clamped = Math.max(-0.98, Math.min(0.98, sample));
+    buf.writeInt16LE(Math.round(clamped * 32767), 44 + i * 2);
+  }
+  return buf;
+}
+
 async function main() {
   if (!fs.existsSync(path.join(DIST_DIR, "index.html"))) {
     throw new Error("dist/index.html not found — run `npm run build` first.");
@@ -157,7 +232,7 @@ async function main() {
       await page.screenshot({ path: path.join(OUT_DIR, "live-control.png") });
       console.log("Captured live-control.png");
 
-      // 5. Multi-Track Timeline with Keyframe Automation Drawer, A/B Loop & Section Markers
+      // 5. Multi-Track Timeline with DJ 3-Band Waveform, Keyframe Automation Drawer, A/B Loop & Section Markers
       await loadExampleShow(page, "timeline_automation_demo.takt.xml");
       await page.locator("footer nav button", { hasText: "Studio" }).click();
       await page.waitForTimeout(450);
@@ -167,6 +242,16 @@ async function main() {
       if (await expandTlBtn.count()) {
         await expandTlBtn.click();
         await page.waitForTimeout(450);
+      }
+      // Load synthesized 128 BPM multi-band club track to showcase DJ 3-Band waveform
+      const musicInput = page.locator('input[aria-label="Add Music File"]');
+      if (await musicInput.count()) {
+        await musicInput.setInputFiles({
+          name: "club_demo_128bpm.wav",
+          mimeType: "audio/wav",
+          buffer: buildDemoMultiBandWavBuffer(30, 22050, 128),
+        });
+        await page.waitForTimeout(600);
       }
       const buildClip = page.locator('[data-testid="timeline-clip-trk_fx_tubes-1"]');
       if (await buildClip.count()) {
@@ -178,6 +263,14 @@ async function main() {
         await curvesToggle.click();
         await page.waitForTimeout(250);
       }
+      // Scroll tracks viewport slightly so Pixel Bar FX, Wash FX, and the DJ 3-Band Music waveform are all visible
+      await page.evaluate(() => {
+        const wf = document.querySelector('[data-testid^="clip-waveform-"]');
+        if (wf) {
+          wf.scrollIntoView({ block: "end" });
+        }
+      });
+      await page.waitForTimeout(200);
       const playTlBtn = page.locator("button", { hasText: "Play" }).first();
       if (await playTlBtn.count()) {
         await playTlBtn.click().catch(() => undefined);

@@ -58,6 +58,13 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `POST` | `/api/v1/runtime/timeline/transport` | `{ "timeline_id": "tl_1", "playing": true, "playhead_sec": 0.0 }` — Control timeline transport. |
 | `POST` | `/api/v1/runtime/autopilot` | Configure/toggle Energy Auto-Pilot (`enabled`, `profile_id`, `tier_locked`, `forced_tier`, `resume_if_paused`). |
 | `POST` | `/api/v1/runtime/autopilot/next` | `{ "kind": "scene" \| "color" \| "both" }` — Step Energy Auto-Pilot to next scene, color palette, or both. |
+| `POST` | `/api/v1/runtime/midi/bank` | `{ "bank": 0 }` — Switch active MIDI controller bank (`0..7`) and reset soft-takeover fader latches. |
+| `POST` | `/api/v1/runtime/midi/soft-takeover` | `{ "enabled": true }` — Toggle MIDI fader pickup / soft-takeover protection. |
+| `POST` | `/api/v1/runtime/hazers/:id/arm` | `{ "armed": true }` — Arm or disarm a Hazer/Fogger safety lane interlock. |
+| `POST` | `/api/v1/runtime/hazers/:id/levels` | `{ "output_level": 0.4, "fan_level": 0.6 }` — Update armed hazer output and fan levels (Blackout/GM immune). |
+| `POST` | `/api/v1/runtime/hazers/:id/burst` | `{ "duration_sec": 4.0, "level": 1.0 }` — Trigger a `max_burst_sec`-clamped burst on an armed lane. |
+| `POST` | `/api/v1/runtime/hazers/:id/stop-burst` | Stop an active atmospheric burst immediately. |
+| `POST` | `/api/v1/runtime/hazers/disarm-all` | Emergency E-Stop disarming all hazer/fogger safety lanes. |
 
 ### Show Authoring Surface (Validated & Undoable)
 | Method | Endpoint | Purpose |
@@ -77,6 +84,8 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `POST` | `/api/v1/show/timelines/:id/clips` | Place clips with optional `beat`/`bar`/`kick`/`snare` snapping. |
 | `POST` | `/api/v1/show/timelines/:id/analyze` | Run offline dual-band FFT transient & BPM analysis. |
 | `GET` / `POST` / `DELETE` | `/api/v1/fixtures`, `/validate`, `/*id` | List, validate, save, inspect, or delete OFL `.json` fixture profiles. |
+| `GET` / `POST` | `/api/v1/show/midi/presets` | List built-in USB-MIDI controller presets or apply one (`akai_apc_mini_mk2`, `novation_launchpad`, `behringer_xtouch_mini`). |
+| `GET` / `PUT` / `DELETE` | `/api/v1/show/hazers` & `/:id` | List, create/update, or delete `<HazerLane>` atmospheric safety lanes via undoable `ShowCommand`. |
 | `POST` | `/api/v1/show/bundle/export` & `/import` | Export or import SHA-256 verified portable `.takt.zip` show bundles. |
 
 ---
