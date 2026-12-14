@@ -67,21 +67,25 @@ import {
   clampTrimEndNonOverlapping,
   clampTrimStartNonOverlapping,
   computeEffectCycleBoundaries,
+  computeRgbWaveformColor,
   computeRolledCutPair,
   computeSnapThresholdSec,
   computeTimelineContentDurationSec,
   computeTimelineViewportDurationSec,
   computeZoomAdaptiveRulerTicks,
   ensureTrailingEmptyTrack,
+  formatWaveformRenderModeLabel,
   getEffectiveTransitionSec,
   isAbuttingClipPair,
   maxTransitionSecForPair,
+  sampleBandPeaksForColumn,
   sanitizeTrackTransitions,
   secToGridBeats,
   selectAutoFillHitTimes,
   type SnapGridSubdivision,
   type SnapTarget,
   snapTimeSecToTargets,
+  type WaveformRenderMode,
 } from "../lib/timelineLogic";
 import { isTauriEnvironment, useTaktStore } from "../store/useTaktStore";
 import {
@@ -147,19 +151,22 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   analysis,
   clipDurationSec,
   backingWidthPx,
+  waveformMode = "three_band",
   showTransients,
   showKicks = true,
   showSnares = true,
   energyAnalysis,
   activeProfile,
   showEnergyOverlay = true,
-  clipStartSec: _clipStartSec = 0,
+  clipStartSec = 0,
+  bpm = 120,
   testId,
 }: {
   audioFile: string;
   analysis?: AudioAnalysisResult;
   clipDurationSec: number;
   backingWidthPx: number;
+  waveformMode?: WaveformRenderMode;
   showTransients: boolean;
   showKicks?: boolean;
   showSnares?: boolean;
@@ -167,6 +174,7 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   activeProfile?: EnergyProfileDef;
   showEnergyOverlay?: boolean;
   clipStartSec?: number;
+  bpm?: number;
   testId: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -217,10 +225,72 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     ctx.fillStyle = "rgba(148, 163, 184, 0.22)";
     ctx.fillRect(0, Math.round(midY), backingW, Math.max(1, Math.round(dpr * 0.5)));
 
+    const drawRect = (x: number, y: number, w: number, h: number) => {
+      if (typeof ctx.rect === "function") {
+        ctx.rect(x, y, w, h);
+      } else {
+        ctx.fillRect(x, y, w, h);
+      }
+    };
+
     const asset = getDecodedAudioAsset(audioFile);
     const monoPcm = asset?.monoPcm;
+    const bandPeaks = analysis?.waveform_band_peaks;
+    const hasBands = Boolean(bandPeaks && bandPeaks.length > 0);
+    const assetDur = Math.max(0.05, analysis?.duration_sec || clipDurationSec);
+    const visibleFrac = Math.min(1, clipDurationSec / assetDur);
 
-    if (monoPcm && monoPcm.length > 0 && asset.sampleRate > 0) {
+    if (waveformMode === "three_band" && hasBands && bandPeaks) {
+      // Club-standard DJ 3-Band layered waveform: Blue (Bass) -> Amber (Mid) -> Frost White (High)
+      const visibleCount = Math.max(1, Math.floor(bandPeaks.length * visibleFrac));
+      const binsPerCol = visibleCount / backingW;
+
+      const drawBandLayer = (
+        selector: (bp: { low: number; mid: number; high: number }) => number,
+        scale: number,
+        fillStyle: string,
+      ) => {
+        ctx.fillStyle = fillStyle;
+        ctx.beginPath();
+        for (let x = 0; x < backingW; x++) {
+          const bp = sampleBandPeaksForColumn(
+            bandPeaks,
+            x * binsPerCol,
+            (x + 1) * binsPerCol,
+          );
+          const amp = selector(bp) * scale;
+          if (amp <= 0.005) continue;
+          const h = Math.max(1, Math.round(amp * halfH * 2));
+          drawRect(x, Math.round(midY - h / 2), 1, h);
+        }
+        ctx.fill();
+      };
+
+      drawBandLayer((bp) => bp.low, 1.0, "rgba(37, 99, 235, 0.88)");
+      drawBandLayer((bp) => bp.mid, 0.82, "rgba(245, 158, 11, 0.84)");
+      drawBandLayer((bp) => bp.high, 0.62, "rgba(242, 246, 251, 0.94)");
+    } else if (waveformMode === "rgb" && hasBands && bandPeaks) {
+      // DJ RGB frequency-blended waveform tinted per column by Low/Mid/High energy ratios
+      const visibleCount = Math.max(1, Math.floor(bandPeaks.length * visibleFrac));
+      const binsPerCol = visibleCount / backingW;
+      const peaks = analysis?.waveform_peaks ?? [];
+      const peakVisible = Math.max(1, Math.floor(peaks.length * visibleFrac));
+
+      for (let x = 0; x < backingW; x++) {
+        const bp = sampleBandPeaksForColumn(
+          bandPeaks,
+          x * binsPerCol,
+          (x + 1) * binsPerCol,
+        );
+        const pk = peaks[Math.min(peakVisible - 1, Math.floor((x / backingW) * peakVisible))];
+        const env = pk
+          ? Math.max(Math.abs(pk.max), Math.abs(pk.min))
+          : Math.max(bp.low, bp.mid, bp.high);
+        const h = Math.max(1, Math.round(env * halfH * 2));
+        ctx.fillStyle = computeRgbWaveformColor(bp.low, bp.mid, bp.high);
+        ctx.fillRect(x, Math.round(midY - h / 2), 1, h);
+      }
+    } else if (monoPcm && monoPcm.length > 0 && asset.sampleRate > 0) {
       // Sample directly from decoded PCM at quantized backing-pixel resolution (batched path fills)
       const visibleSamples = Math.min(
         monoPcm.length,
@@ -270,8 +340,6 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       ctx.fill();
     } else if (analysis && analysis.waveform_peaks.length > 0) {
       const peaks = analysis.waveform_peaks;
-      const assetDur = Math.max(0.05, analysis.duration_sec || clipDurationSec);
-      const visibleFrac = Math.min(1, clipDurationSec / assetDur);
       const visibleCount = Math.max(1, Math.floor(peaks.length * visibleFrac));
 
       ctx.fillStyle = "rgba(56, 189, 248, 0.65)";
@@ -290,38 +358,89 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       ctx.fill();
     }
 
-    // Crisp color-coded transient tick markers (Amber = Kick, Cyan = Snare)
+    // Crisp color-coded transient tick markers with dark halo for legibility over dense 3-band waveforms
     if (showTransients && analysis && analysis.transients.length > 0) {
       const pipH = Math.max(4, Math.round(backingH * 0.24));
       const kickW = Math.max(1, Math.round(dpr));
       const snareH = Math.round(pipH * 0.65);
 
       if (showKicks) {
-        ctx.fillStyle = "rgba(245, 158, 11, 0.95)";
+        ctx.fillStyle = "rgba(10, 15, 24, 0.78)";
         ctx.beginPath();
         for (const m of analysis.transients) {
           if (m.band !== "kick" || m.time_sec > clipDurationSec) continue;
           const x = Math.round(
             (m.time_sec / Math.max(0.05, clipDurationSec)) * backingW,
           );
-          ctx.rect(x, 0, kickW, pipH);
-          ctx.rect(x, backingH - pipH, kickW, pipH);
+          drawRect(x - 1, 0, kickW + 2, pipH + 1);
+          drawRect(x - 1, backingH - pipH - 1, kickW + 2, pipH + 1);
+        }
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(255, 85, 0, 0.98)";
+        ctx.beginPath();
+        for (const m of analysis.transients) {
+          if (m.band !== "kick" || m.time_sec > clipDurationSec) continue;
+          const x = Math.round(
+            (m.time_sec / Math.max(0.05, clipDurationSec)) * backingW,
+          );
+          drawRect(x, 0, kickW, pipH);
+          drawRect(x, backingH - pipH, kickW, pipH);
         }
         ctx.fill();
       }
 
       if (showSnares) {
-        ctx.fillStyle = "rgba(34, 211, 238, 0.65)";
+        ctx.fillStyle = "rgba(34, 211, 238, 0.85)";
         ctx.beginPath();
         for (const m of analysis.transients) {
           if (m.band !== "snare" || m.time_sec > clipDurationSec) continue;
           const x = Math.round(
             (m.time_sec / Math.max(0.05, clipDurationSec)) * backingW,
           );
-          ctx.rect(x, backingH - snareH, 1, snareH);
+          drawRect(x, backingH - snareH, 1, snareH);
         }
         ctx.fill();
       }
+    }
+
+    // Crisp beat & downbeat bar grid lines over dense 3-band/RGB waveforms
+    if (bpm >= 20 && bpm <= 300 && clipDurationSec > 0.25) {
+      const beatSec = 60 / bpm;
+      const barSec = beatSec * 4;
+      const pxPerBeat = (beatSec / clipDurationSec) * backingW;
+      const gridOrigin = analysis?.grid_offset_sec ?? 0;
+      const phaseOffset = ((clipStartSec - gridOrigin) % barSec + barSec) % barSec;
+      const firstBar = phaseOffset < 1e-4 ? 0 : barSec - phaseOffset;
+      const barLineW = Math.max(1, Math.round(dpr));
+
+      // Subtle beat ticks when zoomed in enough (>= 18px per beat)
+      if (pxPerBeat >= 18) {
+        ctx.fillStyle = "rgba(232, 238, 246, 0.14)";
+        ctx.beginPath();
+        for (let t = firstBar; t < clipDurationSec; t += beatSec) {
+          const x = Math.round((t / clipDurationSec) * backingW);
+          drawRect(x, 0, 1, backingH);
+        }
+        ctx.fill();
+      }
+
+      // High-contrast downbeat bar lines with subtle dark shadow for 3-band legibility
+      const barStep = pxPerBeat * 4 < 24 ? barSec * 4 : barSec;
+      ctx.fillStyle = "rgba(10, 15, 24, 0.55)";
+      ctx.beginPath();
+      for (let t = firstBar; t < clipDurationSec; t += barStep) {
+        const x = Math.round((t / clipDurationSec) * backingW);
+        drawRect(x - 1, 0, barLineW + 2, backingH);
+      }
+      ctx.fill();
+      ctx.fillStyle = "rgba(242, 246, 251, 0.42)";
+      ctx.beginPath();
+      for (let t = firstBar; t < clipDurationSec; t += barStep) {
+        const x = Math.round((t / clipDurationSec) * backingW);
+        drawRect(x, 0, barLineW, backingH);
+      }
+      ctx.fill();
     }
 
     // Whole-track energy curve polyline + 4px tier ribbon
@@ -377,12 +496,15 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     analysis,
     clipDurationSec,
     backingWidthPx,
+    waveformMode,
     showTransients,
     showKicks,
     showSnares,
     energyAnalysis,
     activeProfile,
     showEnergyOverlay,
+    clipStartSec,
+    bpm,
     sizeTick,
   ]);
 
@@ -408,6 +530,8 @@ export function TimelineEditor({
 }) {
   const showState = useTaktStore((s) => s.showState);
   const bankColors = useTaktStore((s) => s.bankColors);
+  const waveformRenderMode = useTaktStore((s) => s.waveformRenderMode);
+  const cycleWaveformRenderMode = useTaktStore((s) => s.cycleWaveformRenderMode);
   const activeTimelineId = useTaktStore((s) => s.activeTimelineId);
   const timelinePlaying = useTaktStore((s) => s.timelinePlaying);
   const timelinePlayheadSec = useTaktStore((s) => s.timelinePlayheadSec);
@@ -2544,6 +2668,9 @@ export function TimelineEditor({
         } else if (e.key === "]") {
           e.preventDefault();
           handleJumpMarker("next");
+        } else if (e.key === "w" || e.key === "W") {
+          e.preventDefault();
+          cycleWaveformRenderMode();
         }
       }
     };
@@ -2551,6 +2678,7 @@ export function TimelineEditor({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     currentTimeline,
+    cycleWaveformRenderMode,
     effectiveBpm,
     handleAddMarker,
     handleDeleteSelectedClip,
@@ -3396,6 +3524,23 @@ export function TimelineEditor({
             >
               <Music className="w-3 h-3 text-cobalt" />
               <span>Music</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="timeline-waveform-mode-btn"
+              onClick={cycleWaveformRenderMode}
+              title={`DJ Waveform Mode: ${formatWaveformRenderModeLabel(waveformRenderMode)} (click or press W to cycle 3-Band / RGB / Mono)`}
+              className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+                waveformRenderMode === "three_band"
+                  ? "border-cobalt bg-cobalt/20 text-frost font-semibold"
+                  : waveformRenderMode === "rgb"
+                    ? "border-ember bg-ember/20 text-frost font-semibold"
+                    : "border-steel bg-ink text-mist hover:border-cobalt"
+              }`}
+            >
+              <AudioWaveform className="w-3 h-3 text-cobalt" />
+              <span>{formatWaveformRenderModeLabel(waveformRenderMode)}</span>
             </button>
 
             {/* Compact Tools Popover: Snap, Guides, Stretch, Duplicate, A/B Loop, Markers */}
@@ -4404,6 +4549,7 @@ export function TimelineEditor({
                                 ? Math.min(2, window.devicePixelRatio || 1)
                                 : 1,
                             )}
+                            waveformMode={waveformRenderMode}
                             showTransients={showTransients}
                             showKicks={showKicks}
                             showSnares={showSnares}
@@ -4415,6 +4561,7 @@ export function TimelineEditor({
                             }
                             showEnergyOverlay={showEnergyOverlay}
                             clipStartSec={clip.start_sec}
+                            bpm={effectiveBpm}
                             testId={`clip-waveform-${track.id}-${idx}`}
                           />
                         )}

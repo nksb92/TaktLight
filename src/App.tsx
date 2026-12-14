@@ -6,6 +6,7 @@ import { BottomNavBar } from "./components/BottomNavBar";
 import { DmxMonitor } from "./components/DmxMonitor";
 import { FixtureBuilder } from "./components/FixtureBuilder";
 import { JitterHistogram } from "./components/JitterHistogram";
+import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
 import { LiveControlView } from "./components/LiveControlView";
 import { MissingAudioModal } from "./components/MissingAudioModal";
 import { MissingFixtureModal } from "./components/MissingFixtureModal";
@@ -119,6 +120,33 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const onGlobalShortcuts = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      const st = useTaktStore.getState();
+      if (st.mappingOverlayMode === "key") return;
+      if (e.key === "?") {
+        e.preventDefault();
+        st.setShortcutsModalOpen(!st.shortcutsModalOpen);
+      } else if (e.shiftKey && (e.key === "B" || e.key === "b")) {
+        e.preventDefault();
+        void st.setBlackout(!st.blackout);
+      }
+    };
+    window.addEventListener("keydown", onGlobalShortcuts);
+    return () => window.removeEventListener("keydown", onGlobalShortcuts);
+  }, []);
+
+  useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const state = useTaktStore.getState();
       if (state.isDirty || state.outputEnabled) {
@@ -223,6 +251,7 @@ export function App() {
       <BottomNavBar />
       <AutomationSettingsModal />
       <ReleaseCheckModal />
+      <KeyboardShortcutsModal />
       <MissingAudioModal />
       <MissingFixtureModal />
 

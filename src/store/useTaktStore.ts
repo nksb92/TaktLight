@@ -95,6 +95,7 @@ import {
   type AudioInputDeviceInfo,
   type AutoPilotNextKind,
   type BankAutoPilotRole,
+  buildMidiControllerPreset,
   computeSimBeatAt,
   computeSimBeatPhase,
   createDefaultEnergyProfile,
@@ -110,9 +111,13 @@ import {
   type EnergyTier,
   type ExternalSyncSource,
   type ExternalSyncStatus,
+  type HazerLaneDef,
+  type HazerLaneRuntimeDto,
   type LiveAudioConfig,
   type LiveAudioMetrics,
+  MAX_MIDI_BANKS,
   type MidiBindingDef,
+  type MidiControllerPresetId,
   type MidiDeviceStatus,
   type MidiEvent,
   type MidiTarget,
@@ -121,7 +126,11 @@ import {
   syncSimBeatPhase,
   type TapSyncMode,
 } from "../lib/liveControlLogic";
-import { computeTimelineContentDurationSec } from "../lib/timelineLogic";
+import {
+  computeTimelineContentDurationSec,
+  nextWaveformRenderMode,
+  type WaveformRenderMode,
+} from "../lib/timelineLogic";
 import {
   compactCellTargets,
   CompiledCell,
@@ -478,6 +487,7 @@ export interface EngineSnapshotDto {
   show_revision?: number;
   fixture_library_revision?: number;
   local_api?: LocalApiStatusDto;
+  hazer_runtime?: Record<string, HazerLaneRuntimeDto>;
 }
 
 export interface MissingFixtureItem {
@@ -759,7 +769,10 @@ function createInitialState() {
     audioInputDevices: [] as AudioInputDeviceInfo[],
     externalSync: { ...DEFAULT_EXTERNAL_SYNC_STATUS } as ExternalSyncStatus,
     autopilotStatus: { ...DEFAULT_AUTOPILOT_STATUS } as EnergyAutoPilotStatus,
-    liveIoSubTab: "midi" as "midi" | "audio" | "autopilot" | "sync",
+    liveIoSubTab: "midi" as "midi" | "audio" | "autopilot" | "sync" | "hazer",
+    hazerRuntime: {} as Record<string, HazerLaneRuntimeDto>,
+    waveformRenderMode: "three_band" as WaveformRenderMode,
+    shortcutsModalOpen: false,
     localApiStatus: { ...DEFAULT_LOCAL_API_STATUS } as LocalApiStatusDto,
     mcpClientConfigs: buildFallbackMcpClientConfigs(
       DEFAULT_LOCAL_API_STATUS.port,
@@ -1736,6 +1749,17 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
               attrs.push(`target_ref="${esc(b.target.scene_id)}"`);
             } else if (b.target.type === "speed_multiplier") {
               attrs.push(`multiplier="${b.target.multiplier}"`);
+            } else if (b.target.type === "midi_bank_select") {
+              attrs.push(`target_ref="${Math.max(0, Math.min(7, Math.round(b.target.bank)))}"`);
+            } else if (
+              b.target.type === "hazer_arm" ||
+              b.target.type === "hazer_burst" ||
+              b.target.type === "hazer_level"
+            ) {
+              attrs.push(`target_ref="${esc(b.target.lane_id)}"`);
+            }
+            if (b.bank !== undefined && b.bank !== null) {
+              attrs.push(`bank="${Math.max(0, Math.min(7, Math.round(b.bank)))}"`);
             }
             attrs.push(`feedback="${b.feedback_enabled ? "true" : "false"}"`);
             attrs.push(
@@ -1747,6 +1771,39 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
             return `    <Binding ${attrs.join(" ")} />`;
           })
           .join("\n")}\n  </MidiMappings>`
+      : "";
+
+  const hazerLanes = show.hazer_lanes ?? [];
+  const hazerLanesBlock =
+    hazerLanes.length > 0
+      ? `\n  <HazerLanes>\n${hazerLanes
+          .map((h) => {
+            const attrs: string[] = [
+              `id="${esc(h.id)}"`,
+              `name="${esc(h.name)}"`,
+              `universe="${Math.max(1, Math.round(h.universe))}"`,
+              `output_channel="${Math.max(1, Math.min(512, Math.round(h.output_channel)))}"`,
+            ];
+            if (h.fan_channel != null) {
+              attrs.push(
+                `fan_channel="${Math.max(1, Math.min(512, Math.round(h.fan_channel)))}"`,
+              );
+            }
+            attrs.push(
+              `max_output_dmx="${Math.max(1, Math.min(255, Math.round(h.max_output_dmx ?? 255)))}"`,
+            );
+            attrs.push(
+              `max_burst_sec="${Math.max(1, Math.min(60, h.max_burst_sec ?? 10))}"`,
+            );
+            attrs.push(
+              `cooldown_sec="${Math.max(0, Math.min(120, h.cooldown_sec ?? 0))}"`,
+            );
+            if (h.fixture_id) {
+              attrs.push(`fixture_id="${esc(h.fixture_id)}"`);
+            }
+            return `    <HazerLane ${attrs.join(" ")} />`;
+          })
+          .join("\n")}\n  </HazerLanes>`
       : "";
 
   const hasV13Features = show.timelines.some(
@@ -1790,7 +1847,7 @@ ${sceneLines}
   </Scenes>
   <Timelines>
 ${timelineLines}
-  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}
+  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}${hazerLanesBlock}
 </TaktLightShow>
 `;
 }
@@ -2571,6 +2628,28 @@ function parseShowXmlLocally(
         case "autopilot_next_color":
           target = { type: "autopilot_next_color" };
           break;
+        case "midi_bank_prev":
+          target = { type: "midi_bank_prev" };
+          break;
+        case "midi_bank_next":
+          target = { type: "midi_bank_next" };
+          break;
+        case "midi_bank_select": {
+          const bk = Number.parseInt(targetRef, 10);
+          if (Number.isFinite(bk)) {
+            target = { type: "midi_bank_select", bank: Math.max(0, Math.min(7, bk)) };
+          }
+          break;
+        }
+        case "hazer_arm":
+          if (targetRef) target = { type: "hazer_arm", lane_id: targetRef };
+          break;
+        case "hazer_burst":
+          if (targetRef) target = { type: "hazer_burst", lane_id: targetRef };
+          break;
+        case "hazer_level":
+          if (targetRef) target = { type: "hazer_level", lane_id: targetRef };
+          break;
       }
       if (!target) return;
       const chRaw = Number.parseInt(el.getAttribute("channel") || "", 10);
@@ -2579,6 +2658,14 @@ function parseShowXmlLocally(
         : 255;
       const numRaw = Number.parseInt(el.getAttribute("number") || "", 10);
       const number = Number.isFinite(numRaw) ? numRaw & 0x7f : 0;
+      const bankRaw = el.getAttribute("bank");
+      const parsedBank =
+        bankRaw !== null && bankRaw !== ""
+          ? Number.parseInt(bankRaw, 10)
+          : Number.NaN;
+      const bank = Number.isFinite(parsedBank)
+        ? Math.max(0, Math.min(7, parsedBank))
+        : undefined;
       const fbAttr = el.getAttribute("feedback");
       const feedback_enabled = fbAttr === null ? true : fbAttr !== "false";
       const fbOnRaw = Number.parseInt(el.getAttribute("feedback_on") || "", 10);
@@ -2592,11 +2679,48 @@ function parseShowXmlLocally(
         kind,
         number,
         target,
+        ...(bank !== undefined ? { bank } : {}),
         feedback_enabled,
         feedback_on_value,
         feedback_off_value,
       });
     });
+
+  const hazer_lanes: HazerLaneDef[] = [];
+  doc.querySelectorAll("HazerLanes > HazerLane").forEach((el) => {
+    const id = (el.getAttribute("id") || "").trim();
+    const name = (el.getAttribute("name") || id || "Hazer").trim();
+    const universe = Number.parseInt(el.getAttribute("universe") || "1", 10);
+    const output_channel = Number.parseInt(
+      el.getAttribute("output_channel") || "0",
+      10,
+    );
+    if (!id || !Number.isFinite(universe) || universe < 1) return;
+    if (!Number.isFinite(output_channel) || output_channel < 1 || output_channel > 512) return;
+    const fanRaw = Number.parseInt(el.getAttribute("fan_channel") || "", 10);
+    const maxDmxRaw = Number.parseInt(el.getAttribute("max_output_dmx") || "255", 10);
+    const maxBurstRaw = Number.parseFloat(el.getAttribute("max_burst_sec") || "10");
+    const cooldownRaw = Number.parseFloat(el.getAttribute("cooldown_sec") || "0");
+    const fixture_id = el.getAttribute("fixture_id")?.trim() || null;
+    hazer_lanes.push({
+      id,
+      name,
+      universe,
+      output_channel,
+      fan_channel:
+        Number.isFinite(fanRaw) && fanRaw >= 1 && fanRaw <= 512 ? fanRaw : null,
+      max_output_dmx: Number.isFinite(maxDmxRaw)
+        ? Math.max(1, Math.min(255, maxDmxRaw))
+        : 255,
+      max_burst_sec: Number.isFinite(maxBurstRaw)
+        ? Math.max(1, Math.min(60, maxBurstRaw))
+        : 10,
+      cooldown_sec: Number.isFinite(cooldownRaw)
+        ? Math.max(0, Math.min(120, cooldownRaw))
+        : 0,
+      fixture_id,
+    });
+  });
 
   return {
     version,
@@ -2625,6 +2749,7 @@ function parseShowXmlLocally(
     group_mixer_strips,
     midi_mappings,
     energy_profiles,
+    hazer_lanes,
   };
 }
 
@@ -2726,7 +2851,10 @@ export interface TaktStoreState {
   audioInputDevices: AudioInputDeviceInfo[];
   externalSync: ExternalSyncStatus;
   autopilotStatus: EnergyAutoPilotStatus;
-  liveIoSubTab: "midi" | "audio" | "autopilot" | "sync";
+  liveIoSubTab: "midi" | "audio" | "autopilot" | "sync" | "hazer";
+  hazerRuntime: Record<string, HazerLaneRuntimeDto>;
+  waveformRenderMode: WaveformRenderMode;
+  shortcutsModalOpen: boolean;
   localApiStatus: LocalApiStatusDto;
   mcpClientConfigs: McpClientConfigsBundleDto | null;
   automationModalOpen: boolean;
@@ -2992,7 +3120,20 @@ export interface TaktStoreState {
   ) => Promise<void>;
   triggerAutoPilotNext: (kind: AutoPilotNextKind) => Promise<void>;
   setExternalSyncSource: (source: ExternalSyncSource) => Promise<void>;
-  setLiveIoSubTab: (tab: "midi" | "audio" | "autopilot" | "sync") => void;
+  setLiveIoSubTab: (tab: "midi" | "audio" | "autopilot" | "sync" | "hazer") => void;
+  applyMidiPreset: (presetId: MidiControllerPresetId, replaceExisting?: boolean) => Promise<void>;
+  setMidiBank: (bank: number) => Promise<void>;
+  setMidiSoftTakeover: (enabled: boolean) => Promise<void>;
+  upsertHazerLane: (lane: HazerLaneDef) => Promise<void>;
+  deleteHazerLane: (laneId: string) => Promise<void>;
+  setHazerArmed: (laneId: string, armed: boolean) => Promise<void>;
+  setHazerLevels: (laneId: string, outputLevel?: number | null, fanLevel?: number | null) => Promise<void>;
+  triggerHazerBurst: (laneId: string, durationSec?: number, level?: number) => Promise<void>;
+  stopHazerBurst: (laneId: string) => Promise<void>;
+  disarmAllHazers: () => Promise<void>;
+  setWaveformRenderMode: (mode: WaveformRenderMode) => void;
+  cycleWaveformRenderMode: () => void;
+  setShortcutsModalOpen: (open: boolean) => void;
   upsertTimeline: (timeline: TimelineDef, coalesceKey?: string) => Promise<void>;
   deleteTimeline: (id: string) => Promise<void>;
   setTimelineTransport: (
@@ -3399,6 +3540,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         externalSync: snapshot.external_sync ?? state.externalSync,
         autopilotStatus: snapshot.autopilot_status ?? state.autopilotStatus,
         localApiStatus: snapshot.local_api ?? state.localApiStatus,
+        hazerRuntime: snapshot.hazer_runtime ?? state.hazerRuntime,
         fixtureLibraryRevision:
           snapshot.fixture_library_revision ?? state.fixtureLibraryRevision,
         activeTimelineId:
@@ -7164,6 +7306,318 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   },
 
   setLiveIoSubTab: (tab) => set({ liveIoSubTab: tab }),
+
+  applyMidiPreset: async (presetId, replaceExisting = true) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<ShowSnapshotDto>(
+        "apply_midi_preset_command",
+        { presetId, replaceExisting },
+        "Failed to apply MIDI controller preset",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyShowSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const generated = buildMidiControllerPreset(
+        presetId,
+        state.showState.scenes.map((s) => s.id),
+        state.showState.groups.map((g) => g.id),
+        (state.showState.hazer_lanes ?? []).map((h) => h.id),
+      );
+      const existing = state.showState.midi_mappings ?? [];
+      const next = replaceExisting
+        ? generated
+        : [
+            ...existing.filter((e) => !generated.some((g) => g.id === e.id)),
+            ...generated,
+          ];
+      return {
+        showState: { ...state.showState, midi_mappings: next },
+        midiStatus: { ...state.midiStatus, pending_pickups: [] },
+        isDirty: true,
+        patchToast: `Applied MIDI preset (${next.length} bindings)`,
+      };
+    });
+  },
+
+  setMidiBank: async (bank) => {
+    const clamped = Math.max(0, Math.min(MAX_MIDI_BANKS - 1, Math.round(bank)));
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_midi_bank_command",
+        { bank: clamped },
+        "Failed to switch MIDI bank",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => ({
+      midiStatus: {
+        ...state.midiStatus,
+        active_bank: clamped,
+        pending_pickups: [],
+      },
+    }));
+  },
+
+  setMidiSoftTakeover: async (enabled) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_midi_soft_takeover_command",
+        { enabled },
+        "Failed to toggle MIDI soft-takeover",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => ({
+      midiStatus: {
+        ...state.midiStatus,
+        soft_takeover_enabled: enabled,
+        pending_pickups: enabled ? state.midiStatus.pending_pickups ?? [] : [],
+      },
+    }));
+  },
+
+  upsertHazerLane: async (lane) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<ShowSnapshotDto>(
+        "upsert_hazer_lane_command",
+        { lane },
+        "Failed to save hazer safety lane",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyShowSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const existing = state.showState.hazer_lanes ?? [];
+      const cleaned: HazerLaneDef = {
+        ...lane,
+        id: lane.id.trim() || `hz_${existing.length + 1}`,
+        name: lane.name.trim() || "Stage Hazer",
+        universe: Math.max(1, Math.round(lane.universe)),
+        output_channel: Math.max(1, Math.min(512, Math.round(lane.output_channel))),
+        fan_channel:
+          lane.fan_channel != null
+            ? Math.max(1, Math.min(512, Math.round(lane.fan_channel)))
+            : null,
+        max_output_dmx: Math.max(1, Math.min(255, Math.round(lane.max_output_dmx ?? 255))),
+        max_burst_sec: Math.max(1, Math.min(60, lane.max_burst_sec ?? 10)),
+        cooldown_sec: Math.max(0, Math.min(120, lane.cooldown_sec ?? 0)),
+      };
+      const next = existing.some((h) => h.id === cleaned.id)
+        ? existing.map((h) => (h.id === cleaned.id ? cleaned : h))
+        : [...existing, cleaned];
+      return {
+        showState: { ...state.showState, hazer_lanes: next },
+        isDirty: true,
+      };
+    });
+  },
+
+  deleteHazerLane: async (laneId) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<ShowSnapshotDto>(
+        "delete_hazer_lane_command",
+        { laneId },
+        "Failed to delete hazer safety lane",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyShowSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const nextRuntime = { ...state.hazerRuntime };
+      delete nextRuntime[laneId];
+      return {
+        showState: {
+          ...state.showState,
+          hazer_lanes: (state.showState.hazer_lanes ?? []).filter(
+            (h) => h.id !== laneId,
+          ),
+        },
+        hazerRuntime: nextRuntime,
+        isDirty: true,
+      };
+    });
+  },
+
+  setHazerArmed: async (laneId, armed) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_hazer_armed_command",
+        { laneId, armed },
+        "Failed to arm/disarm hazer lane",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const prev: HazerLaneRuntimeDto = state.hazerRuntime[laneId] ?? {
+        armed: false,
+        output_level: 0,
+        fan_level: 0.5,
+        burst_active: false,
+        burst_remaining_sec: 0,
+        burst_duration_sec: 5,
+        burst_level: 1,
+      };
+      return {
+        hazerRuntime: {
+          ...state.hazerRuntime,
+          [laneId]: {
+            ...prev,
+            armed,
+            burst_active: armed ? prev.burst_active : false,
+            burst_remaining_sec: armed ? prev.burst_remaining_sec : 0,
+          },
+        },
+      };
+    });
+  },
+
+  setHazerLevels: async (laneId, outputLevel = null, fanLevel = null) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_hazer_levels_command",
+        { laneId, outputLevel, fanLevel },
+        "Failed to update hazer levels",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const prev: HazerLaneRuntimeDto = state.hazerRuntime[laneId] ?? {
+        armed: false,
+        output_level: 0,
+        fan_level: 0.5,
+        burst_active: false,
+        burst_remaining_sec: 0,
+        burst_duration_sec: 5,
+        burst_level: 1,
+      };
+      return {
+        hazerRuntime: {
+          ...state.hazerRuntime,
+          [laneId]: {
+            ...prev,
+            output_level:
+              outputLevel !== null
+                ? Math.max(0, Math.min(1, outputLevel))
+                : prev.output_level,
+            fan_level:
+              fanLevel !== null
+                ? Math.max(0, Math.min(1, fanLevel))
+                : prev.fan_level,
+          },
+        },
+      };
+    });
+  },
+
+  triggerHazerBurst: async (laneId, durationSec, level = 1) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "trigger_hazer_burst_command",
+        { laneId, durationSec: durationSec ?? null, level },
+        "Failed to trigger hazer burst",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const lane = (state.showState.hazer_lanes ?? []).find((h) => h.id === laneId);
+    const prev = state.hazerRuntime[laneId];
+    if (!lane || !prev?.armed) {
+      set({ patchToast: `Hazer lane '${laneId}' must be armed before bursting` });
+      return;
+    }
+    const dur = Math.max(
+      0.5,
+      Math.min(lane.max_burst_sec, durationSec ?? Math.min(lane.max_burst_sec, 5)),
+    );
+    set((s) => ({
+      hazerRuntime: {
+        ...s.hazerRuntime,
+        [laneId]: {
+          ...prev,
+          burst_active: true,
+          burst_duration_sec: dur,
+          burst_remaining_sec: dur,
+          burst_level: Math.max(0, Math.min(1, level)),
+        },
+      },
+    }));
+  },
+
+  stopHazerBurst: async (laneId) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "stop_hazer_burst_command",
+        { laneId },
+        "Failed to stop hazer burst",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const prev = state.hazerRuntime[laneId];
+      if (!prev) return {};
+      return {
+        hazerRuntime: {
+          ...state.hazerRuntime,
+          [laneId]: {
+            ...prev,
+            burst_active: false,
+            burst_remaining_sec: 0,
+          },
+        },
+      };
+    });
+  },
+
+  disarmAllHazers: async () => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "disarm_all_hazers_command",
+        undefined,
+        "Failed to disarm hazer lanes",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const next: Record<string, HazerLaneRuntimeDto> = {};
+      for (const [id, rt] of Object.entries(state.hazerRuntime)) {
+        next[id] = {
+          ...rt,
+          armed: false,
+          output_level: 0,
+          burst_active: false,
+          burst_remaining_sec: 0,
+        };
+      }
+      return { hazerRuntime: next };
+    });
+  },
+
+  setWaveformRenderMode: (mode) => set({ waveformRenderMode: mode }),
+
+  cycleWaveformRenderMode: () =>
+    set((state) => ({
+      waveformRenderMode: nextWaveformRenderMode(state.waveformRenderMode),
+    })),
+
+  setShortcutsModalOpen: (open) => set({ shortcutsModalOpen: open }),
 
   selectFixtureInstance: (id) => set({ selectedFixtureInstanceId: id }),
 

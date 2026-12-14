@@ -3,6 +3,7 @@ import type {
   TrackDef,
   TransientBand,
   TransientMarker,
+  WaveformBandPeak,
   WaveformPeak,
 } from "./mixerLogic";
 
@@ -330,27 +331,86 @@ export function analyzePcmBuffer(
   const totalFrames = monoPcm.length;
   const durationSec = Number((totalFrames / sr).toFixed(3));
 
-  // 1. Waveform peaks (target ~80 buckets/sec, capped at 2400 bars)
+  // 1. Waveform peaks + 3-band Butterworth spectral peaks (target ~80 buckets/sec, capped at 2400 bars)
   const targetBuckets = Math.max(
     1,
     Math.min(2400, Math.ceil(Math.max(0.1, durationSec) * 80)),
   );
   const samplesPerBucket = Math.max(1, Math.floor(totalFrames / targetBuckets));
   const waveform_peaks: WaveformPeak[] = [];
+  const rawBands: WaveformBandPeak[] = [];
+
+  const makeBiquad = (type: "lp" | "hp", fc: number) => {
+    const w0 = 2 * Math.PI * Math.max(0.0005, Math.min(0.45, fc / sr));
+    const cosW = Math.cos(w0);
+    const alpha = Math.sin(w0) / Math.SQRT2;
+    const a0 = 1 + alpha;
+    return {
+      b0: ((type === "lp" ? 1 - cosW : 1 + cosW) * 0.5) / a0,
+      b1: (type === "lp" ? 1 - cosW : -(1 + cosW)) / a0,
+      b2: ((type === "lp" ? 1 - cosW : 1 + cosW) * 0.5) / a0,
+      a1: (-2 * cosW) / a0,
+      a2: (1 - alpha) / a0,
+      z1: 0,
+      z2: 0,
+    };
+  };
+  const stepBiquad = (
+    f: { b0: number; b1: number; b2: number; a1: number; a2: number; z1: number; z2: number },
+    x: number,
+  ): number => {
+    const y = f.b0 * x + f.z1;
+    f.z1 = f.b1 * x - f.a1 * y + f.z2;
+    f.z2 = f.b2 * x - f.a2 * y;
+    return y;
+  };
+
+  const lowLp = makeBiquad("lp", 250);
+  const midHp = makeBiquad("hp", 250);
+  const midLp = makeBiquad("lp", 2500);
+  const highHp = makeBiquad("hp", 2500);
+
   for (let start = 0; start < totalFrames; start += samplesPerBucket) {
     const end = Math.min(totalFrames, start + samplesPerBucket);
     let min = 1;
     let max = -1;
+    let lowSq = 0;
+    let midSq = 0;
+    let highSq = 0;
+    const count = Math.max(1, end - start);
     for (let i = start; i < end; i++) {
       const s = monoPcm[i];
       if (s < min) min = s;
       if (s > max) max = s;
+      const lo = stepBiquad(lowLp, s);
+      const mi = stepBiquad(midLp, stepBiquad(midHp, s));
+      const hi = stepBiquad(highHp, s);
+      lowSq += lo * lo;
+      midSq += mi * mi;
+      highSq += hi * hi;
     }
     waveform_peaks.push({
       min: Number(Math.max(-1, min).toFixed(3)),
       max: Number(Math.min(1, max).toFixed(3)),
     });
+    rawBands.push({
+      low: Math.sqrt(lowSq / count),
+      mid: Math.sqrt(midSq / count) * 1.1,
+      high: Math.sqrt(highSq / count) * 1.25,
+    });
   }
+
+  let maxBand = 1e-4;
+  for (const b of rawBands) {
+    if (b.low > maxBand) maxBand = b.low;
+    if (b.mid > maxBand) maxBand = b.mid;
+    if (b.high > maxBand) maxBand = b.high;
+  }
+  const waveform_band_peaks: WaveformBandPeak[] = rawBands.map((b) => ({
+    low: Number(Math.min(1, b.low / maxBand).toFixed(3)),
+    mid: Number(Math.min(1, b.mid / maxBand).toFixed(3)),
+    high: Number(Math.min(1, b.high / maxBand).toFixed(3)),
+  }));
 
   // 2. Dual-band energy onset flux (~10 ms hop)
   const hopSamples = Math.max(64, Math.round(sr * 0.01));
@@ -404,6 +464,7 @@ export function analyzePcmBuffer(
     grid_offset_sec: gridOffsetSec,
     transients,
     waveform_peaks,
+    waveform_band_peaks,
   };
 }
 

@@ -6,6 +6,8 @@ export const SPEED_MULTIPLIER_PRESETS = [0.25, 0.5, 1, 2, 4] as const;
 
 export type MidiMessageKind = "note" | "control_change";
 
+export const MAX_MIDI_BANKS = 8;
+
 export type MidiTarget =
   | { type: "grand_master" }
   | { type: "blackout" }
@@ -18,7 +20,78 @@ export type MidiTarget =
   | { type: "autopilot_toggle" }
   | { type: "autopilot_lock_tier" }
   | { type: "autopilot_next_scene" }
-  | { type: "autopilot_next_color" };
+  | { type: "autopilot_next_color" }
+  | { type: "midi_bank_prev" }
+  | { type: "midi_bank_next" }
+  | { type: "midi_bank_select"; bank: number }
+  | { type: "hazer_arm"; lane_id: string }
+  | { type: "hazer_burst"; lane_id: string }
+  | { type: "hazer_level"; lane_id: string };
+
+export type MidiControllerPresetId =
+  | "akai_apc_mini_mk2"
+  | "novation_launchpad"
+  | "behringer_xtouch_mini";
+
+export interface MidiControllerPresetInfo {
+  id: MidiControllerPresetId;
+  name: string;
+  summary: string;
+  banks: number;
+}
+
+export const MIDI_CONTROLLER_PRESETS: readonly MidiControllerPresetInfo[] = [
+  {
+    id: "akai_apc_mini_mk2",
+    name: "Akai APC Mini mk2",
+    summary:
+      "8x8 scene pads (2 banks), 8 group faders (CC 48-55), GM fader (CC 56), transport & Auto-Pilot row",
+    banks: 2,
+  },
+  {
+    id: "novation_launchpad",
+    name: "Novation Launchpad",
+    summary:
+      "8x8 scene pads across 2 banks, top CC row (104-111) for Bank Prev/Next, Tap, Blackout, Flash & Auto-Pilot",
+    banks: 2,
+  },
+  {
+    id: "behringer_xtouch_mini",
+    name: "Behringer X-Touch Mini",
+    summary:
+      "8 rotary encoders (CC 1-8) for group dimmers, main fader (CC 9) for GM, 16 buttons for scenes & live transport",
+    banks: 2,
+  },
+] as const;
+
+export interface MidiPickupHint {
+  target_key: string;
+  physical_value: number;
+  target_value: number;
+  direction: number;
+}
+
+export interface HazerLaneDef {
+  id: string;
+  name: string;
+  universe: number;
+  output_channel: number;
+  fan_channel?: number | null;
+  max_output_dmx: number;
+  max_burst_sec: number;
+  cooldown_sec: number;
+  fixture_id?: string | null;
+}
+
+export interface HazerLaneRuntimeDto {
+  armed: boolean;
+  output_level: number;
+  fan_level: number;
+  burst_active: boolean;
+  burst_remaining_sec: number;
+  burst_duration_sec: number;
+  burst_level: number;
+}
 
 export type EnergyTier = "silence" | "low" | "medium" | "high";
 export type BankAutoPilotRole = EnergyTier | "color";
@@ -316,6 +389,7 @@ export interface MidiBindingDef {
   kind: MidiMessageKind;
   number: number; // 0..127
   target: MidiTarget;
+  bank?: number | null;
   feedback_enabled: boolean;
   feedback_on_value: number;
   feedback_off_value: number;
@@ -344,6 +418,9 @@ export interface MidiDeviceStatus {
   learn_target: string | null;
   last_message: string | null;
   last_error: string | null;
+  active_bank?: number;
+  soft_takeover_enabled?: boolean;
+  pending_pickups?: MidiPickupHint[];
 }
 
 export interface AudioInputDeviceInfo {
@@ -420,6 +497,9 @@ export const DEFAULT_MIDI_STATUS: MidiDeviceStatus = {
   learn_target: null,
   last_message: null,
   last_error: null,
+  active_bank: 0,
+  soft_takeover_enabled: true,
+  pending_pickups: [],
 };
 
 export const DEFAULT_LIVE_AUDIO_CONFIG: LiveAudioConfig = {
@@ -477,6 +557,7 @@ export function formatMidiTargetLabel(
   target: MidiTarget,
   sceneNames?: Record<string, string>,
   groupNames?: Record<string, string>,
+  hazerNames?: Record<string, string>,
 ): string {
   switch (target.type) {
     case "grand_master":
@@ -503,6 +584,18 @@ export function formatMidiTargetLabel(
       return "Auto-Pilot Next Scene";
     case "autopilot_next_color":
       return "Auto-Pilot Next Color";
+    case "midi_bank_prev":
+      return "MIDI Bank Prev";
+    case "midi_bank_next":
+      return "MIDI Bank Next";
+    case "midi_bank_select":
+      return `MIDI Bank ${target.bank + 1}`;
+    case "hazer_arm":
+      return `Hazer Arm: ${hazerNames?.[target.lane_id] ?? target.lane_id}`;
+    case "hazer_burst":
+      return `Hazer Burst: ${hazerNames?.[target.lane_id] ?? target.lane_id}`;
+    case "hazer_level":
+      return `Hazer Level: ${hazerNames?.[target.lane_id] ?? target.lane_id}`;
   }
 }
 
@@ -513,7 +606,136 @@ export function formatMidiBindingChannel(channel: number): string {
 export function formatMidiBindingSummary(binding: MidiBindingDef): string {
   const ch = formatMidiBindingChannel(binding.channel);
   const kind = binding.kind === "control_change" ? "CC" : "Note";
-  return `${ch} ${kind} ${binding.number}`;
+  const bankTag =
+    binding.bank !== undefined && binding.bank !== null
+      ? ` [B${binding.bank + 1}]`
+      : "";
+  return `${ch} ${kind} ${binding.number}${bankTag}`;
+}
+
+/**
+ * Web simulation mirror of Rust `build_midi_controller_preset` so controller presets
+ * work identically when running outside native Tauri.
+ */
+export function buildMidiControllerPreset(
+  preset: MidiControllerPresetId,
+  sceneIds: readonly string[],
+  groupIds: readonly string[],
+  hazerLaneIds: readonly string[] = [],
+): MidiBindingDef[] {
+  const out: MidiBindingDef[] = [];
+  let seq = 1;
+  const push = (
+    channel: number,
+    kind: MidiMessageKind,
+    number: number,
+    target: MidiTarget,
+    bank: number | null,
+    onVal = 127,
+  ) => {
+    out.push({
+      id: `preset_${preset}_${seq++}`,
+      channel,
+      kind,
+      number,
+      target,
+      bank,
+      feedback_enabled: true,
+      feedback_on_value: onVal,
+      feedback_off_value: 0,
+    });
+  };
+
+  if (preset === "akai_apc_mini_mk2") {
+    push(0, "control_change", 56, { type: "grand_master" }, null, 127);
+    groupIds.slice(0, 16).forEach((gid, idx) => {
+      push(
+        0,
+        "control_change",
+        48 + (idx % 8),
+        { type: "group_dimmer", group_id: gid },
+        Math.floor(idx / 8),
+        127,
+      );
+    });
+    if (hazerLaneIds[0]) {
+      if (groupIds.length < 8) {
+        push(0, "control_change", 55, { type: "hazer_level", lane_id: hazerLaneIds[0] }, null, 127);
+      }
+      push(0, "note", 118, { type: "hazer_arm", lane_id: hazerLaneIds[0] }, null, 1);
+      push(0, "note", 119, { type: "hazer_burst", lane_id: hazerLaneIds[0] }, null, 1);
+    }
+    sceneIds.slice(0, 128).forEach((sid, idx) => {
+      push(0, "note", idx % 64, { type: "scene_trigger", scene_id: sid }, Math.floor(idx / 64), 5);
+    });
+    push(0, "note", 100, { type: "midi_bank_prev" }, null, 1);
+    push(0, "note", 101, { type: "midi_bank_next" }, null, 1);
+    push(0, "note", 102, { type: "tap_tempo" }, null, 1);
+    push(0, "note", 103, { type: "flash_strobe" }, null, 1);
+    push(0, "note", 104, { type: "speed_freeze" }, null, 1);
+    push(0, "note", 105, { type: "autopilot_toggle" }, null, 1);
+    push(0, "note", 106, { type: "autopilot_next_scene" }, null, 1);
+    push(0, "note", 107, { type: "blackout" }, null, 1);
+    push(0, "note", 112, { type: "speed_multiplier", multiplier: 0.5 }, null, 1);
+    push(0, "note", 113, { type: "speed_multiplier", multiplier: 1.0 }, null, 1);
+    push(0, "note", 114, { type: "speed_multiplier", multiplier: 2.0 }, null, 1);
+    push(0, "note", 115, { type: "autopilot_next_color" }, null, 1);
+    push(0, "note", 116, { type: "autopilot_lock_tier" }, null, 1);
+  } else if (preset === "novation_launchpad") {
+    const padNotes: number[] = [];
+    for (let row = 8; row >= 1; row--) {
+      for (let col = 1; col <= 8; col++) padNotes.push(row * 10 + col);
+    }
+    sceneIds.slice(0, 128).forEach((sid, idx) => {
+      push(
+        0,
+        "note",
+        padNotes[idx % 64],
+        { type: "scene_trigger", scene_id: sid },
+        Math.floor(idx / 64),
+        9,
+      );
+    });
+    push(0, "control_change", 104, { type: "midi_bank_prev" }, null, 127);
+    push(0, "control_change", 105, { type: "midi_bank_next" }, null, 127);
+    push(0, "control_change", 106, { type: "tap_tempo" }, null, 127);
+    push(0, "control_change", 107, { type: "flash_strobe" }, null, 127);
+    push(0, "control_change", 108, { type: "speed_freeze" }, null, 127);
+    push(0, "control_change", 109, { type: "autopilot_toggle" }, null, 127);
+    push(0, "control_change", 110, { type: "autopilot_next_scene" }, null, 127);
+    push(0, "control_change", 111, { type: "blackout" }, null, 127);
+    if (hazerLaneIds[0]) {
+      push(0, "note", 89, { type: "hazer_arm", lane_id: hazerLaneIds[0] }, null, 5);
+      push(0, "note", 79, { type: "hazer_burst", lane_id: hazerLaneIds[0] }, null, 9);
+    }
+  } else {
+    push(255, "control_change", 9, { type: "grand_master" }, null, 127);
+    groupIds.slice(0, 16).forEach((gid, idx) => {
+      push(
+        255,
+        "control_change",
+        1 + (idx % 8),
+        { type: "group_dimmer", group_id: gid },
+        Math.floor(idx / 8),
+        127,
+      );
+    });
+    sceneIds.slice(0, 16).forEach((sid, idx) => {
+      push(255, "note", 8 + (idx % 8), { type: "scene_trigger", scene_id: sid }, Math.floor(idx / 8), 127);
+    });
+    push(255, "note", 16, { type: "midi_bank_prev" }, null, 127);
+    push(255, "note", 17, { type: "midi_bank_next" }, null, 127);
+    push(255, "note", 18, { type: "tap_tempo" }, null, 127);
+    push(255, "note", 19, { type: "flash_strobe" }, null, 127);
+    push(255, "note", 20, { type: "speed_freeze" }, null, 127);
+    push(255, "note", 21, { type: "autopilot_toggle" }, null, 127);
+    push(255, "note", 22, { type: "autopilot_next_scene" }, null, 127);
+    push(255, "note", 23, { type: "blackout" }, null, 127);
+    if (hazerLaneIds[0] && groupIds.length < 8) {
+      push(255, "control_change", 8, { type: "hazer_level", lane_id: hazerLaneIds[0] }, null, 127);
+    }
+  }
+  return out;
 }
 
 export function formatSpeedMultiplierLabel(mult: number, frozen: boolean): string {

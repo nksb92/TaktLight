@@ -19,7 +19,9 @@ export type HelpTopicId =
   | "showProgramming"
   | "apiMcp"
   | "troubleshooting"
-  | "starterShows";
+  | "starterShows"
+  | "midiPresets"
+  | "hazerSafety";
 
 export interface HelpTopicDef {
   id: HelpTopicId;
@@ -135,6 +137,20 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopicDef> = {
     title: "Starter Show Examples",
     summary: "Ready-to-run .takt.xml demo shows in examples/ for washes, pixel bars, Auto-Pilot, and timelines.",
     docFile: "guide/starter-shows.md",
+  },
+  midiPresets: {
+    id: "midiPresets",
+    title: "MIDI Presets, Banking & Soft-Takeover",
+    summary: "Apply APC Mini mk2, Launchpad, or X-Touch Mini templates, switch Banks 1–8, and use fader pickup.",
+    docFile: "howto/hardware-and-network.md",
+    anchor: "midi-presets-banking-and-soft-takeover",
+  },
+  hazerSafety: {
+    id: "hazerSafety",
+    title: "Hazer & Fogger Safety Lanes",
+    summary: "Configure arming interlocks, max-burst timers, and Blackout/GM/Auto-Pilot immunity for atmospheric units.",
+    docFile: "howto/hardware-and-network.md",
+    anchor: "hazer-and-fogger-safety-lanes",
   },
 };
 

@@ -180,6 +180,7 @@ describe("Drop 2 Live Control UI", () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId("live-subtab-audio"));
     });
+    fireEvent.click(screen.getByTestId("live-audio-advanced-toggle"));
     const reactionSlider = screen.getByRole("slider", {
       name: "Audio Reaction Speed",
     });
@@ -288,6 +289,7 @@ describe("Drop 2 Live Control UI", () => {
     expect(useTaktStore.getState().liveAudioConfig.device_name).toBeNull();
     expect(select.value).toBe("input::");
 
+    fireEvent.click(screen.getByTestId("live-audio-advanced-toggle"));
     const phaseSlider = screen.getByRole("slider", {
       name: "Audio Phase Lead",
     });

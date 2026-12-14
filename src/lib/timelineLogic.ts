@@ -908,3 +908,82 @@ export function selectAutoFillHitTimes(args: {
   }
   return cadenced;
 }
+
+export type WaveformRenderMode = "three_band" | "rgb" | "mono";
+
+export const WAVEFORM_RENDER_MODES: readonly WaveformRenderMode[] = [
+  "three_band",
+  "rgb",
+  "mono",
+] as const;
+
+export function nextWaveformRenderMode(
+  current: WaveformRenderMode,
+): WaveformRenderMode {
+  const idx = WAVEFORM_RENDER_MODES.indexOf(current);
+  return WAVEFORM_RENDER_MODES[(idx + 1) % WAVEFORM_RENDER_MODES.length];
+}
+
+export function formatWaveformRenderModeLabel(mode: WaveformRenderMode): string {
+  switch (mode) {
+    case "three_band":
+      return "3-Band";
+    case "rgb":
+      return "RGB";
+    case "mono":
+      return "Mono";
+  }
+}
+
+/**
+ * Computes a frequency-tinted RGB waveform color from normalized Low/Mid/High
+ * spectral amplitudes (DJ-deck style: Blue = Bass, Amber = Mid, Frost/White = Treble).
+ */
+export function computeRgbWaveformColor(
+  low: number,
+  mid: number,
+  high: number,
+): string {
+  const lo = Math.max(0, Math.min(1, low));
+  const mi = Math.max(0, Math.min(1, mid));
+  const hi = Math.max(0, Math.min(1, high));
+  const total = lo + mi + hi;
+  if (total <= 1e-4) {
+    return "rgb(56, 189, 248)";
+  }
+  const wLo = lo / total;
+  const wMi = mi / total;
+  const wHi = hi / total;
+  // Blend DJ palette anchors: Low #2563EB (37,99,235), Mid #F59E0B (245,158,11), High #F2F6FB (242,246,251)
+  const r = Math.round(37 * wLo + 245 * wMi + 242 * wHi);
+  const g = Math.round(99 * wLo + 158 * wMi + 246 * wHi);
+  const b = Math.round(235 * wLo + 11 * wMi + 251 * wHi);
+  return `rgb(${Math.max(0, Math.min(255, r))}, ${Math.max(0, Math.min(255, g))}, ${Math.max(0, Math.min(255, b))})`;
+}
+
+/**
+ * Aggregates maximum Low/Mid/High spectral envelopes across `[startIdx, endIdx)`
+ * so dense audio bins remain accurate at every Timeline zoom level.
+ */
+export function sampleBandPeaksForColumn(
+  bandPeaks: ReadonlyArray<{ low: number; mid: number; high: number }>,
+  startIdx: number,
+  endIdx: number,
+): { low: number; mid: number; high: number } {
+  if (bandPeaks.length === 0) {
+    return { low: 0, mid: 0, high: 0 };
+  }
+  const s = Math.max(0, Math.min(bandPeaks.length - 1, Math.floor(startIdx)));
+  const e = Math.max(s + 1, Math.min(bandPeaks.length, Math.ceil(endIdx)));
+  let low = 0;
+  let mid = 0;
+  let high = 0;
+  for (let i = s; i < e; i++) {
+    const bp = bandPeaks[i];
+    if (!bp) continue;
+    if (bp.low > low) low = bp.low;
+    if (bp.mid > mid) mid = bp.mid;
+    if (bp.high > high) high = bp.high;
+  }
+  return { low, mid, high };
+}
