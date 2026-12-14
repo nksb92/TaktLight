@@ -1677,6 +1677,12 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
     attrs.push(`keep_baked_scene_colors="${Boolean(r.keep_baked_scene_colors)}"`);
     attrs.push(`effect_rotate_beats="${r.effect_rotate_beats}"`);
     attrs.push(`color_rotate_beats="${r.color_rotate_beats}"`);
+    if (r.effect_rotate_auto) {
+      attrs.push(`effect_rotate_auto="true"`);
+    }
+    if (r.color_rotate_auto) {
+      attrs.push(`color_rotate_auto="true"`);
+    }
     if (r.speed_multiplier != null) {
       attrs.push(`speed_multiplier="${r.speed_multiplier}"`);
     }
@@ -2556,6 +2562,8 @@ function parseShowXmlLocally(
         keep_baked_scene_colors: tEl.getAttribute("keep_baked_scene_colors") === "true",
         effect_rotate_beats: Math.max(0, optNumAttr(tEl, "effect_rotate_beats") ?? 0),
         color_rotate_beats: Math.max(0, optNumAttr(tEl, "color_rotate_beats") ?? 0),
+        effect_rotate_auto: tEl.getAttribute("effect_rotate_auto") === "true",
+        color_rotate_auto: tEl.getAttribute("color_rotate_auto") === "true",
         speed_multiplier: optNumAttr(tEl, "speed_multiplier"),
         transition_fade_sec: optNumAttr(tEl, "transition_fade_sec"),
         kick_flash_enabled: kickFlash,

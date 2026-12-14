@@ -18,9 +18,11 @@ import {
   type EnergyTier,
   type EnergyTierRuleDef,
   formatEnergyTierLabel,
+  getRotateMode,
   PROCEDURAL_AUTOPILOT_SCENE_NAMES,
   resolveColorSceneIds,
   resolveTierSceneIds,
+  type RotateMode,
   SPEED_MULTIPLIER_PRESETS,
   TEMPO_LOCK_CONFIDENCE,
 } from "../lib/liveControlLogic";
@@ -820,45 +822,137 @@ export function EnergyAutoPilotPanel() {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] text-fog">FX Rotate</span>
-              <DraftNumberInput
-                value={currentRule.effect_rotate_beats}
-                fallbackValue={0}
-                min={0}
-                max={256}
-                step={4}
-                unit="beats"
-                resetKey={editingTier}
-                ariaLabel="FX Rotate (beats)"
-                testId="autopilot-effect-rotate-input"
-                onCommit={(v) =>
-                  updateTierRule(editingTier, {
-                    effect_rotate_beats: v ?? 0,
-                  })
-                }
-              />
-            </label>
+            {(() => {
+              const effMode = getRotateMode(
+                currentRule.effect_rotate_auto,
+                currentRule.effect_rotate_beats,
+              );
+              return (
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] text-fog">FX Rotate</span>
+                  <div className="flex items-center gap-1">
+                    <select
+                      aria-label="FX Rotate Mode"
+                      data-testid="autopilot-effect-rotate-mode"
+                      value={effMode}
+                      onChange={(e) => {
+                        const mode = e.target.value as RotateMode;
+                        if (mode === "auto") {
+                          updateTierRule(editingTier, {
+                            effect_rotate_auto: true,
+                          });
+                        } else if (mode === "hold") {
+                          updateTierRule(editingTier, {
+                            effect_rotate_auto: false,
+                            effect_rotate_beats: 0,
+                          });
+                        } else {
+                          updateTierRule(editingTier, {
+                            effect_rotate_auto: false,
+                            effect_rotate_beats:
+                              currentRule.effect_rotate_beats > 0
+                                ? currentRule.effect_rotate_beats
+                                : 16,
+                          });
+                        }
+                      }}
+                      className={`${effMode === "custom" ? "w-20 shrink-0" : "w-full"} min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-mist`}
+                    >
+                      <option value="auto">Auto</option>
+                      <option value="hold">Hold</option>
+                      <option value="custom">Fixed</option>
+                    </select>
+                    {effMode === "custom" && (
+                      <div className="flex-1 min-w-0">
+                        <DraftNumberInput
+                          value={currentRule.effect_rotate_beats}
+                          fallbackValue={16}
+                          min={0}
+                          max={256}
+                          step={4}
+                          unit="beats"
+                          resetKey={editingTier}
+                          ariaLabel="FX Rotate (beats)"
+                          testId="autopilot-effect-rotate-input"
+                          onCommit={(v) =>
+                            updateTierRule(editingTier, {
+                              effect_rotate_auto: false,
+                              effect_rotate_beats: v ?? 0,
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] text-fog">Color Rotate</span>
-              <DraftNumberInput
-                value={currentRule.color_rotate_beats}
-                fallbackValue={0}
-                min={0}
-                max={256}
-                step={4}
-                unit="beats"
-                resetKey={editingTier}
-                ariaLabel="Color Rotate (beats)"
-                testId="autopilot-color-rotate-input"
-                onCommit={(v) =>
-                  updateTierRule(editingTier, {
-                    color_rotate_beats: v ?? 0,
-                  })
-                }
-              />
-            </label>
+            {(() => {
+              const colMode = getRotateMode(
+                currentRule.color_rotate_auto,
+                currentRule.color_rotate_beats,
+              );
+              return (
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] text-fog">Color Rotate</span>
+                  <div className="flex items-center gap-1">
+                    <select
+                      aria-label="Color Rotate Mode"
+                      data-testid="autopilot-color-rotate-mode"
+                      value={colMode}
+                      onChange={(e) => {
+                        const mode = e.target.value as RotateMode;
+                        if (mode === "auto") {
+                          updateTierRule(editingTier, {
+                            color_rotate_auto: true,
+                          });
+                        } else if (mode === "hold") {
+                          updateTierRule(editingTier, {
+                            color_rotate_auto: false,
+                            color_rotate_beats: 0,
+                          });
+                        } else {
+                          updateTierRule(editingTier, {
+                            color_rotate_auto: false,
+                            color_rotate_beats:
+                              currentRule.color_rotate_beats > 0
+                                ? currentRule.color_rotate_beats
+                                : 32,
+                          });
+                        }
+                      }}
+                      className={`${colMode === "custom" ? "w-20 shrink-0" : "w-full"} min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-mist`}
+                    >
+                      <option value="auto">Auto</option>
+                      <option value="hold">Hold</option>
+                      <option value="custom">Fixed</option>
+                    </select>
+                    {colMode === "custom" && (
+                      <div className="flex-1 min-w-0">
+                        <DraftNumberInput
+                          value={currentRule.color_rotate_beats}
+                          fallbackValue={32}
+                          min={0}
+                          max={256}
+                          step={4}
+                          unit="beats"
+                          resetKey={editingTier}
+                          ariaLabel="Color Rotate (beats)"
+                          testId="autopilot-color-rotate-input"
+                          onCommit={(v) =>
+                            updateTierRule(editingTier, {
+                              color_rotate_auto: false,
+                              color_rotate_beats: v ?? 0,
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             <label className="flex flex-col gap-1">
               <span className="text-[10px] text-fog">Speed</span>
