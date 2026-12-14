@@ -1,6 +1,15 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
+import pkg from "../../package.json";
 import { formatErrorMessage, reportError } from "../lib/errorReporting";
+import { openDocsUrl } from "../lib/helpLinks";
+import {
+  createInitialReleaseCheckState,
+  fetchLatestGitHubRelease,
+  GITHUB_RELEASES_PAGE_URL,
+  type ReleaseCheckState,
+  sanitizeReleaseHtmlUrl,
+} from "../lib/releaseCheckLogic";
 import {
   type DecodedAudioAsset,
   decodeAudioBytes,
@@ -220,6 +229,32 @@ function saveAutosaveEnabledToStorage(enabled: boolean): void {
       return;
     }
     window.localStorage.setItem(AUTOSAVE_ENABLED_STORAGE_KEY, String(enabled));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const RELEASE_CHECK_ENABLED_STORAGE_KEY = "taktlight.autoCheckReleases.v1";
+
+function loadReleaseCheckEnabledFromStorage(): boolean {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return true;
+    }
+    const raw = window.localStorage.getItem(RELEASE_CHECK_ENABLED_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function saveReleaseCheckEnabledToStorage(enabled: boolean): void {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return;
+    }
+    window.localStorage.setItem(RELEASE_CHECK_ENABLED_STORAGE_KEY, String(enabled));
   } catch {
     // Ignore storage errors
   }
@@ -731,6 +766,9 @@ function createInitialState() {
       false,
     ) as McpClientConfigsBundleDto | null,
     automationModalOpen: false,
+    releaseCheckModalOpen: false,
+    autoCheckReleasesOnStartup: loadReleaseCheckEnabledFromStorage(),
+    releaseCheckStatus: createInitialReleaseCheckState(pkg.version) as ReleaseCheckState,
     lastBundleActivity: null as LastBundleActivity | null,
     fixtureLibraryRevision: 1,
     activeTimelineId: null as string | null,
@@ -2692,6 +2730,9 @@ export interface TaktStoreState {
   localApiStatus: LocalApiStatusDto;
   mcpClientConfigs: McpClientConfigsBundleDto | null;
   automationModalOpen: boolean;
+  releaseCheckModalOpen: boolean;
+  autoCheckReleasesOnStartup: boolean;
+  releaseCheckStatus: ReleaseCheckState;
   lastBundleActivity: LastBundleActivity | null;
   fixtureLibraryRevision: number;
   activeTimelineId: string | null;
@@ -2793,6 +2834,10 @@ export interface TaktStoreState {
   saveProjectToFile: () => Promise<boolean>;
   saveProjectAsFile: () => Promise<boolean>;
   setAutomationModalOpen: (open: boolean) => void;
+  setReleaseCheckModalOpen: (open: boolean) => void;
+  setAutoCheckReleasesOnStartup: (enabled: boolean) => void;
+  checkForNewRelease: (options?: { silent?: boolean }) => Promise<ReleaseCheckState>;
+  openReleasesPage: (url?: string) => Promise<boolean>;
   refreshLocalApiStatus: () => Promise<void>;
   configureLocalApi: (config: LocalApiConfigDto) => Promise<LocalApiStatusDto | null>;
   exportShowBundle: () => Promise<BundleExportResponseDto | null>;
@@ -3935,6 +3980,64 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     }
   },
 
+  setReleaseCheckModalOpen: (open) => {
+    set({ releaseCheckModalOpen: open });
+  },
+
+  setAutoCheckReleasesOnStartup: (enabled) => {
+    saveReleaseCheckEnabledToStorage(enabled);
+    set({ autoCheckReleasesOnStartup: enabled });
+  },
+
+  checkForNewRelease: async (options) => {
+    const silent = options?.silent ?? false;
+    const prev = get().releaseCheckStatus;
+    if (!silent) {
+      set({
+        releaseCheckStatus: {
+          ...prev,
+          status: "checking",
+        },
+      });
+    }
+
+    const outcome = await fetchLatestGitHubRelease(prev.currentVersion);
+    const now = Date.now();
+    let next: ReleaseCheckState;
+    if (outcome.status === "available") {
+      next = {
+        ...prev,
+        status: "available",
+        availableRelease: outcome.release,
+        lastCheckedAt: now,
+      };
+    } else if (outcome.status === "up_to_date") {
+      next = {
+        ...prev,
+        status: "up_to_date",
+        availableRelease: null,
+        lastCheckedAt: now,
+      };
+    } else {
+      next = silent
+        ? prev
+        : {
+            ...prev,
+            status: "offline",
+            lastCheckedAt: now,
+          };
+    }
+    set({ releaseCheckStatus: next });
+    return next;
+  },
+
+  openReleasesPage: async (url) => {
+    const safeUrl = url
+      ? sanitizeReleaseHtmlUrl(url)
+      : GITHUB_RELEASES_PAGE_URL;
+    return await openDocsUrl(safeUrl);
+  },
+
   refreshLocalApiStatus: async () => {
     if (isTauriEnvironment()) {
       try {
@@ -4336,6 +4439,14 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       void get().loadFixtures();
       void get().loadShowSnapshot();
       void get().loadRecentProjects();
+      let startupReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+      if (get().autoCheckReleasesOnStartup && !import.meta.env.VITEST) {
+        startupReleaseTimer = setTimeout(() => {
+          if (active) {
+            void get().checkForNewRelease({ silent: true });
+          }
+        }, 2500);
+      }
       void invoke<boolean>("set_autosave_enabled_command", {
         enabled: get().autosaveEnabled,
       })
@@ -4367,6 +4478,9 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
 
       return () => {
         active = false;
+        if (startupReleaseTimer !== null) {
+          clearTimeout(startupReleaseTimer);
+        }
         timelineAudioPlayer.setClockPublisher(null);
         clearInterval(pollTimer);
         if (rafId !== null && typeof cancelAnimationFrame === "function") {

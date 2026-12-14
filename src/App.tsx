@@ -10,6 +10,7 @@ import { LiveControlView } from "./components/LiveControlView";
 import { MissingAudioModal } from "./components/MissingAudioModal";
 import { MissingFixtureModal } from "./components/MissingFixtureModal";
 import { PatchView } from "./components/PatchView";
+import { ReleaseCheckModal } from "./components/ReleaseCheckModal";
 import { StudioWorkspace } from "./components/StudioWorkspace";
 import { TopStatusBar } from "./components/TopStatusBar";
 import { isTauriEnvironment, useTaktStore } from "./store/useTaktStore";
@@ -221,6 +222,7 @@ export function App() {
       </main>
       <BottomNavBar />
       <AutomationSettingsModal />
+      <ReleaseCheckModal />
       <MissingAudioModal />
       <MissingFixtureModal />
 
