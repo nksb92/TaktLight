@@ -6,7 +6,10 @@ use crate::mixer::color::{CompiledColorPalette, CompiledDimmerPalette};
 use crate::mixer::quantizer::resolve_slot_oklab;
 use crate::ofl::expander::ChannelRole;
 use crate::ofl::library::FixtureLibrary;
-use crate::state::plan::{CompiledCell, CompiledChannelSlot, CompiledFixture, CompiledGroup, RenderPlan};
+use crate::state::plan::{
+    CompiledCell, CompiledChannelSlot, CompiledFixture, CompiledGroup, CompiledHazerLane,
+    RenderPlan,
+};
 
 use super::spatial::compute_order_u;
 use super::targets::TargetRef;
@@ -336,6 +339,22 @@ pub fn compile_render_plan(
         }
     }
 
+    let compiled_hazer_lanes: Vec<CompiledHazerLane> = show
+        .hazer_lanes
+        .iter()
+        .map(|h| CompiledHazerLane {
+            id: h.id.clone(),
+            name: h.name.clone(),
+            universe_id: h.universe,
+            universe_index: universe_index_map.get(&h.universe).copied(),
+            output_channel: h.output_channel.clamp(1, 512),
+            fan_channel: h.fan_channel.map(|c| c.clamp(1, 512)),
+            max_output_dmx: h.max_output_dmx,
+            max_burst_sec: h.max_burst_sec.clamp(1.0, 60.0),
+            cooldown_sec: h.cooldown_sec.clamp(0.0, 120.0),
+        })
+        .collect();
+
     Ok(RenderPlan {
         revision,
         universes,
@@ -353,6 +372,7 @@ pub fn compile_render_plan(
         scenes,
         timelines: show.timelines.clone(),
         clip_phase_luts,
+        hazer_lanes: compiled_hazer_lanes,
     })
 }
 

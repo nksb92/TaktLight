@@ -12,8 +12,8 @@ use super::patch::{
 };
 use super::spatial::GridPos;
 use super::xml::{
-    serialize_show_xml, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef, SceneDef,
-    ShowState, TimelineDef,
+    serialize_show_xml, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef,
+    HazerLaneDef, SceneDef, ShowState, TimelineDef,
 };
 use super::ShowError;
 
@@ -129,6 +129,13 @@ pub enum ShowCommand {
     },
     DeleteEnergyProfile {
         removed: EnergyProfileDef,
+    },
+    UpsertHazerLane {
+        before: Option<HazerLaneDef>,
+        after: HazerLaneDef,
+    },
+    DeleteHazerLane {
+        removed: HazerLaneDef,
     },
     ReplaceShowState {
         before: Box<ShowState>,
@@ -423,6 +430,18 @@ impl ShowCommand {
             }
             Self::DeleteEnergyProfile { removed } => {
                 state.energy_profiles.retain(|p| p.id != removed.id);
+                Ok(())
+            }
+            Self::UpsertHazerLane { after, .. } => {
+                if let Some(existing) = state.hazer_lanes.iter_mut().find(|h| h.id == after.id) {
+                    *existing = after.clone();
+                } else {
+                    state.hazer_lanes.push(after.clone());
+                }
+                Ok(())
+            }
+            Self::DeleteHazerLane { removed } => {
+                state.hazer_lanes.retain(|h| h.id != removed.id);
                 Ok(())
             }
             Self::RenameSceneBank {
@@ -775,6 +794,20 @@ impl ShowCommand {
             }
             Self::DeleteEnergyProfile { removed } => {
                 state.energy_profiles.push(removed.clone());
+                Ok(())
+            }
+            Self::UpsertHazerLane { before, after } => {
+                if let Some(prev) = before {
+                    if let Some(existing) = state.hazer_lanes.iter_mut().find(|h| h.id == prev.id) {
+                        *existing = prev.clone();
+                    }
+                } else {
+                    state.hazer_lanes.retain(|h| h.id != after.id);
+                }
+                Ok(())
+            }
+            Self::DeleteHazerLane { removed } => {
+                state.hazer_lanes.push(removed.clone());
                 Ok(())
             }
             Self::ReplaceShowState { before, .. } => {
@@ -1799,5 +1832,43 @@ mod tests {
             show, original,
             "reverting RenameSceneBank on collision must restore exact ShowState"
         );
+    }
+
+    #[test]
+    fn hazer_lane_upsert_and_delete_undo_redo_symmetric() {
+        let mut show = ShowState::default();
+        let mut history = UndoHistory::default();
+        let lane = HazerLaneDef {
+            id: "hz_1".into(),
+            name: "Stage Hazer".into(),
+            universe: 1,
+            output_channel: 500,
+            fan_channel: Some(501),
+            max_output_dmx: 220,
+            max_burst_sec: 8.0,
+            cooldown_sec: 3.0,
+            fixture_id: None,
+        };
+        history
+            .execute(
+                &mut show,
+                ShowCommand::UpsertHazerLane {
+                    before: None,
+                    after: lane.clone(),
+                },
+            )
+            .unwrap();
+        assert_eq!(show.hazer_lanes.len(), 1);
+        history.undo(&mut show).unwrap();
+        assert!(show.hazer_lanes.is_empty());
+        history.redo(&mut show).unwrap();
+        assert_eq!(show.hazer_lanes, vec![lane.clone()]);
+
+        history
+            .execute(&mut show, ShowCommand::DeleteHazerLane { removed: lane.clone() })
+            .unwrap();
+        assert!(show.hazer_lanes.is_empty());
+        history.undo(&mut show).unwrap();
+        assert_eq!(show.hazer_lanes, vec![lane]);
     }
 }

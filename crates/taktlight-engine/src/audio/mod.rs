@@ -38,6 +38,13 @@ pub struct WaveformPeak {
     pub max: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+pub struct WaveformBandPeak {
+    pub low: f32,
+    pub mid: f32,
+    pub high: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AudioAnalysisResult {
     pub sha256: String,
@@ -47,6 +54,8 @@ pub struct AudioAnalysisResult {
     pub grid_offset_sec: f64,
     pub transients: Vec<TransientMarker>,
     pub waveform_peaks: Vec<WaveformPeak>,
+    #[serde(default)]
+    pub waveform_band_peaks: Vec<WaveformBandPeak>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -829,6 +838,59 @@ pub(crate) fn estimate_bpm_autocorrelation(
     (bpm as f32).clamp(60.0, 230.0)
 }
 
+#[derive(Clone, Copy, Default)]
+struct Biquad {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    z1: f32,
+    z2: f32,
+}
+
+impl Biquad {
+    fn lowpass(fc: f32, sr: f32) -> Self {
+        let w0 = 2.0 * PI * (fc / sr).clamp(0.0005, 0.45);
+        let cos_w = w0.cos();
+        let alpha = w0.sin() / std::f32::consts::SQRT_2;
+        let a0 = 1.0 + alpha;
+        Self {
+            b0: ((1.0 - cos_w) * 0.5) / a0,
+            b1: (1.0 - cos_w) / a0,
+            b2: ((1.0 - cos_w) * 0.5) / a0,
+            a1: (-2.0 * cos_w) / a0,
+            a2: (1.0 - alpha) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        }
+    }
+
+    fn highpass(fc: f32, sr: f32) -> Self {
+        let w0 = 2.0 * PI * (fc / sr).clamp(0.0005, 0.45);
+        let cos_w = w0.cos();
+        let alpha = w0.sin() / std::f32::consts::SQRT_2;
+        let a0 = 1.0 + alpha;
+        Self {
+            b0: ((1.0 + cos_w) * 0.5) / a0,
+            b1: -(1.0 + cos_w) / a0,
+            b2: ((1.0 + cos_w) * 0.5) / a0,
+            a1: (-2.0 * cos_w) / a0,
+            a2: (1.0 - alpha) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        }
+    }
+
+    #[inline]
+    fn process(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.z1;
+        self.z1 = self.b1 * x - self.a1 * y + self.z2;
+        self.z2 = self.b2 * x - self.a2 * y;
+        y
+    }
+}
+
 /// Analyze an audio stream chunk-by-chunk (`<= STREAM_CHUNK_FRAMES` per chunk) so
 /// peak working memory stays bounded (`< 2 MB`) even on long recordings.
 pub fn analyze_streaming_chunks<I>(
@@ -859,6 +921,17 @@ where
     let mut cur_peak_count = 0usize;
     let mut waveform_peaks = Vec::new();
 
+    // 2nd-order Butterworth 3-band crossover (<250 Hz low, 250 Hz..2.5 kHz mid, >2.5 kHz high)
+    let sr_f = sr as f32;
+    let mut low_lp = Biquad::lowpass(250.0, sr_f);
+    let mut mid_hp = Biquad::highpass(250.0, sr_f);
+    let mut mid_lp = Biquad::lowpass(2500.0, sr_f);
+    let mut high_hp = Biquad::highpass(2500.0, sr_f);
+    let mut cur_low_sq = 0.0f32;
+    let mut cur_mid_sq = 0.0f32;
+    let mut cur_high_sq = 0.0f32;
+    let mut raw_band_peaks: Vec<WaveformBandPeak> = Vec::new();
+
     let mut mono_buf = Vec::with_capacity(STREAM_CHUNK_FRAMES);
     let mut total_frames: u64 = 0;
 
@@ -879,17 +952,34 @@ where
             for &s in &mono_buf {
                 total_frames += 1;
 
+                // 3-band Butterworth crossover
+                let low_s = low_lp.process(s);
+                let mid_s = mid_lp.process(mid_hp.process(s));
+                let high_s = high_hp.process(s);
+                cur_low_sq += low_s * low_s;
+                cur_mid_sq += mid_s * mid_s;
+                cur_high_sq += high_s * high_s;
+
                 // Update waveform peak bucket
                 cur_min = cur_min.min(s);
                 cur_max = cur_max.max(s);
                 cur_peak_count += 1;
                 if cur_peak_count >= samples_per_peak {
+                    let inv_n = 1.0 / (cur_peak_count as f32);
                     waveform_peaks.push(WaveformPeak {
                         min: cur_min,
                         max: cur_max,
                     });
+                    raw_band_peaks.push(WaveformBandPeak {
+                        low: (cur_low_sq * inv_n).sqrt(),
+                        mid: (cur_mid_sq * inv_n).sqrt() * 1.1,
+                        high: (cur_high_sq * inv_n).sqrt() * 1.25,
+                    });
                     cur_min = f32::INFINITY;
                     cur_max = f32::NEG_INFINITY;
+                    cur_low_sq = 0.0;
+                    cur_mid_sq = 0.0;
+                    cur_high_sq = 0.0;
                     cur_peak_count = 0;
                 }
 
@@ -913,11 +1003,30 @@ where
     }
 
     if cur_peak_count > 0 {
+        let inv_n = 1.0 / (cur_peak_count as f32);
         waveform_peaks.push(WaveformPeak {
             min: cur_min,
             max: cur_max,
         });
+        raw_band_peaks.push(WaveformBandPeak {
+            low: (cur_low_sq * inv_n).sqrt(),
+            mid: (cur_mid_sq * inv_n).sqrt() * 1.1,
+            high: (cur_high_sq * inv_n).sqrt() * 1.25,
+        });
     }
+
+    let max_band_val = raw_band_peaks
+        .iter()
+        .fold(0.0f32, |acc, bp| acc.max(bp.low).max(bp.mid).max(bp.high))
+        .max(1e-4);
+    let waveform_band_peaks: Vec<WaveformBandPeak> = raw_band_peaks
+        .into_iter()
+        .map(|bp| WaveformBandPeak {
+            low: (bp.low / max_band_val).clamp(0.0, 1.0),
+            mid: (bp.mid / max_band_val).clamp(0.0, 1.0),
+            high: (bp.high / max_band_val).clamp(0.0, 1.0),
+        })
+        .collect();
 
     let mut kicks = pick_transients(
         &low_band.flux,
@@ -961,6 +1070,7 @@ where
         grid_offset_sec,
         transients,
         waveform_peaks,
+        waveform_band_peaks,
     }
 }
 
@@ -1438,6 +1548,7 @@ mod tests {
             grid_offset_sec: 0.0,
             transients: Vec::new(),
             waveform_peaks: Vec::new(),
+            waveform_band_peaks: Vec::new(),
         };
 
         for i in 0..32 {
@@ -1454,5 +1565,48 @@ mod tests {
                 "expected key {key} to remain cached after overwriting existing key at capacity"
             );
         }
+    }
+
+    #[test]
+    fn extracts_three_band_spectral_waveform_peaks_accurately() {
+        let sr = 44_100u32;
+        let dur_sec = 1.0f32;
+        let total = (sr as f32 * dur_sec) as usize;
+        let make_sine = |freq_hz: f32| -> Vec<Vec<f32>> {
+            let samples: Vec<f32> = (0..total)
+                .map(|i| (2.0 * PI * freq_hz * (i as f32) / (sr as f32)).sin() * 0.8)
+                .collect();
+            samples.chunks(STREAM_CHUNK_FRAMES).map(|c| c.to_vec()).collect()
+        };
+
+        let low_res = analyze_streaming_chunks(sr, 1, "low80".into(), 0.5, make_sine(80.0));
+        let mid_res = analyze_streaming_chunks(sr, 1, "mid1k".into(), 0.5, make_sine(1000.0));
+        let high_res = analyze_streaming_chunks(sr, 1, "hi6k".into(), 0.5, make_sine(6000.0));
+
+        assert_eq!(low_res.waveform_band_peaks.len(), low_res.waveform_peaks.len());
+        assert_eq!(mid_res.waveform_band_peaks.len(), mid_res.waveform_peaks.len());
+        assert_eq!(high_res.waveform_band_peaks.len(), high_res.waveform_peaks.len());
+
+        // Inspect steady-state midpoint bin
+        let low_mid_bin = low_res.waveform_band_peaks[low_res.waveform_band_peaks.len() / 2];
+        assert!(
+            low_mid_bin.low > low_mid_bin.mid * 2.0 && low_mid_bin.low > low_mid_bin.high * 5.0,
+            "80 Hz sine should dominate low band: {:?}",
+            low_mid_bin
+        );
+
+        let mid_mid_bin = mid_res.waveform_band_peaks[mid_res.waveform_band_peaks.len() / 2];
+        assert!(
+            mid_mid_bin.mid > mid_mid_bin.low * 2.0 && mid_mid_bin.mid > mid_mid_bin.high * 2.0,
+            "1000 Hz sine should dominate mid band: {:?}",
+            mid_mid_bin
+        );
+
+        let high_mid_bin = high_res.waveform_band_peaks[high_res.waveform_band_peaks.len() / 2];
+        assert!(
+            high_mid_bin.high > high_mid_bin.mid * 2.0 && high_mid_bin.high > high_mid_bin.low * 10.0,
+            "6000 Hz sine should dominate high band: {:?}",
+            high_mid_bin
+        );
     }
 }

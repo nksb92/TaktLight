@@ -156,6 +156,19 @@ pub struct CompiledGroup {
     pub cells: Vec<(usize, f32)>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompiledHazerLane {
+    pub id: String,
+    pub name: String,
+    pub universe_id: u16,
+    pub universe_index: Option<usize>,
+    pub output_channel: u16,
+    pub fan_channel: Option<u16>,
+    pub max_output_dmx: u8,
+    pub max_burst_sec: f32,
+    pub cooldown_sec: f32,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderPlan {
     pub revision: u64,
@@ -175,6 +188,7 @@ pub struct RenderPlan {
     pub timelines: Vec<TimelineDef>,
     /// Precomputed cumulative phase LUTs indexed by `[timeline_idx][track_idx][clip_idx]`.
     pub clip_phase_luts: Vec<Vec<Vec<Option<CompiledClipPhaseLut>>>>,
+    pub hazer_lanes: Vec<CompiledHazerLane>,
 }
 
 impl Default for RenderPlan {
@@ -221,6 +235,7 @@ impl RenderPlan {
             scenes: Vec::new(),
             timelines: Vec::new(),
             clip_phase_luts: Vec::new(),
+            hazer_lanes: Vec::new(),
         }
     }
 }
