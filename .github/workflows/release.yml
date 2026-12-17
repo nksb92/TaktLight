@@ -107,7 +107,9 @@ jobs:
 
   build-linux:
     name: Build Linux Release (.deb + AppImage)
-    runs-on: ubuntu-latest
+    # Pin to Ubuntu 24.04 LTS (GLIBC 2.39) instead of ubuntu-latest (Ubuntu 26.04 / GLIBC 2.43)
+    # so release binaries remain compatible with Ubuntu 24.04 LTS, Linux Mint 22.x, and Debian 13+.
+    runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
