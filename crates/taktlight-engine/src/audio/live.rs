@@ -1515,9 +1515,58 @@ pub fn select_linux_loopback_candidate_indices(
     ordered
 }
 
+/// Parses a default sink name from `pactl get-default-sink` or `LC_ALL=C pactl info` output.
+pub fn parse_pactl_default_sink(output: &str) -> Option<String> {
+    for raw_line in output.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("Default Sink:") {
+            let sink = rest.trim();
+            if !sink.is_empty() {
+                return Some(sink.to_string());
+            }
+        }
+    }
+    let single = output.trim();
+    if !single.is_empty() && !single.contains('\n') && !single.contains(':') {
+        Some(single.to_string())
+    } else {
+        None
+    }
+}
+
+/// Resolves which PipeWire/PulseAudio monitor source should be captured via `parec` on Linux.
+///
+/// Returns `None` if the user explicitly requested a non-monitor ALSA device (e.g. `hw:CARD=Loopback,DEV=0`)
+/// or if no monitor source is available, allowing fallback to `cpal`.
+pub fn resolve_linux_pulse_monitor_source(
+    requested: Option<&str>,
+    default_monitor: Option<&str>,
+    available_monitors: &[String],
+) -> Option<String> {
+    if let Some(req) = requested.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(exact) = available_monitors.iter().find(|m| m.as_str() == req) {
+            return Some(exact.clone());
+        }
+        if req.ends_with(".monitor") {
+            return Some(req.to_string());
+        }
+        return None;
+    }
+
+    if let Some(def) = default_monitor.map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(def.to_string());
+    }
+
+    available_monitors.first().cloned()
+}
+
 #[cfg(target_os = "linux")]
 fn discover_linux_pactl_monitor_sources() -> Vec<String> {
     let Ok(out) = std::process::Command::new("pactl")
+        .env("LC_ALL", "C")
         .args(["list", "short", "sources"])
         .output()
     else {
@@ -1528,6 +1577,35 @@ fn discover_linux_pactl_monitor_sources() -> Vec<String> {
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
     parse_pactl_monitor_sources(&stdout)
+}
+
+#[cfg(target_os = "linux")]
+fn discover_linux_default_monitor_source() -> Option<String> {
+    if let Ok(out) = std::process::Command::new("pactl")
+        .env("LC_ALL", "C")
+        .arg("get-default-sink")
+        .output()
+    {
+        if out.status.success() {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            if let Some(sink) = parse_pactl_default_sink(&stdout) {
+                return Some(format!("{sink}.monitor"));
+            }
+        }
+    }
+    if let Ok(out) = std::process::Command::new("pactl")
+        .env("LC_ALL", "C")
+        .arg("info")
+        .output()
+    {
+        if out.status.success() {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            if let Some(sink) = parse_pactl_default_sink(&stdout) {
+                return Some(format!("{sink}.monitor"));
+            }
+        }
+    }
+    None
 }
 
 /// Enumerates host audio capture devices (plus Windows WASAPI loopback output devices
@@ -1580,12 +1658,14 @@ pub fn list_audio_input_devices() -> Vec<AudioInputDeviceInfo> {
     // when ALSA enumeration does not list them individually.
     #[cfg(target_os = "linux")]
     {
+        let default_monitor = discover_linux_default_monitor_source();
         for source_name in discover_linux_pactl_monitor_sources() {
             if !devices.iter().any(|d| d.name == source_name) {
+                let is_default = default_monitor.as_deref() == Some(source_name.as_str());
                 devices.push(AudioInputDeviceInfo {
                     name: source_name,
                     is_loopback: true,
-                    is_default: false,
+                    is_default,
                 });
             }
         }
@@ -1820,6 +1900,145 @@ impl Drop for LiveAudioCapture {
     }
 }
 
+enum CaptureStream {
+    Cpal(cpal::Stream),
+    #[cfg(target_os = "linux")]
+    #[allow(dead_code)]
+    PulseMonitor(PulseMonitorStream),
+}
+
+impl CaptureStream {
+    fn play(&self) -> Result<(), String> {
+        match self {
+            CaptureStream::Cpal(s) => s.play().map_err(|e| e.to_string()),
+            #[cfg(target_os = "linux")]
+            CaptureStream::PulseMonitor(_) => Ok(()),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct PulseMonitorStream {
+    stop_flag: Arc<AtomicBool>,
+    child: Arc<parking_lot::Mutex<Option<std::process::Child>>>,
+    reader: Option<JoinHandle<()>>,
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for PulseMonitorStream {
+    fn drop(&mut self) {
+        self.stop_flag.store(true, Ordering::SeqCst);
+        if let Some(mut child) = self.child.lock().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(handle) = self.reader.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
+fn open_linux_pulse_monitor_stream(
+    source_name: &str,
+    analyzer: &Arc<parking_lot::Mutex<LiveAudioAnalyzer>>,
+    shared_cfg: &Arc<ArcSwap<LiveAudioConfig>>,
+    shared_metrics: &Arc<ArcSwap<LiveAudioMetrics>>,
+    on_metrics: &LiveAudioMetricsCallback,
+    epoch: &Instant,
+    last_callback_ns: &Arc<AtomicU64>,
+    stream_error_flag: &Arc<AtomicBool>,
+    shared_error: &Arc<ArcSwap<Option<String>>>,
+) -> Result<(CaptureStream, String, u32), String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+
+    const SAMPLE_RATE: u32 = 48_000;
+    const CHANNELS: usize = 2;
+
+    let mut child = Command::new("parec")
+        .arg(format!("--device={source_name}"))
+        .arg("--format=float32le")
+        .arg(format!("--rate={SAMPLE_RATE}"))
+        .arg(format!("--channels={CHANNELS}"))
+        .arg("--raw")
+        .arg("--latency-msec=20")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Failed to launch parec for '{source_name}': {e}"))?;
+
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("Failed to capture parec stdout for '{source_name}'"))?;
+
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    let stop_cb = Arc::clone(&stop_flag);
+    let child_slot = Arc::new(parking_lot::Mutex::new(Some(child)));
+    let analyzer_cb = Arc::clone(analyzer);
+    let shared_cfg_cb = Arc::clone(shared_cfg);
+    let shared_metrics_cb = Arc::clone(shared_metrics);
+    let on_metrics_cb = Arc::clone(on_metrics);
+    let epoch_cb = *epoch;
+    let last_cb_ns = Arc::clone(last_callback_ns);
+    let err_flag_cb = Arc::clone(stream_error_flag);
+    let err_store_cb = Arc::clone(shared_error);
+    let source_owned = source_name.to_string();
+
+    let reader = std::thread::Builder::new()
+        .name("taktlight-pulse-monitor".into())
+        .spawn(move || {
+            let mut raw = vec![0u8; LIVE_HOP_SAMPLES * CHANNELS * 4];
+            let mut mono = Vec::with_capacity(LIVE_HOP_SAMPLES);
+            while !stop_cb.load(Ordering::Relaxed) {
+                match stdout.read_exact(&mut raw) {
+                    Ok(()) => {
+                        mono.clear();
+                        for frame in raw.chunks_exact(CHANNELS * 4) {
+                            let l = f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]);
+                            let r = f32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]);
+                            let l = if l.is_finite() { l } else { 0.0 };
+                            let r = if r.is_finite() { r } else { 0.0 };
+                            mono.push(0.5 * (l + r));
+                        }
+                        dispatch_mono_samples(
+                            &mono,
+                            &analyzer_cb,
+                            &shared_cfg_cb,
+                            &shared_metrics_cb,
+                            &on_metrics_cb,
+                            &epoch_cb,
+                            &last_cb_ns,
+                        );
+                    }
+                    Err(e) => {
+                        if !stop_cb.load(Ordering::Relaxed) {
+                            err_store_cb.store(Arc::new(Some(format!(
+                                "PulseAudio/PipeWire monitor stream ended on '{source_owned}': {e}"
+                            ))));
+                            err_flag_cb.store(true, Ordering::Release);
+                        }
+                        break;
+                    }
+                }
+            }
+        })
+        .map_err(|e| format!("Failed to spawn parec reader thread: {e}"))?;
+
+    Ok((
+        CaptureStream::PulseMonitor(PulseMonitorStream {
+            stop_flag,
+            child: child_slot,
+            reader: Some(reader),
+        }),
+        source_name.to_string(),
+        SAMPLE_RATE,
+    ))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn open_capture_stream(
     cfg: &LiveAudioConfig,
@@ -1831,7 +2050,34 @@ fn open_capture_stream(
     last_callback_ns: &Arc<AtomicU64>,
     stream_error_flag: &Arc<AtomicBool>,
     shared_error: &Arc<ArcSwap<Option<String>>>,
-) -> Result<(cpal::Stream, String, u32), String> {
+) -> Result<(CaptureStream, String, u32), String> {
+    // On Linux (PipeWire/PulseAudio), cpal's ALSA backend cannot open `.monitor` sources
+    // directly and falls back to the default microphone. Capture the monitor source via `parec`.
+    #[cfg(target_os = "linux")]
+    if cfg.loopback {
+        let monitors = discover_linux_pactl_monitor_sources();
+        let default_mon = discover_linux_default_monitor_source();
+        if let Some(source_name) = resolve_linux_pulse_monitor_source(
+            cfg.device_name.as_deref(),
+            default_mon.as_deref(),
+            &monitors,
+        ) {
+            if let Ok(opened) = open_linux_pulse_monitor_stream(
+                &source_name,
+                analyzer,
+                shared_cfg,
+                shared_metrics,
+                on_metrics,
+                epoch,
+                last_callback_ns,
+                stream_error_flag,
+                shared_error,
+            ) {
+                return Ok(opened);
+            }
+        }
+    }
+
     let host = cpal::default_host();
 
     let mut candidates: Vec<(cpal::Device, bool)> = Vec::new();
@@ -2021,7 +2267,7 @@ fn open_capture_stream(
         };
 
         match stream_res {
-            Ok(stream) => return Ok((stream, resolved_name, sample_rate)),
+            Ok(stream) => return Ok((CaptureStream::Cpal(stream), resolved_name, sample_rate)),
             Err(e) => {
                 last_err = format!("Failed to build audio capture stream on '{resolved_name}': {e}");
             }
@@ -3294,6 +3540,60 @@ malformed_single_col
                 Some("alsa_output.hdmi.monitor")
             ),
             vec![3, 2, 4, 0, 1]
+        );
+    }
+
+    #[test]
+    fn parse_pactl_default_sink_handles_both_formats() {
+        assert_eq!(
+            parse_pactl_default_sink("alsa_output.pci-0000_00_1f.3.analog-stereo\n"),
+            Some("alsa_output.pci-0000_00_1f.3.analog-stereo".to_string())
+        );
+        let info = "Server Name: PulseAudio (on PipeWire 1.0.5)\nDefault Sink: alsa_output.speakers\nDefault Source: alsa_input.mic\n";
+        assert_eq!(
+            parse_pactl_default_sink(info),
+            Some("alsa_output.speakers".to_string())
+        );
+        assert_eq!(parse_pactl_default_sink("   \n"), None);
+    }
+
+    #[test]
+    fn resolve_linux_pulse_monitor_source_selects_requested_or_default() {
+        let monitors = vec![
+            "alsa_output.hdmi.monitor".to_string(),
+            "alsa_output.speakers.monitor".to_string(),
+        ];
+        // System Default Output [Loopback] prefers default sink monitor over first listed monitor
+        assert_eq!(
+            resolve_linux_pulse_monitor_source(
+                None,
+                Some("alsa_output.speakers.monitor"),
+                &monitors
+            ),
+            Some("alsa_output.speakers.monitor".to_string())
+        );
+        // Falls back to first discovered monitor if default sink is unknown
+        assert_eq!(
+            resolve_linux_pulse_monitor_source(None, None, &monitors),
+            Some("alsa_output.hdmi.monitor".to_string())
+        );
+        // Explicit monitor source selection
+        assert_eq!(
+            resolve_linux_pulse_monitor_source(
+                Some("alsa_output.hdmi.monitor"),
+                Some("alsa_output.speakers.monitor"),
+                &monitors
+            ),
+            Some("alsa_output.hdmi.monitor".to_string())
+        );
+        // Explicit non-monitor ALSA device returns None to allow cpal fallback
+        assert_eq!(
+            resolve_linux_pulse_monitor_source(
+                Some("hw:CARD=Loopback,DEV=0"),
+                Some("alsa_output.speakers.monitor"),
+                &monitors
+            ),
+            None
         );
     }
 }
