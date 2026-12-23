@@ -51,6 +51,7 @@ import {
 import {
   type AudioAnalysisResult,
   type AutomationCurveDef,
+  type AutoZoneDef,
   type ClipDef,
   computeBeatGridMarkers,
   computeSceneSequenceDurationSec,
@@ -678,6 +679,12 @@ export function TimelineEditor({
     zoneId: string;
     edge: "start" | "end";
   } | null>(null);
+  const [zoneDragPreviewZones, setZoneDragPreviewZones] = useState<
+    AutoZoneDef[] | null
+  >(null);
+  const zoneDragInitialZonesRef = useRef<AutoZoneDef[]>([]);
+  const zoneDragPreviewZonesRef = useRef<AutoZoneDef[] | null>(null);
+  zoneDragPreviewZonesRef.current = zoneDragPreviewZones;
   const [hoveredZoneAddBar, setHoveredZoneAddBar] = useState<{
     startSec: number;
     endSec: number;
@@ -877,6 +884,15 @@ export function TimelineEditor({
 
   useEffect(() => {
     if (!draggingZoneEdge || !currentTimeline) return;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.cursor = "ew-resize";
+    const grid = buildBeatGrid(
+      {
+        ...currentTimeline,
+        duration_sec: Math.max(currentTimeline.duration_sec, viewportDurationSec),
+      },
+      showState.bpm || 120,
+    );
     const handleMove = (e: PointerEvent) => {
       const viewportEl = lanesViewportRef.current;
       if (!viewportEl) return;
@@ -884,37 +900,43 @@ export function TimelineEditor({
       if (rect.width <= 0) return;
       const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
       const rawSec = frac * viewportDurationSec;
-      const grid = buildBeatGrid(
-        {
-          ...currentTimeline,
-          duration_sec: Math.max(currentTimeline.duration_sec, viewportDurationSec),
-        },
-        showState.bpm || 120,
-      );
       const next = resizeZoneEdge(
-        currentTimeline.auto_zones ?? [],
+        zoneDragInitialZonesRef.current,
         draggingZoneEdge.zoneId,
         draggingZoneEdge.edge,
         rawSec,
         grid,
         viewportDurationSec,
       );
-      void updateAutoZones(
-        currentTimeline.id,
-        next,
-        `auto-zone-drag-${draggingZoneEdge.zoneId}-${draggingZoneEdge.edge}`,
-      );
+      zoneDragPreviewZonesRef.current = next;
+      setZoneDragPreviewZones(next);
     };
-    const handleUp = () => setDraggingZoneEdge(null);
+    const handleUp = () => {
+      const finalZones = zoneDragPreviewZonesRef.current;
+      zoneDragPreviewZonesRef.current = null;
+      setZoneDragPreviewZones(null);
+      setDraggingZoneEdge(null);
+      if (finalZones) {
+        void updateAutoZones(
+          currentTimeline.id,
+          finalZones,
+          `auto-zone-drag-${draggingZoneEdge.zoneId}-${draggingZoneEdge.edge}`,
+        );
+      }
+    };
     window.addEventListener("pointermove", handleMove);
     window.addEventListener("pointerup", handleUp);
     return () => {
+      document.body.style.cursor = prevCursor;
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
     };
   }, [
     draggingZoneEdge,
-    currentTimeline,
+    currentTimeline?.id,
+    currentTimeline?.duration_sec,
+    currentTimeline?.grid_offset_sec,
+    currentTimeline?.tempo_map,
     viewportDurationSec,
     showState.bpm,
     updateAutoZones,
@@ -4504,12 +4526,13 @@ export function TimelineEditor({
                   const relX = e.clientX - rect.left;
                   const frac = Math.max(0, Math.min(1, relX / w));
                   const atSec = frac * viewportDurationSec;
-                  const zones = currentTimeline.auto_zones ?? [];
-                  // Suppress hover-add when cursor is within 6px of any existing zone edge handle
+                  const zones =
+                    zoneDragPreviewZones ?? currentTimeline.auto_zones ?? [];
+                  // Suppress hover-add when cursor is within 10px of any existing zone edge handle
                   for (const z of zones) {
                     const sx = (z.start_sec / viewportDurationSec) * w;
                     const ex = (z.end_sec / viewportDurationSec) * w;
-                    if (Math.abs(relX - sx) <= 6 || Math.abs(relX - ex) <= 6) {
+                    if (Math.abs(relX - sx) <= 10 || Math.abs(relX - ex) <= 10) {
                       setHoveredZoneAddBar(null);
                       return;
                     }
@@ -4543,16 +4566,13 @@ export function TimelineEditor({
                 onPointerLeave={() => setHoveredZoneAddBar(null)}
                 className="relative h-5 shrink-0 border-b border-steel/60 bg-pitch/80 select-none pointer-events-auto"
               >
-                {(currentTimeline.auto_zones ?? []).map((z, idx, arr) => {
+                {(zoneDragPreviewZones ?? currentTimeline.auto_zones ?? []).map((z) => {
                   const leftPct = (z.start_sec / viewportDurationSec) * 100;
                   const widthPct = Math.max(
                     0.2,
                     ((z.end_sec - z.start_sec) / viewportDurationSec) * 100,
                   );
                   const color = SECTION_COLORS[z.section];
-                  const hasFreeLeftEdge =
-                    idx === 0 ||
-                    Math.abs(z.start_sec - arr[idx - 1].end_sec) > 1e-3;
                   return (
                     <div
                       key={z.id}
@@ -4565,6 +4585,7 @@ export function TimelineEditor({
                       }}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (draggingZoneEdge) return;
                         const stripRect =
                           e.currentTarget.parentElement?.getBoundingClientRect();
                         setZoneQuickPicker({
@@ -4597,36 +4618,91 @@ export function TimelineEditor({
                       }}
                       className="pointer-events-auto absolute top-0 bottom-0 border-l-2 px-1 flex items-center overflow-hidden cursor-pointer"
                     >
-                      {hasFreeLeftEdge && (
-                        <div
-                          data-testid={`timeline-zone-handle-start-${z.id}`}
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
-                            setHoveredZoneAddBar(null);
-                            setDraggingZoneEdge({ zoneId: z.id, edge: "start" });
-                          }}
-                          onClick={(e) => e.stopPropagation()}
-                          title="Drag to resize zone start (beat snapped)"
-                          className="pointer-events-auto absolute left-0 top-0 bottom-0 w-[6px] -translate-x-1/2 cursor-ew-resize hover:bg-frost/40 z-20"
-                        />
-                      )}
                       <span className="font-mono text-[8px] font-semibold text-frost truncate pointer-events-none">
                         {SECTION_LABELS[z.section]}
                       </span>
-                      <div
-                        data-testid={`timeline-zone-handle-${z.id}`}
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          setHoveredZoneAddBar(null);
-                          setDraggingZoneEdge({ zoneId: z.id, edge: "end" });
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                        title="Drag to move zone boundary (beat snapped)"
-                        className="pointer-events-auto absolute right-0 top-0 bottom-0 w-[6px] translate-x-1/2 cursor-ew-resize hover:bg-frost/40 z-20"
-                      />
                     </div>
                   );
                 })}
+                {/* Unclipped 12px-wide zone edge/seam resize handles rendered above bands */}
+                {(zoneDragPreviewZones ?? currentTimeline.auto_zones ?? []).map(
+                  (z, idx, arr) => {
+                    const startPct = (z.start_sec / viewportDurationSec) * 100;
+                    const endPct = (z.end_sec / viewportDurationSec) * 100;
+                    const hasFreeLeftEdge =
+                      idx === 0 ||
+                      Math.abs(z.start_sec - arr[idx - 1].end_sec) > 1e-3;
+                    const isStartActive =
+                      draggingZoneEdge?.zoneId === z.id &&
+                      draggingZoneEdge.edge === "start";
+                    const isEndActive =
+                      draggingZoneEdge?.zoneId === z.id &&
+                      draggingZoneEdge.edge === "end";
+                    return (
+                      <div key={`handles-${z.id}`} className="contents">
+                        {hasFreeLeftEdge && (
+                          <div
+                            data-testid={`timeline-zone-handle-start-${z.id}`}
+                            style={{ left: `${startPct}%` }}
+                            onPointerDown={(e) => {
+                              if (e.button !== 0) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setHoveredZoneAddBar(null);
+                              setZoneQuickPicker(null);
+                              zoneDragInitialZonesRef.current =
+                                currentTimeline.auto_zones ?? [];
+                              zoneDragPreviewZonesRef.current =
+                                currentTimeline.auto_zones ?? [];
+                              setDraggingZoneEdge({
+                                zoneId: z.id,
+                                edge: "start",
+                              });
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                            title="Drag to resize zone start (beat snapped)"
+                            className="group pointer-events-auto absolute top-0 bottom-0 w-3 -translate-x-1/2 cursor-ew-resize z-30 flex items-stretch justify-center"
+                          >
+                            <span
+                              className={`w-[2px] h-full transition-colors ${
+                                isStartActive
+                                  ? "bg-frost shadow-[0_0_6px_rgba(242,246,251,0.9)]"
+                                  : "bg-transparent group-hover:bg-frost/85"
+                              }`}
+                            />
+                          </div>
+                        )}
+                        <div
+                          data-testid={`timeline-zone-handle-${z.id}`}
+                          style={{ left: `${endPct}%` }}
+                          onPointerDown={(e) => {
+                            if (e.button !== 0) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setHoveredZoneAddBar(null);
+                            setZoneQuickPicker(null);
+                            zoneDragInitialZonesRef.current =
+                              currentTimeline.auto_zones ?? [];
+                            zoneDragPreviewZonesRef.current =
+                              currentTimeline.auto_zones ?? [];
+                            setDraggingZoneEdge({ zoneId: z.id, edge: "end" });
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                          title="Drag to move zone boundary (beat snapped)"
+                          className="group pointer-events-auto absolute top-0 bottom-0 w-3 -translate-x-1/2 cursor-ew-resize z-30 flex items-stretch justify-center"
+                        >
+                          <span
+                            className={`w-[2px] h-full transition-colors ${
+                              isEndActive
+                                ? "bg-frost shadow-[0_0_6px_rgba(242,246,251,0.9)]"
+                                : "bg-transparent group-hover:bg-frost/85"
+                            }`}
+                          />
+                        </div>
+                      </div>
+                    );
+                  },
+                )}
                 {hoveredZoneAddBar && (() => {
                   const leftPct =
                     (hoveredZoneAddBar.startSec / viewportDurationSec) * 100;
