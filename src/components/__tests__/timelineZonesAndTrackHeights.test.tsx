@@ -356,4 +356,107 @@ describe("TimelineEditor — Interactive 4-Beat Energy Zones & Track Heights", (
     render(<TimelineEditor timelineId="tl_enh" expanded={true} />);
     expect(screen.getByTestId("auto-timeline-panel")).toBeInTheDocument();
   });
+
+  it("covers deferred tier-override creation, cancel button, right-click over existing zone hover-add, and windowed waveform scroll", async () => {
+    seedTimelineForZonesAndHeights();
+    useTaktStore.setState((s) => ({
+      showState: {
+        ...s.showState,
+        timelines: s.showState.timelines.map((tl) => ({
+          ...tl,
+          auto_zones: [
+            {
+              id: "z_big",
+              start_sec: 0,
+              end_sec: 16,
+              section: "intro" as const,
+              detected_tier: "low" as const,
+              tier_override: null,
+              user_edited: false,
+            },
+          ],
+          tracks: tl.tracks.map((tr) =>
+            tr.id === "trk_music"
+              ? {
+                  ...tr,
+                  clips: [
+                    {
+                      ref_block: null,
+                      audio_file: "track.wav",
+                      start_sec: 0,
+                      duration_sec: 32,
+                      fade_in_sec: 0,
+                      fade_out_sec: 0,
+                      inline_fx: [],
+                    },
+                  ],
+                }
+              : tr,
+          ),
+        })),
+      },
+      audioAnalysisByClipKey: {
+        "track.wav": {
+          sha256: "x",
+          sample_rate: 44100,
+          duration_sec: 32,
+          estimated_bpm: 120,
+          grid_offset_sec: 0,
+          transients: [
+            { time_sec: 1, band: "kick" as const, strength: 0.9 },
+            { time_sec: 1.5, band: "snare" as const, strength: 0.8 },
+          ],
+          waveform_peaks: Array.from({ length: 64 }, () => ({ min: -0.6, max: 0.6 })),
+          waveform_band_peaks: Array.from({ length: 64 }, () => ({
+            low: 0.5,
+            mid: 0.4,
+            high: 0.3,
+          })),
+        },
+      },
+    }));
+
+    render(<TimelineEditor timelineId="tl_enh" />);
+
+    // Exercise viewport-windowed waveform scroll path
+    const scroller = screen.getByTestId("timeline-scroll-container");
+    Object.defineProperty(scroller, "clientWidth", { value: 400, configurable: true });
+    Object.defineProperty(scroller, "scrollLeft", { value: 120, configurable: true });
+    fireEvent.scroll(scroller);
+
+    const strip = screen.getByTestId("timeline-auto-zones-strip");
+    Object.defineProperty(strip, "getBoundingClientRect", {
+      value: () => ({
+        left: 0,
+        top: 28,
+        right: 640,
+        bottom: 48,
+        width: 640,
+        height: 20,
+      }),
+    });
+
+    // Hover inside existing 16s zone (bar [4, 6]) -> right-click opens existing zone context menu
+    ptr(strip, "pointermove", { clientX: (5.0 / 32) * 640, clientY: 38 });
+    const hoverAdd = await screen.findByTestId("timeline-zone-hover-add");
+    fireEvent.contextMenu(hoverAdd, { clientX: 120, clientY: 38 });
+    expect(await screen.findByTestId("zone-context-menu-z_big")).toBeInTheDocument();
+
+    // Left-click -> opens New 4-Beat Segment popover -> click '×' cancel button
+    fireEvent.click(hoverAdd);
+    expect(await screen.findByTestId("zone-quick-picker-popover")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Cancel new energy segment"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("zone-quick-picker-popover")).not.toBeInTheDocument();
+    });
+
+    // Re-open -> click explicit "high" tier button -> creates punched-in zone with tier_override = "high"
+    ptr(strip, "pointermove", { clientX: (5.0 / 32) * 640, clientY: 38 });
+    fireEvent.click(await screen.findByTestId("timeline-zone-hover-add"));
+    fireEvent.click(await screen.findByTestId("zone-quick-picker-tier-high"));
+    await waitFor(() => {
+      const zs = useTaktStore.getState().showState.timelines[0].auto_zones ?? [];
+      expect(zs.some((z) => z.tier_override === "high")).toBe(true);
+    });
+  });
 });
