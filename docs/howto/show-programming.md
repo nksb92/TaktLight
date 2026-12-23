@@ -80,9 +80,11 @@ For full DSP details (AGC, spectral flux bands, hysteresis dwell), see [ENERGY_A
 2. **Verify Beat Grid:** Play a bar or two and inspect the downbeat ticks:
    * Use **`×0.5`** / **`×2`** if tempo was detected at half-time or double-time (e.g., `174 BPM` vs `87 BPM`).
    * Use **`−1` / `+1 beat`** to align bar `1` to the musical downbeat, and **`−10` / `+10 ms`** for fine transient lock.
-3. **Refine Structural Zones:** Review the bar-snapped zones (`Intro`, `Build`, `Drop`, `Breakdown`, `Outro`) along the ruler:
-   * Drag zone borders to snap cleanly to musical phrasing.
-   * Right-click a zone to **Split**, **Merge**, **Rename**, or override its **Energy Tier** (for example, forcing a quiet vocal intro to `Low` instead of `Silence`).
+3. **Refine Structural Zones:** Pick **Electronic** or **Song / Band** vocabulary and click **Detect Zones**, or author zones manually on the always-visible `ENERGY` strip below the ruler across all 11 section categories (`Intro`, `Verse`, `Pre-Chorus`, `Chorus`, `Build`, `Fill / Riser`, `Drop`, `Breakdown`, `Bridge`, `Solo`, `Outro`):
+   * Hover any 4-beat bar on the `ENERGY` strip and click **`+`** to create a new segment or punch a 4-beat fill/riser into an existing multi-bar zone, then choose its section and tier in the anchored Quick-Picker popover.
+   * Drag left or right zone borders to resize free edges into empty space or move shared seams on the beat grid; deleting a zone preserves the gap (and works down to 0 zones).
+   * Right-click a zone to **Split**, **Merge**, **Delete**, change **Section**, or override its **Energy Tier** (for example, forcing a quiet vocal intro to `Low` instead of `Silence`).
+   * Drag the bottom edge of any track header on the left to adjust individual track heights (`56–196 px`; Music tracks default to `84 px` / `1.5x`), or double-click / right-click to reset.
 4. **Generate & Iterate:**
    * Exclude `Silence` if you never want full blackout during quiet intros.
    * Set **Scope** to **A/B Loop Region** to iterate quickly on a single drop without touching the rest of the song.

@@ -12,6 +12,7 @@ import {
   PanelRight,
   Pause,
   Play,
+  Plus,
   Redo2,
   Repeat,
   Scissors,
@@ -50,11 +51,13 @@ import {
 import {
   type AudioAnalysisResult,
   type AutomationCurveDef,
+  type AutoZoneDef,
   type ClipDef,
   computeBeatGridMarkers,
   computeSceneSequenceDurationSec,
   type FxElementDef,
   sampleOklabGradientHex,
+  type SectionKind,
   type TimelineDef,
   type TimelineMarkerDef,
   type TrackDef,
@@ -64,6 +67,7 @@ import {
   applySingleTrackOverwrite,
   type AutoFillCadence,
   buildTimelineSnapTargets,
+  clampTrackHeightPx,
   clampTrimEndNonOverlapping,
   clampTrimStartNonOverlapping,
   computeEffectCycleBoundaries,
@@ -78,6 +82,7 @@ import {
   getEffectiveTransitionSec,
   isAbuttingClipPair,
   maxTransitionSecForPair,
+  resolveTrackHeightPx,
   sampleBandPeaksForColumn,
   sanitizeTrackTransitions,
   secToGridBeats,
@@ -89,11 +94,15 @@ import {
 } from "../lib/timelineLogic";
 import { isTauriEnvironment, useTaktStore } from "../store/useTaktStore";
 import {
+  ALL_SECTION_KINDS,
   buildBeatGrid,
+  canPunchFourBeatZone,
   classifyEnergyTier,
+  computeFourBeatBarAtTime,
   deleteZone,
+  insertOrPunchZone,
   mergeWithNextZone,
-  moveZoneBoundary,
+  resizeZoneEdge,
   SECTION_COLORS,
   SECTION_LABELS,
   splitZone,
@@ -151,6 +160,9 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   analysis,
   clipDurationSec,
   backingWidthPx,
+  clipLeftPx = 0,
+  clipWidthPx = 0,
+  scrollContainerRef,
   waveformMode = "three_band",
   showTransients,
   showKicks = true,
@@ -160,12 +172,17 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   showEnergyOverlay = true,
   clipStartSec = 0,
   bpm = 120,
+  beatGridMarkers,
+  clipBorderPx = 1,
   testId,
 }: {
   audioFile: string;
   analysis?: AudioAnalysisResult;
   clipDurationSec: number;
   backingWidthPx: number;
+  clipLeftPx?: number;
+  clipWidthPx?: number;
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   waveformMode?: WaveformRenderMode;
   showTransients: boolean;
   showKicks?: boolean;
@@ -175,6 +192,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   showEnergyOverlay?: boolean;
   clipStartSec?: number;
   bpm?: number;
+  beatGridMarkers?: ReadonlyArray<number>;
+  clipBorderPx?: number;
   testId: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -182,15 +201,62 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setSizeTick((t) => t + 1));
-    ro.observe(canvas);
-    return () => ro.disconnect();
-  }, []);
+    const scroller = scrollContainerRef?.current ?? null;
+    const observers: ResizeObserver[] = [];
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => setSizeTick((t) => t + 1));
+      if (canvas) ro.observe(canvas);
+      if (scroller) ro.observe(scroller);
+      observers.push(ro);
+    }
+    let rafId: number | null = null;
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        setSizeTick((t) => t + 1);
+      });
+    };
+    if (scroller) {
+      scroller.addEventListener("scroll", onScroll, { passive: true });
+    }
+    return () => {
+      for (const ro of observers) ro.disconnect();
+      if (scroller) scroller.removeEventListener("scroll", onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [scrollContainerRef]);
+
+  // Compute viewport-windowed horizontal slice inside this clip so the canvas never exceeds
+  // GPU texture limits or stretches when zoomed in on long songs.
+  const scroller = scrollContainerRef?.current ?? null;
+  const scrollerW = scroller?.clientWidth ?? 0;
+  const scrollLeft = scroller?.scrollLeft ?? 0;
+  const totalClipW = clipWidthPx > 0 ? clipWidthPx : 0;
+  const useWindowing = totalClipW > 0 && scrollerW > 0;
+  let winStartPx = 0;
+  let winEndPx = totalClipW;
+  if (useWindowing) {
+    const overscanPx = 160;
+    const trackHeaderPx = 144;
+    winStartPx = Math.max(
+      0,
+      Math.floor(scrollLeft - trackHeaderPx - clipLeftPx - overscanPx),
+    );
+    winEndPx = Math.min(
+      Math.ceil(totalClipW),
+      Math.ceil(scrollLeft + scrollerW - clipLeftPx + overscanPx),
+    );
+  }
+  const winWidthPx = useWindowing ? Math.max(0, winEndPx - winStartPx) : 0;
+  const effWinStartPx = useWindowing ? winStartPx : 0;
+  const effWinEndPx = useWindowing ? winEndPx : 0;
+  const effTotalClipW = useWindowing ? totalClipW : 0;
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    if (useWindowing && winWidthPx <= 0) return;
     let ctx: CanvasRenderingContext2D | null = null;
     try {
       ctx = canvas.getContext("2d");
@@ -203,7 +269,7 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       typeof window !== "undefined"
         ? Math.min(3, Math.max(1, window.devicePixelRatio || 1))
         : 1;
-    const measuredW = canvas.clientWidth;
+    const measuredW = useWindowing ? winWidthPx : canvas.clientWidth;
     const measuredH = canvas.clientHeight;
     const targetW =
       measuredW > 0 ? Math.round(measuredW * dpr) : Math.round(backingWidthPx);
@@ -220,6 +286,13 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
 
     const midY = backingH / 2;
     const halfH = backingH * 0.44;
+    const safeClipDur = Math.max(0.05, clipDurationSec);
+    const winStartFrac = useWindowing && effTotalClipW > 0 ? effWinStartPx / effTotalClipW : 0;
+    const winEndFrac = useWindowing && effTotalClipW > 0 ? Math.min(1, effWinEndPx / effTotalClipW) : 1;
+    const winStartSec = winStartFrac * safeClipDur;
+    const winEndSec = Math.max(winStartSec + 1e-4, winEndFrac * safeClipDur);
+    const winDurSec = winEndSec - winStartSec;
+    const timeToX = (tSec: number) => ((tSec - winStartSec) / winDurSec) * backingW;
 
     // Subtle center zero-crossing line
     ctx.fillStyle = "rgba(148, 163, 184, 0.22)";
@@ -238,12 +311,12 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     const bandPeaks = analysis?.waveform_band_peaks;
     const hasBands = Boolean(bandPeaks && bandPeaks.length > 0);
     const assetDur = Math.max(0.05, analysis?.duration_sec || clipDurationSec);
-    const visibleFrac = Math.min(1, clipDurationSec / assetDur);
 
     if (waveformMode === "three_band" && hasBands && bandPeaks) {
       // Club-standard DJ 3-Band layered waveform: Blue (Bass) -> Amber (Mid) -> Frost White (High)
-      const visibleCount = Math.max(1, Math.floor(bandPeaks.length * visibleFrac));
-      const binsPerCol = visibleCount / backingW;
+      const startBin = (winStartSec / assetDur) * bandPeaks.length;
+      const endBin = (winEndSec / assetDur) * bandPeaks.length;
+      const binsPerCol = (endBin - startBin) / backingW;
 
       const drawBandLayer = (
         selector: (bp: { low: number; mid: number; high: number }) => number,
@@ -255,8 +328,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
         for (let x = 0; x < backingW; x++) {
           const bp = sampleBandPeaksForColumn(
             bandPeaks,
-            x * binsPerCol,
-            (x + 1) * binsPerCol,
+            startBin + x * binsPerCol,
+            startBin + (x + 1) * binsPerCol,
           );
           const amp = selector(bp) * scale;
           if (amp <= 0.005) continue;
@@ -271,42 +344,64 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       drawBandLayer((bp) => bp.high, 0.62, "rgba(242, 246, 251, 0.94)");
     } else if (waveformMode === "rgb" && hasBands && bandPeaks) {
       // DJ RGB frequency-blended waveform tinted per column by Low/Mid/High energy ratios
-      const visibleCount = Math.max(1, Math.floor(bandPeaks.length * visibleFrac));
-      const binsPerCol = visibleCount / backingW;
+      const startBin = (winStartSec / assetDur) * bandPeaks.length;
+      const endBin = (winEndSec / assetDur) * bandPeaks.length;
+      const binsPerCol = (endBin - startBin) / backingW;
       const peaks = analysis?.waveform_peaks ?? [];
-      const peakVisible = Math.max(1, Math.floor(peaks.length * visibleFrac));
+      const peakStart = (winStartSec / assetDur) * peaks.length;
+      const peakSpan = ((winEndSec - winStartSec) / assetDur) * peaks.length;
+      const hasPcm = Boolean(monoPcm && monoPcm.length > 0 && asset && asset.sampleRate > 0);
+      const pcmStart = hasPcm ? Math.floor(winStartSec * asset!.sampleRate) : 0;
+      const pcmPerCol = hasPcm ? (winDurSec * asset!.sampleRate) / backingW : 0;
 
       for (let x = 0; x < backingW; x++) {
         const bp = sampleBandPeaksForColumn(
           bandPeaks,
-          x * binsPerCol,
-          (x + 1) * binsPerCol,
+          startBin + x * binsPerCol,
+          startBin + (x + 1) * binsPerCol,
         );
-        const pk = peaks[Math.min(peakVisible - 1, Math.floor((x / backingW) * peakVisible))];
-        const env = pk
-          ? Math.max(Math.abs(pk.max), Math.abs(pk.min))
-          : Math.max(bp.low, bp.mid, bp.high);
+        let env: number;
+        if (hasPcm && monoPcm) {
+          const s0 = Math.max(0, Math.min(monoPcm.length - 1, Math.floor(pcmStart + x * pcmPerCol)));
+          const s1 = Math.min(monoPcm.length, Math.max(s0 + 1, Math.floor(pcmStart + (x + 1) * pcmPerCol)));
+          const stride = Math.max(1, Math.floor((s1 - s0) / 32));
+          let maxAmp = 0;
+          for (let i = s0; i < s1; i += stride) {
+            const a = Math.abs(monoPcm[i]);
+            if (a > maxAmp) maxAmp = a;
+          }
+          env = maxAmp;
+        } else if (peaks.length > 0) {
+          const pIdx = Math.max(
+            0,
+            Math.min(peaks.length - 1, Math.floor(peakStart + (x / backingW) * peakSpan)),
+          );
+          const pk = peaks[pIdx];
+          env = pk
+            ? Math.max(Math.abs(pk.max), Math.abs(pk.min))
+            : Math.max(bp.low, bp.mid, bp.high);
+        } else {
+          env = Math.max(bp.low, bp.mid, bp.high);
+        }
         const h = Math.max(1, Math.round(env * halfH * 2));
         ctx.fillStyle = computeRgbWaveformColor(bp.low, bp.mid, bp.high);
         ctx.fillRect(x, Math.round(midY - h / 2), 1, h);
       }
     } else if (monoPcm && monoPcm.length > 0 && asset.sampleRate > 0) {
-      // Sample directly from decoded PCM at quantized backing-pixel resolution (batched path fills)
-      const visibleSamples = Math.min(
-        monoPcm.length,
-        Math.max(1, Math.round(clipDurationSec * asset.sampleRate)),
-      );
-      const samplesPerCol = visibleSamples / backingW;
+      // Sample directly from decoded PCM at native 1:1 physical pixel resolution (batched path fills)
+      const sWinStart = Math.max(0, Math.min(monoPcm.length, Math.floor(winStartSec * asset.sampleRate)));
+      const sWinEnd = Math.min(monoPcm.length, Math.max(sWinStart + 1, Math.ceil(winEndSec * asset.sampleRate)));
+      const samplesPerCol = (sWinEnd - sWinStart) / backingW;
 
       const rmsBars: Array<[number, number, number]> = [];
 
       ctx.fillStyle = "rgba(56, 189, 248, 0.48)";
       ctx.beginPath();
       for (let x = 0; x < backingW; x++) {
-        const sStart = Math.floor(x * samplesPerCol);
+        const sStart = Math.floor(sWinStart + x * samplesPerCol);
         const sEnd = Math.min(
-          visibleSamples,
-          Math.max(sStart + 1, Math.floor((x + 1) * samplesPerCol)),
+          sWinEnd,
+          Math.max(sStart + 1, Math.floor(sWinStart + (x + 1) * samplesPerCol)),
         );
         const stride = Math.max(1, Math.floor((sEnd - sStart) / 64));
         let min = 1;
@@ -340,14 +435,15 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       ctx.fill();
     } else if (analysis && analysis.waveform_peaks.length > 0) {
       const peaks = analysis.waveform_peaks;
-      const visibleCount = Math.max(1, Math.floor(peaks.length * visibleFrac));
+      const peakStart = (winStartSec / assetDur) * peaks.length;
+      const peakSpan = (winDurSec / assetDur) * peaks.length;
 
       ctx.fillStyle = "rgba(56, 189, 248, 0.65)";
       ctx.beginPath();
       for (let x = 0; x < backingW; x++) {
-        const pIdx = Math.min(
-          visibleCount - 1,
-          Math.floor((x / backingW) * visibleCount),
+        const pIdx = Math.max(
+          0,
+          Math.min(peaks.length - 1, Math.floor(peakStart + (x / backingW) * peakSpan)),
         );
         const pk = peaks[pIdx];
         if (!pk) continue;
@@ -368,10 +464,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
         ctx.fillStyle = "rgba(10, 15, 24, 0.78)";
         ctx.beginPath();
         for (const m of analysis.transients) {
-          if (m.band !== "kick" || m.time_sec > clipDurationSec) continue;
-          const x = Math.round(
-            (m.time_sec / Math.max(0.05, clipDurationSec)) * backingW,
-          );
+          if (m.band !== "kick" || m.time_sec < winStartSec - 0.05 || m.time_sec > winEndSec + 0.05) continue;
+          const x = Math.round(timeToX(m.time_sec));
           drawRect(x - 1, 0, kickW + 2, pipH + 1);
           drawRect(x - 1, backingH - pipH - 1, kickW + 2, pipH + 1);
         }
@@ -380,10 +474,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
         ctx.fillStyle = "rgba(255, 85, 0, 0.98)";
         ctx.beginPath();
         for (const m of analysis.transients) {
-          if (m.band !== "kick" || m.time_sec > clipDurationSec) continue;
-          const x = Math.round(
-            (m.time_sec / Math.max(0.05, clipDurationSec)) * backingW,
-          );
+          if (m.band !== "kick" || m.time_sec < winStartSec - 0.05 || m.time_sec > winEndSec + 0.05) continue;
+          const x = Math.round(timeToX(m.time_sec));
           drawRect(x, 0, kickW, pipH);
           drawRect(x, backingH - pipH, kickW, pipH);
         }
@@ -394,53 +486,57 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
         ctx.fillStyle = "rgba(34, 211, 238, 0.85)";
         ctx.beginPath();
         for (const m of analysis.transients) {
-          if (m.band !== "snare" || m.time_sec > clipDurationSec) continue;
-          const x = Math.round(
-            (m.time_sec / Math.max(0.05, clipDurationSec)) * backingW,
-          );
+          if (m.band !== "snare" || m.time_sec < winStartSec - 0.05 || m.time_sec > winEndSec + 0.05) continue;
+          const x = Math.round(timeToX(m.time_sec));
           drawRect(x, backingH - snareH, 1, snareH);
         }
         ctx.fill();
       }
     }
 
-    // Crisp beat & downbeat bar grid lines over dense 3-band/RGB waveforms
-    if (bpm >= 20 && bpm <= 300 && clipDurationSec > 0.25) {
-      const beatSec = 60 / bpm;
-      const barSec = beatSec * 4;
-      const pxPerBeat = (beatSec / clipDurationSec) * backingW;
-      const gridOrigin = analysis?.grid_offset_sec ?? 0;
-      const phaseOffset = ((clipStartSec - gridOrigin) % barSec + barSec) % barSec;
-      const firstBar = phaseOffset < 1e-4 ? 0 : barSec - phaseOffset;
+    // Crisp beat & downbeat bar grid lines synced 1:1 with the Timeline's beatGridMarkers
+    if (beatGridMarkers && beatGridMarkers.length > 0 && clipDurationSec > 0.25) {
+      const beatSec = 60 / Math.max(20, Math.min(300, bpm || 120));
+      const pxPerBeat = (beatSec / winDurSec) * backingW;
       const barLineW = Math.max(1, Math.round(dpr));
+      const borderOffsetPx = clipBorderPx * dpr;
+      const showSubBeats = pxPerBeat >= 18;
+      const majorBarMod = pxPerBeat * 4 < 24 ? 16 : 4;
 
-      // Subtle beat ticks when zoomed in enough (>= 18px per beat)
-      if (pxPerBeat >= 18) {
+      const subBeatXs: number[] = [];
+      const barXs: number[] = [];
+      for (let bIdx = 0; bIdx < beatGridMarkers.length; bIdx++) {
+        const tLocal = beatGridMarkers[bIdx] - clipStartSec;
+        if (tLocal < winStartSec - 0.05) continue;
+        if (tLocal > winEndSec + 0.05) break;
+        const x = Math.round(timeToX(tLocal) - borderOffsetPx);
+        if (x < -2 || x > backingW + 2) continue;
+        if (bIdx % majorBarMod === 0) {
+          barXs.push(x);
+        } else if (showSubBeats && bIdx % 4 !== 0) {
+          subBeatXs.push(x);
+        } else if (showSubBeats && bIdx % 4 === 0) {
+          subBeatXs.push(x);
+        }
+      }
+
+      if (subBeatXs.length > 0) {
         ctx.fillStyle = "rgba(232, 238, 246, 0.14)";
         ctx.beginPath();
-        for (let t = firstBar; t < clipDurationSec; t += beatSec) {
-          const x = Math.round((t / clipDurationSec) * backingW);
-          drawRect(x, 0, 1, backingH);
-        }
+        for (const x of subBeatXs) drawRect(x, 0, 1, backingH);
         ctx.fill();
       }
 
-      // High-contrast downbeat bar lines with subtle dark shadow for 3-band legibility
-      const barStep = pxPerBeat * 4 < 24 ? barSec * 4 : barSec;
-      ctx.fillStyle = "rgba(10, 15, 24, 0.55)";
-      ctx.beginPath();
-      for (let t = firstBar; t < clipDurationSec; t += barStep) {
-        const x = Math.round((t / clipDurationSec) * backingW);
-        drawRect(x - 1, 0, barLineW + 2, backingH);
+      if (barXs.length > 0) {
+        ctx.fillStyle = "rgba(10, 15, 24, 0.55)";
+        ctx.beginPath();
+        for (const x of barXs) drawRect(x - 1, 0, barLineW + 2, backingH);
+        ctx.fill();
+        ctx.fillStyle = "rgba(242, 246, 251, 0.42)";
+        ctx.beginPath();
+        for (const x of barXs) drawRect(x, 0, barLineW, backingH);
+        ctx.fill();
       }
-      ctx.fill();
-      ctx.fillStyle = "rgba(242, 246, 251, 0.42)";
-      ctx.beginPath();
-      for (let t = firstBar; t < clipDurationSec; t += barStep) {
-        const x = Math.round((t / clipDurationSec) * backingW);
-        drawRect(x, 0, barLineW, backingH);
-      }
-      ctx.fill();
     }
 
     // Whole-track energy curve polyline + 4px tier ribbon
@@ -458,11 +554,12 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
 
       // 4px tier ribbon along the bottom
       const frameCount = energyAnalysis.energy.length;
-      for (let i = 0; i < frameCount; i++) {
+      const iStart = Math.max(0, Math.floor(winStartSec / hop) - 1);
+      for (let i = iStart; i < frameCount; i++) {
         const tAudio = i * hop;
-        if (tAudio > clipDurationSec) break;
-        const x0 = Math.floor((tAudio / clipDurationSec) * backingW);
-        const x1 = Math.max(x0 + 1, Math.ceil(((tAudio + hop) / clipDurationSec) * backingW));
+        if (tAudio > winEndSec + hop) break;
+        const x0 = Math.floor(timeToX(tAudio));
+        const x1 = Math.max(x0 + 1, Math.ceil(timeToX(tAudio + hop)));
         const tier = classifyEnergyTier(
           energyAnalysis.energy[i],
           energyAnalysis.rms_dbfs[i] ?? -20,
@@ -477,10 +574,10 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       ctx.lineWidth = Math.max(1, Math.round(1.5 * dpr));
       ctx.beginPath();
       let started = false;
-      for (let i = 0; i < frameCount; i++) {
+      for (let i = iStart; i < frameCount; i++) {
         const tAudio = i * hop;
-        if (tAudio > clipDurationSec) break;
-        const x = (tAudio / clipDurationSec) * backingW;
+        if (tAudio > winEndSec + hop) break;
+        const x = timeToX(tAudio);
         const y = curveTop + (1 - Math.max(0, Math.min(1, energyAnalysis.energy[i]))) * curveH;
         if (!started) {
           ctx.moveTo(x, y);
@@ -496,6 +593,11 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     analysis,
     clipDurationSec,
     backingWidthPx,
+    useWindowing,
+    effWinStartPx,
+    effWinEndPx,
+    winWidthPx,
+    effTotalClipW,
     waveformMode,
     showTransients,
     showKicks,
@@ -505,6 +607,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     showEnergyOverlay,
     clipStartSec,
     bpm,
+    beatGridMarkers,
+    clipBorderPx,
     sizeTick,
   ]);
 
@@ -512,7 +616,16 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     <canvas
       ref={canvasRef}
       data-testid={testId}
-      className="pointer-events-none absolute inset-0 w-full h-full"
+      style={
+        useWindowing
+          ? { left: `${winStartPx}px`, width: `${winWidthPx}px`, top: 0, height: "100%" }
+          : undefined
+      }
+      className={
+        useWindowing
+          ? "pointer-events-none absolute"
+          : "pointer-events-none absolute inset-0 w-full h-full"
+      }
     />
   );
 });
@@ -563,16 +676,51 @@ export function TimelineEditor({
   const setShowEnergyOverlay = useTaktStore((s) => s.setTimelineShowEnergyOverlay);
   const trackEnergyByTimeline = useTaktStore((s) => s.trackEnergyByTimeline);
   const updateAutoZones = useTaktStore((s) => s.updateAutoZones);
-  const [autoPanelOpen, setAutoPanelOpen] = useState(false);
+  const autoPanelOpen = useTaktStore((s) => s.timelineAutoPanelOpen);
+  const setAutoPanelOpen = useTaktStore((s) => s.setTimelineAutoPanelOpen);
   const [zoneContextMenu, setZoneContextMenu] = useState<{
     zoneId: string;
     atSec: number;
     x: number;
     y: number;
   } | null>(null);
-  const [draggingZoneBoundary, setDraggingZoneBoundary] = useState<{
-    leftZoneId: string;
+  const [draggingZoneEdge, setDraggingZoneEdge] = useState<{
+    zoneId: string;
+    edge: "start" | "end";
   } | null>(null);
+  const [zoneDragPreviewZones, setZoneDragPreviewZones] = useState<
+    AutoZoneDef[] | null
+  >(null);
+  const zoneDragInitialZonesRef = useRef<AutoZoneDef[]>([]);
+  const zoneDragPreviewZonesRef = useRef<AutoZoneDef[] | null>(null);
+  zoneDragPreviewZonesRef.current = zoneDragPreviewZones;
+  const [hoveredZoneAddBar, setHoveredZoneAddBar] = useState<{
+    startSec: number;
+    endSec: number;
+    parentZoneId: string | null;
+  } | null>(null);
+  const [zoneQuickPicker, setZoneQuickPicker] = useState<{
+    zoneId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [pendingNewZone, setPendingNewZone] = useState<{
+    startSec: number;
+    endSec: number;
+    parentZoneId: string | null;
+    detectedTier: EnergyTier;
+    defaultSection: SectionKind;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [trackResizeDrag, setTrackResizeDrag] = useState<{
+    trackId: string;
+    startClientY: number;
+    initialHeightPx: number;
+    currentHeightPx: number;
+  } | null>(null);
+  const trackResizeDragRef = useRef(trackResizeDrag);
+  trackResizeDragRef.current = trackResizeDrag;
   const automationDrawerOpen = useTaktStore(
     (s) => s.timelineAutomationDrawerOpen,
   );
@@ -753,7 +901,16 @@ export function TimelineEditor({
   viewportDurationSecRef.current = viewportDurationSec;
 
   useEffect(() => {
-    if (!draggingZoneBoundary || !currentTimeline) return;
+    if (!draggingZoneEdge || !currentTimeline) return;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.cursor = "ew-resize";
+    const grid = buildBeatGrid(
+      {
+        ...currentTimeline,
+        duration_sec: Math.max(currentTimeline.duration_sec, viewportDurationSec),
+      },
+      showState.bpm || 120,
+    );
     const handleMove = (e: PointerEvent) => {
       const viewportEl = lanesViewportRef.current;
       if (!viewportEl) return;
@@ -761,33 +918,125 @@ export function TimelineEditor({
       if (rect.width <= 0) return;
       const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
       const rawSec = frac * viewportDurationSec;
-      const grid = buildBeatGrid(currentTimeline, showState.bpm || 120);
-      const next = moveZoneBoundary(
-        currentTimeline.auto_zones ?? [],
-        draggingZoneBoundary.leftZoneId,
+      const next = resizeZoneEdge(
+        zoneDragInitialZonesRef.current,
+        draggingZoneEdge.zoneId,
+        draggingZoneEdge.edge,
         rawSec,
         grid,
+        viewportDurationSec,
       );
-      void updateAutoZones(
-        currentTimeline.id,
-        next,
-        `auto-zone-drag-${draggingZoneBoundary.leftZoneId}`,
-      );
+      zoneDragPreviewZonesRef.current = next;
+      setZoneDragPreviewZones(next);
     };
-    const handleUp = () => setDraggingZoneBoundary(null);
+    const handleUp = () => {
+      const finalZones = zoneDragPreviewZonesRef.current;
+      zoneDragPreviewZonesRef.current = null;
+      setZoneDragPreviewZones(null);
+      setDraggingZoneEdge(null);
+      if (finalZones) {
+        void updateAutoZones(
+          currentTimeline.id,
+          finalZones,
+          `auto-zone-drag-${draggingZoneEdge.zoneId}-${draggingZoneEdge.edge}`,
+        );
+      }
+    };
     window.addEventListener("pointermove", handleMove);
     window.addEventListener("pointerup", handleUp);
     return () => {
+      document.body.style.cursor = prevCursor;
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
     };
   }, [
-    draggingZoneBoundary,
-    currentTimeline,
+    draggingZoneEdge,
+    currentTimeline?.id,
+    currentTimeline?.duration_sec,
+    currentTimeline?.grid_offset_sec,
+    currentTimeline?.tempo_map,
     viewportDurationSec,
     showState.bpm,
     updateAutoZones,
   ]);
+
+  const handleSetTrackHeight = useCallback(
+    async (trackId: string, heightPx: number | null) => {
+      if (!currentTimeline) return;
+      const nextTracks = currentTimeline.tracks.map((t) => {
+        if (t.id !== trackId) return t;
+        if (heightPx == null) {
+          const rest = { ...t };
+          delete rest.height_px;
+          return rest;
+        }
+        return { ...t, height_px: clampTrackHeightPx(heightPx) };
+      });
+      await upsertTimeline(
+        { ...currentTimeline, tracks: nextTracks },
+        `track-height-${trackId}`,
+      );
+    },
+    [currentTimeline, upsertTimeline],
+  );
+
+  const handleResetAllTrackHeights = useCallback(async () => {
+    if (!currentTimeline) return;
+    const nextTracks = currentTimeline.tracks.map((t) => {
+      if (t.height_px == null) return t;
+      const rest = { ...t };
+      delete rest.height_px;
+      return rest;
+    });
+    await upsertTimeline({ ...currentTimeline, tracks: nextTracks });
+  }, [currentTimeline, upsertTimeline]);
+
+  useEffect(() => {
+    if (!trackResizeDrag) return;
+    const onMove = (e: PointerEvent) => {
+      const drag = trackResizeDragRef.current;
+      if (!drag) return;
+      const nextH = clampTrackHeightPx(
+        drag.initialHeightPx + (e.clientY - drag.startClientY),
+      );
+      if (nextH !== drag.currentHeightPx) {
+        setTrackResizeDrag({ ...drag, currentHeightPx: nextH });
+      }
+    };
+    const onUp = () => {
+      const drag = trackResizeDragRef.current;
+      setTrackResizeDrag(null);
+      if (drag && drag.currentHeightPx !== drag.initialHeightPx) {
+        void handleSetTrackHeight(drag.trackId, drag.currentHeightPx);
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [Boolean(trackResizeDrag), handleSetTrackHeight]);
+
+  useEffect(() => {
+    if (!zoneQuickPicker && !pendingNewZone) return;
+    const onPointerDown = () => {
+      setZoneQuickPicker(null);
+      setPendingNewZone(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setZoneQuickPicker(null);
+        setPendingNewZone(null);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [zoneQuickPicker, pendingNewZone]);
   const viewportWidthPxRef = useRef(viewportWidthPx);
   viewportWidthPxRef.current = viewportWidthPx;
   const pendingZoomAnchorRef = useRef<{
@@ -3206,11 +3455,9 @@ export function TimelineEditor({
               data-testid="timeline-auto-panel-toggle"
               aria-pressed={autoPanelOpen}
               onClick={() => {
-                setAutoPanelOpen((v) => {
-                  const next = !v;
-                  if (next) setExpandedInspectorOpen(false);
-                  return next;
-                });
+                const next = !autoPanelOpen;
+                setAutoPanelOpen(next);
+                if (next) setExpandedInspectorOpen(false);
               }}
               title="Toggle Auto Timeline Generator"
               className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
@@ -3990,9 +4237,25 @@ export function TimelineEditor({
                   : `TIME (${viewportDurationSec}s)`}
               </span>
             </div>
+            <div
+              data-testid="timeline-zones-header-cell"
+              className="h-5 shrink-0 border-b border-steel/60 bg-pitch/90 px-2 flex items-center justify-between font-mono text-[8px] text-fog tracking-wider uppercase"
+            >
+              <span>ENERGY</span>
+              {currentTimeline.auto_zones &&
+                currentTimeline.auto_zones.length > 0 && (
+                  <span className="text-mist">
+                    {currentTimeline.auto_zones.length}
+                  </span>
+                )}
+            </div>
 
             {currentTimeline.tracks.map((track) => {
               const tType = track.track_type ?? "untyped";
+              const effectiveHeightPx =
+                trackResizeDrag?.trackId === track.id
+                  ? trackResizeDrag.currentHeightPx
+                  : resolveTrackHeightPx(track);
               const typeBadge =
                 tType === "music"
                   ? "MUSIC"
@@ -4013,6 +4276,7 @@ export function TimelineEditor({
                 <div
                   key={track.id}
                   data-testid={`track-header-${track.id}`}
+                  style={{ height: `${effectiveHeightPx}px` }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -4022,8 +4286,8 @@ export function TimelineEditor({
                       y: e.clientY,
                     });
                   }}
-                  title="Right-click to switch track type (Effect / Color / Music / Untyped)"
-                  className="h-14 shrink-0 border-b border-steel/70 px-2 py-1 flex items-center justify-between gap-1 cursor-context-menu"
+                  title="Right-click to switch track type or reset track height"
+                  className="relative shrink-0 border-b border-steel/70 px-2 py-1 flex items-center justify-between gap-1 cursor-context-menu"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
@@ -4061,6 +4325,29 @@ export function TimelineEditor({
                   >
                     <Trash2 className="w-3 h-3" />
                   </button>
+                  <div
+                    data-testid={`track-resize-handle-${track.id}`}
+                    title="Drag to adjust track height (double-click to reset)"
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const startH = resolveTrackHeightPx(track);
+                      setTrackResizeDrag({
+                        trackId: track.id,
+                        startClientY: e.clientY,
+                        initialHeightPx: startH,
+                        currentHeightPx: startH,
+                      });
+                    }}
+                    onDoubleClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setTrackResizeDrag(null);
+                      void handleSetTrackHeight(track.id, null);
+                    }}
+                    className="absolute left-0 right-0 bottom-0 h-1.5 cursor-ns-resize hover:bg-ember/70 active:bg-ember transition-colors z-20"
+                  />
                 </div>
               );
             })}
@@ -4247,72 +4534,372 @@ export function TimelineEditor({
                 </div>
               </div>
 
-              {/* Auto Timeline Structural Zone Band Strip (below ruler, non-interfering with playhead scrub) */}
-              {(currentTimeline.auto_zones?.length ?? 0) > 0 && (
-                <div
-                  data-testid="timeline-auto-zones-strip"
-                  className="relative h-4 shrink-0 border-b border-steel/60 bg-pitch/80 select-none pointer-events-none"
-                >
-                  {(currentTimeline.auto_zones ?? []).map((z, idx, arr) => {
-                    const leftPct = (z.start_sec / viewportDurationSec) * 100;
-                    const widthPct = Math.max(
-                      0.2,
-                      ((z.end_sec - z.start_sec) / viewportDurationSec) * 100,
-                    );
-                    const color = SECTION_COLORS[z.section];
-                    return (
-                      <div
-                        key={z.id}
-                        data-testid={`timeline-zone-band-${z.id}`}
-                        style={{
-                          left: `${leftPct}%`,
-                          width: `${widthPct}%`,
-                          backgroundColor: `${color}38`,
-                          borderColor: color,
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          const viewportEl = lanesViewportRef.current;
-                          let atSec = (z.start_sec + z.end_sec) * 0.5;
-                          if (viewportEl) {
-                            const rect = viewportEl.getBoundingClientRect();
-                            if (rect.width > 0) {
-                              atSec =
-                                Math.max(
-                                  0,
-                                  Math.min(1, (e.clientX - rect.left) / rect.width),
-                                ) * viewportDurationSec;
-                            }
+              {/* Auto Timeline Structural Zone Band Strip (always visible below ruler) */}
+              <div
+                data-testid="timeline-auto-zones-strip"
+                onPointerMove={(e) => {
+                  if (draggingZoneEdge || pendingNewZone) {
+                    setHoveredZoneAddBar(null);
+                    return;
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const w = rect.width > 0 ? rect.width : viewportWidthPx;
+                  if (w <= 0) return;
+                  const relX = e.clientX - rect.left;
+                  const frac = Math.max(0, Math.min(1, relX / w));
+                  const atSec = frac * viewportDurationSec;
+                  const zones =
+                    zoneDragPreviewZones ?? currentTimeline.auto_zones ?? [];
+                  // Suppress hover-add when cursor is within 10px of any existing zone edge handle
+                  for (const z of zones) {
+                    const sx = (z.start_sec / viewportDurationSec) * w;
+                    const ex = (z.end_sec / viewportDurationSec) * w;
+                    if (Math.abs(relX - sx) <= 10 || Math.abs(relX - ex) <= 10) {
+                      setHoveredZoneAddBar(null);
+                      return;
+                    }
+                  }
+                  const bar = computeFourBeatBarAtTime(
+                    currentTimeline,
+                    showState.bpm || 120,
+                    atSec,
+                    viewportDurationSec,
+                  );
+                  if (!bar) {
+                    setHoveredZoneAddBar(null);
+                    return;
+                  }
+                  const punch = canPunchFourBeatZone(
+                    zones,
+                    bar.startSec,
+                    bar.endSec,
+                    atSec,
+                  );
+                  if (!punch) {
+                    setHoveredZoneAddBar(null);
+                    return;
+                  }
+                  setHoveredZoneAddBar({
+                    startSec: punch.startSec,
+                    endSec: punch.endSec,
+                    parentZoneId: punch.parentZone?.id ?? null,
+                  });
+                }}
+                onPointerLeave={() => setHoveredZoneAddBar(null)}
+                className="relative h-5 shrink-0 border-b border-steel/60 bg-pitch/80 select-none pointer-events-auto"
+              >
+                {(zoneDragPreviewZones ?? currentTimeline.auto_zones ?? []).map((z) => {
+                  const leftPct = (z.start_sec / viewportDurationSec) * 100;
+                  const widthPct = Math.max(
+                    0.2,
+                    ((z.end_sec - z.start_sec) / viewportDurationSec) * 100,
+                  );
+                  const color = SECTION_COLORS[z.section];
+                  return (
+                    <div
+                      key={z.id}
+                      data-testid={`timeline-zone-band-${z.id}`}
+                      style={{
+                        left: `${leftPct}%`,
+                        width: `${widthPct}%`,
+                        backgroundColor: `${color}38`,
+                        borderColor: color,
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (draggingZoneEdge) return;
+                        const stripRect =
+                          e.currentTarget.parentElement?.getBoundingClientRect();
+                        setZoneQuickPicker({
+                          zoneId: z.id,
+                          x: e.clientX,
+                          y: (stripRect?.bottom ?? e.clientY) + 4,
+                        });
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const viewportEl = lanesViewportRef.current;
+                        let atSec = (z.start_sec + z.end_sec) * 0.5;
+                        if (viewportEl) {
+                          const rect = viewportEl.getBoundingClientRect();
+                          if (rect.width > 0) {
+                            atSec =
+                              Math.max(
+                                0,
+                                Math.min(1, (e.clientX - rect.left) / rect.width),
+                              ) * viewportDurationSec;
                           }
-                          setZoneContextMenu({
-                            zoneId: z.id,
-                            atSec,
-                            x: e.clientX,
-                            y: e.clientY,
-                          });
-                        }}
-                        className="pointer-events-auto absolute top-0 bottom-0 border-l-2 px-1 flex items-center overflow-hidden"
-                      >
-                        <span className="font-mono text-[8px] font-semibold text-frost truncate">
-                          {SECTION_LABELS[z.section]}
-                        </span>
-                        {idx + 1 < arr.length && (
+                        }
+                        setZoneContextMenu({
+                          zoneId: z.id,
+                          atSec,
+                          x: e.clientX,
+                          y: e.clientY,
+                        });
+                      }}
+                      className="pointer-events-auto absolute top-0 bottom-0 border-l-2 px-1 flex items-center overflow-hidden cursor-pointer"
+                    >
+                      <span className="font-mono text-[8px] font-semibold text-frost truncate pointer-events-none">
+                        {SECTION_LABELS[z.section]}
+                      </span>
+                    </div>
+                  );
+                })}
+                {/* Unclipped 12px-wide zone edge/seam resize handles rendered above bands */}
+                {(zoneDragPreviewZones ?? currentTimeline.auto_zones ?? []).map(
+                  (z, idx, arr) => {
+                    const startPct = (z.start_sec / viewportDurationSec) * 100;
+                    const endPct = (z.end_sec / viewportDurationSec) * 100;
+                    const hasFreeLeftEdge =
+                      idx === 0 ||
+                      Math.abs(z.start_sec - arr[idx - 1].end_sec) > 1e-3;
+                    const isStartActive =
+                      draggingZoneEdge?.zoneId === z.id &&
+                      draggingZoneEdge.edge === "start";
+                    const isEndActive =
+                      draggingZoneEdge?.zoneId === z.id &&
+                      draggingZoneEdge.edge === "end";
+                    return (
+                      <div key={`handles-${z.id}`} className="contents">
+                        {hasFreeLeftEdge && (
                           <div
-                            data-testid={`timeline-zone-handle-${z.id}`}
+                            data-testid={`timeline-zone-handle-start-${z.id}`}
+                            style={{ left: `${startPct}%` }}
                             onPointerDown={(e) => {
+                              if (e.button != null && e.button !== 0) return;
+                              e.preventDefault();
                               e.stopPropagation();
-                              setDraggingZoneBoundary({ leftZoneId: z.id });
+                              setHoveredZoneAddBar(null);
+                              setZoneQuickPicker(null);
+                              zoneDragInitialZonesRef.current =
+                                currentTimeline.auto_zones ?? [];
+                              zoneDragPreviewZonesRef.current =
+                                currentTimeline.auto_zones ?? [];
+                              setDraggingZoneEdge({
+                                zoneId: z.id,
+                                edge: "start",
+                              });
                             }}
-                            title="Drag to move zone boundary (beat snapped)"
-                            className="pointer-events-auto absolute right-0 top-0 bottom-0 w-[6px] translate-x-1/2 cursor-ew-resize hover:bg-frost/40 z-10"
-                          />
+                            onClick={(e) => e.stopPropagation()}
+                            title="Drag to resize zone start (beat snapped)"
+                            className="group pointer-events-auto absolute top-0 bottom-0 w-3 -translate-x-1/2 cursor-ew-resize z-30 flex items-stretch justify-center"
+                          >
+                            <span
+                              className={`w-[2px] h-full transition-colors ${
+                                isStartActive
+                                  ? "bg-frost shadow-[0_0_6px_rgba(242,246,251,0.9)]"
+                                  : "bg-transparent group-hover:bg-frost/85"
+                              }`}
+                            />
+                          </div>
                         )}
+                        <div
+                          data-testid={`timeline-zone-handle-${z.id}`}
+                          style={{ left: `${endPct}%` }}
+                          onPointerDown={(e) => {
+                            if (e.button != null && e.button !== 0) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setHoveredZoneAddBar(null);
+                            setZoneQuickPicker(null);
+                            zoneDragInitialZonesRef.current =
+                              currentTimeline.auto_zones ?? [];
+                            zoneDragPreviewZonesRef.current =
+                              currentTimeline.auto_zones ?? [];
+                            setDraggingZoneEdge({ zoneId: z.id, edge: "end" });
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                          title="Drag to move zone boundary (beat snapped)"
+                          className="group pointer-events-auto absolute top-0 bottom-0 w-3 -translate-x-1/2 cursor-ew-resize z-30 flex items-stretch justify-center"
+                        >
+                          <span
+                            className={`w-[2px] h-full transition-colors ${
+                              isEndActive
+                                ? "bg-frost shadow-[0_0_6px_rgba(242,246,251,0.9)]"
+                                : "bg-transparent group-hover:bg-frost/85"
+                            }`}
+                          />
+                        </div>
                       </div>
                     );
-                  })}
-                </div>
-              )}
+                  },
+                )}
+                {pendingNewZone && (
+                  <div
+                    data-testid="timeline-zone-pending-highlight"
+                    style={{
+                      left: `${(pendingNewZone.startSec / viewportDurationSec) * 100}%`,
+                      width: `${((pendingNewZone.endSec - pendingNewZone.startSec) / viewportDurationSec) * 100}%`,
+                    }}
+                    className="pointer-events-none absolute top-0 bottom-0 bg-frost/30 border-2 border-frost rounded-[2px] z-[25] shadow-[0_0_8px_rgba(242,246,251,0.55)]"
+                  />
+                )}
+                {!pendingNewZone && hoveredZoneAddBar && (() => {
+                  const leftPct =
+                    (hoveredZoneAddBar.startSec / viewportDurationSec) * 100;
+                  const widthPct =
+                    ((hoveredZoneAddBar.endSec - hoveredZoneAddBar.startSec) /
+                      viewportDurationSec) *
+                    100;
+                  const barWidthPx =
+                    ((hoveredZoneAddBar.endSec - hoveredZoneAddBar.startSec) /
+                      viewportDurationSec) *
+                    viewportWidthPx;
+                  const isNarrow = barWidthPx < 18;
+                  const openNewZonePicker = (
+                    e: React.MouseEvent<HTMLButtonElement>,
+                  ) => {
+                    e.stopPropagation();
+                    const zones = currentTimeline.auto_zones ?? [];
+                    const parent = hoveredZoneAddBar.parentZoneId
+                      ? zones.find(
+                          (z) => z.id === hoveredZoneAddBar.parentZoneId,
+                        ) ?? null
+                      : null;
+                    const analysis =
+                      trackEnergyByTimeline[currentTimeline.id];
+                    let detectedTier: EnergyTier =
+                      parent?.detected_tier ?? "medium";
+                    if (analysis && analysis.energy.length > 0) {
+                      let audioStart = 0;
+                      for (const tr of currentTimeline.tracks) {
+                        if ((tr.track_type ?? "untyped") === "music") {
+                          const c = tr.clips.find((cl) =>
+                            Boolean(cl.audio_file),
+                          );
+                          if (c) {
+                            audioStart = c.start_sec;
+                            break;
+                          }
+                        }
+                      }
+                      const hop = Math.max(1e-4, analysis.frame_hop_sec);
+                      const f0 = Math.min(
+                        analysis.energy.length,
+                        Math.floor(
+                          Math.max(
+                            0,
+                            hoveredZoneAddBar.startSec - audioStart,
+                          ) / hop,
+                        ),
+                      );
+                      const f1 = Math.min(
+                        analysis.energy.length,
+                        Math.ceil(
+                          Math.max(
+                            0,
+                            hoveredZoneAddBar.endSec - audioStart,
+                          ) / hop,
+                        ),
+                      );
+                      if (f1 > f0) {
+                        let sum = 0;
+                        let maxDb = -120;
+                        for (let f = f0; f < f1; f++) {
+                          sum += analysis.energy[f];
+                          if ((analysis.rms_dbfs[f] ?? -120) > maxDb) {
+                            maxDb = analysis.rms_dbfs[f];
+                          }
+                        }
+                        const profs = showState.energy_profiles ?? [];
+                        const prof =
+                          profs.find(
+                            (p) =>
+                              p.id ===
+                              currentTimeline.auto_settings?.profile_id,
+                          ) ??
+                          profs[0] ??
+                          createDefaultEnergyProfile(
+                            "ep_default",
+                            "Default",
+                          );
+                        detectedTier = classifyEnergyTier(
+                          sum / (f1 - f0),
+                          maxDb,
+                          prof,
+                        );
+                      }
+                    }
+                    const vocab =
+                      currentTimeline.auto_settings?.vocabulary ??
+                      "electronic";
+                    const defaultSection: SectionKind = parent
+                      ? parent.section
+                      : hoveredZoneAddBar.startSec < 1e-3 &&
+                          zones.length === 0
+                        ? "intro"
+                        : detectedTier === "high"
+                          ? vocab === "song"
+                            ? "chorus"
+                            : "drop"
+                          : detectedTier === "silence"
+                            ? "breakdown"
+                            : vocab === "song"
+                              ? "verse"
+                              : "build";
+                    const stripEl = e.currentTarget.closest(
+                      '[data-testid="timeline-auto-zones-strip"]',
+                    );
+                    const stripRect = stripEl?.getBoundingClientRect();
+                    setZoneQuickPicker(null);
+                    setHoveredZoneAddBar(null);
+                    setPendingNewZone({
+                      startSec: hoveredZoneAddBar.startSec,
+                      endSec: hoveredZoneAddBar.endSec,
+                      parentZoneId: hoveredZoneAddBar.parentZoneId,
+                      detectedTier,
+                      defaultSection,
+                      x: e.clientX,
+                      y: (stripRect?.bottom ?? e.clientY) + 4,
+                    });
+                  };
+
+                  return (
+                    <button
+                      type="button"
+                      data-testid="timeline-zone-hover-add"
+                      aria-label="Add 4-beat energy zone"
+                      title={
+                        hoveredZoneAddBar.parentZoneId
+                          ? "Click to create a 4-beat segment here; right-click to edit existing group"
+                          : "Click to create a 4-beat energy segment"
+                      }
+                      style={{
+                        left: `${leftPct}%`,
+                        width: `${widthPct}%`,
+                      }}
+                      onClick={openNewZonePicker}
+                      onContextMenu={(e) => {
+                        if (!hoveredZoneAddBar.parentZoneId) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setZoneContextMenu({
+                          zoneId: hoveredZoneAddBar.parentZoneId,
+                          atSec:
+                            (hoveredZoneAddBar.startSec +
+                              hoveredZoneAddBar.endSec) *
+                            0.5,
+                          x: e.clientX,
+                          y: e.clientY,
+                        });
+                      }}
+                      className="absolute top-0 bottom-0 bg-frost/25 border border-frost/90 rounded-[2px] cursor-pointer z-[15] flex items-center justify-center p-0"
+                    >
+                      {isNarrow ? (
+                        <span
+                          data-testid="timeline-zone-hover-add-pill"
+                          className="absolute left-1/2 -translate-x-1/2 -top-0.5 w-5 h-5 rounded bg-frost text-void shadow-md flex items-center justify-center"
+                        >
+                          <Plus className="w-3 h-3 stroke-[2.5]" />
+                        </span>
+                      ) : (
+                        <Plus className="w-3 h-3 text-frost drop-shadow" />
+                      )}
+                    </button>
+                  );
+                })()}
+              </div>
 
               {/* Track Clip Lanes + Shared Full-Height Beat & Transient Backdrop */}
               <div className="relative flex flex-col bg-void">
@@ -4360,11 +4947,17 @@ export function TimelineEditor({
                   </div>
                 )}
 
-                {currentTimeline.tracks.map((track) => (
+                {currentTimeline.tracks.map((track) => {
+                  const effectiveHeightPx =
+                    trackResizeDrag?.trackId === track.id
+                      ? trackResizeDrag.currentHeightPx
+                      : resolveTrackHeightPx(track);
+                  return (
                 <div
                   key={track.id}
                   data-testid={`track-lane-${track.id}`}
                   data-track-lane-id={track.id}
+                  style={{ height: `${effectiveHeightPx}px` }}
                   onClick={(e) => {
                     if (e.target === e.currentTarget) {
                       setSelectedTransition(null);
@@ -4401,7 +4994,7 @@ export function TimelineEditor({
                     if (!sid) return;
                     void dropSceneToTrack(sid, track.id, dropSec);
                   }}
-                  className="relative z-[1] h-14 shrink-0 border-b border-steel/70 bg-transparent overflow-hidden select-none"
+                  className="relative z-[1] shrink-0 border-b border-steel/70 bg-transparent overflow-hidden select-none"
                   title="Double-click or drop a Scene / Audio file here; drag clip to move, Alt+Drag to duplicate, or drag edges to trim/stretch"
                 >
                   {/* Interactive Clip Blocks */}
@@ -4549,6 +5142,9 @@ export function TimelineEditor({
                                 ? Math.min(2, window.devicePixelRatio || 1)
                                 : 1,
                             )}
+                            clipLeftPx={(leftPct / 100) * viewportWidthPx}
+                            clipWidthPx={(widthPct / 100) * viewportWidthPx}
+                            scrollContainerRef={lanesScrollRef}
                             waveformMode={waveformRenderMode}
                             showTransients={showTransients}
                             showKicks={showKicks}
@@ -4562,6 +5158,8 @@ export function TimelineEditor({
                             showEnergyOverlay={showEnergyOverlay}
                             clipStartSec={clip.start_sec}
                             bpm={effectiveBpm}
+                            beatGridMarkers={showBeats ? beatGridMarkers : undefined}
+                            clipBorderPx={isSelected ? 2 : 1}
                             testId={`clip-waveform-${track.id}-${idx}`}
                           />
                         )}
@@ -5354,7 +5952,8 @@ export function TimelineEditor({
                     );
                   })()}
                 </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Drop Zone Below Last Track */}
@@ -5716,27 +6315,29 @@ export function TimelineEditor({
             Delete
           </button>
           <div className="px-2 py-1 text-[9px] text-fog">Section</div>
-          <div className="px-2 pb-1 flex flex-wrap gap-1">
-            {(["intro", "build", "drop", "breakdown", "outro"] as const).map(
-              (sec) => (
-                <button
-                  key={sec}
-                  type="button"
-                  onClick={() => {
-                    const next = (currentTimeline.auto_zones ?? []).map((z) =>
-                      z.id === zoneContextMenu.zoneId
-                        ? { ...z, section: sec, user_edited: true }
-                        : z,
-                    );
-                    void updateAutoZones(currentTimeline.id, next);
-                    setZoneContextMenu(null);
-                  }}
-                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-frost hover:bg-slate"
-                >
-                  {SECTION_LABELS[sec]}
-                </button>
-              ),
-            )}
+          <div className="px-2 pb-1 flex flex-wrap gap-1 max-w-[240px]">
+            {ALL_SECTION_KINDS.map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => {
+                  const next = (currentTimeline.auto_zones ?? []).map((z) =>
+                    z.id === zoneContextMenu.zoneId
+                      ? { ...z, section: sec, user_edited: true }
+                      : z,
+                  );
+                  void updateAutoZones(currentTimeline.id, next);
+                  setZoneContextMenu(null);
+                }}
+                className="px-1.5 py-0.5 rounded border border-steel bg-ink text-frost hover:bg-slate flex items-center gap-1"
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: SECTION_COLORS[sec] }}
+                />
+                <span>{SECTION_LABELS[sec]}</span>
+              </button>
+            ))}
           </div>
           <div className="px-2 py-1 text-[9px] text-fog border-t border-steel/60">
             Tier
@@ -5780,6 +6381,282 @@ export function TimelineEditor({
           </div>
         </div>
       )}
+
+      {pendingNewZone && currentTimeline && (
+        <div
+          data-testid="zone-quick-picker-popover"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            left: Math.max(
+              8,
+              Math.min(
+                pendingNewZone.x,
+                (typeof window !== "undefined" ? window.innerWidth : 1280) -
+                  270,
+              ),
+            ),
+            top: Math.max(
+              8,
+              Math.min(
+                pendingNewZone.y,
+                (typeof window !== "undefined" ? window.innerHeight : 720) -
+                  220,
+              ),
+            ),
+          }}
+          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl p-2 w-[260px] font-mono text-[10px] flex flex-col gap-1.5"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[9px] text-frost uppercase tracking-wider font-semibold">
+              New 4-Beat Segment
+            </span>
+            <button
+              type="button"
+              aria-label="Cancel new energy segment"
+              onClick={() => setPendingNewZone(null)}
+              className="px-1 rounded text-fog hover:text-frost hover:bg-ink"
+            >
+              ×
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {ALL_SECTION_KINDS.map((sec) => {
+              const isSuggested = pendingNewZone.defaultSection === sec;
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  data-testid={`zone-quick-picker-section-${sec}`}
+                  onClick={() => {
+                    const res = insertOrPunchZone({
+                      zones: currentTimeline.auto_zones ?? [],
+                      startSec: pendingNewZone.startSec,
+                      endSec: pendingNewZone.endSec,
+                      section: sec,
+                      detectedTier: pendingNewZone.detectedTier,
+                    });
+                    if (res) {
+                      void updateAutoZones(currentTimeline.id, res.zones);
+                    }
+                    setPendingNewZone(null);
+                  }}
+                  style={{
+                    borderColor: isSuggested ? SECTION_COLORS[sec] : undefined,
+                  }}
+                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate hover:text-frost flex items-center gap-1 transition-colors"
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: SECTION_COLORS[sec] }}
+                  />
+                  <span>{SECTION_LABELS[sec]}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="pt-1 border-t border-steel/60 flex items-center gap-1 flex-wrap">
+            <span className="text-[9px] text-fog mr-1">Tier:</span>
+            <button
+              type="button"
+              data-testid="zone-quick-picker-tier-auto"
+              onClick={() => {
+                const res = insertOrPunchZone({
+                  zones: currentTimeline.auto_zones ?? [],
+                  startSec: pendingNewZone.startSec,
+                  endSec: pendingNewZone.endSec,
+                  section: pendingNewZone.defaultSection,
+                  detectedTier: pendingNewZone.detectedTier,
+                });
+                if (res) {
+                  void updateAutoZones(currentTimeline.id, res.zones);
+                }
+                setPendingNewZone(null);
+              }}
+              className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate hover:text-frost"
+            >
+              Auto ({pendingNewZone.detectedTier})
+            </button>
+            {(["silence", "low", "medium", "high"] as EnergyTier[]).map(
+              (tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  data-testid={`zone-quick-picker-tier-${tier}`}
+                  onClick={() => {
+                    const res = insertOrPunchZone({
+                      zones: currentTimeline.auto_zones ?? [],
+                      startSec: pendingNewZone.startSec,
+                      endSec: pendingNewZone.endSec,
+                      section: pendingNewZone.defaultSection,
+                      detectedTier: pendingNewZone.detectedTier,
+                    });
+                    if (res) {
+                      const withTier = res.zones.map((z) =>
+                        z.id === res.createdZoneId
+                          ? { ...z, tier_override: tier }
+                          : z,
+                      );
+                      void updateAutoZones(currentTimeline.id, withTier);
+                    }
+                    setPendingNewZone(null);
+                  }}
+                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate hover:text-frost capitalize"
+                >
+                  {tier}
+                </button>
+              ),
+            )}
+          </div>
+        </div>
+      )}
+
+      {zoneQuickPicker &&
+        currentTimeline &&
+        (() => {
+          const activeZone = (currentTimeline.auto_zones ?? []).find(
+            (z) => z.id === zoneQuickPicker.zoneId,
+          );
+          if (!activeZone) return null;
+          return (
+            <div
+              data-testid="zone-quick-picker-popover"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                left: Math.max(
+                  8,
+                  Math.min(
+                    zoneQuickPicker.x,
+                    (typeof window !== "undefined" ? window.innerWidth : 1280) -
+                      270,
+                  ),
+                ),
+                top: Math.max(
+                  8,
+                  Math.min(
+                    zoneQuickPicker.y,
+                    (typeof window !== "undefined" ? window.innerHeight : 720) -
+                      220,
+                  ),
+                ),
+              }}
+              className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl p-2 w-[260px] font-mono text-[10px] flex flex-col gap-1.5"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[9px] text-fog uppercase tracking-wider">
+                  Section
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Delete zone ${activeZone.id}`}
+                  title="Delete zone"
+                  onClick={() => {
+                    void updateAutoZones(
+                      currentTimeline.id,
+                      deleteZone(currentTimeline.auto_zones ?? [], activeZone.id),
+                    );
+                    setZoneQuickPicker(null);
+                  }}
+                  className="p-0.5 rounded text-signal hover:bg-ink"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {ALL_SECTION_KINDS.map((sec) => {
+                  const isActive = activeZone.section === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      data-testid={`zone-quick-picker-section-${sec}`}
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        const next = (currentTimeline.auto_zones ?? []).map(
+                          (z) =>
+                            z.id === activeZone.id
+                              ? { ...z, section: sec, user_edited: true }
+                              : z,
+                        );
+                        void updateAutoZones(currentTimeline.id, next);
+                        setZoneQuickPicker(null);
+                      }}
+                      style={{
+                        borderColor: isActive
+                          ? SECTION_COLORS[sec]
+                          : undefined,
+                        backgroundColor: isActive
+                          ? `${SECTION_COLORS[sec]}33`
+                          : undefined,
+                      }}
+                      className={`px-1.5 py-0.5 rounded border flex items-center gap-1 transition-colors ${
+                        isActive
+                          ? "text-frost font-semibold"
+                          : "border-steel bg-ink text-mist hover:bg-slate"
+                      }`}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: SECTION_COLORS[sec] }}
+                      />
+                      <span>{SECTION_LABELS[sec]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="pt-1 border-t border-steel/60 flex items-center gap-1 flex-wrap">
+                <span className="text-[9px] text-fog mr-1">Tier:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = (currentTimeline.auto_zones ?? []).map((z) =>
+                      z.id === activeZone.id
+                        ? { ...z, tier_override: null, user_edited: true }
+                        : z,
+                    );
+                    void updateAutoZones(currentTimeline.id, next);
+                  }}
+                  className={`px-1.5 py-0.5 rounded border ${
+                    activeZone.tier_override == null
+                      ? "border-ember bg-ember/20 text-frost"
+                      : "border-steel bg-ink text-fog hover:text-mist"
+                  }`}
+                >
+                  Auto
+                </button>
+                {(["silence", "low", "medium", "high"] as EnergyTier[]).map(
+                  (tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => {
+                        const next = (currentTimeline.auto_zones ?? []).map(
+                          (z) =>
+                            z.id === activeZone.id
+                              ? {
+                                  ...z,
+                                  tier_override: tier,
+                                  user_edited: true,
+                                }
+                              : z,
+                        );
+                        void updateAutoZones(currentTimeline.id, next);
+                      }}
+                      className={`px-1.5 py-0.5 rounded border capitalize ${
+                        activeZone.tier_override === tier
+                          ? "border-ember bg-ember/20 text-frost"
+                          : "border-steel bg-ink text-fog hover:text-mist"
+                      }`}
+                    >
+                      {tier}
+                    </button>
+                  ),
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
       {trackContextMenu && (
         <div
@@ -5843,6 +6720,42 @@ export function TimelineEditor({
           >
             Set Type: Untyped
           </button>
+          {(() => {
+            const targetTrack = currentTimeline?.tracks.find(
+              (t) => t.id === trackContextMenu.trackId,
+            );
+            const hasAnyCustomHeight = Boolean(
+              currentTimeline?.tracks.some((t) => t.height_px != null),
+            );
+            return (
+              <>
+                <button
+                  type="button"
+                  data-testid="track-ctx-reset-height"
+                  disabled={!targetTrack || targetTrack.height_px == null}
+                  onClick={() => {
+                    void handleSetTrackHeight(trackContextMenu.trackId, null);
+                    setTrackContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink disabled:opacity-40 disabled:cursor-not-allowed border-t border-steel/50"
+                >
+                  Reset Track Height
+                </button>
+                <button
+                  type="button"
+                  data-testid="track-ctx-reset-all-heights"
+                  disabled={!hasAnyCustomHeight}
+                  onClick={() => {
+                    void handleResetAllTrackHeights();
+                    setTrackContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Reset All Track Heights
+                </button>
+              </>
+            );
+          })()}
         </div>
       )}
     </div>

@@ -104,19 +104,9 @@ describe("Drop 3 Phase 10: AutoTimelinePanel Component", () => {
     fireEvent.click(screen.getByTestId("auto-timeline-detect-zones-btn"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("auto-zone-row-z_1")).toBeInTheDocument();
-    });
-
-    // Edit zone tier -> sets user_edited = true
-    const tierSelect = screen.getByLabelText("Zone z_1 Tier");
-    fireEvent.change(tierSelect, { target: { value: "high" } });
-
-    await waitFor(() => {
-      const z1 = useTaktStore
-        .getState()
-        .showState.timelines[0].auto_zones?.find((z) => z.id === "z_1");
-      expect(z1?.tier_override).toBe("high");
-      expect(z1?.user_edited).toBe(true);
+      expect(
+        useTaktStore.getState().showState.timelines[0].auto_zones?.length ?? 0,
+      ).toBeGreaterThan(0);
     });
 
     // Generate in browser fallback mode
@@ -155,5 +145,48 @@ describe("Drop 3 Phase 10: AutoTimelinePanel Component", () => {
 
     startSpy.mockRestore();
     stopSpy.mockRestore();
+  });
+
+  it("toggles Electronic / Song vocabulary, lists all 11 sections, and allows deleting the final zone", async () => {
+    setupTimeline(true, false);
+    useTaktStore.setState((s) => ({
+      showState: {
+        ...s.showState,
+        timelines: s.showState.timelines.map((tl) => ({
+          ...tl,
+          auto_zones: [
+            {
+              id: "z_only",
+              start_sec: 0,
+              end_sec: 8,
+              section: "verse",
+              detected_tier: "low",
+              tier_override: null,
+              user_edited: true,
+            },
+          ],
+        })),
+      },
+    }));
+
+    render(<AutoTimelinePanel timelineId="tl_ui" onClose={vi.fn()} />);
+
+    // Vocabulary toggle switches to Song / Band
+    const vocabToggle = screen.getByTestId("auto-timeline-vocabulary-toggle");
+    const songBtn = vocabToggle.querySelectorAll("button")[1];
+    fireEvent.click(songBtn);
+    await waitFor(() => {
+      expect(
+        useTaktStore.getState().showState.timelines[0].auto_settings?.vocabulary,
+      ).toBe("song");
+    });
+
+    // Clear button clears all zones to []
+    fireEvent.click(screen.getByTestId("auto-timeline-clear-zones-btn"));
+    await waitFor(() => {
+      expect(
+        useTaktStore.getState().showState.timelines[0].auto_zones ?? [],
+      ).toHaveLength(0);
+    });
   });
 });

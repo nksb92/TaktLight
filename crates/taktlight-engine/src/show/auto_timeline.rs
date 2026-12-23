@@ -374,7 +374,11 @@ fn build_clip_automation_curves(
         let u = ((t_abs - zone_start) / zone_len).clamp(0.0, 1.0);
         let base = match section {
             SectionKind::Build => Some((1.0 + 1.0 * eval_ease_in(u)) as f32),
-            SectionKind::Drop => Some(speed_multiplier.unwrap_or(1.0)),
+            SectionKind::PreChorus => Some((1.0 + 0.5 * eval_ease_in(u)) as f32),
+            SectionKind::Fill => Some((1.25 + 0.75 * eval_ease_in(u)) as f32),
+            SectionKind::Drop | SectionKind::Chorus | SectionKind::Solo => {
+                Some(speed_multiplier.unwrap_or(1.0))
+            }
             SectionKind::Breakdown => {
                 let p_len = phrase_dur_sec.min(zone_len).max(1e-4);
                 let dt = (t_abs - zone_start).max(0.0);
@@ -384,10 +388,27 @@ fn build_clip_automation_curves(
                     Some(0.5)
                 }
             }
-            SectionKind::Intro | SectionKind::Outro => speed_multiplier,
+            SectionKind::Bridge => {
+                let p_len = phrase_dur_sec.min(zone_len).max(1e-4);
+                let dt = (t_abs - zone_start).max(0.0);
+                if dt < p_len {
+                    Some((1.0 - 0.25 * eval_ease_out(dt / p_len)) as f32)
+                } else {
+                    Some(0.75)
+                }
+            }
+            SectionKind::Intro | SectionKind::Verse | SectionKind::Outro => speed_multiplier,
         };
         base.map(|v| {
-            let scaled = if section == SectionKind::Drop || section == SectionKind::Intro || section == SectionKind::Outro {
+            let scaled = if matches!(
+                section,
+                SectionKind::Drop
+                    | SectionKind::Chorus
+                    | SectionKind::Solo
+                    | SectionKind::Intro
+                    | SectionKind::Verse
+                    | SectionKind::Outro
+            ) {
                 v
             } else {
                 v * speed_multiplier.unwrap_or(1.0)
@@ -400,6 +421,8 @@ fn build_clip_automation_curves(
         let u = ((t_abs - zone_start) / zone_len).clamp(0.0, 1.0);
         let base = match section {
             SectionKind::Build => Some((0.6 + 0.4 * eval_ease_in(u)) as f32),
+            SectionKind::PreChorus => Some((0.75 + 0.25 * eval_ease_in(u)) as f32),
+            SectionKind::Fill => Some((0.7 + 0.3 * eval_ease_in(u)) as f32),
             SectionKind::Outro => {
                 let fade_len = eight_bar_dur_sec.min(zone_len).max(1e-4);
                 let fade_start = zone_end - fade_len;
@@ -410,7 +433,13 @@ fn build_clip_automation_curves(
                     Some((1.0 - eval_ease_out(fu)) as f32)
                 }
             }
-            SectionKind::Intro | SectionKind::Drop | SectionKind::Breakdown => None,
+            SectionKind::Intro
+            | SectionKind::Verse
+            | SectionKind::Chorus
+            | SectionKind::Drop
+            | SectionKind::Breakdown
+            | SectionKind::Bridge
+            | SectionKind::Solo => None,
         };
         let combined = match (base, dimmer_ceiling) {
             (Some(v), Some(c)) => Some(v.min(c)),
@@ -1198,7 +1227,15 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
             .cloned();
 
         for w in clipped_zones.windows(2) {
-            if w[0].zone.section == SectionKind::Build && w[1].zone.section == SectionKind::Drop {
+            let is_abutting = (w[1].start_sec - w[0].end_sec).abs() <= 1e-3;
+            let is_riser_to_payoff = matches!(
+                w[0].zone.section,
+                SectionKind::Build | SectionKind::PreChorus | SectionKind::Fill
+            ) && matches!(
+                w[1].zone.section,
+                SectionKind::Drop | SectionKind::Chorus | SectionKind::Solo
+            );
+            if is_abutting && is_riser_to_payoff {
                 let drop_t = w[1].start_sec;
                 if drop_t < scope_start - 1e-6 || drop_t >= scope_end - 1e-4 {
                     continue;
@@ -1494,6 +1531,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                         name,
                         track_type,
                         target_group,
+                        height_px: None,
                         clips,
                     });
                 }
@@ -1507,6 +1545,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                     name,
                     track_type,
                     target_group,
+                    height_px: None,
                     clips,
                 });
             }
@@ -1768,6 +1807,7 @@ mod tests {
                     name: "Music".into(),
                     track_type: TrackType::Music,
                     target_group: None,
+                    height_px: None,
                     clips: vec![ClipDef {
                         audio_file: Some("song.wav".into()),
                         start_sec: 0.0,
@@ -1780,6 +1820,7 @@ mod tests {
                     name: "Manual FX".into(),
                     track_type: TrackType::Effect,
                     target_group: Some("grp_all".into()),
+                    height_px: None,
                     clips: vec![ClipDef {
                         ref_block: show.fx_library.first().map(|b| b.id.clone()),
                         start_sec: 2.0,
@@ -2195,5 +2236,130 @@ mod tests {
         // Single undo restores original ShowState exactly
         history.undo(&mut working).unwrap();
         assert_eq!(working, original);
+    }
+
+    #[test]
+    fn new_section_kinds_generate_expected_curves_and_abutting_drop_hits_only() {
+        // Verify PreChorus, Fill, and Bridge produce expected speed/dimmer curves
+        let pre_curves = build_clip_automation_curves(
+            SectionKind::PreChorus,
+            0.0,
+            8.0,
+            0.0,
+            8.0,
+            4.0,
+            16.0,
+            None,
+            None,
+        );
+        let pre_spd = pre_curves
+            .iter()
+            .find(|c| c.target == AutomationTarget::Speed)
+            .expect("PreChorus speed curve");
+        assert!((pre_spd.keyframes.first().unwrap().value - 1.0).abs() < 0.02);
+        assert!((pre_spd.keyframes.last().unwrap().value - 1.5).abs() < 0.02);
+
+        let fill_curves = build_clip_automation_curves(
+            SectionKind::Fill,
+            0.0,
+            4.0,
+            0.0,
+            4.0,
+            4.0,
+            16.0,
+            None,
+            None,
+        );
+        let fill_spd = fill_curves
+            .iter()
+            .find(|c| c.target == AutomationTarget::Speed)
+            .expect("Fill speed curve");
+        assert!((fill_spd.keyframes.first().unwrap().value - 1.25).abs() < 0.02);
+        assert!((fill_spd.keyframes.last().unwrap().value - 2.0).abs() < 0.02);
+
+        let bridge_curves = build_clip_automation_curves(
+            SectionKind::Bridge,
+            0.0,
+            8.0,
+            0.0,
+            8.0,
+            4.0,
+            16.0,
+            None,
+            None,
+        );
+        let bridge_spd = bridge_curves
+            .iter()
+            .find(|c| c.target == AutomationTarget::Speed)
+            .expect("Bridge speed curve");
+        assert!((bridge_spd.keyframes.last().unwrap().value - 0.75).abs() < 0.02);
+
+        // Verify abutting PreChorus -> Chorus triggers drop-hit, while non-abutting Fill [gap] Drop does not
+        let (mut show, fixtures, cells) = build_fixture_show(false, true);
+        show.timelines[0].auto_zones = vec![
+            AutoZoneDef {
+                id: "z_pre".into(),
+                start_sec: 0.0,
+                end_sec: 8.0,
+                section: SectionKind::PreChorus,
+                detected_tier: EnergyTier::Medium,
+                tier_override: None,
+                user_edited: true,
+            },
+            AutoZoneDef {
+                id: "z_cho".into(),
+                start_sec: 8.0,
+                end_sec: 16.0,
+                section: SectionKind::Chorus,
+                detected_tier: EnergyTier::High,
+                tier_override: None,
+                user_edited: true,
+            },
+            AutoZoneDef {
+                id: "z_fill".into(),
+                start_sec: 20.0,
+                end_sec: 24.0,
+                section: SectionKind::Fill,
+                detected_tier: EnergyTier::Medium,
+                tier_override: None,
+                user_edited: true,
+            },
+            // Gap of 4s between z_fill (ends 24.0) and z_drop (starts 28.0)
+            AutoZoneDef {
+                id: "z_drop".into(),
+                start_sec: 28.0,
+                end_sec: 36.0,
+                section: SectionKind::Drop,
+                detected_tier: EnergyTier::High,
+                tier_override: None,
+                user_edited: true,
+            },
+        ];
+        show.timelines[0].auto_settings = Some(AutoTimelineSettingsDef {
+            accents_enabled: false,
+            drop_hits: true,
+            ..AutoTimelineSettingsDef::default()
+        });
+        let out = run_gen(&show, &fixtures, cells);
+        let next = apply_output(&show, out);
+        let accent_track = next.timelines[0]
+            .tracks
+            .iter()
+            .find(|t| t.id.starts_with("auto_accents"))
+            .expect("drop-hit accent track");
+        assert!(
+            accent_track
+                .clips
+                .iter()
+                .any(|c| (c.start_sec - 8.0).abs() < 1e-3),
+            "expected drop-hit at abutting PreChorus->Chorus (8.0s)"
+        );
+        assert!(
+            !accent_track
+                .clips
+                .iter()
+                .any(|c| (c.start_sec - 28.0).abs() < 1e-3),
+            "must NOT emit drop-hit across non-abutting Fill->Drop gap at 28.0s"
+        );
     }
 }

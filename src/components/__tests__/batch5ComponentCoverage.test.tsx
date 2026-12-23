@@ -215,16 +215,12 @@ describe("Batch 5 Component Coverage", () => {
     render(<AutoTimelinePanel timelineId="tl_cov" onClose={vi.fn()} />);
 
     // Split at playhead (4s inside z1: 0..8)
-    fireEvent.click(screen.getByRole("button", { name: /Split at playhead/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Split$/i }));
     expect(updateZonesSpy).toHaveBeenCalled();
 
-    // Merge next on z1
-    fireEvent.click(screen.getByRole("button", { name: /Merge next/i }));
+    // Clear all zones
+    fireEvent.click(screen.getByTestId("auto-timeline-clear-zones-btn"));
     expect(updateZonesSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
-
-    // Delete zone z2
-    fireEvent.click(screen.getByLabelText("Delete zone z2"));
-    expect(updateZonesSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
 
     // Enable Accents checkbox, then adjust Accent Density slider
     const accentsCheckbox = screen.getByLabelText("Accents");
@@ -239,8 +235,14 @@ describe("Batch 5 Component Coverage", () => {
       /Low confidence downbeat/i,
     );
 
-    // Trigger error alert and dismiss it
+    // Trigger overwrite confirmation modal, cancel first, then confirm and trigger error alert
     fireEvent.click(screen.getByTestId("auto-timeline-detect-zones-btn"));
+    expect(screen.getByTestId("auto-timeline-overwrite-modal")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("auto-timeline-overwrite-cancel"));
+    expect(screen.queryByTestId("auto-timeline-overwrite-modal")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("auto-timeline-detect-zones-btn"));
+    fireEvent.click(screen.getByTestId("auto-timeline-overwrite-confirm"));
     await waitFor(() => {
       expect(detectSpy).toHaveBeenCalled();
       expect(screen.getByRole("alert")).toHaveTextContent("Detection boom");

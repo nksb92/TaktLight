@@ -3,6 +3,7 @@ import type {
   AutomationKeyframeDef,
   AutomationTarget,
   KeyframeInterpolation,
+  SectionKind,
   TempoPointDef,
   TimelineMarkerDef,
 } from "./mixerLogic";
@@ -13,17 +14,58 @@ export const SPEED_VALUE_MAX = 8.0;
 export const DIMMER_LANE_MIN = 0.0;
 export const DIMMER_LANE_MAX = 1.0;
 
+export const ALL_SECTION_KINDS: ReadonlyArray<SectionKind> = [
+  "intro",
+  "verse",
+  "pre_chorus",
+  "chorus",
+  "build",
+  "fill",
+  "drop",
+  "breakdown",
+  "bridge",
+  "solo",
+  "outro",
+];
+
+export const SECTION_LABELS: Record<SectionKind, string> = {
+  intro: "Intro",
+  verse: "Verse",
+  pre_chorus: "Pre-Chorus",
+  chorus: "Chorus",
+  build: "Build",
+  fill: "Fill / Riser",
+  drop: "Drop",
+  breakdown: "Breakdown",
+  bridge: "Bridge",
+  solo: "Solo",
+  outro: "Outro",
+};
+
+export const SECTION_COLORS: Record<SectionKind, string> = {
+  intro: "#2255AA",
+  verse: "#38BDF8",
+  pre_chorus: "#A855F7",
+  chorus: "#F97316",
+  build: "#8833AA",
+  fill: "#F59E0B",
+  drop: "#FF5500",
+  breakdown: "#1E6B35",
+  bridge: "#14B8A6",
+  solo: "#EC4899",
+  outro: "#4A5A6A",
+};
+
 export interface MarkerPreset {
   label: string;
   color: string;
 }
 
-export const SECTION_MARKER_PRESETS: ReadonlyArray<MarkerPreset> = [
-  { label: "Intro", color: "#38bdf8" },
-  { label: "Build", color: "#f59e0b" },
-  { label: "Drop", color: "#ef4444" },
-  { label: "Breakdown", color: "#a855f7" },
-];
+export const SECTION_MARKER_PRESETS: ReadonlyArray<MarkerPreset> =
+  ALL_SECTION_KINDS.map((kind) => ({
+    label: SECTION_LABELS[kind],
+    color: SECTION_COLORS[kind],
+  }));
 
 export function presetBezierHandles(
   interp: KeyframeInterpolation,

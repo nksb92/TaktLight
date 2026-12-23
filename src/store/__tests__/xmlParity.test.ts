@@ -335,4 +335,72 @@ describe("JS ↔ Rust .takt.xml Parity & Validation", () => {
     expect(tl2.tracks[0].clips[0].ref_scene).toBe("sc_1");
     expect(tl2.tracks[0].clips[0].palette_override).toBe("pal_sunset");
   });
+
+  it("round-trips all 11 SectionKind values, Song vocabulary, and Track height_px clamping", async () => {
+    await useTaktStore.getState().loadFixtures();
+    await useTaktStore.getState().importShowXml(CANONICAL_RUST_XML);
+
+    const tl = useTaktStore.getState().showState.timelines[0];
+    const allSections = [
+      "intro",
+      "verse",
+      "pre_chorus",
+      "chorus",
+      "build",
+      "fill",
+      "drop",
+      "breakdown",
+      "bridge",
+      "solo",
+      "outro",
+    ] as const;
+
+    await useTaktStore.getState().upsertTimeline({
+      ...tl,
+      auto_settings: {
+        profile_id: null,
+        seed: 7,
+        excluded_tiers: [],
+        scope: "full",
+        track_mode: "replace_generated",
+        beats_per_bar: 4,
+        phrase_bars: 8,
+        color_underlay: true,
+        role_split: true,
+        generate_markers: true,
+        automation_curves: true,
+        accents_enabled: false,
+        accent_density: 0.5,
+        snare_accents: false,
+        drop_hits: true,
+        vocabulary: "song",
+      },
+      auto_zones: allSections.map((section, idx) => ({
+        id: `z_${idx + 1}`,
+        start_sec: idx * 2,
+        end_sec: (idx + 1) * 2,
+        section,
+        detected_tier: "medium" as const,
+        tier_override: null,
+        user_edited: true,
+      })),
+      tracks: tl.tracks.map((tr, idx) =>
+        idx === 0 ? { ...tr, height_px: 128 } : tr,
+      ),
+    });
+
+    const xml = await useTaktStore.getState().exportShowXml();
+    expect(xml).toContain('vocabulary="song"');
+    expect(xml).toContain('height_px="128"');
+    for (const sec of allSections) {
+      expect(xml).toContain(`section="${sec}"`);
+    }
+
+    await useTaktStore.getState().importShowXml(xml);
+    const parsed = useTaktStore.getState().showState.timelines[0];
+    expect(parsed.auto_settings?.vocabulary).toBe("song");
+    expect(parsed.auto_zones?.map((z) => z.section)).toEqual([...allSections]);
+    expect(parsed.tracks[0].height_px).toBe(128);
+    expect(parsed.tracks[1].height_px).toBeUndefined();
+  });
 });

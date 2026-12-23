@@ -16,7 +16,7 @@ use crate::midi::{MidiBindingDef, MidiMessageKind, MidiTarget, MAX_MIDI_BANKS, M
 use crate::state::plan::{ArtNetOutputMode, ProtocolKind, SacnOutputMode, UniverseConfig};
 
 use super::auto_timeline_def::{
-    AutoScope, AutoTimelineSettingsDef, AutoTrackMode, AutoZoneDef, SectionKind,
+    AutoScope, AutoTimelineSettingsDef, AutoTrackMode, AutoZoneDef, SectionKind, SectionVocabulary,
 };
 use super::patch::{validate_patch_no_collisions, FixtureCalibration, FixtureInstance, FixtureRole, WhiteMode};
 use super::spatial::{GridPos, OrderRule};
@@ -448,6 +448,8 @@ pub struct TrackDef {
     pub track_type: TrackType,
     #[serde(default)]
     pub target_group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_px: Option<u16>,
     #[serde(default)]
     pub clips: Vec<ClipDef>,
 }
@@ -1671,6 +1673,8 @@ struct AutoTimelineXml {
     snare_accents: Option<bool>,
     #[serde(rename = "@drop_hits", default, skip_serializing_if = "Option::is_none")]
     drop_hits: Option<bool>,
+    #[serde(rename = "@vocabulary", default, skip_serializing_if = "Option::is_none")]
+    vocabulary: Option<String>,
     #[serde(rename = "Zone", default)]
     zones: Vec<ZoneXml>,
 }
@@ -1767,6 +1771,12 @@ struct TrackXml {
         skip_serializing_if = "Option::is_none"
     )]
     target_group: Option<String>,
+    #[serde(
+        rename = "@height_px",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    height_px: Option<u16>,
     #[serde(rename = "Clip", default)]
     clips: Vec<ClipXml>,
 }
@@ -2482,6 +2492,11 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                     accent_density: Some(s.accent_density),
                     snare_accents: Some(s.snare_accents),
                     drop_hits: Some(s.drop_hits),
+                    vocabulary: if s.vocabulary == SectionVocabulary::Electronic {
+                        None
+                    } else {
+                        Some(s.vocabulary.as_str().to_string())
+                    },
                     zones: tl
                         .auto_zones
                         .iter()
@@ -2524,6 +2539,7 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                         TrackType::Color => "color".to_string(),
                     }),
                     target_group: tr.target_group.clone(),
+                    height_px: tr.height_px.map(|h| h.clamp(56, 196)),
                     clips: tr
                         .clips
                         .iter()
@@ -3144,6 +3160,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 name: tr.name,
                 track_type: inferred_type,
                 target_group: tr.target_group,
+                height_px: tr.height_px.map(|h| h.clamp(56, 196)),
                 clips,
             });
         }
@@ -3248,6 +3265,11 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                     accent_density: at.accent_density.unwrap_or(defaults.accent_density),
                     snare_accents: at.snare_accents.unwrap_or(defaults.snare_accents),
                     drop_hits: at.drop_hits.unwrap_or(defaults.drop_hits),
+                    vocabulary: at
+                        .vocabulary
+                        .as_deref()
+                        .map(SectionVocabulary::parse_lossy)
+                        .unwrap_or(defaults.vocabulary),
                 }
                 .sanitized()
             }),
@@ -4179,6 +4201,7 @@ mod tests {
             accent_density: 0.75,
             snare_accents: true,
             drop_hits: false,
+            vocabulary: SectionVocabulary::Electronic,
         });
         show.timelines[0].auto_zones = vec![
             AutoZoneDef {
@@ -4205,6 +4228,7 @@ mod tests {
             name: "Auto Color".into(),
             track_type: TrackType::Color,
             target_group: None,
+            height_px: None,
             clips: vec![ClipDef {
                 ref_scene: Some("sc_cyber_wave".into()),
                 ref_block: None,
@@ -4295,5 +4319,66 @@ mod tests {
         assert!(!lp.low.effect_rotate_auto);
         assert!(!lp.high.effect_rotate_auto);
         assert!(!lp.high.color_rotate_auto);
+    }
+
+    #[test]
+    fn round_trips_all_11_section_kinds_vocabulary_and_track_height_px() {
+        let mut show = deserialize_show_xml(ARCHITECTURE_REFERENCE_XML).expect("parse base");
+        show.timelines[0].auto_settings = Some(AutoTimelineSettingsDef {
+            vocabulary: SectionVocabulary::Song,
+            ..AutoTimelineSettingsDef::default()
+        });
+        show.timelines[0].auto_zones = SectionKind::ALL
+            .iter()
+            .enumerate()
+            .map(|(idx, &section)| AutoZoneDef {
+                id: format!("z_{}", idx + 1),
+                start_sec: (idx * 2) as f64,
+                end_sec: ((idx + 1) * 2) as f64,
+                section,
+                detected_tier: EnergyTier::Medium,
+                tier_override: None,
+                user_edited: true,
+            })
+            .collect();
+        show.timelines[0].tracks[0].height_px = Some(120);
+
+        let xml_out = serialize_show_xml(&show).expect("serialize");
+        assert!(xml_out.contains("vocabulary=\"song\""));
+        assert!(xml_out.contains("height_px=\"120\""));
+        for &sec in &SectionKind::ALL {
+            assert!(
+                xml_out.contains(&format!("section=\"{}\"", sec.as_str())),
+                "missing section {}",
+                sec.as_str()
+            );
+        }
+
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize");
+        assert_eq!(
+            parsed.timelines[0].auto_settings.as_ref().unwrap().vocabulary,
+            SectionVocabulary::Song
+        );
+        let parsed_sections: Vec<SectionKind> = parsed.timelines[0]
+            .auto_zones
+            .iter()
+            .map(|z| z.section)
+            .collect();
+        assert_eq!(parsed_sections, SectionKind::ALL.to_vec());
+        assert_eq!(parsed.timelines[0].tracks[0].height_px, Some(120));
+
+        // Electronic vocabulary omits @vocabulary attribute by default
+        let mut show_elec = show.clone();
+        show_elec.timelines[0].auto_settings.as_mut().unwrap().vocabulary =
+            SectionVocabulary::Electronic;
+        show_elec.timelines[0].tracks[0].height_px = Some(500); // clamped to 196
+        let xml_elec = serialize_show_xml(&show_elec).expect("serialize elec");
+        assert!(!xml_elec.contains("vocabulary="));
+        assert!(xml_elec.contains("height_px=\"196\""));
+
+        // Legacy XML without @height_px loads as None
+        let legacy = xml_elec.replace(" height_px=\"196\"", "");
+        let parsed_legacy = deserialize_show_xml(&legacy).expect("deserialize legacy");
+        assert_eq!(parsed_legacy.timelines[0].tracks[0].height_px, None);
     }
 }

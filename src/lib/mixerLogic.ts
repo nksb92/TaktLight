@@ -302,7 +302,20 @@ export interface AudioTrackDef {
 
 export type TrackType = "untyped" | "effect" | "music" | "color";
 
-export type SectionKind = "intro" | "build" | "drop" | "breakdown" | "outro";
+export type SectionKind =
+  | "intro"
+  | "verse"
+  | "pre_chorus"
+  | "chorus"
+  | "build"
+  | "fill"
+  | "drop"
+  | "breakdown"
+  | "bridge"
+  | "solo"
+  | "outro";
+
+export type SectionVocabulary = "electronic" | "song";
 
 export interface AutoZoneDef {
   id: string;
@@ -333,6 +346,7 @@ export interface AutoTimelineSettingsDef {
   accent_density: number;
   snare_accents: boolean;
   drop_hits: boolean;
+  vocabulary?: SectionVocabulary;
 }
 
 export const DEFAULT_AUTO_TIMELINE_SETTINGS: AutoTimelineSettingsDef = {
@@ -351,6 +365,7 @@ export const DEFAULT_AUTO_TIMELINE_SETTINGS: AutoTimelineSettingsDef = {
   accent_density: 0.5,
   snare_accents: false,
   drop_hits: true,
+  vocabulary: "electronic",
 };
 
 export interface TrackEnergyAnalysis {
@@ -428,6 +443,7 @@ export interface TrackDef {
   name: string;
   track_type?: TrackType;
   target_group: string | null;
+  height_px?: number | null;
   clips: ClipDef[];
 }
 
