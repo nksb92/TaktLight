@@ -24,6 +24,7 @@ import {
   MIN_TRACK_HEIGHT_PX,
   resolveNonOverlappingStart,
   resolveTrackHeightPx,
+  sampleBandPeaksForColumn,
   secToDurationBeats,
   secToGridBeats,
   selectAutoFillHitTimes,
@@ -444,5 +445,24 @@ describe("timelineLogic", () => {
     expect(resolveTrackHeightPx({ track_type: "effect", height_px: 140 })).toBe(140);
     expect(resolveTrackHeightPx({ track_type: "music", height_px: 20 })).toBe(56);
     expect(resolveTrackHeightPx({ track_type: "music", height_px: 400 })).toBe(196);
+  });
+
+  it("sampleBandPeaksForColumn aggregates max when zoomed out and linearly interpolates when zoomed in", () => {
+    const bins = [
+      { low: 0.2, mid: 0.4, high: 0.0 },
+      { low: 0.8, mid: 0.6, high: 1.0 },
+      { low: 0.4, mid: 0.2, high: 0.2 },
+    ];
+    // Zoomed out (>= 1 bin per column): max envelope across [0, 2)
+    expect(sampleBandPeaksForColumn(bins, 0, 2)).toEqual({
+      low: 0.8,
+      mid: 0.6,
+      high: 1.0,
+    });
+    // Zoomed in (< 1 bin per column): linear interpolation at center = 0.5
+    const interp = sampleBandPeaksForColumn(bins, 0.4, 0.6);
+    expect(interp.low).toBeCloseTo(0.5, 5);
+    expect(interp.mid).toBeCloseTo(0.5, 5);
+    expect(interp.high).toBeCloseTo(0.5, 5);
   });
 });

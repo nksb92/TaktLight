@@ -158,6 +158,9 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   analysis,
   clipDurationSec,
   backingWidthPx,
+  clipLeftPx = 0,
+  clipWidthPx = 0,
+  scrollContainerRef,
   waveformMode = "three_band",
   showTransients,
   showKicks = true,
@@ -173,6 +176,9 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   analysis?: AudioAnalysisResult;
   clipDurationSec: number;
   backingWidthPx: number;
+  clipLeftPx?: number;
+  clipWidthPx?: number;
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   waveformMode?: WaveformRenderMode;
   showTransients: boolean;
   showKicks?: boolean;
@@ -189,15 +195,62 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setSizeTick((t) => t + 1));
-    ro.observe(canvas);
-    return () => ro.disconnect();
-  }, []);
+    const scroller = scrollContainerRef?.current ?? null;
+    const observers: ResizeObserver[] = [];
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => setSizeTick((t) => t + 1));
+      if (canvas) ro.observe(canvas);
+      if (scroller) ro.observe(scroller);
+      observers.push(ro);
+    }
+    let rafId: number | null = null;
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        setSizeTick((t) => t + 1);
+      });
+    };
+    if (scroller) {
+      scroller.addEventListener("scroll", onScroll, { passive: true });
+    }
+    return () => {
+      for (const ro of observers) ro.disconnect();
+      if (scroller) scroller.removeEventListener("scroll", onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [scrollContainerRef]);
+
+  // Compute viewport-windowed horizontal slice inside this clip so the canvas never exceeds
+  // GPU texture limits or stretches when zoomed in on long songs.
+  const scroller = scrollContainerRef?.current ?? null;
+  const scrollerW = scroller?.clientWidth ?? 0;
+  const scrollLeft = scroller?.scrollLeft ?? 0;
+  const totalClipW = clipWidthPx > 0 ? clipWidthPx : 0;
+  const useWindowing = totalClipW > 0 && scrollerW > 0;
+  let winStartPx = 0;
+  let winEndPx = totalClipW;
+  if (useWindowing) {
+    const overscanPx = 160;
+    const trackHeaderPx = 144;
+    winStartPx = Math.max(
+      0,
+      Math.floor(scrollLeft - trackHeaderPx - clipLeftPx - overscanPx),
+    );
+    winEndPx = Math.min(
+      Math.ceil(totalClipW),
+      Math.ceil(scrollLeft + scrollerW - clipLeftPx + overscanPx),
+    );
+  }
+  const winWidthPx = useWindowing ? Math.max(0, winEndPx - winStartPx) : 0;
+  const effWinStartPx = useWindowing ? winStartPx : 0;
+  const effWinEndPx = useWindowing ? winEndPx : 0;
+  const effTotalClipW = useWindowing ? totalClipW : 0;
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    if (useWindowing && winWidthPx <= 0) return;
     let ctx: CanvasRenderingContext2D | null = null;
     try {
       ctx = canvas.getContext("2d");
@@ -210,7 +263,7 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       typeof window !== "undefined"
         ? Math.min(3, Math.max(1, window.devicePixelRatio || 1))
         : 1;
-    const measuredW = canvas.clientWidth;
+    const measuredW = useWindowing ? winWidthPx : canvas.clientWidth;
     const measuredH = canvas.clientHeight;
     const targetW =
       measuredW > 0 ? Math.round(measuredW * dpr) : Math.round(backingWidthPx);
@@ -227,6 +280,13 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
 
     const midY = backingH / 2;
     const halfH = backingH * 0.44;
+    const safeClipDur = Math.max(0.05, clipDurationSec);
+    const winStartFrac = useWindowing && effTotalClipW > 0 ? effWinStartPx / effTotalClipW : 0;
+    const winEndFrac = useWindowing && effTotalClipW > 0 ? Math.min(1, effWinEndPx / effTotalClipW) : 1;
+    const winStartSec = winStartFrac * safeClipDur;
+    const winEndSec = Math.max(winStartSec + 1e-4, winEndFrac * safeClipDur);
+    const winDurSec = winEndSec - winStartSec;
+    const timeToX = (tSec: number) => ((tSec - winStartSec) / winDurSec) * backingW;
 
     // Subtle center zero-crossing line
     ctx.fillStyle = "rgba(148, 163, 184, 0.22)";
@@ -245,12 +305,12 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     const bandPeaks = analysis?.waveform_band_peaks;
     const hasBands = Boolean(bandPeaks && bandPeaks.length > 0);
     const assetDur = Math.max(0.05, analysis?.duration_sec || clipDurationSec);
-    const visibleFrac = Math.min(1, clipDurationSec / assetDur);
 
     if (waveformMode === "three_band" && hasBands && bandPeaks) {
       // Club-standard DJ 3-Band layered waveform: Blue (Bass) -> Amber (Mid) -> Frost White (High)
-      const visibleCount = Math.max(1, Math.floor(bandPeaks.length * visibleFrac));
-      const binsPerCol = visibleCount / backingW;
+      const startBin = (winStartSec / assetDur) * bandPeaks.length;
+      const endBin = (winEndSec / assetDur) * bandPeaks.length;
+      const binsPerCol = (endBin - startBin) / backingW;
 
       const drawBandLayer = (
         selector: (bp: { low: number; mid: number; high: number }) => number,
@@ -262,8 +322,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
         for (let x = 0; x < backingW; x++) {
           const bp = sampleBandPeaksForColumn(
             bandPeaks,
-            x * binsPerCol,
-            (x + 1) * binsPerCol,
+            startBin + x * binsPerCol,
+            startBin + (x + 1) * binsPerCol,
           );
           const amp = selector(bp) * scale;
           if (amp <= 0.005) continue;
@@ -278,42 +338,64 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       drawBandLayer((bp) => bp.high, 0.62, "rgba(242, 246, 251, 0.94)");
     } else if (waveformMode === "rgb" && hasBands && bandPeaks) {
       // DJ RGB frequency-blended waveform tinted per column by Low/Mid/High energy ratios
-      const visibleCount = Math.max(1, Math.floor(bandPeaks.length * visibleFrac));
-      const binsPerCol = visibleCount / backingW;
+      const startBin = (winStartSec / assetDur) * bandPeaks.length;
+      const endBin = (winEndSec / assetDur) * bandPeaks.length;
+      const binsPerCol = (endBin - startBin) / backingW;
       const peaks = analysis?.waveform_peaks ?? [];
-      const peakVisible = Math.max(1, Math.floor(peaks.length * visibleFrac));
+      const peakStart = (winStartSec / assetDur) * peaks.length;
+      const peakSpan = ((winEndSec - winStartSec) / assetDur) * peaks.length;
+      const hasPcm = Boolean(monoPcm && monoPcm.length > 0 && asset && asset.sampleRate > 0);
+      const pcmStart = hasPcm ? Math.floor(winStartSec * asset!.sampleRate) : 0;
+      const pcmPerCol = hasPcm ? (winDurSec * asset!.sampleRate) / backingW : 0;
 
       for (let x = 0; x < backingW; x++) {
         const bp = sampleBandPeaksForColumn(
           bandPeaks,
-          x * binsPerCol,
-          (x + 1) * binsPerCol,
+          startBin + x * binsPerCol,
+          startBin + (x + 1) * binsPerCol,
         );
-        const pk = peaks[Math.min(peakVisible - 1, Math.floor((x / backingW) * peakVisible))];
-        const env = pk
-          ? Math.max(Math.abs(pk.max), Math.abs(pk.min))
-          : Math.max(bp.low, bp.mid, bp.high);
+        let env: number;
+        if (hasPcm && monoPcm) {
+          const s0 = Math.max(0, Math.min(monoPcm.length - 1, Math.floor(pcmStart + x * pcmPerCol)));
+          const s1 = Math.min(monoPcm.length, Math.max(s0 + 1, Math.floor(pcmStart + (x + 1) * pcmPerCol)));
+          const stride = Math.max(1, Math.floor((s1 - s0) / 32));
+          let maxAmp = 0;
+          for (let i = s0; i < s1; i += stride) {
+            const a = Math.abs(monoPcm[i]);
+            if (a > maxAmp) maxAmp = a;
+          }
+          env = maxAmp;
+        } else if (peaks.length > 0) {
+          const pIdx = Math.max(
+            0,
+            Math.min(peaks.length - 1, Math.floor(peakStart + (x / backingW) * peakSpan)),
+          );
+          const pk = peaks[pIdx];
+          env = pk
+            ? Math.max(Math.abs(pk.max), Math.abs(pk.min))
+            : Math.max(bp.low, bp.mid, bp.high);
+        } else {
+          env = Math.max(bp.low, bp.mid, bp.high);
+        }
         const h = Math.max(1, Math.round(env * halfH * 2));
         ctx.fillStyle = computeRgbWaveformColor(bp.low, bp.mid, bp.high);
         ctx.fillRect(x, Math.round(midY - h / 2), 1, h);
       }
     } else if (monoPcm && monoPcm.length > 0 && asset.sampleRate > 0) {
-      // Sample directly from decoded PCM at quantized backing-pixel resolution (batched path fills)
-      const visibleSamples = Math.min(
-        monoPcm.length,
-        Math.max(1, Math.round(clipDurationSec * asset.sampleRate)),
-      );
-      const samplesPerCol = visibleSamples / backingW;
+      // Sample directly from decoded PCM at native 1:1 physical pixel resolution (batched path fills)
+      const sWinStart = Math.max(0, Math.min(monoPcm.length, Math.floor(winStartSec * asset.sampleRate)));
+      const sWinEnd = Math.min(monoPcm.length, Math.max(sWinStart + 1, Math.ceil(winEndSec * asset.sampleRate)));
+      const samplesPerCol = (sWinEnd - sWinStart) / backingW;
 
       const rmsBars: Array<[number, number, number]> = [];
 
       ctx.fillStyle = "rgba(56, 189, 248, 0.48)";
       ctx.beginPath();
       for (let x = 0; x < backingW; x++) {
-        const sStart = Math.floor(x * samplesPerCol);
+        const sStart = Math.floor(sWinStart + x * samplesPerCol);
         const sEnd = Math.min(
-          visibleSamples,
-          Math.max(sStart + 1, Math.floor((x + 1) * samplesPerCol)),
+          sWinEnd,
+          Math.max(sStart + 1, Math.floor(sWinStart + (x + 1) * samplesPerCol)),
         );
         const stride = Math.max(1, Math.floor((sEnd - sStart) / 64));
         let min = 1;
@@ -347,14 +429,15 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       ctx.fill();
     } else if (analysis && analysis.waveform_peaks.length > 0) {
       const peaks = analysis.waveform_peaks;
-      const visibleCount = Math.max(1, Math.floor(peaks.length * visibleFrac));
+      const peakStart = (winStartSec / assetDur) * peaks.length;
+      const peakSpan = (winDurSec / assetDur) * peaks.length;
 
       ctx.fillStyle = "rgba(56, 189, 248, 0.65)";
       ctx.beginPath();
       for (let x = 0; x < backingW; x++) {
-        const pIdx = Math.min(
-          visibleCount - 1,
-          Math.floor((x / backingW) * visibleCount),
+        const pIdx = Math.max(
+          0,
+          Math.min(peaks.length - 1, Math.floor(peakStart + (x / backingW) * peakSpan)),
         );
         const pk = peaks[pIdx];
         if (!pk) continue;
@@ -375,10 +458,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
         ctx.fillStyle = "rgba(10, 15, 24, 0.78)";
         ctx.beginPath();
         for (const m of analysis.transients) {
-          if (m.band !== "kick" || m.time_sec > clipDurationSec) continue;
-          const x = Math.round(
-            (m.time_sec / Math.max(0.05, clipDurationSec)) * backingW,
-          );
+          if (m.band !== "kick" || m.time_sec < winStartSec - 0.05 || m.time_sec > winEndSec + 0.05) continue;
+          const x = Math.round(timeToX(m.time_sec));
           drawRect(x - 1, 0, kickW + 2, pipH + 1);
           drawRect(x - 1, backingH - pipH - 1, kickW + 2, pipH + 1);
         }
@@ -387,10 +468,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
         ctx.fillStyle = "rgba(255, 85, 0, 0.98)";
         ctx.beginPath();
         for (const m of analysis.transients) {
-          if (m.band !== "kick" || m.time_sec > clipDurationSec) continue;
-          const x = Math.round(
-            (m.time_sec / Math.max(0.05, clipDurationSec)) * backingW,
-          );
+          if (m.band !== "kick" || m.time_sec < winStartSec - 0.05 || m.time_sec > winEndSec + 0.05) continue;
+          const x = Math.round(timeToX(m.time_sec));
           drawRect(x, 0, kickW, pipH);
           drawRect(x, backingH - pipH, kickW, pipH);
         }
@@ -401,10 +480,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
         ctx.fillStyle = "rgba(34, 211, 238, 0.85)";
         ctx.beginPath();
         for (const m of analysis.transients) {
-          if (m.band !== "snare" || m.time_sec > clipDurationSec) continue;
-          const x = Math.round(
-            (m.time_sec / Math.max(0.05, clipDurationSec)) * backingW,
-          );
+          if (m.band !== "snare" || m.time_sec < winStartSec - 0.05 || m.time_sec > winEndSec + 0.05) continue;
+          const x = Math.round(timeToX(m.time_sec));
           drawRect(x, backingH - snareH, 1, snareH);
         }
         ctx.fill();
@@ -415,7 +492,7 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     if (bpm >= 20 && bpm <= 300 && clipDurationSec > 0.25) {
       const beatSec = 60 / bpm;
       const barSec = beatSec * 4;
-      const pxPerBeat = (beatSec / clipDurationSec) * backingW;
+      const pxPerBeat = (beatSec / winDurSec) * backingW;
       const gridOrigin = analysis?.grid_offset_sec ?? 0;
       const phaseOffset = ((clipStartSec - gridOrigin) % barSec + barSec) % barSec;
       const firstBar = phaseOffset < 1e-4 ? 0 : barSec - phaseOffset;
@@ -425,8 +502,10 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       if (pxPerBeat >= 18) {
         ctx.fillStyle = "rgba(232, 238, 246, 0.14)";
         ctx.beginPath();
-        for (let t = firstBar; t < clipDurationSec; t += beatSec) {
-          const x = Math.round((t / clipDurationSec) * backingW);
+        const kStart = Math.max(0, Math.floor((winStartSec - firstBar) / beatSec));
+        for (let t = firstBar + kStart * beatSec; t <= winEndSec; t += beatSec) {
+          if (t < winStartSec) continue;
+          const x = Math.round(timeToX(t));
           drawRect(x, 0, 1, backingH);
         }
         ctx.fill();
@@ -434,17 +513,20 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
 
       // High-contrast downbeat bar lines with subtle dark shadow for 3-band legibility
       const barStep = pxPerBeat * 4 < 24 ? barSec * 4 : barSec;
+      const bStart = Math.max(0, Math.floor((winStartSec - firstBar) / barStep));
       ctx.fillStyle = "rgba(10, 15, 24, 0.55)";
       ctx.beginPath();
-      for (let t = firstBar; t < clipDurationSec; t += barStep) {
-        const x = Math.round((t / clipDurationSec) * backingW);
+      for (let t = firstBar + bStart * barStep; t <= winEndSec; t += barStep) {
+        if (t < winStartSec) continue;
+        const x = Math.round(timeToX(t));
         drawRect(x - 1, 0, barLineW + 2, backingH);
       }
       ctx.fill();
       ctx.fillStyle = "rgba(242, 246, 251, 0.42)";
       ctx.beginPath();
-      for (let t = firstBar; t < clipDurationSec; t += barStep) {
-        const x = Math.round((t / clipDurationSec) * backingW);
+      for (let t = firstBar + bStart * barStep; t <= winEndSec; t += barStep) {
+        if (t < winStartSec) continue;
+        const x = Math.round(timeToX(t));
         drawRect(x, 0, barLineW, backingH);
       }
       ctx.fill();
@@ -465,11 +547,12 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
 
       // 4px tier ribbon along the bottom
       const frameCount = energyAnalysis.energy.length;
-      for (let i = 0; i < frameCount; i++) {
+      const iStart = Math.max(0, Math.floor(winStartSec / hop) - 1);
+      for (let i = iStart; i < frameCount; i++) {
         const tAudio = i * hop;
-        if (tAudio > clipDurationSec) break;
-        const x0 = Math.floor((tAudio / clipDurationSec) * backingW);
-        const x1 = Math.max(x0 + 1, Math.ceil(((tAudio + hop) / clipDurationSec) * backingW));
+        if (tAudio > winEndSec + hop) break;
+        const x0 = Math.floor(timeToX(tAudio));
+        const x1 = Math.max(x0 + 1, Math.ceil(timeToX(tAudio + hop)));
         const tier = classifyEnergyTier(
           energyAnalysis.energy[i],
           energyAnalysis.rms_dbfs[i] ?? -20,
@@ -484,10 +567,10 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       ctx.lineWidth = Math.max(1, Math.round(1.5 * dpr));
       ctx.beginPath();
       let started = false;
-      for (let i = 0; i < frameCount; i++) {
+      for (let i = iStart; i < frameCount; i++) {
         const tAudio = i * hop;
-        if (tAudio > clipDurationSec) break;
-        const x = (tAudio / clipDurationSec) * backingW;
+        if (tAudio > winEndSec + hop) break;
+        const x = timeToX(tAudio);
         const y = curveTop + (1 - Math.max(0, Math.min(1, energyAnalysis.energy[i]))) * curveH;
         if (!started) {
           ctx.moveTo(x, y);
@@ -503,6 +586,11 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     analysis,
     clipDurationSec,
     backingWidthPx,
+    useWindowing,
+    effWinStartPx,
+    effWinEndPx,
+    winWidthPx,
+    effTotalClipW,
     waveformMode,
     showTransients,
     showKicks,
@@ -519,7 +607,16 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     <canvas
       ref={canvasRef}
       data-testid={testId}
-      className="pointer-events-none absolute inset-0 w-full h-full"
+      style={
+        useWindowing
+          ? { left: `${winStartPx}px`, width: `${winWidthPx}px`, top: 0, height: "100%" }
+          : undefined
+      }
+      className={
+        useWindowing
+          ? "pointer-events-none absolute"
+          : "pointer-events-none absolute inset-0 w-full h-full"
+      }
     />
   );
 });
@@ -4917,6 +5014,9 @@ export function TimelineEditor({
                                 ? Math.min(2, window.devicePixelRatio || 1)
                                 : 1,
                             )}
+                            clipLeftPx={(leftPct / 100) * viewportWidthPx}
+                            clipWidthPx={(widthPct / 100) * viewportWidthPx}
+                            scrollContainerRef={lanesScrollRef}
                             waveformMode={waveformRenderMode}
                             showTransients={showTransients}
                             showKicks={showKicks}

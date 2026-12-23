@@ -988,19 +988,36 @@ export function computeRgbWaveformColor(
 }
 
 /**
- * Aggregates maximum Low/Mid/High spectral envelopes across `[startIdx, endIdx)`
- * so dense audio bins remain accurate at every Timeline zoom level.
+ * Samples Low/Mid/High spectral envelopes across `[startIdx, endIdx)`.
+ * - When zoomed out (`endIdx - startIdx >= 1`): returns max-envelope across covered bins.
+ * - When zoomed in (`endIdx - startIdx < 1`): linearly interpolates between adjacent bins
+ *   to eliminate blocky stair-stepping at high Timeline zoom levels.
  */
 export function sampleBandPeaksForColumn(
   bandPeaks: ReadonlyArray<{ low: number; mid: number; high: number }>,
   startIdx: number,
   endIdx: number,
 ): { low: number; mid: number; high: number } {
-  if (bandPeaks.length === 0) {
+  const len = bandPeaks.length;
+  if (len === 0) {
     return { low: 0, mid: 0, high: 0 };
   }
-  const s = Math.max(0, Math.min(bandPeaks.length - 1, Math.floor(startIdx)));
-  const e = Math.max(s + 1, Math.min(bandPeaks.length, Math.ceil(endIdx)));
+  const span = endIdx - startIdx;
+  if (span < 1.0 && len > 1) {
+    const center = Math.max(0, Math.min(len - 1, (startIdx + endIdx) * 0.5));
+    const i0 = Math.floor(center);
+    const i1 = Math.min(len - 1, i0 + 1);
+    const t = center - i0;
+    const a = bandPeaks[i0];
+    const b = bandPeaks[i1];
+    return {
+      low: a.low + (b.low - a.low) * t,
+      mid: a.mid + (b.mid - a.mid) * t,
+      high: a.high + (b.high - a.high) * t,
+    };
+  }
+  const s = Math.max(0, Math.min(len - 1, Math.floor(startIdx)));
+  const e = Math.max(s + 1, Math.min(len, Math.ceil(endIdx)));
   let low = 0;
   let mid = 0;
   let high = 0;

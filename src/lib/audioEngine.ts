@@ -332,9 +332,10 @@ export function analyzePcmBuffer(
   const durationSec = Number((totalFrames / sr).toFixed(3));
 
   // 1. Waveform peaks + 3-band Butterworth spectral peaks (target ~80 buckets/sec, capped at 2400 bars)
+  // 100 Hz (10 ms/bin) matching Rust's analyze_audio_chunks so zoomed-in waveforms stay crisp
   const targetBuckets = Math.max(
     1,
-    Math.min(2400, Math.ceil(Math.max(0.1, durationSec) * 80)),
+    Math.min(60_000, Math.ceil(Math.max(0.1, durationSec) * 100)),
   );
   const samplesPerBucket = Math.max(1, Math.floor(totalFrames / targetBuckets));
   const waveform_peaks: WaveformPeak[] = [];
