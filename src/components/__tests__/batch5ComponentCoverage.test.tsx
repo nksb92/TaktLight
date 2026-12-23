@@ -239,8 +239,14 @@ describe("Batch 5 Component Coverage", () => {
       /Low confidence downbeat/i,
     );
 
-    // Trigger error alert and dismiss it
+    // Trigger overwrite confirmation modal, cancel first, then confirm and trigger error alert
     fireEvent.click(screen.getByTestId("auto-timeline-detect-zones-btn"));
+    expect(screen.getByTestId("auto-timeline-overwrite-modal")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("auto-timeline-overwrite-cancel"));
+    expect(screen.queryByTestId("auto-timeline-overwrite-modal")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("auto-timeline-detect-zones-btn"));
+    fireEvent.click(screen.getByTestId("auto-timeline-overwrite-confirm"));
     await waitFor(() => {
       expect(detectSpy).toHaveBeenCalled();
       expect(screen.getByRole("alert")).toHaveTextContent("Detection boom");

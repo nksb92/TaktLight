@@ -92,6 +92,7 @@ export function AutoTimelinePanel({
   const [openZones, setOpenZones] = useState(true);
   const [openGenerate, setOpenGenerate] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmOverwriteZones, setConfirmOverwriteZones] = useState(false);
 
   const analysis = trackEnergyByTimeline[timelineId];
 
@@ -117,19 +118,23 @@ export function AutoTimelinePanel({
     }
   };
 
-  const handleDetectZones = async () => {
+  const runDetectZones = async () => {
     setErrorMsg(null);
-    if (zones.some((z) => z.user_edited)) {
-      const ok = window.confirm(
-        "Overwrite manually edited zones with freshly detected zones?",
-      );
-      if (!ok) return;
-    }
+    setConfirmOverwriteZones(false);
     try {
       await detectAutoZones(timelineId);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  const handleDetectZones = async () => {
+    setErrorMsg(null);
+    if (zones.some((z) => z.user_edited)) {
+      setConfirmOverwriteZones(true);
+      return;
+    }
+    await runDetectZones();
   };
 
   const handleGenerate = async () => {
@@ -682,6 +687,62 @@ export function AutoTimelinePanel({
           )}
         </section>
       </div>
+      {confirmOverwriteZones && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="auto-timeline-overwrite-title"
+          data-testid="auto-timeline-overwrite-modal"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setConfirmOverwriteZones(false);
+          }}
+          onClick={() => setConfirmOverwriteZones(false)}
+          className="fixed inset-0 z-50 bg-void/75 backdrop-blur-[1px] flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded border border-steel bg-slate-dark shadow-2xl overflow-hidden"
+          >
+            <div className="px-4 py-2.5 border-b border-steel bg-pitch flex items-center justify-between">
+              <h3
+                id="auto-timeline-overwrite-title"
+                className="font-sans text-xs font-semibold text-frost"
+              >
+                Overwrite Edited Zones?
+              </h3>
+              <button
+                type="button"
+                aria-label="Cancel"
+                onClick={() => setConfirmOverwriteZones(false)}
+                className="p-0.5 rounded text-fog hover:text-frost hover:bg-ink"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="px-4 py-3 font-sans text-xs text-mist">
+              Overwrite manually edited zones with freshly detected zones?
+            </div>
+            <div className="px-4 py-2.5 border-t border-steel/70 bg-pitch/60 flex items-center justify-end gap-2 font-mono text-[11px]">
+              <button
+                type="button"
+                data-testid="auto-timeline-overwrite-cancel"
+                onClick={() => setConfirmOverwriteZones(false)}
+                className="px-3 py-1 rounded border border-steel bg-ink text-mist hover:bg-slate"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="auto-timeline-overwrite-confirm"
+                onClick={() => void runDetectZones()}
+                className="px-3 py-1 rounded border border-ember bg-ember hover:bg-burnt text-frost font-semibold"
+              >
+                Overwrite
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }
