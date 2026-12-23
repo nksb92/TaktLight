@@ -2830,6 +2830,7 @@ mod tests {
                 name: "FX".into(),
                 track_type: TrackType::Effect,
                 target_group: None, // Scene target grp_1 beats block target grp_2
+                height_px: None,
                 clips: vec![ClipDef {
                     ref_scene: Some("sc_dual".into()),
                     start_sec: 0.0,
@@ -2935,6 +2936,7 @@ mod tests {
                     name: "PalRef".into(),
                     track_type: TrackType::Effect,
                     target_group: None,
+                    height_px: None,
                     clips: vec![ClipDef {
                         ref_block: Some("blk_pal".into()),
                         palette_override: Some("pal_blue".into()),
@@ -2948,6 +2950,7 @@ mod tests {
                     name: "InlineHex".into(),
                     track_type: TrackType::Effect,
                     target_group: None,
+                    height_px: None,
                     clips: vec![ClipDef {
                         ref_block: Some("blk_hex".into()),
                         palette_override: Some("pal_blue".into()),
@@ -3040,6 +3043,7 @@ mod tests {
                     name: "Color".into(),
                     track_type: TrackType::Color,
                     target_group: None,
+                    height_px: None,
                     clips: vec![ClipDef {
                         ref_block: Some("blk_col_bed".into()),
                         start_sec: 0.0,
@@ -3052,6 +3056,7 @@ mod tests {
                     name: "FX".into(),
                     track_type: TrackType::Effect,
                     target_group: None,
+                    height_px: None,
                     clips: vec![ClipDef {
                         ref_block: Some("blk_dim_low".into()),
                         start_sec: 4.0,
@@ -3167,6 +3172,7 @@ mod tests {
                     name: "Color".into(),
                     track_type: TrackType::Color,
                     target_group: None,
+                    height_px: None,
                     clips: vec![ClipDef {
                         ref_block: Some("blk_col_bed".into()),
                         start_sec: 0.0,
@@ -3179,6 +3185,7 @@ mod tests {
                     name: "FX Color Only".into(),
                     track_type: TrackType::Effect,
                     target_group: None,
+                    height_px: None,
                     clips: vec![ClipDef {
                         ref_block: Some("blk_blue_only".into()),
                         start_sec: 0.0,
@@ -3191,6 +3198,7 @@ mod tests {
                     name: "FX Partial Dim".into(),
                     track_type: TrackType::Effect,
                     target_group: None,
+                    height_px: None,
                     clips: vec![ClipDef {
                         ref_block: Some("blk_partial_dim".into()),
                         start_sec: 0.0,
@@ -3285,6 +3293,7 @@ mod tests {
                     name: "FX".into(),
                     track_type: TrackType::Effect,
                     target_group: None,
+                    height_px: None,
                     clips: vec![ClipDef {
                         ref_block: Some("blk_fx_blue".into()),
                         start_sec: 0.0,
@@ -3298,6 +3307,7 @@ mod tests {
                     name: "Color".into(),
                     track_type: TrackType::Color,
                     target_group: None,
+                    height_px: None,
                     clips: vec![ClipDef {
                         ref_block: Some("blk_col_red".into()),
                         start_sec: 0.0,
@@ -3398,6 +3408,7 @@ mod tests {
                 name: "Color".into(),
                 track_type: TrackType::Color,
                 target_group: None,
+                height_px: None,
                 clips: vec![
                     ClipDef {
                         ref_block: Some("blk_red".into()),

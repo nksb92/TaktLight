@@ -701,6 +701,7 @@ mod tests {
                 name: "Music".to_string(),
                 track_type: TrackType::Music,
                 target_group: None,
+                height_px: None,
                 clips: vec![ClipDef {
                     audio_file: Some(audio_path.to_string_lossy().into_owned()),
                     start_sec: 0.0,

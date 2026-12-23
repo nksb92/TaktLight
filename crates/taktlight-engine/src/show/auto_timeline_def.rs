@@ -7,19 +7,45 @@ use crate::audio::energy::EnergyTier;
 pub enum SectionKind {
     #[default]
     Intro,
+    Verse,
+    PreChorus,
+    Chorus,
     Build,
+    Fill,
     Drop,
     Breakdown,
+    Bridge,
+    Solo,
     Outro,
 }
 
 impl SectionKind {
+    pub const ALL: [Self; 11] = [
+        Self::Intro,
+        Self::Verse,
+        Self::PreChorus,
+        Self::Chorus,
+        Self::Build,
+        Self::Fill,
+        Self::Drop,
+        Self::Breakdown,
+        Self::Bridge,
+        Self::Solo,
+        Self::Outro,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Intro => "intro",
+            Self::Verse => "verse",
+            Self::PreChorus => "pre_chorus",
+            Self::Chorus => "chorus",
             Self::Build => "build",
+            Self::Fill => "fill",
             Self::Drop => "drop",
             Self::Breakdown => "breakdown",
+            Self::Bridge => "bridge",
+            Self::Solo => "solo",
             Self::Outro => "outro",
         }
     }
@@ -27,9 +53,15 @@ impl SectionKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Intro => "Intro",
+            Self::Verse => "Verse",
+            Self::PreChorus => "Pre-Chorus",
+            Self::Chorus => "Chorus",
             Self::Build => "Build",
+            Self::Fill => "Fill / Riser",
             Self::Drop => "Drop",
             Self::Breakdown => "Breakdown",
+            Self::Bridge => "Bridge",
+            Self::Solo => "Solo",
             Self::Outro => "Outro",
         }
     }
@@ -37,20 +69,56 @@ impl SectionKind {
     pub fn color_hex(self) -> &'static str {
         match self {
             Self::Intro => "#2255AA",
+            Self::Verse => "#38BDF8",
+            Self::PreChorus => "#A855F7",
+            Self::Chorus => "#F97316",
             Self::Build => "#8833AA",
+            Self::Fill => "#F59E0B",
             Self::Drop => "#FF5500",
             Self::Breakdown => "#1E6B35",
+            Self::Bridge => "#14B8A6",
+            Self::Solo => "#EC4899",
             Self::Outro => "#4A5A6A",
         }
     }
 
     pub fn parse_lossy(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
+            "verse" => Self::Verse,
+            "pre_chorus" | "pre-chorus" | "prechorus" => Self::PreChorus,
+            "chorus" => Self::Chorus,
             "build" => Self::Build,
+            "fill" | "riser" | "fill_riser" | "fill/riser" | "fill / riser" => Self::Fill,
             "drop" => Self::Drop,
             "breakdown" => Self::Breakdown,
+            "bridge" => Self::Bridge,
+            "solo" | "instrumental" => Self::Solo,
             "outro" => Self::Outro,
             _ => Self::Intro,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SectionVocabulary {
+    #[default]
+    Electronic,
+    Song,
+}
+
+impl SectionVocabulary {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Electronic => "electronic",
+            Self::Song => "song",
+        }
+    }
+
+    pub fn parse_lossy(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "song" | "band" | "pop" | "rock" => Self::Song,
+            _ => Self::Electronic,
         }
     }
 }
@@ -154,6 +222,8 @@ pub struct AutoTimelineSettingsDef {
     pub snare_accents: bool,
     #[serde(default = "default_true")]
     pub drop_hits: bool,
+    #[serde(default)]
+    pub vocabulary: SectionVocabulary,
 }
 
 fn default_seed() -> u64 {
@@ -194,6 +264,7 @@ impl Default for AutoTimelineSettingsDef {
             accent_density: 0.5,
             snare_accents: false,
             drop_hits: true,
+            vocabulary: SectionVocabulary::Electronic,
         }
     }
 }
@@ -237,6 +308,7 @@ impl AutoTimelineSettingsDef {
             },
             snare_accents: self.snare_accents,
             drop_hits: self.drop_hits,
+            vocabulary: self.vocabulary,
         }
     }
 }

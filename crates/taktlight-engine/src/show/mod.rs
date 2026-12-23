@@ -10,7 +10,7 @@ pub mod undo;
 pub mod xml;
 
 pub use auto_timeline_def::{
-    AutoScope, AutoTimelineSettingsDef, AutoTrackMode, AutoZoneDef, SectionKind,
+    AutoScope, AutoTimelineSettingsDef, AutoTrackMode, AutoZoneDef, SectionKind, SectionVocabulary,
 };
 
 use thiserror::Error;

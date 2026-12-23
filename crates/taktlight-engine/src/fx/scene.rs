@@ -2740,6 +2740,7 @@ mod tests {
                 name: "Track 1".into(),
                 track_type: TrackType::Effect,
                 target_group: track_target.map(str::to_string),
+                height_px: None,
                 clips: vec![ClipDef {
                     ref_block: Some("blk_seq".into()),
                     start_sec: 0.0,
@@ -3431,6 +3432,7 @@ mod tests {
                 name: "FX".into(),
                 track_type: TrackType::Effect,
                 target_group: Some("all".into()),
+                height_px: None,
                 clips: vec![
                     ClipDef {
                         ref_block: Some("blk_red".into()),

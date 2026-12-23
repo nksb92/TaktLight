@@ -476,6 +476,7 @@ mod tests {
                 name: "FX".into(),
                 track_type: TrackType::Effect,
                 target_group: None,
+                height_px: None,
                 clips: vec![ClipDef {
                     ref_scene: Some("sc_no_target".into()),
                     start_sec: 0.0,
