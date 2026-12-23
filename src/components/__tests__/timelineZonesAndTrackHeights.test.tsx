@@ -90,24 +90,23 @@ describe("TimelineEditor — Interactive 4-Beat Energy Zones & Track Heights", (
     const hoverAdd = await screen.findByTestId("timeline-zone-hover-add");
     expect(hoverAdd).toBeInTheDocument();
 
-    // Click '+' -> creates 4-beat zone and opens Quick-Picker popover
+    // Click '+' -> opens New 4-Beat Segment picker WITHOUT creating yet, keeping 4-beat highlight visible
     fireEvent.click(hoverAdd);
     const picker = await screen.findByTestId("zone-quick-picker-popover");
     expect(picker).toBeInTheDocument();
+    expect(screen.getByTestId("timeline-zone-pending-highlight")).toBeInTheDocument();
+    expect(useTaktStore.getState().showState.timelines[0].auto_zones ?? []).toHaveLength(0);
 
-    await waitFor(() => {
-      const tl = useTaktStore.getState().showState.timelines[0];
-      expect(tl.auto_zones).toHaveLength(1);
-      expect(tl.markers?.some((m) => m.id.startsWith("auto_mk_"))).toBe(true);
-      expect(tl.markers?.some((m) => m.id === "mk_user")).toBe(true);
-    });
-
-    // Pick "solo" from the 11-category quick picker
+    // Pick "solo" from the 11-category quick picker -> creates 4-beat zone and syncs auto_mk_*
     fireEvent.click(screen.getByTestId("zone-quick-picker-section-solo"));
     await waitFor(() => {
       const tl = useTaktStore.getState().showState.timelines[0];
+      expect(tl.auto_zones).toHaveLength(1);
       expect(tl.auto_zones?.[0].section).toBe("solo");
+      expect(tl.markers?.some((m) => m.id.startsWith("auto_mk_"))).toBe(true);
+      expect(tl.markers?.some((m) => m.id === "mk_user")).toBe(true);
       expect(screen.queryByTestId("zone-quick-picker-popover")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("timeline-zone-pending-highlight")).not.toBeInTheDocument();
     });
 
     // Hovering over the newly created 4-beat zone suppresses '+'
@@ -246,6 +245,9 @@ describe("TimelineEditor — Interactive 4-Beat Energy Zones & Track Heights", (
     expect(screen.getByTestId("timeline-zone-hover-add-pill")).toBeInTheDocument();
 
     fireEvent.click(hoverAdd);
+    expect(await screen.findByTestId("timeline-zone-pending-highlight")).toBeInTheDocument();
+    // Clicking Auto tier creates the zone with detected_tier ("high") and Song default section ("chorus")
+    fireEvent.click(await screen.findByTestId("zone-quick-picker-tier-auto"));
     await waitFor(() => {
       const z = useTaktStore.getState().showState.timelines[0].auto_zones?.[0];
       expect(z?.detected_tier).toBe("high");

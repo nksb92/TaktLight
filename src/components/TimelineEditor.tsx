@@ -57,6 +57,7 @@ import {
   computeSceneSequenceDurationSec,
   type FxElementDef,
   sampleOklabGradientHex,
+  type SectionKind,
   type TimelineDef,
   type TimelineMarkerDef,
   type TrackDef,
@@ -171,6 +172,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   showEnergyOverlay = true,
   clipStartSec = 0,
   bpm = 120,
+  beatGridMarkers,
+  clipBorderPx = 1,
   testId,
 }: {
   audioFile: string;
@@ -189,6 +192,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
   showEnergyOverlay?: boolean;
   clipStartSec?: number;
   bpm?: number;
+  beatGridMarkers?: ReadonlyArray<number>;
+  clipBorderPx?: number;
   testId: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -489,48 +494,49 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
       }
     }
 
-    // Crisp beat & downbeat bar grid lines over dense 3-band/RGB waveforms
-    if (bpm >= 20 && bpm <= 300 && clipDurationSec > 0.25) {
-      const beatSec = 60 / bpm;
-      const barSec = beatSec * 4;
+    // Crisp beat & downbeat bar grid lines synced 1:1 with the Timeline's beatGridMarkers
+    if (beatGridMarkers && beatGridMarkers.length > 0 && clipDurationSec > 0.25) {
+      const beatSec = 60 / Math.max(20, Math.min(300, bpm || 120));
       const pxPerBeat = (beatSec / winDurSec) * backingW;
-      const gridOrigin = analysis?.grid_offset_sec ?? 0;
-      const phaseOffset = ((clipStartSec - gridOrigin) % barSec + barSec) % barSec;
-      const firstBar = phaseOffset < 1e-4 ? 0 : barSec - phaseOffset;
       const barLineW = Math.max(1, Math.round(dpr));
+      const borderOffsetPx = clipBorderPx * dpr;
+      const showSubBeats = pxPerBeat >= 18;
+      const majorBarMod = pxPerBeat * 4 < 24 ? 16 : 4;
 
-      // Subtle beat ticks when zoomed in enough (>= 18px per beat)
-      if (pxPerBeat >= 18) {
+      const subBeatXs: number[] = [];
+      const barXs: number[] = [];
+      for (let bIdx = 0; bIdx < beatGridMarkers.length; bIdx++) {
+        const tLocal = beatGridMarkers[bIdx] - clipStartSec;
+        if (tLocal < winStartSec - 0.05) continue;
+        if (tLocal > winEndSec + 0.05) break;
+        const x = Math.round(timeToX(tLocal) - borderOffsetPx);
+        if (x < -2 || x > backingW + 2) continue;
+        if (bIdx % majorBarMod === 0) {
+          barXs.push(x);
+        } else if (showSubBeats && bIdx % 4 !== 0) {
+          subBeatXs.push(x);
+        } else if (showSubBeats && bIdx % 4 === 0) {
+          subBeatXs.push(x);
+        }
+      }
+
+      if (subBeatXs.length > 0) {
         ctx.fillStyle = "rgba(232, 238, 246, 0.14)";
         ctx.beginPath();
-        const kStart = Math.max(0, Math.floor((winStartSec - firstBar) / beatSec));
-        for (let t = firstBar + kStart * beatSec; t <= winEndSec; t += beatSec) {
-          if (t < winStartSec) continue;
-          const x = Math.round(timeToX(t));
-          drawRect(x, 0, 1, backingH);
-        }
+        for (const x of subBeatXs) drawRect(x, 0, 1, backingH);
         ctx.fill();
       }
 
-      // High-contrast downbeat bar lines with subtle dark shadow for 3-band legibility
-      const barStep = pxPerBeat * 4 < 24 ? barSec * 4 : barSec;
-      const bStart = Math.max(0, Math.floor((winStartSec - firstBar) / barStep));
-      ctx.fillStyle = "rgba(10, 15, 24, 0.55)";
-      ctx.beginPath();
-      for (let t = firstBar + bStart * barStep; t <= winEndSec; t += barStep) {
-        if (t < winStartSec) continue;
-        const x = Math.round(timeToX(t));
-        drawRect(x - 1, 0, barLineW + 2, backingH);
+      if (barXs.length > 0) {
+        ctx.fillStyle = "rgba(10, 15, 24, 0.55)";
+        ctx.beginPath();
+        for (const x of barXs) drawRect(x - 1, 0, barLineW + 2, backingH);
+        ctx.fill();
+        ctx.fillStyle = "rgba(242, 246, 251, 0.42)";
+        ctx.beginPath();
+        for (const x of barXs) drawRect(x, 0, barLineW, backingH);
+        ctx.fill();
       }
-      ctx.fill();
-      ctx.fillStyle = "rgba(242, 246, 251, 0.42)";
-      ctx.beginPath();
-      for (let t = firstBar + bStart * barStep; t <= winEndSec; t += barStep) {
-        if (t < winStartSec) continue;
-        const x = Math.round(timeToX(t));
-        drawRect(x, 0, barLineW, backingH);
-      }
-      ctx.fill();
     }
 
     // Whole-track energy curve polyline + 4px tier ribbon
@@ -601,6 +607,8 @@ const ClipWaveformCanvas = memo(function ClipWaveformCanvas({
     showEnergyOverlay,
     clipStartSec,
     bpm,
+    beatGridMarkers,
+    clipBorderPx,
     sizeTick,
   ]);
 
@@ -693,6 +701,15 @@ export function TimelineEditor({
   } | null>(null);
   const [zoneQuickPicker, setZoneQuickPicker] = useState<{
     zoneId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [pendingNewZone, setPendingNewZone] = useState<{
+    startSec: number;
+    endSec: number;
+    parentZoneId: string | null;
+    detectedTier: EnergyTier;
+    defaultSection: SectionKind;
     x: number;
     y: number;
   } | null>(null);
@@ -1002,10 +1019,16 @@ export function TimelineEditor({
   }, [Boolean(trackResizeDrag), handleSetTrackHeight]);
 
   useEffect(() => {
-    if (!zoneQuickPicker) return;
-    const onPointerDown = () => setZoneQuickPicker(null);
+    if (!zoneQuickPicker && !pendingNewZone) return;
+    const onPointerDown = () => {
+      setZoneQuickPicker(null);
+      setPendingNewZone(null);
+    };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setZoneQuickPicker(null);
+      if (e.key === "Escape") {
+        setZoneQuickPicker(null);
+        setPendingNewZone(null);
+      }
     };
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
@@ -1013,7 +1036,7 @@ export function TimelineEditor({
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [zoneQuickPicker]);
+  }, [zoneQuickPicker, pendingNewZone]);
   const viewportWidthPxRef = useRef(viewportWidthPx);
   viewportWidthPxRef.current = viewportWidthPx;
   const pendingZoomAnchorRef = useRef<{
@@ -4515,7 +4538,7 @@ export function TimelineEditor({
               <div
                 data-testid="timeline-auto-zones-strip"
                 onPointerMove={(e) => {
-                  if (draggingZoneEdge) {
+                  if (draggingZoneEdge || pendingNewZone) {
                     setHoveredZoneAddBar(null);
                     return;
                   }
@@ -4644,7 +4667,7 @@ export function TimelineEditor({
                             data-testid={`timeline-zone-handle-start-${z.id}`}
                             style={{ left: `${startPct}%` }}
                             onPointerDown={(e) => {
-                              if (e.button !== 0) return;
+                              if (e.button != null && e.button !== 0) return;
                               e.preventDefault();
                               e.stopPropagation();
                               setHoveredZoneAddBar(null);
@@ -4675,7 +4698,7 @@ export function TimelineEditor({
                           data-testid={`timeline-zone-handle-${z.id}`}
                           style={{ left: `${endPct}%` }}
                           onPointerDown={(e) => {
-                            if (e.button !== 0) return;
+                            if (e.button != null && e.button !== 0) return;
                             e.preventDefault();
                             e.stopPropagation();
                             setHoveredZoneAddBar(null);
@@ -4702,7 +4725,17 @@ export function TimelineEditor({
                     );
                   },
                 )}
-                {hoveredZoneAddBar && (() => {
+                {pendingNewZone && (
+                  <div
+                    data-testid="timeline-zone-pending-highlight"
+                    style={{
+                      left: `${(pendingNewZone.startSec / viewportDurationSec) * 100}%`,
+                      width: `${((pendingNewZone.endSec - pendingNewZone.startSec) / viewportDurationSec) * 100}%`,
+                    }}
+                    className="pointer-events-none absolute top-0 bottom-0 bg-frost/30 border-2 border-frost rounded-[2px] z-[25] shadow-[0_0_8px_rgba(242,246,251,0.55)]"
+                  />
+                )}
+                {!pendingNewZone && hoveredZoneAddBar && (() => {
                   const leftPct =
                     (hoveredZoneAddBar.startSec / viewportDurationSec) * 100;
                   const widthPct =
@@ -4714,9 +4747,7 @@ export function TimelineEditor({
                       viewportDurationSec) *
                     viewportWidthPx;
                   const isNarrow = barWidthPx < 18;
-                  const isInsideExisting =
-                    hoveredZoneAddBar.parentZoneId !== null;
-                  const handleCreateFourBeatZone = (
+                  const openNewZonePicker = (
                     e: React.MouseEvent<HTMLButtonElement>,
                   ) => {
                     e.stopPropagation();
@@ -4793,7 +4824,7 @@ export function TimelineEditor({
                     const vocab =
                       currentTimeline.auto_settings?.vocabulary ??
                       "electronic";
-                    const defaultSection = parent
+                    const defaultSection: SectionKind = parent
                       ? parent.section
                       : hoveredZoneAddBar.startSec < 1e-3 &&
                           zones.length === 0
@@ -4807,88 +4838,52 @@ export function TimelineEditor({
                             : vocab === "song"
                               ? "verse"
                               : "build";
-                    const res = insertOrPunchZone({
-                      zones,
-                      startSec: hoveredZoneAddBar.startSec,
-                      endSec: hoveredZoneAddBar.endSec,
-                      section: defaultSection,
-                      detectedTier,
-                    });
-                    if (!res) return;
-                    void updateAutoZones(currentTimeline.id, res.zones);
-                    setHoveredZoneAddBar(null);
                     const stripEl = e.currentTarget.closest(
                       '[data-testid="timeline-auto-zones-strip"]',
                     );
                     const stripRect = stripEl?.getBoundingClientRect();
-                    setZoneQuickPicker({
-                      zoneId: res.createdZoneId,
+                    setZoneQuickPicker(null);
+                    setHoveredZoneAddBar(null);
+                    setPendingNewZone({
+                      startSec: hoveredZoneAddBar.startSec,
+                      endSec: hoveredZoneAddBar.endSec,
+                      parentZoneId: hoveredZoneAddBar.parentZoneId,
+                      detectedTier,
+                      defaultSection,
                       x: e.clientX,
                       y: (stripRect?.bottom ?? e.clientY) + 4,
                     });
                   };
-
-                  if (isInsideExisting) {
-                    const parentId = hoveredZoneAddBar.parentZoneId!;
-                    return (
-                      <div
-                        style={{
-                          left: `${leftPct}%`,
-                          width: `${widthPct}%`,
-                        }}
-                        className="pointer-events-none absolute top-0 bottom-0 bg-frost/15 border border-frost/60 rounded-[2px] z-[15] flex items-center justify-center"
-                      >
-                        <button
-                          type="button"
-                          data-testid="timeline-zone-hover-add"
-                          aria-label="Punch in 4-beat energy zone"
-                          title="Click '+' to punch in a 4-beat segment (click zone band to edit, right-click for menu)"
-                          onClick={handleCreateFourBeatZone}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setZoneContextMenu({
-                              zoneId: parentId,
-                              atSec:
-                                (hoveredZoneAddBar.startSec +
-                                  hoveredZoneAddBar.endSec) *
-                                0.5,
-                              x: e.clientX,
-                              y: e.clientY,
-                            });
-                          }}
-                          className={`pointer-events-auto cursor-pointer flex items-center justify-center rounded shadow-md transition-colors ${
-                            isNarrow
-                              ? "absolute left-1/2 -translate-x-1/2 -top-0.5 w-5 h-5 bg-frost text-void"
-                              : "w-4 h-4 bg-frost/90 hover:bg-frost text-void"
-                          }`}
-                        >
-                          {isNarrow ? (
-                            <span
-                              data-testid="timeline-zone-hover-add-pill"
-                              className="flex items-center justify-center"
-                            >
-                              <Plus className="w-3 h-3 stroke-[2.5]" />
-                            </span>
-                          ) : (
-                            <Plus className="w-2.5 h-2.5 stroke-[2.5]" />
-                          )}
-                        </button>
-                      </div>
-                    );
-                  }
 
                   return (
                     <button
                       type="button"
                       data-testid="timeline-zone-hover-add"
                       aria-label="Add 4-beat energy zone"
-                      title="Click to add 4-beat energy segment"
+                      title={
+                        hoveredZoneAddBar.parentZoneId
+                          ? "Click to create a 4-beat segment here; right-click to edit existing group"
+                          : "Click to create a 4-beat energy segment"
+                      }
                       style={{
                         left: `${leftPct}%`,
                         width: `${widthPct}%`,
                       }}
-                      onClick={handleCreateFourBeatZone}
+                      onClick={openNewZonePicker}
+                      onContextMenu={(e) => {
+                        if (!hoveredZoneAddBar.parentZoneId) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setZoneContextMenu({
+                          zoneId: hoveredZoneAddBar.parentZoneId,
+                          atSec:
+                            (hoveredZoneAddBar.startSec +
+                              hoveredZoneAddBar.endSec) *
+                            0.5,
+                          x: e.clientX,
+                          y: e.clientY,
+                        });
+                      }}
                       className="absolute top-0 bottom-0 bg-frost/25 border border-frost/90 rounded-[2px] cursor-pointer z-[15] flex items-center justify-center p-0"
                     >
                       {isNarrow ? (
@@ -5163,6 +5158,8 @@ export function TimelineEditor({
                             showEnergyOverlay={showEnergyOverlay}
                             clipStartSec={clip.start_sec}
                             bpm={effectiveBpm}
+                            beatGridMarkers={showBeats ? beatGridMarkers : undefined}
+                            clipBorderPx={isSelected ? 2 : 1}
                             testId={`clip-waveform-${track.id}-${idx}`}
                           />
                         )}
@@ -6376,6 +6373,135 @@ export function TimelineEditor({
                     setZoneContextMenu(null);
                   }}
                   className="px-1.5 py-0.5 rounded border border-steel bg-ink text-frost hover:bg-slate capitalize"
+                >
+                  {tier}
+                </button>
+              ),
+            )}
+          </div>
+        </div>
+      )}
+
+      {pendingNewZone && currentTimeline && (
+        <div
+          data-testid="zone-quick-picker-popover"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            left: Math.max(
+              8,
+              Math.min(
+                pendingNewZone.x,
+                (typeof window !== "undefined" ? window.innerWidth : 1280) -
+                  270,
+              ),
+            ),
+            top: Math.max(
+              8,
+              Math.min(
+                pendingNewZone.y,
+                (typeof window !== "undefined" ? window.innerHeight : 720) -
+                  220,
+              ),
+            ),
+          }}
+          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl p-2 w-[260px] font-mono text-[10px] flex flex-col gap-1.5"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[9px] text-frost uppercase tracking-wider font-semibold">
+              New 4-Beat Segment
+            </span>
+            <button
+              type="button"
+              aria-label="Cancel new energy segment"
+              onClick={() => setPendingNewZone(null)}
+              className="px-1 rounded text-fog hover:text-frost hover:bg-ink"
+            >
+              ×
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {ALL_SECTION_KINDS.map((sec) => {
+              const isSuggested = pendingNewZone.defaultSection === sec;
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  data-testid={`zone-quick-picker-section-${sec}`}
+                  onClick={() => {
+                    const res = insertOrPunchZone({
+                      zones: currentTimeline.auto_zones ?? [],
+                      startSec: pendingNewZone.startSec,
+                      endSec: pendingNewZone.endSec,
+                      section: sec,
+                      detectedTier: pendingNewZone.detectedTier,
+                    });
+                    if (res) {
+                      void updateAutoZones(currentTimeline.id, res.zones);
+                    }
+                    setPendingNewZone(null);
+                  }}
+                  style={{
+                    borderColor: isSuggested ? SECTION_COLORS[sec] : undefined,
+                  }}
+                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate hover:text-frost flex items-center gap-1 transition-colors"
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: SECTION_COLORS[sec] }}
+                  />
+                  <span>{SECTION_LABELS[sec]}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="pt-1 border-t border-steel/60 flex items-center gap-1 flex-wrap">
+            <span className="text-[9px] text-fog mr-1">Tier:</span>
+            <button
+              type="button"
+              data-testid="zone-quick-picker-tier-auto"
+              onClick={() => {
+                const res = insertOrPunchZone({
+                  zones: currentTimeline.auto_zones ?? [],
+                  startSec: pendingNewZone.startSec,
+                  endSec: pendingNewZone.endSec,
+                  section: pendingNewZone.defaultSection,
+                  detectedTier: pendingNewZone.detectedTier,
+                });
+                if (res) {
+                  void updateAutoZones(currentTimeline.id, res.zones);
+                }
+                setPendingNewZone(null);
+              }}
+              className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate hover:text-frost"
+            >
+              Auto ({pendingNewZone.detectedTier})
+            </button>
+            {(["silence", "low", "medium", "high"] as EnergyTier[]).map(
+              (tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  data-testid={`zone-quick-picker-tier-${tier}`}
+                  onClick={() => {
+                    const res = insertOrPunchZone({
+                      zones: currentTimeline.auto_zones ?? [],
+                      startSec: pendingNewZone.startSec,
+                      endSec: pendingNewZone.endSec,
+                      section: pendingNewZone.defaultSection,
+                      detectedTier: pendingNewZone.detectedTier,
+                    });
+                    if (res) {
+                      const withTier = res.zones.map((z) =>
+                        z.id === res.createdZoneId
+                          ? { ...z, tier_override: tier }
+                          : z,
+                      );
+                      void updateAutoZones(currentTimeline.id, withTier);
+                    }
+                    setPendingNewZone(null);
+                  }}
+                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate hover:text-frost capitalize"
                 >
                   {tier}
                 </button>
