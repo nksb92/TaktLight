@@ -9,12 +9,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
-  ALL_SECTION_KINDS,
   buildBeatGrid,
-  deleteZone,
-  mergeWithNextZone,
-  SECTION_COLORS,
-  SECTION_LABELS,
   splitZone,
 } from "../lib/autoTimelineLogic";
 import type { EnergyTier } from "../lib/liveControlLogic";
@@ -22,7 +17,6 @@ import {
   type AutoTimelineSettingsDef,
   type AutoZoneDef,
   DEFAULT_AUTO_TIMELINE_SETTINGS,
-  type SectionKind,
   type SectionVocabulary,
   type TimelineDef,
 } from "../lib/mixerLogic";
@@ -38,13 +32,6 @@ const TIER_LABELS: Record<EnergyTier, string> = {
   medium: "Medium",
   high: "High",
 };
-
-function formatTimeShort(sec: number): string {
-  const clamped = Math.max(0, sec);
-  const mins = Math.floor(clamped / 60);
-  const rem = clamped - mins * 60;
-  return `${mins}:${rem < 10 ? "0" : ""}${rem.toFixed(1)}`;
-}
 
 function formatDurationMinSec(sec: number): string {
   const clamped = Math.max(0, Math.round(sec));
@@ -160,13 +147,6 @@ export function AutoTimelinePanel({
       : [...settings.excluded_tiers, tier];
     if (next.length >= ALL_TIERS.length) return;
     patchSettings({ excluded_tiers: next });
-  };
-
-  const editZoneRow = (zoneId: string, updater: (z: AutoZoneDef) => AutoZoneDef) => {
-    const next = zones.map((z) =>
-      z.id === zoneId ? { ...updater(z), user_edited: true } : z,
-    );
-    void updateAutoZones(timelineId, next);
   };
 
   return (
@@ -349,109 +329,10 @@ export function AutoTimelinePanel({
                 </button>
               </div>
 
-              <div className="flex flex-col gap-1.5 max-h-52 overflow-y-auto pr-0.5">
-                {zones.length === 0 ? (
-                  <div className="font-mono text-[10px] text-fog">
-                    No zones detected yet.
-                  </div>
-                ) : (
-                  zones.map((z, idx) => (
-                    <div
-                      key={z.id}
-                      data-testid={`auto-zone-row-${z.id}`}
-                      className="bg-ink border border-steel/70 rounded p-1.5 flex flex-col gap-1 font-mono text-[10px]"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className="w-2.5 h-2.5 rounded-sm shrink-0"
-                            style={{ backgroundColor: SECTION_COLORS[z.section] }}
-                          />
-                          <span className="text-frost truncate">
-                            {formatTimeShort(z.start_sec)}–{formatTimeShort(z.end_sec)}
-                          </span>
-                          {z.user_edited && (
-                            <span className="text-ember text-[9px]" title="Manually edited">
-                              *
-                            </span>
-                          )}
-                        </span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {idx + 1 < zones.length && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void updateAutoZones(
-                                  timelineId,
-                                  mergeWithNextZone(zones, z.id),
-                                )
-                              }
-                              className="px-1 py-0.5 rounded border border-steel text-fog hover:text-frost"
-                              title="Merge with next zone"
-                            >
-                              Merge next
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            aria-label={`Delete zone ${z.id}`}
-                            title="Delete zone"
-                            onClick={() =>
-                              void updateAutoZones(
-                                timelineId,
-                                deleteZone(zones, z.id),
-                              )
-                            }
-                            className="p-0.5 rounded border border-signal/50 bg-signal/10 text-signal hover:bg-signal/25"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-1">
-                        <select
-                          aria-label={`Zone ${z.id} Section`}
-                          value={z.section}
-                          onChange={(e) =>
-                            editZoneRow(z.id, (cur) => ({
-                              ...cur,
-                              section: e.target.value as SectionKind,
-                            }))
-                          }
-                          className="w-full min-w-0 bg-pitch border border-steel rounded px-1 py-0.5 text-frost"
-                        >
-                          {ALL_SECTION_KINDS.map((sec) => (
-                            <option key={sec} value={sec}>
-                              {SECTION_LABELS[sec]}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          aria-label={`Zone ${z.id} Tier`}
-                          value={z.tier_override ?? ""}
-                          onChange={(e) =>
-                            editZoneRow(z.id, (cur) => ({
-                              ...cur,
-                              tier_override: e.target.value
-                                ? (e.target.value as EnergyTier)
-                                : null,
-                            }))
-                          }
-                          className="w-full min-w-0 bg-pitch border border-steel rounded px-1 py-0.5 text-frost"
-                        >
-                          <option value="">
-                            Auto ({TIER_LABELS[z.detected_tier]})
-                          </option>
-                          {ALL_TIERS.map((t) => (
-                            <option key={t} value={t}>
-                              {TIER_LABELS[t]}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  ))
-                )}
+              <div className="font-mono text-[9px] text-fog">
+                {zones.length === 0
+                  ? "No zones yet — detect or hover the timeline ENERGY strip to add."
+                  : "Edit, resize, or delete zones directly on the timeline ENERGY strip."}
               </div>
             </div>
           )}

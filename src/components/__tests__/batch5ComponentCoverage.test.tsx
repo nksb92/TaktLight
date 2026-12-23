@@ -218,13 +218,9 @@ describe("Batch 5 Component Coverage", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Split$/i }));
     expect(updateZonesSpy).toHaveBeenCalled();
 
-    // Merge next on z1
-    fireEvent.click(screen.getByRole("button", { name: /Merge next/i }));
+    // Clear all zones
+    fireEvent.click(screen.getByTestId("auto-timeline-clear-zones-btn"));
     expect(updateZonesSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
-
-    // Delete zone z2
-    fireEvent.click(screen.getByLabelText("Delete zone z2"));
-    expect(updateZonesSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
 
     // Enable Accents checkbox, then adjust Accent Density slider
     const accentsCheckbox = screen.getByLabelText("Accents");

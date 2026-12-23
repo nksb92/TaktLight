@@ -104,19 +104,9 @@ describe("Drop 3 Phase 10: AutoTimelinePanel Component", () => {
     fireEvent.click(screen.getByTestId("auto-timeline-detect-zones-btn"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("auto-zone-row-z_1")).toBeInTheDocument();
-    });
-
-    // Edit zone tier -> sets user_edited = true
-    const tierSelect = screen.getByLabelText("Zone z_1 Tier");
-    fireEvent.change(tierSelect, { target: { value: "high" } });
-
-    await waitFor(() => {
-      const z1 = useTaktStore
-        .getState()
-        .showState.timelines[0].auto_zones?.find((z) => z.id === "z_1");
-      expect(z1?.tier_override).toBe("high");
-      expect(z1?.user_edited).toBe(true);
+      expect(
+        useTaktStore.getState().showState.timelines[0].auto_zones?.length ?? 0,
+      ).toBeGreaterThan(0);
     });
 
     // Generate in browser fallback mode
@@ -191,18 +181,8 @@ describe("Drop 3 Phase 10: AutoTimelinePanel Component", () => {
       ).toBe("song");
     });
 
-    // All 11 section categories appear in the dropdown
-    const secSelect = screen.getByLabelText("Zone z_only Section") as HTMLSelectElement;
-    expect(secSelect.options).toHaveLength(11);
-    fireEvent.change(secSelect, { target: { value: "pre_chorus" } });
-    await waitFor(() => {
-      expect(
-        useTaktStore.getState().showState.timelines[0].auto_zones?.[0].section,
-      ).toBe("pre_chorus");
-    });
-
-    // Deleting the final remaining zone clears auto_zones to []
-    fireEvent.click(screen.getByLabelText("Delete zone z_only"));
+    // Clear button clears all zones to []
+    fireEvent.click(screen.getByTestId("auto-timeline-clear-zones-btn"));
     await waitFor(() => {
       expect(
         useTaktStore.getState().showState.timelines[0].auto_zones ?? [],
