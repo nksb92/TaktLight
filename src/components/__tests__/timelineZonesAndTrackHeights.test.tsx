@@ -4,7 +4,7 @@ import { useTaktStore } from "../../store/useTaktStore";
 import { TimelineEditor } from "../TimelineEditor";
 
 function ptr(
-  target: EventTarget,
+  target: Window | Document | Node | Element,
   type: "pointerdown" | "pointermove" | "pointerup" | "pointerleave",
   opts: MouseEventInit = {},
 ) {
