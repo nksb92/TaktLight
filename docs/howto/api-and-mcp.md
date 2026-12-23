@@ -299,7 +299,7 @@ Always let your AI agent inspect live state before authoring:
 | | `upsert_fx_block` | Create/update a `static_trait`, `curve_1d`, `step_chase`, `spatial_shader_2d`, or `scene_sequence` block. |
 | | `upsert_scene` | Create/update a bank-organized scene referencing FX blocks or a timeline. |
 | **Timeline** | `analyze_timeline_audio` | Run offline dual-band FFT analysis on a WAV file (or synthetic beat track) to get BPM & kick/snare transients. |
-| | `upsert_timeline` | Create/update a timeline with tempo map, markers, loop brackets, and tracks. |
+| | `upsert_timeline` | Create/update a timeline with tempo map, markers, loop brackets, `auto_zones` (11 `SectionKind` values: `intro`, `verse`, `pre_chorus`, `chorus`, `build`, `fill`, `drop`, `breakdown`, `bridge`, `solo`, `outro`), `auto_settings.vocabulary` (`electronic` \| `song`), and tracks (optional `height_px` `56..196`). |
 | | `place_timeline_clips` | Populate clips snapped to `beat`, `bar`, `kick`, `snare`, or `any_transient`. |
 | **OFL Fixtures** | `validate_ofl_fixture` | Validate custom OFL `.json` offline against embedded schemas. |
 | | `save_ofl_fixture` | Validate and persist a custom OFL profile under `user/<slug>.json`. |
