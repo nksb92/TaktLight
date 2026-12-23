@@ -334,7 +334,18 @@ export function AutoTimelinePanel({
                   className="px-2 py-1 rounded border border-steel bg-ink text-mist hover:bg-slate disabled:opacity-40 font-mono text-[10px]"
                   title="Split the zone under the playhead at the nearest beat"
                 >
-                  Split at playhead
+                  Split
+                </button>
+                <button
+                  type="button"
+                  data-testid="auto-timeline-clear-zones-btn"
+                  disabled={zones.length === 0}
+                  onClick={() => void updateAutoZones(timelineId, [])}
+                  className="px-2 py-1 rounded border border-signal/60 bg-signal/15 text-signal hover:bg-signal/25 disabled:opacity-40 font-mono text-[10px] flex items-center gap-1"
+                  title="Delete all energy zones"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Clear</span>
                 </button>
               </div>
 
@@ -384,13 +395,14 @@ export function AutoTimelinePanel({
                           <button
                             type="button"
                             aria-label={`Delete zone ${z.id}`}
+                            title="Delete zone"
                             onClick={() =>
                               void updateAutoZones(
                                 timelineId,
                                 deleteZone(zones, z.id),
                               )
                             }
-                            className="p-0.5 rounded text-signal hover:bg-slate"
+                            className="p-0.5 rounded border border-signal/50 bg-signal/10 text-signal hover:bg-signal/25"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>

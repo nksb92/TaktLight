@@ -4714,6 +4714,170 @@ export function TimelineEditor({
                       viewportDurationSec) *
                     viewportWidthPx;
                   const isNarrow = barWidthPx < 18;
+                  const isInsideExisting =
+                    hoveredZoneAddBar.parentZoneId !== null;
+                  const handleCreateFourBeatZone = (
+                    e: React.MouseEvent<HTMLButtonElement>,
+                  ) => {
+                    e.stopPropagation();
+                    const zones = currentTimeline.auto_zones ?? [];
+                    const parent = hoveredZoneAddBar.parentZoneId
+                      ? zones.find(
+                          (z) => z.id === hoveredZoneAddBar.parentZoneId,
+                        ) ?? null
+                      : null;
+                    const analysis =
+                      trackEnergyByTimeline[currentTimeline.id];
+                    let detectedTier: EnergyTier =
+                      parent?.detected_tier ?? "medium";
+                    if (analysis && analysis.energy.length > 0) {
+                      let audioStart = 0;
+                      for (const tr of currentTimeline.tracks) {
+                        if ((tr.track_type ?? "untyped") === "music") {
+                          const c = tr.clips.find((cl) =>
+                            Boolean(cl.audio_file),
+                          );
+                          if (c) {
+                            audioStart = c.start_sec;
+                            break;
+                          }
+                        }
+                      }
+                      const hop = Math.max(1e-4, analysis.frame_hop_sec);
+                      const f0 = Math.min(
+                        analysis.energy.length,
+                        Math.floor(
+                          Math.max(
+                            0,
+                            hoveredZoneAddBar.startSec - audioStart,
+                          ) / hop,
+                        ),
+                      );
+                      const f1 = Math.min(
+                        analysis.energy.length,
+                        Math.ceil(
+                          Math.max(
+                            0,
+                            hoveredZoneAddBar.endSec - audioStart,
+                          ) / hop,
+                        ),
+                      );
+                      if (f1 > f0) {
+                        let sum = 0;
+                        let maxDb = -120;
+                        for (let f = f0; f < f1; f++) {
+                          sum += analysis.energy[f];
+                          if ((analysis.rms_dbfs[f] ?? -120) > maxDb) {
+                            maxDb = analysis.rms_dbfs[f];
+                          }
+                        }
+                        const profs = showState.energy_profiles ?? [];
+                        const prof =
+                          profs.find(
+                            (p) =>
+                              p.id ===
+                              currentTimeline.auto_settings?.profile_id,
+                          ) ??
+                          profs[0] ??
+                          createDefaultEnergyProfile(
+                            "ep_default",
+                            "Default",
+                          );
+                        detectedTier = classifyEnergyTier(
+                          sum / (f1 - f0),
+                          maxDb,
+                          prof,
+                        );
+                      }
+                    }
+                    const vocab =
+                      currentTimeline.auto_settings?.vocabulary ??
+                      "electronic";
+                    const defaultSection = parent
+                      ? parent.section
+                      : hoveredZoneAddBar.startSec < 1e-3 &&
+                          zones.length === 0
+                        ? "intro"
+                        : detectedTier === "high"
+                          ? vocab === "song"
+                            ? "chorus"
+                            : "drop"
+                          : detectedTier === "silence"
+                            ? "breakdown"
+                            : vocab === "song"
+                              ? "verse"
+                              : "build";
+                    const res = insertOrPunchZone({
+                      zones,
+                      startSec: hoveredZoneAddBar.startSec,
+                      endSec: hoveredZoneAddBar.endSec,
+                      section: defaultSection,
+                      detectedTier,
+                    });
+                    if (!res) return;
+                    void updateAutoZones(currentTimeline.id, res.zones);
+                    setHoveredZoneAddBar(null);
+                    const stripEl = e.currentTarget.closest(
+                      '[data-testid="timeline-auto-zones-strip"]',
+                    );
+                    const stripRect = stripEl?.getBoundingClientRect();
+                    setZoneQuickPicker({
+                      zoneId: res.createdZoneId,
+                      x: e.clientX,
+                      y: (stripRect?.bottom ?? e.clientY) + 4,
+                    });
+                  };
+
+                  if (isInsideExisting) {
+                    const parentId = hoveredZoneAddBar.parentZoneId!;
+                    return (
+                      <div
+                        style={{
+                          left: `${leftPct}%`,
+                          width: `${widthPct}%`,
+                        }}
+                        className="pointer-events-none absolute top-0 bottom-0 bg-frost/15 border border-frost/60 rounded-[2px] z-[15] flex items-center justify-center"
+                      >
+                        <button
+                          type="button"
+                          data-testid="timeline-zone-hover-add"
+                          aria-label="Punch in 4-beat energy zone"
+                          title="Click '+' to punch in a 4-beat segment (click zone band to edit, right-click for menu)"
+                          onClick={handleCreateFourBeatZone}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setZoneContextMenu({
+                              zoneId: parentId,
+                              atSec:
+                                (hoveredZoneAddBar.startSec +
+                                  hoveredZoneAddBar.endSec) *
+                                0.5,
+                              x: e.clientX,
+                              y: e.clientY,
+                            });
+                          }}
+                          className={`pointer-events-auto cursor-pointer flex items-center justify-center rounded shadow-md transition-colors ${
+                            isNarrow
+                              ? "absolute left-1/2 -translate-x-1/2 -top-0.5 w-5 h-5 bg-frost text-void"
+                              : "w-4 h-4 bg-frost/90 hover:bg-frost text-void"
+                          }`}
+                        >
+                          {isNarrow ? (
+                            <span
+                              data-testid="timeline-zone-hover-add-pill"
+                              className="flex items-center justify-center"
+                            >
+                              <Plus className="w-3 h-3 stroke-[2.5]" />
+                            </span>
+                          ) : (
+                            <Plus className="w-2.5 h-2.5 stroke-[2.5]" />
+                          )}
+                        </button>
+                      </div>
+                    );
+                  }
+
                   return (
                     <button
                       type="button"
@@ -4724,113 +4888,7 @@ export function TimelineEditor({
                         left: `${leftPct}%`,
                         width: `${widthPct}%`,
                       }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const zones = currentTimeline.auto_zones ?? [];
-                        const parent = hoveredZoneAddBar.parentZoneId
-                          ? zones.find(
-                              (z) => z.id === hoveredZoneAddBar.parentZoneId,
-                            ) ?? null
-                          : null;
-                        const analysis =
-                          trackEnergyByTimeline[currentTimeline.id];
-                        let detectedTier: EnergyTier =
-                          parent?.detected_tier ?? "medium";
-                        if (analysis && analysis.energy.length > 0) {
-                          let audioStart = 0;
-                          for (const tr of currentTimeline.tracks) {
-                            if ((tr.track_type ?? "untyped") === "music") {
-                              const c = tr.clips.find((cl) =>
-                                Boolean(cl.audio_file),
-                              );
-                              if (c) {
-                                audioStart = c.start_sec;
-                                break;
-                              }
-                            }
-                          }
-                          const hop = Math.max(1e-4, analysis.frame_hop_sec);
-                          const f0 = Math.min(
-                            analysis.energy.length,
-                            Math.floor(
-                              Math.max(
-                                0,
-                                hoveredZoneAddBar.startSec - audioStart,
-                              ) / hop,
-                            ),
-                          );
-                          const f1 = Math.min(
-                            analysis.energy.length,
-                            Math.ceil(
-                              Math.max(
-                                0,
-                                hoveredZoneAddBar.endSec - audioStart,
-                              ) / hop,
-                            ),
-                          );
-                          if (f1 > f0) {
-                            let sum = 0;
-                            let maxDb = -120;
-                            for (let f = f0; f < f1; f++) {
-                              sum += analysis.energy[f];
-                              if ((analysis.rms_dbfs[f] ?? -120) > maxDb) {
-                                maxDb = analysis.rms_dbfs[f];
-                              }
-                            }
-                            const profs = showState.energy_profiles ?? [];
-                            const prof =
-                              profs.find(
-                                (p) =>
-                                  p.id ===
-                                  currentTimeline.auto_settings?.profile_id,
-                              ) ??
-                              profs[0] ??
-                              createDefaultEnergyProfile(
-                                "ep_default",
-                                "Default",
-                              );
-                            detectedTier = classifyEnergyTier(
-                              sum / (f1 - f0),
-                              maxDb,
-                              prof,
-                            );
-                          }
-                        }
-                        const vocab =
-                          currentTimeline.auto_settings?.vocabulary ??
-                          "electronic";
-                        const defaultSection = parent
-                          ? parent.section
-                          : hoveredZoneAddBar.startSec < 1e-3 &&
-                              zones.length === 0
-                            ? "intro"
-                            : detectedTier === "high"
-                              ? vocab === "song"
-                                ? "chorus"
-                                : "drop"
-                              : detectedTier === "silence"
-                                ? "breakdown"
-                                : vocab === "song"
-                                  ? "verse"
-                                  : "build";
-                        const res = insertOrPunchZone({
-                          zones,
-                          startSec: hoveredZoneAddBar.startSec,
-                          endSec: hoveredZoneAddBar.endSec,
-                          section: defaultSection,
-                          detectedTier,
-                        });
-                        if (!res) return;
-                        void updateAutoZones(currentTimeline.id, res.zones);
-                        setHoveredZoneAddBar(null);
-                        const stripRect =
-                          e.currentTarget.parentElement?.getBoundingClientRect();
-                        setZoneQuickPicker({
-                          zoneId: res.createdZoneId,
-                          x: e.clientX,
-                          y: (stripRect?.bottom ?? e.clientY) + 4,
-                        });
-                      }}
+                      onClick={handleCreateFourBeatZone}
                       className="absolute top-0 bottom-0 bg-frost/25 border border-frost/90 rounded-[2px] cursor-pointer z-[15] flex items-center justify-center p-0"
                     >
                       {isNarrow ? (

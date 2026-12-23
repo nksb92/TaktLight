@@ -215,7 +215,7 @@ describe("Batch 5 Component Coverage", () => {
     render(<AutoTimelinePanel timelineId="tl_cov" onClose={vi.fn()} />);
 
     // Split at playhead (4s inside z1: 0..8)
-    fireEvent.click(screen.getByRole("button", { name: /Split at playhead/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Split$/i }));
     expect(updateZonesSpy).toHaveBeenCalled();
 
     // Merge next on z1
