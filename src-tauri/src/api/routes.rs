@@ -1298,6 +1298,7 @@ pub fn place_timeline_clips_on_state(
                 .unwrap_or_else(|| req.track_id.clone()),
             track_type: req.track_type.unwrap_or(TrackType::Effect),
             target_group: req.target_group.clone(),
+            height_px: None,
             clips: snapped_clips,
         });
     }

@@ -613,7 +613,7 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "upsert_timeline",
-            "description": "Create or update a TimelineDef including tempo map, section markers, loop brackets, and tracks (undoable).",
+            "description": "Create or update a TimelineDef including tempo map, section markers, loop brackets, auto_zones (11 section kinds: intro, verse, pre_chorus, chorus, build, fill, drop, breakdown, bridge, solo, outro), auto_settings (vocabulary: electronic | song), and tracks (optional height_px 56..196) (undoable).",
             "inputSchema": {
                 "type": "object",
                 "required": ["timeline"],

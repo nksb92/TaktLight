@@ -592,10 +592,10 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                 "put": {
                     "tags": ["Timelines"],
                     "operationId": "upsertTimeline",
-                    "summary": "Create or update a timeline",
+                    "summary": "Create or update a timeline (supports 11 auto_zones SectionKind values, electronic/song vocabulary, and optional Track height_px 56..196)",
                     "requestBody": json_body(
                         json!({ "type": "object", "required": ["id", "name", "duration_sec"] }),
-                        json!({ "id": "tl_opener", "name": "Set Opener", "duration_sec": 120.0, "grid_offset_sec": 0.0, "tempo_map": [{ "at_sec": 0.0, "bpm": 128.0 }], "tracks": [] })
+                        json!({ "id": "tl_opener", "name": "Set Opener", "duration_sec": 120.0, "grid_offset_sec": 0.0, "tempo_map": [{ "at_sec": 0.0, "bpm": 128.0 }], "auto_settings": { "vocabulary": "electronic" }, "tracks": [{ "id": "trk_1", "name": "Music", "track_type": "music", "height_px": 84, "clips": [] }] })
                     ),
                     "responses": ok_json("Updated ShowSnapshotDto")
                 }

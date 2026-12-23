@@ -4176,6 +4176,7 @@ impl AppState {
         profile_id: Option<&str>,
         beats_per_bar: u8,
         phrase_bars: u8,
+        vocabulary: Option<taktlight_engine::show::SectionVocabulary>,
     ) -> Result<Vec<taktlight_engine::show::AutoZoneDef>, String> {
         let analysis = self
             .audio_cache
@@ -4191,6 +4192,13 @@ impl AppState {
         let cell_count = self.plan.load().cell_count as usize;
         let cached = self.energy_profiles_cache.load();
         let profile = resolve_energy_profile_for_id(&show, cell_count, &cached, profile_id);
+        let resolved_vocab = vocabulary.unwrap_or_else(|| {
+            timeline
+                .auto_settings
+                .as_ref()
+                .map(|s| s.vocabulary)
+                .unwrap_or_default()
+        });
         let zones = taktlight_engine::audio::auto_zones::detect_auto_zones(
             &taktlight_engine::audio::auto_zones::ZoneDetectInput {
                 analysis: &analysis,
@@ -4200,6 +4208,7 @@ impl AppState {
                 profile: &profile,
                 beats_per_bar,
                 phrase_bars,
+                vocabulary: resolved_vocab,
             },
         );
         Ok(zones)
@@ -5394,6 +5403,7 @@ fn detect_auto_zones_command(
     profile_id: Option<String>,
     beats_per_bar: u8,
     phrase_bars: u8,
+    vocabulary: Option<taktlight_engine::show::SectionVocabulary>,
 ) -> Result<Vec<taktlight_engine::show::AutoZoneDef>, String> {
     state.detect_auto_zones(
         &timeline_id,
@@ -5402,6 +5412,7 @@ fn detect_auto_zones_command(
         profile_id.as_deref(),
         beats_per_bar,
         phrase_bars,
+        vocabulary,
     )
 }
 
@@ -7317,6 +7328,7 @@ mod tests {
                 name: "Music".into(),
                 track_type: taktlight_engine::show::xml::TrackType::Music,
                 target_group: None,
+                height_px: None,
                 clips: vec![taktlight_engine::show::xml::ClipDef {
                     audio_file: Some("song.wav".into()),
                     start_sec: 0.0,
@@ -7328,7 +7340,7 @@ mod tests {
         };
         let _ = state.upsert_timeline(tl.clone(), None).unwrap();
         let zones = state
-            .detect_auto_zones("tl_auto", &analysis.cache_key, 0.0, None, 4, 8)
+            .detect_auto_zones("tl_auto", &analysis.cache_key, 0.0, None, 4, 8, None)
             .unwrap();
         assert!(!zones.is_empty());
 
