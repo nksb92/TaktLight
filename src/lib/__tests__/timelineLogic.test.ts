@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applySingleTrackOverwrite,
   buildTimelineSnapTargets,
+  clampTrackHeightPx,
   clampTrimEndNonOverlapping,
   clampTrimStartNonOverlapping,
   cleanBeatValue,
@@ -13,10 +14,16 @@ import {
   computeTimelineContentDurationSec,
   computeTimelineViewportDurationSec,
   computeZoomAdaptiveRulerTicks,
+  DEFAULT_MUSIC_TRACK_HEIGHT_PX,
+  DEFAULT_TRACK_HEIGHT_PX,
   durationBeatsToSec,
   ensureTrailingEmptyTrack,
+  getDefaultTrackHeightPx,
   gridBeatsToSec,
+  MAX_TRACK_HEIGHT_PX,
+  MIN_TRACK_HEIGHT_PX,
   resolveNonOverlappingStart,
+  resolveTrackHeightPx,
   secToDurationBeats,
   secToGridBeats,
   selectAutoFillHitTimes,
@@ -411,5 +418,31 @@ describe("timelineLogic", () => {
     // 3. time_stretch ratio (source_duration_sec / duration_sec == 2.0) must be preserved on split fragments
     expect((left.source_duration_sec ?? 0) / left.duration_sec).toBeCloseTo(2.0, 3);
     expect((right.source_duration_sec ?? 0) / right.duration_sec).toBeCloseTo(2.0, 3);
+  });
+
+  it("resolves default and custom track heights with 1.5x Music default and 56..196 clamping", () => {
+    expect(DEFAULT_TRACK_HEIGHT_PX).toBe(56);
+    expect(DEFAULT_MUSIC_TRACK_HEIGHT_PX).toBe(84);
+    expect(MIN_TRACK_HEIGHT_PX).toBe(56);
+    expect(MAX_TRACK_HEIGHT_PX).toBe(196);
+
+    expect(getDefaultTrackHeightPx("effect")).toBe(56);
+    expect(getDefaultTrackHeightPx("color")).toBe(56);
+    expect(getDefaultTrackHeightPx("untyped")).toBe(56);
+    expect(getDefaultTrackHeightPx(undefined)).toBe(56);
+    expect(getDefaultTrackHeightPx("music")).toBe(84);
+
+    expect(clampTrackHeightPx(10)).toBe(56);
+    expect(clampTrackHeightPx(120.4)).toBe(120);
+    expect(clampTrackHeightPx(999)).toBe(196);
+
+    // Uncustomized tracks follow track_type dynamically
+    expect(resolveTrackHeightPx({ track_type: "untyped" })).toBe(56);
+    expect(resolveTrackHeightPx({ track_type: "music" })).toBe(84);
+    expect(resolveTrackHeightPx({ track_type: "music", height_px: null })).toBe(84);
+    // Custom height_px overrides default and clamps
+    expect(resolveTrackHeightPx({ track_type: "effect", height_px: 140 })).toBe(140);
+    expect(resolveTrackHeightPx({ track_type: "music", height_px: 20 })).toBe(56);
+    expect(resolveTrackHeightPx({ track_type: "music", height_px: 400 })).toBe(196);
   });
 });

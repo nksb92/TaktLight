@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
+  ALL_SECTION_KINDS,
   buildBeatGrid,
   deleteZone,
   mergeWithNextZone,
@@ -22,6 +23,7 @@ import {
   type AutoZoneDef,
   DEFAULT_AUTO_TIMELINE_SETTINGS,
   type SectionKind,
+  type SectionVocabulary,
   type TimelineDef,
 } from "../lib/mixerLogic";
 import { useTaktStore } from "../store/useTaktStore";
@@ -29,13 +31,6 @@ import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
 
-const ALL_SECTIONS: SectionKind[] = [
-  "intro",
-  "build",
-  "drop",
-  "breakdown",
-  "outro",
-];
 const ALL_TIERS: EnergyTier[] = ["silence", "low", "medium", "high"];
 const TIER_LABELS: Record<EnergyTier, string> = {
   silence: "Silence",
@@ -272,6 +267,37 @@ export function AutoTimelinePanel({
           </button>
           {openZones && (
             <div className="flex flex-col gap-2">
+              <div
+                data-testid="auto-timeline-vocabulary-toggle"
+                className="flex items-center justify-between gap-2 font-mono text-[10px]"
+              >
+                <span className="text-fog">Vocabulary</span>
+                <div className="grid grid-cols-2 rounded border border-steel overflow-hidden">
+                  {(
+                    [
+                      ["electronic", "Electronic"],
+                      ["song", "Song / Band"],
+                    ] as ReadonlyArray<[SectionVocabulary, string]>
+                  ).map(([val, label]) => {
+                    const active = (settings.vocabulary ?? "electronic") === val;
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => patchSettings({ vocabulary: val })}
+                        className={`px-2 py-0.5 text-[9px] transition-colors ${
+                          active
+                            ? "bg-cobalt/40 text-frost font-semibold"
+                            : "bg-ink text-fog hover:text-mist"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -350,21 +376,19 @@ export function AutoTimelinePanel({
                               Merge next
                             </button>
                           )}
-                          {zones.length > 1 && (
-                            <button
-                              type="button"
-                              aria-label={`Delete zone ${z.id}`}
-                              onClick={() =>
-                                void updateAutoZones(
-                                  timelineId,
-                                  deleteZone(zones, z.id),
-                                )
-                              }
-                              className="p-0.5 rounded text-signal hover:bg-slate"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            aria-label={`Delete zone ${z.id}`}
+                            onClick={() =>
+                              void updateAutoZones(
+                                timelineId,
+                                deleteZone(zones, z.id),
+                              )
+                            }
+                            className="p-0.5 rounded text-signal hover:bg-slate"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
                         </div>
                       </div>
                       <div className="grid grid-cols-2 gap-1">
@@ -379,7 +403,7 @@ export function AutoTimelinePanel({
                           }
                           className="w-full min-w-0 bg-pitch border border-steel rounded px-1 py-0.5 text-frost"
                         >
-                          {ALL_SECTIONS.map((sec) => (
+                          {ALL_SECTION_KINDS.map((sec) => (
                             <option key={sec} value={sec}>
                               {SECTION_LABELS[sec]}
                             </option>

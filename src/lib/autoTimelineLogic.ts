@@ -1,4 +1,9 @@
 import {
+  ALL_SECTION_KINDS,
+  SECTION_COLORS,
+  SECTION_LABELS,
+} from "./automationLogic";
+import {
   type EnergyProfileDef,
   type EnergyTier,
   resolveTierSceneIds,
@@ -11,6 +16,7 @@ import {
   type ClipDef,
   DEFAULT_AUTO_TIMELINE_SETTINGS,
   type SectionKind,
+  type SectionVocabulary,
   type TempoPointDef,
   type TimelineDef,
   type TimelineMarkerDef,
@@ -19,23 +25,9 @@ import {
 } from "./mixerLogic";
 import type { ShowStateDto } from "./patchLogic";
 
+export { ALL_SECTION_KINDS, SECTION_COLORS, SECTION_LABELS };
+
 export const ENERGY_FRAME_HOP_SEC = 0.1;
-
-export const SECTION_LABELS: Record<SectionKind, string> = {
-  intro: "Intro",
-  build: "Build",
-  drop: "Drop",
-  breakdown: "Breakdown",
-  outro: "Outro",
-};
-
-export const SECTION_COLORS: Record<SectionKind, string> = {
-  intro: "#2255AA",
-  build: "#8833AA",
-  drop: "#FF5500",
-  breakdown: "#1E6B35",
-  outro: "#4A5A6A",
-};
 
 export const TIER_COLORS: Record<EnergyTier, string> = {
   silence: "#4A5A6A",
@@ -243,17 +235,201 @@ export function mergeWithNextZone(zones: AutoZoneDef[], zoneId: string): AutoZon
 }
 
 export function deleteZone(zones: AutoZoneDef[], zoneId: string): AutoZoneDef[] {
-  if (zones.length <= 1) return zones;
   const idx = zones.findIndex((z) => z.id === zoneId);
   if (idx < 0) return zones;
   const out = zones.map((item) => ({ ...item }));
-  const [removed] = out.splice(idx, 1);
-  if (idx > 0) {
-    out[idx - 1] = { ...out[idx - 1], end_sec: removed.end_sec, user_edited: true };
-  } else {
-    out[0] = { ...out[0], start_sec: removed.start_sec, user_edited: true };
-  }
+  out.splice(idx, 1);
   return out;
+}
+
+export function resizeZoneEdge(
+  zones: AutoZoneDef[],
+  zoneId: string,
+  edge: "start" | "end",
+  newSec: number,
+  grid: BarGrid,
+  maxDurationSec: number,
+): AutoZoneDef[] {
+  const idx = zones.findIndex((z) => z.id === zoneId);
+  if (idx < 0) return zones;
+  const z = zones[idx];
+
+  if (
+    edge === "end" &&
+    idx + 1 < zones.length &&
+    Math.abs(zones[idx + 1].start_sec - z.end_sec) <= 1e-3
+  ) {
+    return moveZoneBoundary(zones, zoneId, newSec, grid);
+  }
+  if (
+    edge === "start" &&
+    idx > 0 &&
+    Math.abs(z.start_sec - zones[idx - 1].end_sec) <= 1e-3
+  ) {
+    return moveZoneBoundary(zones, zones[idx - 1].id, newSec, grid);
+  }
+
+  let minDur = 0.5;
+  for (let i = 0; i + 1 < grid.barStartsSec.length; i++) {
+    if (grid.barStartsSec[i] <= newSec && grid.barStartsSec[i + 1] >= newSec) {
+      minDur = Math.max(0.1, grid.barStartsSec[i + 1] - grid.barStartsSec[i]);
+      break;
+    }
+  }
+  if (grid.barStartsSec.length >= 2 && minDur === 0.5) {
+    minDur = Math.max(0.1, grid.barStartsSec[1] - grid.barStartsSec[0]);
+  }
+
+  const snapped = snapToNearestBar(grid, newSec);
+  const out = zones.map((item) => ({ ...item }));
+  if (edge === "start") {
+    const floor = idx > 0 ? zones[idx - 1].end_sec : 0;
+    const ceil = z.end_sec - minDur;
+    if (floor > ceil + 1e-4) return zones;
+    const clamped = Math.max(floor, Math.min(ceil, snapped));
+    if (clamped >= z.end_sec - 1e-4) return zones;
+    out[idx] = { ...out[idx], start_sec: clamped, user_edited: true };
+    return out;
+  } else {
+    const floor = z.start_sec + minDur;
+    const ceil =
+      idx + 1 < zones.length
+        ? zones[idx + 1].start_sec
+        : Math.max(maxDurationSec, z.end_sec);
+    if (floor > ceil + 1e-4) return zones;
+    const clamped = Math.max(floor, Math.min(ceil, snapped));
+    if (clamped <= z.start_sec + 1e-4) return zones;
+    out[idx] = { ...out[idx], end_sec: clamped, user_edited: true };
+    return out;
+  }
+}
+
+export function computeFourBeatBarAtTime(
+  tl: TimelineDef,
+  showBpm: number,
+  atSec: number,
+  maxDurationSec: number,
+): { startSec: number; endSec: number } | null {
+  if (!Number.isFinite(atSec) || atSec < 0) return null;
+  const effDur = Math.max(tl.duration_sec, maxDurationSec, atSec + 4);
+  const grid = buildBarGrid({ ...tl, duration_sec: effDur }, showBpm, 4);
+  const bars = grid.barStartsSec;
+  for (let i = 0; i + 1 < bars.length; i++) {
+    const b0 = bars[i];
+    const b1 = bars[i + 1];
+    if (atSec >= b0 - 1e-6 && atSec < b1 - 1e-6) {
+      const startSec = Math.max(0, b0);
+      const endSec = Math.min(effDur, b1);
+      if (endSec - startSec >= 0.1) {
+        return { startSec, endSec };
+      }
+    }
+  }
+  return null;
+}
+
+export function canPunchFourBeatZone(
+  zones: AutoZoneDef[],
+  barStart: number,
+  barEnd: number,
+  atSec: number,
+): { startSec: number; endSec: number; parentZone: AutoZoneDef | null } | null {
+  const barDur = barEnd - barStart;
+  if (barDur < 0.1) return null;
+  const overlapping = zones.filter(
+    (z) => z.end_sec > barStart + 1e-4 && z.start_sec < barEnd - 1e-4,
+  );
+  if (overlapping.length === 0) {
+    return { startSec: barStart, endSec: barEnd, parentZone: null };
+  }
+  // Suppress if any overlapping zone is already <= 4 beats long
+  if (overlapping.some((z) => z.end_sec - z.start_sec <= barDur + 0.05)) {
+    return null;
+  }
+  const hovered = overlapping.find(
+    (z) => atSec >= z.start_sec - 1e-4 && atSec <= z.end_sec + 1e-4,
+  );
+  if (hovered) {
+    const s0 = Math.max(barStart, hovered.start_sec);
+    const s1 = Math.min(barEnd, hovered.end_sec);
+    if (s1 - s0 < 0.1) return null;
+    return { startSec: s0, endSec: s1, parentZone: hovered };
+  }
+  // Hovering in empty gap within this 4-beat bar
+  let prevEnd = 0;
+  let nextStart = Number.POSITIVE_INFINITY;
+  for (const z of zones) {
+    if (z.end_sec <= atSec + 1e-4 && z.end_sec > prevEnd) prevEnd = z.end_sec;
+    if (z.start_sec >= atSec - 1e-4 && z.start_sec < nextStart) nextStart = z.start_sec;
+  }
+  const s0 = Math.max(barStart, prevEnd);
+  const s1 = Math.min(barEnd, nextStart);
+  if (s1 - s0 < 0.1) return null;
+  return { startSec: s0, endSec: s1, parentZone: null };
+}
+
+export function insertOrPunchZone(args: {
+  zones: AutoZoneDef[];
+  startSec: number;
+  endSec: number;
+  section?: SectionKind;
+  detectedTier?: EnergyTier;
+}): { zones: AutoZoneDef[]; createdZoneId: string } | null {
+  const s0 = Math.max(0, args.startSec);
+  const s1 = args.endSec;
+  if (s1 <= s0 + 0.05) return null;
+
+  const createdZoneId = nextZoneId(args.zones);
+  const m = /^z_(\d+)$/.exec(createdZoneId);
+  let maxNum = m ? Number(m[1]) : args.zones.length + 1;
+  const out: AutoZoneDef[] = [];
+
+  for (const z of args.zones) {
+    if (z.end_sec <= s0 + 1e-4 || z.start_sec >= s1 - 1e-4) {
+      out.push({ ...z });
+    } else if (z.start_sec < s0 - 1e-4 && z.end_sec > s1 + 1e-4) {
+      out.push({ ...z, end_sec: s0, user_edited: true });
+      maxNum += 1;
+      out.push({ ...z, id: `z_${maxNum}`, start_sec: s1, user_edited: true });
+    } else if (z.start_sec < s0 - 1e-4 && z.end_sec > s0 + 1e-4) {
+      out.push({ ...z, end_sec: s0, user_edited: true });
+    } else if (z.start_sec < s1 - 1e-4 && z.end_sec > s1 + 1e-4) {
+      out.push({ ...z, start_sec: s1, user_edited: true });
+    }
+  }
+
+  out.push({
+    id: createdZoneId,
+    start_sec: s0,
+    end_sec: s1,
+    section: args.section ?? "intro",
+    detected_tier: args.detectedTier ?? "medium",
+    tier_override: null,
+    user_edited: true,
+  });
+  out.sort((a, b) => a.start_sec - b.start_sec);
+  return { zones: out, createdZoneId };
+}
+
+export function syncAutoMarkersWithZones(
+  markers: TimelineMarkerDef[] | undefined,
+  zones: AutoZoneDef[],
+  autoSettings?: AutoTimelineSettingsDef | null,
+): TimelineMarkerDef[] {
+  const current = markers ?? [];
+  const hasAutoMarkers = current.some((m) => m.id.startsWith("auto_mk_"));
+  const shouldSync =
+    hasAutoMarkers || (autoSettings != null && autoSettings.generate_markers !== false);
+  if (!shouldSync) return current;
+
+  const manualMarkers = current.filter((m) => !m.id.startsWith("auto_mk_"));
+  const autoMarkers: TimelineMarkerDef[] = zones.map((z) => ({
+    id: `auto_mk_${z.id}`,
+    time_sec: z.start_sec,
+    label: SECTION_LABELS[z.section],
+    color: SECTION_COLORS[z.section],
+  }));
+  return [...manualMarkers, ...autoMarkers].sort((a, b) => a.time_sec - b.time_sec);
 }
 
 export function moveZoneBoundary(
@@ -359,6 +535,7 @@ export function detectAutoZonesFallback(
   profile: EnergyProfileDef,
   beatsPerBar = 4,
   phraseBars = 8,
+  vocabulary: SectionVocabulary = "electronic",
 ): AutoZoneDef[] {
   const rangeStart = Math.max(0, audioClipStartSec);
   const rangeEnd = Math.min(tl.duration_sec, audioClipStartSec + analysis.duration_sec);
@@ -419,11 +596,11 @@ export function detectAutoZonesFallback(
   }
 
   const hasHigh = merged.some((z) => z.tier === "high");
-  const firstDrop = merged.findIndex((z) => z.tier === "high");
-  let lastDrop = -1;
+  const firstHigh = merged.findIndex((z) => z.tier === "high");
+  let lastHigh = -1;
   for (let i = merged.length - 1; i >= 0; i--) {
     if (merged[i].tier === "high") {
-      lastDrop = i;
+      lastHigh = i;
       break;
     }
   }
@@ -432,13 +609,71 @@ export function detectAutoZonesFallback(
     if (merged[i].meanE > merged[highestIdx].meanE) highestIdx = i;
   }
 
+  if (vocabulary === "song") {
+    const sections: Array<SectionKind | null> = merged.map((z) =>
+      hasHigh && z.tier === "high" ? "chorus" : null,
+    );
+    if (hasHigh) {
+      for (let i = 0; i + 1 < merged.length; i++) {
+        if (merged[i].tier !== "high" && sections[i + 1] === "chorus") {
+          const isFirstLowIntro =
+            i === 0 && (merged[i].tier === "silence" || merged[i].tier === "low");
+          if (!isFirstLowIntro && (i > 0 || (merged[i].barCount <= 8 && merged.length > 2))) {
+            sections[i] = "pre_chorus";
+          }
+        }
+      }
+      let lastValleyBeforeLastChorus = -1;
+      for (let i = firstHigh + 1; i < lastHigh; i++) {
+        if (sections[i] === null) lastValleyBeforeLastChorus = i;
+      }
+      let chorusesSeen = 0;
+      for (let i = 0; i < merged.length; i++) {
+        if (sections[i] === "chorus") {
+          chorusesSeen++;
+          continue;
+        }
+        if (sections[i] !== null) continue;
+        if (i < firstHigh) {
+          sections[i] =
+            i === 0 && (firstHigh > 1 || merged[i].tier === "silence")
+              ? "intro"
+              : "verse";
+        } else if (i > lastHigh) {
+          sections[i] = "outro";
+        } else if (i === lastValleyBeforeLastChorus && chorusesSeen >= 2) {
+          sections[i] = "bridge";
+        } else {
+          sections[i] = "verse";
+        }
+      }
+    } else {
+      for (let i = 0; i < merged.length; i++) {
+        if (i === highestIdx) sections[i] = "chorus";
+        else if (i === 0) sections[i] = "intro";
+        else if (merged.length > 1 && i === merged.length - 1) sections[i] = "outro";
+        else sections[i] = "verse";
+      }
+    }
+
+    return merged.map((z, idx) => ({
+      id: `z_${idx + 1}`,
+      start_sec: z.start,
+      end_sec: z.end,
+      section: sections[idx] ?? "verse",
+      detected_tier: z.tier,
+      tier_override: null,
+      user_edited: false,
+    }));
+  }
+
   return merged.map((z, idx) => {
     let section: SectionKind = "breakdown";
     if (hasHigh) {
       if (z.tier === "high") section = "drop";
       else if (idx + 1 < merged.length && merged[idx + 1].tier === "high") section = "build";
-      else if (idx < firstDrop) section = "intro";
-      else if (idx > lastDrop) section = "outro";
+      else if (idx < firstHigh) section = "intro";
+      else if (idx > lastHigh) section = "outro";
       else section = "breakdown";
     } else {
       if (idx === highestIdx) section = "drop";

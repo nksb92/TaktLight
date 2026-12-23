@@ -1,5 +1,31 @@
 import { sliceAutomationCurvesForTrim } from "./automationLogic";
-import type { AutomationCurveDef, TrackDef } from "./mixerLogic";
+import type { AutomationCurveDef, TrackDef, TrackType } from "./mixerLogic";
+
+export const DEFAULT_TRACK_HEIGHT_PX = 56; // 1.0x (Effect, Color, Untyped)
+export const DEFAULT_MUSIC_TRACK_HEIGHT_PX = 84; // 1.5x (Music)
+export const MIN_TRACK_HEIGHT_PX = 56; // 1.0x minimum
+export const MAX_TRACK_HEIGHT_PX = 196; // 3.5x maximum
+
+export function clampTrackHeightPx(px: number): number {
+  return Math.round(
+    Math.max(MIN_TRACK_HEIGHT_PX, Math.min(MAX_TRACK_HEIGHT_PX, px)),
+  );
+}
+
+export function getDefaultTrackHeightPx(trackType?: TrackType | null): number {
+  return (trackType ?? "untyped") === "music"
+    ? DEFAULT_MUSIC_TRACK_HEIGHT_PX
+    : DEFAULT_TRACK_HEIGHT_PX;
+}
+
+export function resolveTrackHeightPx(
+  track: Pick<TrackDef, "track_type" | "height_px">,
+): number {
+  if (track.height_px != null && Number.isFinite(track.height_px)) {
+    return clampTrackHeightPx(track.height_px);
+  }
+  return getDefaultTrackHeightPx(track.track_type);
+}
 
 export interface TimeInterval {
   start_sec: number;

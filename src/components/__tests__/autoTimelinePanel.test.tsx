@@ -156,4 +156,57 @@ describe("Drop 3 Phase 10: AutoTimelinePanel Component", () => {
     startSpy.mockRestore();
     stopSpy.mockRestore();
   });
+
+  it("toggles Electronic / Song vocabulary, lists all 11 sections, and allows deleting the final zone", async () => {
+    setupTimeline(true, false);
+    useTaktStore.setState((s) => ({
+      showState: {
+        ...s.showState,
+        timelines: s.showState.timelines.map((tl) => ({
+          ...tl,
+          auto_zones: [
+            {
+              id: "z_only",
+              start_sec: 0,
+              end_sec: 8,
+              section: "verse",
+              detected_tier: "low",
+              tier_override: null,
+              user_edited: true,
+            },
+          ],
+        })),
+      },
+    }));
+
+    render(<AutoTimelinePanel timelineId="tl_ui" onClose={vi.fn()} />);
+
+    // Vocabulary toggle switches to Song / Band
+    const vocabToggle = screen.getByTestId("auto-timeline-vocabulary-toggle");
+    const songBtn = vocabToggle.querySelectorAll("button")[1];
+    fireEvent.click(songBtn);
+    await waitFor(() => {
+      expect(
+        useTaktStore.getState().showState.timelines[0].auto_settings?.vocabulary,
+      ).toBe("song");
+    });
+
+    // All 11 section categories appear in the dropdown
+    const secSelect = screen.getByLabelText("Zone z_only Section") as HTMLSelectElement;
+    expect(secSelect.options).toHaveLength(11);
+    fireEvent.change(secSelect, { target: { value: "pre_chorus" } });
+    await waitFor(() => {
+      expect(
+        useTaktStore.getState().showState.timelines[0].auto_zones?.[0].section,
+      ).toBe("pre_chorus");
+    });
+
+    // Deleting the final remaining zone clears auto_zones to []
+    fireEvent.click(screen.getByLabelText("Delete zone z_only"));
+    await waitFor(() => {
+      expect(
+        useTaktStore.getState().showState.timelines[0].auto_zones ?? [],
+      ).toHaveLength(0);
+    });
+  });
 });

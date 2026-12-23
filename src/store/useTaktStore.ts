@@ -49,6 +49,7 @@ import {
   buildFallbackTrackEnergyAnalysis,
   detectAutoZonesFallback,
   generateAutoTimelineFallback,
+  syncAutoMarkersWithZones,
 } from "../lib/autoTimelineLogic";
 import {
   type ActiveSceneInstance,
@@ -81,6 +82,7 @@ import {
   type MergeOp,
   type SceneDef,
   type SectionKind,
+  type SectionVocabulary,
   type Shader2DKind,
   SmartControlLayer,
   type TempoPointDef,
@@ -1501,6 +1503,10 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
         .map((trk) => {
           const tg = trk.target_group ? ` target_group="${esc(trk.target_group)}"` : "";
           const tt = trk.track_type ? ` track_type="${esc(trk.track_type)}"` : "";
+          const hp =
+            trk.height_px != null && Number.isFinite(trk.height_px)
+              ? ` height_px="${Math.round(Math.max(56, Math.min(196, trk.height_px)))}"`
+              : "";
           const clipLines = trk.clips
             .map((clip) => {
               const rs = clip.ref_scene ? ` ref_scene="${esc(clip.ref_scene)}"` : "";
@@ -1546,7 +1552,7 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
               return `        <Clip${rs}${rb}${po}${af} start_sec="${clip.start_sec}" duration_sec="${clip.duration_sec}" fade_in_sec="${clip.fade_in_sec}" fade_out_sec="${clip.fade_out_sec}"${ti}${ts}${sd}>\n${childBlocks}\n        </Clip>`;
             })
             .join("\n");
-          return `      <Track id="${esc(trk.id)}" name="${esc(trk.name)}"${tt}${tg}>\n${clipLines}\n      </Track>`;
+          return `      <Track id="${esc(trk.id)}" name="${esc(trk.name)}"${tt}${tg}${hp}>\n${clipLines}\n      </Track>`;
         })
         .join("\n");
       const autoZones = tl.auto_zones ?? [];
@@ -1576,6 +1582,9 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
         atAttrs.push(`accent_density="${s.accent_density}"`);
         atAttrs.push(`snare_accents="${s.snare_accents ? "true" : "false"}"`);
         atAttrs.push(`drop_hits="${s.drop_hits ? "true" : "false"}"`);
+        if (s.vocabulary === "song") {
+          atAttrs.push(`vocabulary="song"`);
+        }
         if (autoZones.length > 0) {
           const zLines = autoZones
             .map((z) => {
@@ -2332,11 +2341,17 @@ function parseShowXmlLocally(
         rawTrackType === "untyped"
           ? rawTrackType
           : undefined;
+      const rawHeightAttr = trkEl.getAttribute("height_px");
+      const rawHeightNum = rawHeightAttr !== null ? Number(rawHeightAttr) : NaN;
+      const parsedHeightPx = Number.isFinite(rawHeightNum)
+        ? Math.round(Math.max(56, Math.min(196, rawHeightNum)))
+        : undefined;
       tracks.push({
         id: trkEl.getAttribute("id") ?? `trk_${tracks.length + 1}`,
         name: trkEl.getAttribute("name") ?? "Track",
         track_type: parsedTrackType,
         target_group: trkEl.getAttribute("target_group"),
+        ...(parsedHeightPx !== undefined ? { height_px: parsedHeightPx } : {}),
         clips,
       });
     });
@@ -2356,16 +2371,46 @@ function parseShowXmlLocally(
     };
     const parseSectionLossy = (raw: string | null): SectionKind => {
       switch ((raw ?? "").trim().toLowerCase()) {
+        case "verse":
+          return "verse";
+        case "pre_chorus":
+        case "pre-chorus":
+        case "prechorus":
+          return "pre_chorus";
+        case "chorus":
+          return "chorus";
         case "build":
           return "build";
+        case "fill":
+        case "riser":
+        case "fill_riser":
+        case "fill/riser":
+        case "fill / riser":
+          return "fill";
         case "drop":
           return "drop";
         case "breakdown":
           return "breakdown";
+        case "bridge":
+          return "bridge";
+        case "solo":
+        case "instrumental":
+          return "solo";
         case "outro":
           return "outro";
         default:
           return "intro";
+      }
+    };
+    const parseVocabularyLossy = (raw: string | null): SectionVocabulary => {
+      switch ((raw ?? "").trim().toLowerCase()) {
+        case "song":
+        case "band":
+        case "pop":
+        case "rock":
+          return "song";
+        default:
+          return "electronic";
       }
     };
     const parseBoolAttr = (e: Element, attr: string, fallback: boolean): boolean => {
@@ -2424,6 +2469,7 @@ function parseShowXmlLocally(
         accent_density: Number.isFinite(densRaw) ? Math.max(0, Math.min(1, densRaw)) : DEFAULT_AUTO_TIMELINE_SETTINGS.accent_density,
         snare_accents: parseBoolAttr(atEl, "snare_accents", DEFAULT_AUTO_TIMELINE_SETTINGS.snare_accents),
         drop_hits: parseBoolAttr(atEl, "drop_hits", DEFAULT_AUTO_TIMELINE_SETTINGS.drop_hits),
+        vocabulary: parseVocabularyLossy(atEl.getAttribute("vocabulary")),
       };
     }
 
@@ -8155,6 +8201,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       ...(tl.auto_settings ?? {}),
     };
 
+    const vocabulary: SectionVocabulary = settings.vocabulary ?? "electronic";
     let zones: AutoZoneDef[];
     if (isTauriEnvironment()) {
       zones = await invoke<AutoZoneDef[]>("detect_auto_zones_command", {
@@ -8164,6 +8211,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         profileId: settings.profile_id ?? null,
         beatsPerBar: settings.beats_per_bar,
         phraseBars: settings.phrase_bars,
+        vocabulary,
       });
     } else {
       const profiles = state.showState.energy_profiles ?? [];
@@ -8179,12 +8227,14 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         activeProf,
         settings.beats_per_bar,
         settings.phrase_bars,
+        vocabulary,
       );
     }
 
     await get().upsertTimeline({
       ...tl,
       auto_zones: zones,
+      markers: syncAutoMarkersWithZones(tl.markers, zones, tl.auto_settings),
     });
     return zones;
   },
@@ -8192,7 +8242,14 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   updateAutoZones: async (timelineId, zones, coalesceKey) => {
     const tl = get().showState.timelines.find((t) => t.id === timelineId);
     if (!tl) return;
-    await get().upsertTimeline({ ...tl, auto_zones: zones }, coalesceKey);
+    await get().upsertTimeline(
+      {
+        ...tl,
+        auto_zones: zones,
+        markers: syncAutoMarkersWithZones(tl.markers, zones, tl.auto_settings),
+      },
+      coalesceKey,
+    );
   },
 
   updateAutoTimelineSettings: async (timelineId, patch, coalesceKey) => {
