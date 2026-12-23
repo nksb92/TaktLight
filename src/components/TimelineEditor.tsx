@@ -668,7 +668,8 @@ export function TimelineEditor({
   const setShowEnergyOverlay = useTaktStore((s) => s.setTimelineShowEnergyOverlay);
   const trackEnergyByTimeline = useTaktStore((s) => s.trackEnergyByTimeline);
   const updateAutoZones = useTaktStore((s) => s.updateAutoZones);
-  const [autoPanelOpen, setAutoPanelOpen] = useState(false);
+  const autoPanelOpen = useTaktStore((s) => s.timelineAutoPanelOpen);
+  const setAutoPanelOpen = useTaktStore((s) => s.setTimelineAutoPanelOpen);
   const [zoneContextMenu, setZoneContextMenu] = useState<{
     zoneId: string;
     atSec: number;
@@ -3431,11 +3432,9 @@ export function TimelineEditor({
               data-testid="timeline-auto-panel-toggle"
               aria-pressed={autoPanelOpen}
               onClick={() => {
-                setAutoPanelOpen((v) => {
-                  const next = !v;
-                  if (next) setExpandedInspectorOpen(false);
-                  return next;
-                });
+                const next = !autoPanelOpen;
+                setAutoPanelOpen(next);
+                if (next) setExpandedInspectorOpen(false);
               }}
               title="Toggle Auto Timeline Generator"
               className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${

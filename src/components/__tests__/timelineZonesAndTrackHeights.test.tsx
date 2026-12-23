@@ -338,4 +338,20 @@ describe("TimelineEditor — Interactive 4-Beat Energy Zones & Track Heights", (
       ).toBe(true);
     });
   });
+
+  it("preserves Auto Timeline panel open state when remounting between docked and expanded timeline modes", () => {
+    seedTimelineForZonesAndHeights();
+    useTaktStore.setState({ timelineAutoPanelOpen: false });
+
+    const { unmount } = render(<TimelineEditor timelineId="tl_enh" expanded={false} />);
+    expect(screen.queryByTestId("auto-timeline-panel")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("timeline-auto-panel-toggle"));
+    expect(screen.getByTestId("auto-timeline-panel")).toBeInTheDocument();
+
+    // Simulate switching from normal docked timeline to expanded large timeline (unmount + remount)
+    unmount();
+    render(<TimelineEditor timelineId="tl_enh" expanded={true} />);
+    expect(screen.getByTestId("auto-timeline-panel")).toBeInTheDocument();
+  });
 });

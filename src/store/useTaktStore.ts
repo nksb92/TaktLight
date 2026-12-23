@@ -807,6 +807,7 @@ function createInitialState() {
     timelineSensitivity: 0.65,
     timelineShowTransients: false,
     timelineAutomationDrawerOpen: false,
+    timelineAutoPanelOpen: false,
     timelineAutomationTarget: "speed" as AutomationTarget,
     timelineProjectTransients: false,
     timelineShowBeats: true,
@@ -2935,6 +2936,7 @@ export interface TaktStoreState {
   timelineSensitivity: number;
   timelineShowTransients: boolean;
   timelineAutomationDrawerOpen: boolean;
+  timelineAutoPanelOpen: boolean;
   timelineAutomationTarget: AutomationTarget;
   timelineProjectTransients: boolean;
   timelineShowBeats: boolean;
@@ -3224,6 +3226,7 @@ export interface TaktStoreState {
   setTimelineSensitivity: (sens: number) => void;
   setTimelineShowTransients: (enabled: boolean) => void;
   setTimelineAutomationDrawerOpen: (open: boolean) => void;
+  setTimelineAutoPanelOpen: (open: boolean) => void;
   setTimelineAutomationTarget: (target: AutomationTarget) => void;
   setTimelineProjectTransients: (enabled: boolean) => void;
   setTimelineShowBeats: (enabled: boolean) => void;
@@ -8078,6 +8081,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     set({ timelineShowTransients: enabled }),
   setTimelineAutomationDrawerOpen: (open) =>
     set({ timelineAutomationDrawerOpen: open }),
+  setTimelineAutoPanelOpen: (open) =>
+    set({ timelineAutoPanelOpen: open }),
   setTimelineAutomationTarget: (target) =>
     set({ timelineAutomationTarget: target }),
   setTimelineProjectTransients: (enabled) =>
