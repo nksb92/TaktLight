@@ -479,12 +479,13 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                     "artnet_subnet": { "type": "integer", "minimum": 0, "maximum": 15, "default": 0 },
                     "artnet_universe": { "type": "integer", "minimum": 0, "maximum": 15, "default": 0 },
                     "sacn_mode": { "type": "string", "enum": ["multicast", "unicast"], "default": "multicast" },
+                    "sacn_universe": { "type": "integer", "minimum": 1, "maximum": 63999, "description": "1-based sACN E1.31 universe (defaults to id)." },
                     "sacn_priority": { "type": "integer", "minimum": 0, "maximum": 200, "default": 100 },
                     "target_ip": { "type": ["string", "null"], "description": "IPv4 target address for unicast mode." },
                     "profile": { "type": "string", "enum": ["enttec_pro", "open_dmx"], "default": "enttec_pro", "description": "USB-DMX interface driver profile." },
                     "device_serial": { "type": ["string", "null"], "description": "Optional FTDI/ENTTEC USB serial number for portable binding." },
                     "port_name": { "type": ["string", "null"], "description": "Optional OS serial port hint (e.g. COM4 or /dev/ttyUSB0)." },
-                    "port_index": { "type": "integer", "minimum": 1, "maximum": 2, "default": 1, "description": "Output port index (1 or 2 for ENTTEC Pro Mk2)." }
+                    "port_index": { "type": "integer", "minimum": 1, "maximum": 2, "default": 1, "description": "Output port index (1, or 2 for ENTTEC Pro Mk2)." }
                 }
             }
         }),
@@ -494,6 +495,18 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {}
+            }
+        }),
+        json!({
+            "name": "set_preferred_usb_dmx_device",
+            "description": "Set or clear the machine-local preferred USB-DMX adapter used by Auto-routed USB-DMX universes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "preferred_serial": { "type": ["string", "null"], "description": "Preferred USB serial number (or null to clear)." },
+                    "preferred_port": { "type": ["string", "null"], "description": "Preferred OS serial port fallback (or null to clear)." },
+                    "clear_preference": { "type": "boolean", "default": false, "description": "If true, clears both preferred_serial and preferred_port." }
+                }
             }
         }),
         json!({
@@ -951,8 +964,16 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                             .and_then(Value::as_str)
                             .unwrap_or("enttec_pro")
                         {
+                            "enttec_pro" => UsbDmxProfile::EnttecPro,
                             "open_dmx" => UsbDmxProfile::OpenDmx,
-                            _ => UsbDmxProfile::EnttecPro,
+                            other => {
+                                return tool_err(
+                                    format!(
+                                        "Unsupported USB-DMX profile '{other}' (expected 'enttec_pro' or 'open_dmx')"
+                                    ),
+                                    Some(json!({ "field": "profile" })),
+                                )
+                            }
                         };
                         let port_index = args
                             .get("port_index")
@@ -962,6 +983,12 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                             return tool_err(
                                 format!("USB-DMX port_index {port_index} out of range [1, 2]"),
                                 Some(json!({ "field": "port_index", "min": 1, "max": 2 })),
+                            );
+                        }
+                        if profile == UsbDmxProfile::OpenDmx && port_index != 1 {
+                            return tool_err(
+                                "Open DMX interfaces only support port_index 1",
+                                Some(json!({ "field": "port_index", "min": 1, "max": 1 })),
                             );
                         }
                         ProtocolKind::UsbDmx {
@@ -1001,11 +1028,22 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                     Some(json!({ "field": "id", "min": 1, "max": 64 })),
                 );
             }
-            if let ProtocolKind::UsbDmx { port_index, .. } = &cfg.protocol {
+            if let ProtocolKind::UsbDmx {
+                profile,
+                port_index,
+                ..
+            } = &cfg.protocol
+            {
                 if !(1..=2).contains(port_index) {
                     return tool_err(
                         format!("USB-DMX port_index {} out of range [1, 2]", port_index),
                         Some(json!({ "field": "port_index", "min": 1, "max": 2 })),
+                    );
+                }
+                if *profile == UsbDmxProfile::OpenDmx && *port_index != 1 {
+                    return tool_err(
+                        "Open DMX interfaces only support port_index 1",
+                        Some(json!({ "field": "port_index", "min": 1, "max": 1 })),
                     );
                 }
             }
@@ -1024,6 +1062,34 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                 "devices": devices,
                 "bindings": snap.usb_dmx_bindings,
                 "last_error": snap.last_usb_dmx_error,
+                "preferred_serial": snap.preferred_usb_dmx_serial,
+                "preferred_port": snap.preferred_usb_dmx_port
+            }))
+        }
+        "set_preferred_usb_dmx_device" => {
+            let clear = args
+                .get("clear_preference")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let serial = if clear {
+                None
+            } else {
+                args.get("preferred_serial")
+                    .or_else(|| args.get("serial"))
+                    .and_then(Value::as_str)
+                    .map(String::from)
+            };
+            let port = if clear {
+                None
+            } else {
+                args.get("preferred_port")
+                    .or_else(|| args.get("port"))
+                    .and_then(Value::as_str)
+                    .map(String::from)
+            };
+            let snap = app.set_preferred_usb_dmx_device(serial, port);
+            tool_ok(json!({
+                "bindings": snap.usb_dmx_bindings,
                 "preferred_serial": snap.preferred_usb_dmx_serial,
                 "preferred_port": snap.preferred_usb_dmx_port
             }))

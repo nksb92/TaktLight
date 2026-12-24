@@ -1148,10 +1148,11 @@ impl AppState {
 
     pub fn set_output_enabled(&self, enabled: bool) -> EngineSnapshotDto {
         self.output_enabled.store(enabled, Ordering::Release);
+        if let Some(router) = &self.usb_dmx_router {
+            router.set_output_enabled(enabled);
+        }
         if let Some(handle) = self.engine_handle.lock().as_ref() {
             let _ = handle.set_output_enabled(enabled);
-        } else if let Some(router) = &self.usb_dmx_router {
-            router.set_output_enabled(enabled);
         }
         let _ = self.api_events_tx.send(ApiEvent::runtime_updated("output_enabled"));
         self.snapshot()
@@ -2538,6 +2539,27 @@ impl AppState {
     }
 
     pub fn configure_universe(&self, config: UniverseConfig) -> Result<ShowSnapshotDto, String> {
+        if !(1..=64).contains(&config.id) {
+            return Err(format!("Universe id {} out of range [1, 64]", config.id));
+        }
+        if let taktlight_engine::state::plan::ProtocolKind::UsbDmx {
+            profile,
+            port_index,
+            ..
+        } = &config.protocol
+        {
+            if !(1..=2).contains(port_index) {
+                return Err(format!(
+                    "USB-DMX port_index {} out of range [1, 2]",
+                    port_index
+                ));
+            }
+            if *profile == taktlight_engine::protocol::usb_dmx::UsbDmxProfile::OpenDmx
+                && *port_index != 1
+            {
+                return Err("Open DMX interfaces only support port_index 1".to_string());
+            }
+        }
         let before = self
             .show_state
             .read()
@@ -4464,11 +4486,7 @@ fn set_output_enabled_command(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<EngineSnapshotDto, String> {
-    state.output_enabled.store(enabled, Ordering::Release);
-    if let Some(handle) = state.engine_handle.lock().as_ref() {
-        handle.set_output_enabled(enabled)?;
-    }
-    Ok(state.snapshot())
+    Ok(state.set_output_enabled(enabled))
 }
 
 #[tauri::command]
@@ -6054,6 +6072,9 @@ pub fn run() {
                 if let Some(handle) = state.engine_handle.lock().take() {
                     handle.shutdown();
                 }
+                if let Some(usb_mgr) = state.usb_dmx_manager.lock().take() {
+                    usb_mgr.shutdown();
+                }
             }
         }
     });
@@ -6069,6 +6090,9 @@ impl Drop for AppStateInner {
         self.live_audio_capture.lock().stop();
         if let Some(handle) = self.engine_handle.lock().take() {
             handle.shutdown();
+        }
+        if let Some(usb_mgr) = self.usb_dmx_manager.lock().take() {
+            usb_mgr.shutdown();
         }
     }
 }

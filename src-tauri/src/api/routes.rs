@@ -568,18 +568,6 @@ async fn list_universes_handler(
     ))
 }
 
-#[derive(Debug, Deserialize)]
-struct UsbDmxUpdateRequest {
-    #[serde(default)]
-    scan: bool,
-    #[serde(default)]
-    preferred_serial: Option<String>,
-    #[serde(default)]
-    preferred_port: Option<String>,
-    #[serde(default)]
-    clear_preference: bool,
-}
-
 async fn runtime_usb_dmx_get_handler(
     State(ctx): State<ApiRouterState>,
     headers: HeaderMap,
@@ -596,20 +584,49 @@ async fn runtime_usb_dmx_get_handler(
     })))
 }
 
+fn extract_optional_nullable_string(
+    obj: &serde_json::Map<String, Value>,
+    field: &str,
+) -> Result<Option<Option<String>>, ApiError> {
+    match obj.get(field) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(s)) => Ok(Some(Some(s.clone()))),
+        Some(_) => Err(ApiError::validation(
+            format!("Field '{field}' must be a string or null"),
+            Some(json!({ "field": field })),
+        )),
+    }
+}
+
 async fn runtime_usb_dmx_post_handler(
     State(ctx): State<ApiRouterState>,
     headers: HeaderMap,
-    Json(req): Json<UsbDmxUpdateRequest>,
+    Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
     ctx.check_auth(&headers, None)?;
-    if req.clear_preference {
+    let Some(obj) = body.as_object() else {
+        return Err(ApiError::bad_request(
+            "invalid_body",
+            "Expected JSON object body for POST /api/v1/runtime/usb-dmx",
+        ));
+    };
+    let scan = obj.get("scan").and_then(Value::as_bool).unwrap_or(false);
+    let clear_preference = obj
+        .get("clear_preference")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let serial_field = extract_optional_nullable_string(obj, "preferred_serial")?;
+    let port_field = extract_optional_nullable_string(obj, "preferred_port")?;
+
+    if clear_preference {
         let _ = ctx.app.set_preferred_usb_dmx_device(None, None);
-    } else if req.preferred_serial.is_some() || req.preferred_port.is_some() {
-        let _ = ctx
-            .app
-            .set_preferred_usb_dmx_device(req.preferred_serial, req.preferred_port);
+    } else if serial_field.is_some() || port_field.is_some() {
+        let next_serial = serial_field.flatten();
+        let next_port = port_field.flatten();
+        let _ = ctx.app.set_preferred_usb_dmx_device(next_serial, next_port);
     }
-    let devices = if req.scan {
+    let devices = if scan {
         ctx.app.list_usb_dmx_devices()
     } else {
         ctx.app.snapshot().usb_dmx_devices
@@ -636,11 +653,24 @@ async fn configure_universe_handler(
             Some(json!({ "field": "id", "min": 1, "max": 64 })),
         ));
     }
-    if let ProtocolKind::UsbDmx { port_index, .. } = &cfg.protocol {
+    if let ProtocolKind::UsbDmx {
+        profile,
+        port_index,
+        ..
+    } = &cfg.protocol
+    {
         if !(1..=2).contains(port_index) {
             return Err(ApiError::validation(
                 format!("USB-DMX port_index {} out of range [1, 2]", port_index),
                 Some(json!({ "field": "port_index", "min": 1, "max": 2 })),
+            ));
+        }
+        if *profile == taktlight_engine::protocol::usb_dmx::UsbDmxProfile::OpenDmx
+            && *port_index != 1
+        {
+            return Err(ApiError::validation(
+                "Open DMX interfaces only support port_index 1",
+                Some(json!({ "field": "port_index", "min": 1, "max": 1 })),
             ));
         }
     }
