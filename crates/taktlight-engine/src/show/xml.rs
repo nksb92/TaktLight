@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::audio::autopilot::{EnergyProfileDef, EnergyTierRuleDef};
 use crate::audio::energy::EnergyTier;
 use crate::midi::{MidiBindingDef, MidiMessageKind, MidiTarget, MAX_MIDI_BANKS, MIDI_CHANNEL_OMNI};
+use crate::protocol::usb_dmx::UsbDmxProfile;
 use crate::state::plan::{ArtNetOutputMode, ProtocolKind, SacnOutputMode, UniverseConfig};
 
 use super::auto_timeline_def::{
@@ -22,7 +23,7 @@ use super::patch::{validate_patch_no_collisions, FixtureCalibration, FixtureInst
 use super::spatial::{GridPos, OrderRule};
 use super::ShowError;
 
-pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.3";
+pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.4";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColorPaletteDef {
@@ -1053,6 +1054,20 @@ struct UniverseXml {
     sacn_universe: Option<u16>,
     #[serde(rename = "@priority", default, skip_serializing_if = "Option::is_none")]
     priority: Option<u8>,
+    #[serde(
+        rename = "@usb_serial",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    usb_serial: Option<String>,
+    #[serde(rename = "@usb_port", default, skip_serializing_if = "Option::is_none")]
+    usb_port: Option<String>,
+    #[serde(
+        rename = "@usb_output",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    usb_output: Option<u8>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -2290,6 +2305,9 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                     uni: Some(*uni),
                     sacn_universe: None,
                     priority: None,
+                    usb_serial: None,
+                    usb_port: None,
+                    usb_output: None,
                 }
             }
             ProtocolKind::Sacn {
@@ -2313,6 +2331,34 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                     uni: None,
                     sacn_universe: Some(*sacn_universe),
                     priority: Some(*priority),
+                    usb_serial: None,
+                    usb_port: None,
+                    usb_output: None,
+                }
+            }
+            ProtocolKind::UsbDmx {
+                profile,
+                device_serial,
+                port_name,
+                port_index,
+            } => {
+                let mode_str = match profile {
+                    UsbDmxProfile::EnttecPro => "enttec_pro".to_string(),
+                    UsbDmxProfile::OpenDmx => "open_dmx".to_string(),
+                };
+                UniverseXml {
+                    id: u.id,
+                    protocol: "usb_dmx".to_string(),
+                    mode: mode_str,
+                    target_ip: None,
+                    net: None,
+                    subnet: None,
+                    uni: None,
+                    sacn_universe: None,
+                    priority: None,
+                    usb_serial: device_serial.clone().filter(|s| !s.trim().is_empty()),
+                    usb_port: port_name.clone().filter(|s| !s.trim().is_empty()),
+                    usb_output: if *port_index == 2 { Some(2) } else { None },
                 }
             }
         })
@@ -2891,6 +2937,18 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                     mode,
                     sacn_universe: u.sacn_universe.unwrap_or(u.id),
                     priority: u.priority.unwrap_or(100),
+                }
+            }
+            "usb_dmx" => {
+                let profile = match u.mode.as_str() {
+                    "open_dmx" => UsbDmxProfile::OpenDmx,
+                    _ => UsbDmxProfile::EnttecPro,
+                };
+                ProtocolKind::UsbDmx {
+                    profile,
+                    device_serial: u.usb_serial.filter(|s| !s.trim().is_empty()),
+                    port_name: u.usb_port.filter(|s| !s.trim().is_empty()),
+                    port_index: if u.usb_output == Some(2) { 2 } else { 1 },
                 }
             }
             other => {
@@ -4246,8 +4304,8 @@ mod tests {
             }],
         });
 
-        let xml_out = serialize_show_xml(&show).expect("serialize v1.3");
-        assert!(xml_out.contains("version=\"1.3\""));
+        let xml_out = serialize_show_xml(&show).expect("serialize v1.3+");
+        assert!(xml_out.contains(&format!("version=\"{}\"", CURRENT_SHOW_SCHEMA_VERSION)));
         assert!(xml_out.contains("<AutoTimeline"));
         assert!(xml_out.contains("track_type=\"color\""));
         assert!(xml_out.contains("ref_scene=\"sc_cyber_wave\""));
@@ -4380,5 +4438,70 @@ mod tests {
         let legacy = xml_elec.replace(" height_px=\"196\"", "");
         let parsed_legacy = deserialize_show_xml(&legacy).expect("deserialize legacy");
         assert_eq!(parsed_legacy.timelines[0].tracks[0].height_px, None);
+    }
+
+    #[test]
+    fn usb_dmx_v1_4_xml_roundtrip_and_v1_3_backward_compatibility() {
+        let mut show = ShowState::default();
+        show.network_outputs.universes = vec![
+            UniverseConfig::new(
+                1,
+                ProtocolKind::UsbDmx {
+                    profile: UsbDmxProfile::EnttecPro,
+                    device_serial: Some("EN123456".to_string()),
+                    port_name: Some("COM4".to_string()),
+                    port_index: 1,
+                },
+            ),
+            UniverseConfig::new(
+                2,
+                ProtocolKind::UsbDmx {
+                    profile: UsbDmxProfile::EnttecPro,
+                    device_serial: Some("EN123456".to_string()),
+                    port_name: Some("COM4".to_string()),
+                    port_index: 2,
+                },
+            ),
+            UniverseConfig::new(
+                3,
+                ProtocolKind::UsbDmx {
+                    profile: UsbDmxProfile::OpenDmx,
+                    device_serial: None,
+                    port_name: Some("/dev/ttyUSB0".to_string()),
+                    port_index: 1,
+                },
+            ),
+        ];
+
+        let xml_out = serialize_show_xml(&show).expect("serialize v1.4 usb_dmx");
+        assert!(xml_out.contains("version=\"1.4\""));
+        assert!(xml_out.contains("protocol=\"usb_dmx\""));
+        assert!(xml_out.contains("mode=\"enttec_pro\""));
+        assert!(xml_out.contains("mode=\"open_dmx\""));
+        assert!(xml_out.contains("usb_serial=\"EN123456\""));
+        assert!(xml_out.contains("usb_output=\"2\""));
+        assert!(!xml_out.contains("usb_output=\"1\""));
+
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize v1.4 usb_dmx");
+        assert_eq!(parsed.network_outputs.universes, show.network_outputs.universes);
+
+        // Existing v1.3 XML without USB-DMX attributes loads cleanly
+        let legacy_v13 = r#"<TaktLightShow version="1.3" name="Legacy Show" bpm="120">
+  <NetworkOutputs artsync="true">
+    <Universe id="1" protocol="artnet" mode="broadcast" net="0" subnet="0" uni="0"/>
+  </NetworkOutputs>
+  <Patch/>
+  <Palettes/>
+  <Groups/>
+  <FxLibrary/>
+  <Scenes/>
+  <Timelines/>
+</TaktLightShow>"#;
+        let parsed_v13 = deserialize_show_xml(legacy_v13).expect("deserialize legacy v1.3");
+        assert_eq!(parsed_v13.network_outputs.universes.len(), 1);
+        assert!(matches!(
+            parsed_v13.network_outputs.universes[0].protocol,
+            ProtocolKind::ArtNet { .. }
+        ));
     }
 }

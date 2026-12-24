@@ -274,6 +274,34 @@ pub fn inherit_next_universe(prev: &UniverseConfig, new_id: u16) -> UniverseConf
                 priority: *priority,
             }
         }
+        ProtocolKind::UsbDmx {
+            profile,
+            device_serial,
+            port_name,
+            port_index,
+        } => {
+            let next_port_index = if *profile == crate::protocol::usb_dmx::UsbDmxProfile::EnttecPro
+                && *port_index == 1
+            {
+                2
+            } else {
+                1
+            };
+            ProtocolKind::UsbDmx {
+                profile: *profile,
+                device_serial: if next_port_index == 2 {
+                    device_serial.clone()
+                } else {
+                    None
+                },
+                port_name: if next_port_index == 2 {
+                    port_name.clone()
+                } else {
+                    None
+                },
+                port_index: next_port_index,
+            }
+        }
     };
 
     UniverseConfig {
@@ -290,6 +318,10 @@ pub fn has_cross_protocol_warning(
     match (&universe_a.protocol, &universe_b.protocol) {
         (ProtocolKind::ArtNet { mode: ma, .. }, ProtocolKind::ArtNet { mode: mb, .. }) => ma != mb,
         (ProtocolKind::Sacn { mode: ma, .. }, ProtocolKind::Sacn { mode: mb, .. }) => ma != mb,
+        (
+            ProtocolKind::UsbDmx { profile: pa, .. },
+            ProtocolKind::UsbDmx { profile: pb, .. },
+        ) => pa != pb,
         _ => true,
     }
 }

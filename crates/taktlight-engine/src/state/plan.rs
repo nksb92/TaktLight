@@ -7,6 +7,7 @@ use crate::mixer::color::{CompiledColorPalette, CompiledDimmerPalette};
 use crate::mixer::traits::SmartControlLayer;
 use crate::ofl::expander::{ChannelRole, ChannelTarget};
 use crate::ofl::model::OflColor;
+use crate::protocol::usb_dmx::{UsbDmxProfile, UsbDmxUniverseRoute};
 use crate::show::patch::{FixtureCalibration, FixtureRole};
 use crate::show::spatial::OrderRule;
 use crate::show::xml::{FxBlockDef, SceneDef, TimelineDef};
@@ -25,6 +26,10 @@ pub enum SacnOutputMode {
     Unicast { target_ip: Ipv4Addr },
 }
 
+fn default_usb_port_index() -> u8 {
+    1
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "protocol", rename_all = "snake_case")]
 pub enum ProtocolKind {
@@ -38,6 +43,16 @@ pub enum ProtocolKind {
         mode: SacnOutputMode,
         sacn_universe: u16,
         priority: u8,
+    },
+    UsbDmx {
+        #[serde(default)]
+        profile: UsbDmxProfile,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device_serial: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port_name: Option<String>,
+        #[serde(default = "default_usb_port_index")]
+        port_index: u8,
     },
 }
 
@@ -237,5 +252,26 @@ impl RenderPlan {
             clip_phase_luts: Vec::new(),
             hazer_lanes: Vec::new(),
         }
+    }
+
+    pub fn extract_usb_dmx_routes(&self) -> Vec<UsbDmxUniverseRoute> {
+        self.universes
+            .iter()
+            .filter_map(|u| match &u.protocol {
+                ProtocolKind::UsbDmx {
+                    profile,
+                    device_serial,
+                    port_name,
+                    port_index,
+                } => Some(UsbDmxUniverseRoute {
+                    universe_id: u.id,
+                    profile: *profile,
+                    device_serial: device_serial.clone(),
+                    port_name: port_name.clone(),
+                    port_index: if *port_index == 2 { 2 } else { 1 },
+                }),
+                _ => None,
+            })
+            .collect()
     }
 }
