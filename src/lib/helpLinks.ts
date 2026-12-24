@@ -21,7 +21,8 @@ export type HelpTopicId =
   | "troubleshooting"
   | "starterShows"
   | "midiPresets"
-  | "hazerSafety";
+  | "hazerSafety"
+  | "usbDmx";
 
 export interface HelpTopicDef {
   id: HelpTopicId;
@@ -151,6 +152,13 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopicDef> = {
     summary: "Configure arming interlocks, max-burst timers, and Blackout/GM/Auto-Pilot immunity for atmospheric units.",
     docFile: "howto/hardware-and-network.md",
     anchor: "hazer-and-fogger-safety-lanes",
+  },
+  usbDmx: {
+    id: "usbDmx",
+    title: "USB-DMX Output (ENTTEC Pro & Open DMX)",
+    summary: "Configure ENTTEC DMX USB Pro / Mk2 and Open DMX / FTDI interfaces alongside Art-Net and sACN.",
+    docFile: "howto/hardware-and-network.md",
+    anchor: "usb-dmx-output-enttec-pro-and-open-dmx",
   },
 };
 

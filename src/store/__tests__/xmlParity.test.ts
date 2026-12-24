@@ -403,4 +403,79 @@ describe("JS ↔ Rust .takt.xml Parity & Validation", () => {
     expect(parsed.tracks[0].height_px).toBe(128);
     expect(parsed.tracks[1].height_px).toBeUndefined();
   });
+
+  it("round-trips v1.4 USB-DMX universes (enttec_pro Port 1/2 & open_dmx) and rejects invalid usb_dmx attributes", async () => {
+    await useTaktStore.getState().loadFixtures();
+    await useTaktStore.getState().importShowXml(CANONICAL_RUST_XML);
+
+    await useTaktStore.getState().configureUniverse({
+      id: 1,
+      protocol: {
+        protocol: "usb_dmx",
+        profile: "enttec_pro",
+        device_serial: "EN123456",
+        port_name: "COM4",
+        port_index: 1,
+      },
+    });
+    await useTaktStore.getState().configureUniverse({
+      id: 2,
+      protocol: {
+        protocol: "usb_dmx",
+        profile: "enttec_pro",
+        device_serial: "EN123456",
+        port_name: "COM4",
+        port_index: 2,
+      },
+    });
+    await useTaktStore.getState().configureUniverse({
+      id: 3,
+      protocol: {
+        protocol: "usb_dmx",
+        profile: "open_dmx",
+        device_serial: null,
+        port_name: "/dev/ttyUSB0",
+        port_index: 1,
+      },
+    });
+
+    const xml = await useTaktStore.getState().exportShowXml();
+    expect(xml).toContain('version="1.4"');
+    expect(xml).toContain('protocol="usb_dmx"');
+    expect(xml).toContain('usb_output="2"');
+    expect(xml).not.toContain('usb_output="1"');
+
+    await useTaktStore.getState().newProject();
+    await useTaktStore.getState().importShowXml(xml);
+    expect(useTaktStore.getState().universes).toHaveLength(3);
+    expect(useTaktStore.getState().universes[0].protocol).toEqual({
+      protocol: "usb_dmx",
+      profile: "enttec_pro",
+      device_serial: "EN123456",
+      port_name: "COM4",
+      port_index: 1,
+    });
+    expect(useTaktStore.getState().universes[1].protocol).toEqual({
+      protocol: "usb_dmx",
+      profile: "enttec_pro",
+      device_serial: "EN123456",
+      port_name: "COM4",
+      port_index: 2,
+    });
+    expect(useTaktStore.getState().universes[2].protocol).toEqual({
+      protocol: "usb_dmx",
+      profile: "open_dmx",
+      device_serial: null,
+      port_name: "/dev/ttyUSB0",
+      port_index: 1,
+    });
+
+    await expect(
+      useTaktStore
+        .getState()
+        .importShowXml(
+          `<TaktLightShow version="1.4" name="Bad" bpm="120"><NetworkOutputs><Universe id="1" protocol="usb_dmx" mode="open_dmx" usb_output="2"/></NetworkOutputs></TaktLightShow>`,
+        ),
+    ).rejects.toThrow(/Open DMX universe 1 only supports single output port 1/);
+  });
 });

@@ -824,4 +824,330 @@ mod tests {
         assert_eq!(estop_snap["hazer_runtime"]["hz_main"]["armed"], false);
         assert_eq!(estop_snap["hazer_runtime"]["hz_main"]["burst_active"], false);
     }
+
+    #[tokio::test]
+    async fn usb_dmx_rest_openapi_and_mcp_contract() {
+        let (_app, router) = build_test_router(Some("secret-usb"));
+
+        // Auth enforced on GET /api/v1/runtime/usb-dmx
+        let (st_unauth, _) =
+            send_json(&router, Method::GET, "/api/v1/runtime/usb-dmx", None, None).await;
+        assert_eq!(st_unauth, StatusCode::UNAUTHORIZED);
+
+        // Authenticated GET + POST preference update
+        let (st, usb_get) = send_json(
+            &router,
+            Method::GET,
+            "/api/v1/runtime/usb-dmx",
+            None,
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(usb_get["devices"].is_array());
+        assert!(usb_get["bindings"].is_array());
+
+        let (st, usb_post) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/runtime/usb-dmx",
+            Some(json!({ "scan": true, "preferred_serial": "EN555555" })),
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(usb_post["preferred_serial"], "EN555555");
+
+        // Configure USB-DMX universe via REST PUT /api/v1/show/universes
+        let (st, uni_res) = send_json(
+            &router,
+            Method::PUT,
+            "/api/v1/show/universes",
+            Some(json!({
+                "id": 3,
+                "protocol": {
+                    "protocol": "usb_dmx",
+                    "profile": "enttec_pro",
+                    "device_serial": "EN555555",
+                    "port_name": "COM4",
+                    "port_index": 2
+                }
+            })),
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(uni_res["show"]["network_outputs"]["universes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["id"] == 3 && u["protocol"]["protocol"] == "usb_dmx"));
+
+        // Invalid port_index rejected with 422
+        let (st_bad, _) = send_json(
+            &router,
+            Method::PUT,
+            "/api/v1/show/universes",
+            Some(json!({
+                "id": 3,
+                "protocol": {
+                    "protocol": "usb_dmx",
+                    "profile": "enttec_pro",
+                    "port_index": 3
+                }
+            })),
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st_bad, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // OpenAPI 3.1 includes /api/v1/runtime/usb-dmx
+        let (st_spec, spec) =
+            send_json(&router, Method::GET, "/openapi.json", None, None).await;
+        assert_eq!(st_spec, StatusCode::OK);
+        assert!(spec["paths"]["/api/v1/runtime/usb-dmx"].is_object());
+
+        // MCP configure_universe (usb_dmx) and list_usb_dmx_devices
+        let (st_mcp1, mcp_cfg) = send_json(
+            &router,
+            Method::POST,
+            "/mcp",
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {
+                    "name": "configure_universe",
+                    "arguments": {
+                        "id": 4,
+                        "protocol": "usb_dmx",
+                        "profile": "open_dmx",
+                        "port_name": "/dev/ttyUSB0",
+                        "port_index": 1
+                    }
+                }
+            })),
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st_mcp1, StatusCode::OK);
+        assert_ne!(mcp_cfg["result"]["isError"], true);
+
+        let (st_mcp2, mcp_list) = send_json(
+            &router,
+            Method::POST,
+            "/mcp",
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {
+                    "name": "list_usb_dmx_devices",
+                    "arguments": {}
+                }
+            })),
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st_mcp2, StatusCode::OK);
+        assert_ne!(mcp_list["result"]["isError"], true);
+    }
+
+    #[test]
+    fn repro_bug3a_set_output_enabled_returns_fresh_usb_bindings_snapshot() {
+        use std::io;
+        use std::sync::Arc;
+        use std::time::Duration;
+        use taktlight_engine::protocol::usb_dmx::{
+            SerialPortBackend, SerialPortConfig, SerialPortHandle, UsbDmxConnectionState,
+            UsbDmxDeviceInfo, UsbDmxManager, UsbDmxPreference, UsbDmxProfile,
+        };
+
+        struct DummyHandle;
+        impl SerialPortHandle for DummyHandle {
+            fn write_all(&mut self, _buf: &[u8]) -> io::Result<()> {
+                Ok(())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::new(io::ErrorKind::TimedOut, "timeout"))
+            }
+            fn set_break(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn clear_break(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn set_timeout(&mut self, _timeout: Duration) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        struct SlowScanBackend;
+        impl SerialPortBackend for SlowScanBackend {
+            fn enumerate_ports(&self) -> Result<Vec<UsbDmxDeviceInfo>, String> {
+                std::thread::sleep(Duration::from_millis(15));
+                Ok(vec![UsbDmxDeviceInfo {
+                    port_name: "COM7".to_string(),
+                    vid: Some(0x0403),
+                    pid: Some(0x6001),
+                    serial_number: Some("EN700001".to_string()),
+                    manufacturer: Some("ENTTEC".to_string()),
+                    product: Some("DMX USB PRO".to_string()),
+                    is_known_dmx_usb: true,
+                    suggested_profile: UsbDmxProfile::EnttecPro,
+                }])
+            }
+            fn open_port(
+                &self,
+                _port_name: &str,
+                _config: SerialPortConfig,
+            ) -> io::Result<Box<dyn SerialPortHandle>> {
+                Ok(Box::new(DummyHandle))
+            }
+        }
+
+        let mgr = UsbDmxManager::spawn_with_backend(
+            Arc::new(SlowScanBackend),
+            Duration::from_secs(2),
+            false,
+            UsbDmxPreference::default(),
+        );
+        let router = mgr.handle();
+
+        // Build AppState and test immediate state coherence when toggling output_enabled
+        router.update_routes(vec![taktlight_engine::protocol::usb_dmx::UsbDmxUniverseRoute {
+            universe_id: 1,
+            profile: UsbDmxProfile::EnttecPro,
+            device_serial: Some("EN700001".to_string()),
+            port_name: None,
+            port_index: 1,
+        }]);
+        let _ = router.trigger_scan_sync();
+        assert_eq!(
+            router.telemetry_snapshot().bindings[0].state,
+            UsbDmxConnectionState::Paused
+        );
+
+        // Immediately after set_output_enabled(true), telemetry_snapshot() (used by AppState::snapshot())
+        // must reflect Connected rather than returning a stale Paused binding to IPC/REST/WS callers.
+        router.set_output_enabled(true);
+        let immediate_snap = router.telemetry_snapshot();
+        mgr.shutdown();
+
+        assert_eq!(
+            immediate_snap.bindings[0].state,
+            UsbDmxConnectionState::Connected,
+            "telemetry_snapshot() immediately after set_output_enabled(true) returned stale Paused binding"
+        );
+    }
+
+    #[test]
+    fn repro_bug3b_ipc_configure_universe_rejects_invalid_id_and_open_dmx_port2() {
+        use taktlight_engine::protocol::usb_dmx::UsbDmxProfile;
+        use taktlight_engine::state::plan::{ProtocolKind, UniverseConfig};
+
+        let (app, _router) = build_test_router(None);
+
+        let bad_ipc = app.configure_universe(UniverseConfig::new(
+            1,
+            ProtocolKind::UsbDmx {
+                profile: UsbDmxProfile::OpenDmx,
+                device_serial: None,
+                port_name: Some("COM4".to_string()),
+                port_index: 2,
+            },
+        ));
+        assert!(
+            bad_ipc.is_err(),
+            "AppState::configure_universe accepted invalid OpenDmx port_index=2"
+        );
+    }
+
+    #[tokio::test]
+    async fn repro_bug3c_rest_usb_dmx_post_null_clears_preference() {
+        let (_app, router) = build_test_router(None);
+
+        let (st1, _) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/runtime/usb-dmx",
+            Some(json!({ "preferred_serial": "EN555555", "preferred_port": "COM4" })),
+            None,
+        )
+        .await;
+        assert_eq!(st1, StatusCode::OK);
+
+        let (st2, cleared) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/runtime/usb-dmx",
+            Some(json!({ "preferred_serial": null, "preferred_port": null })),
+            None,
+        )
+        .await;
+        assert_eq!(st2, StatusCode::OK);
+        assert!(
+            cleared["preferred_serial"].is_null(),
+            "POST /api/v1/runtime/usb-dmx with preferred_serial: null failed to clear preference: {cleared}"
+        );
+    }
+
+    #[tokio::test]
+    async fn repro_bug3d_mcp_rejects_invalid_usb_profile_and_supports_preference_parity() {
+        let (_app, router) = build_test_router(None);
+
+        let (_, mcp_bad_prof) = send_json(
+            &router,
+            Method::POST,
+            "/mcp",
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 99,
+                "method": "tools/call",
+                "params": {
+                    "name": "configure_universe",
+                    "arguments": {
+                        "id": 2,
+                        "protocol": "usb_dmx",
+                        "profile": "nonexistent_driver"
+                    }
+                }
+            })),
+            None,
+        )
+        .await;
+        assert_eq!(
+            mcp_bad_prof["result"]["isError"],
+            true,
+            "MCP configure_universe silently accepted bogus profile: {mcp_bad_prof}"
+        );
+
+        let (_, mcp_set_pref) = send_json(
+            &router,
+            Method::POST,
+            "/mcp",
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 100,
+                "method": "tools/call",
+                "params": {
+                    "name": "set_preferred_usb_dmx_device",
+                    "arguments": {
+                        "preferred_serial": "EN777888",
+                        "preferred_port": "COM8"
+                    }
+                }
+            })),
+            None,
+        )
+        .await;
+        assert_ne!(mcp_set_pref["result"]["isError"], true);
+        assert_eq!(
+            mcp_set_pref["result"]["structuredContent"]["preferred_serial"],
+            "EN777888"
+        );
+    }
 }

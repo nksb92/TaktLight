@@ -142,13 +142,41 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                 "post": {
                     "tags": ["Live Runtime"],
                     "operationId": "setOutputEnabled",
-                    "summary": "Enable or disable DMX network output",
-                    "description": "Enables or pauses Art-Net / sACN UDP output on the 44 Hz engine.",
+                    "summary": "Enable or disable DMX output",
+                    "description": "Enables or pauses Art-Net, sACN, and USB-DMX output on the 44 Hz engine.",
                     "requestBody": json_body(
                         json!({ "type": "object", "required": ["enabled"], "properties": { "enabled": { "type": "boolean" } } }),
                         json!({ "enabled": true })
                     ),
                     "responses": ok_json("Updated EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/usb-dmx": {
+                "get": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "getUsbDmxStatus",
+                    "summary": "List discovered USB-DMX adapters and active universe bindings",
+                    "description": "Triggers a USB serial scan and returns discovered ENTTEC Pro / Open DMX devices, active universe bindings, and the machine-local preferred dongle.",
+                    "responses": ok_json("USB-DMX hardware and binding status")
+                },
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "updateUsbDmxPreference",
+                    "summary": "Rescan USB-DMX adapters or update preferred fallback device",
+                    "description": "Updates machine-local preferred USB-DMX serial/port (for Auto mode) and optionally triggers an immediate hot-plug scan.",
+                    "requestBody": json_body(
+                        json!({
+                            "type": "object",
+                            "properties": {
+                                "scan": { "type": "boolean", "default": false },
+                                "preferred_serial": { "type": ["string", "null"] },
+                                "preferred_port": { "type": ["string", "null"] },
+                                "clear_preference": { "type": "boolean", "default": false }
+                            }
+                        }),
+                        json!({ "scan": true, "preferred_serial": "EN123456" })
+                    ),
+                    "responses": ok_json("Updated USB-DMX hardware and binding status")
                 }
             },
             "/api/v1/runtime/scenes/{scene_id}/trigger": {
@@ -376,10 +404,53 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                     "tags": ["Show Authoring"],
                     "operationId": "configureUniverse",
                     "summary": "Create or update a DMX universe",
-                    "description": "Configures Art-Net or sACN output parameters for a universe via ShowCommand::ConfigureUniverse.",
+                    "description": "Configures Art-Net, sACN, or USB-DMX (ENTTEC Pro / Open DMX) output parameters for a universe via ShowCommand::ConfigureUniverse.",
                     "requestBody": json_body(
-                        json!({ "type": "object", "required": ["id", "protocol"], "properties": { "id": { "type": "integer", "minimum": 1, "maximum": 64 }, "protocol": { "type": "string", "enum": ["artnet", "sacn"] } } }),
-                        json!({ "id": 1, "protocol": "artnet", "artnet_mode": "broadcast", "artnet_net": 0, "artnet_subnet": 0, "artnet_universe": 0, "sacn_mode": "multicast", "sacn_priority": 100, "target_ip": null, "auto_created": false })
+                        json!({
+                            "type": "object",
+                            "required": ["id", "protocol"],
+                            "properties": {
+                                "id": { "type": "integer", "minimum": 1, "maximum": 64 },
+                                "protocol": {
+                                    "oneOf": [
+                                        {
+                                            "type": "object",
+                                            "required": ["protocol", "mode", "net", "subnet", "uni"],
+                                            "properties": {
+                                                "protocol": { "const": "art_net" },
+                                                "mode": { "type": "object" },
+                                                "net": { "type": "integer", "minimum": 0, "maximum": 127 },
+                                                "subnet": { "type": "integer", "minimum": 0, "maximum": 15 },
+                                                "uni": { "type": "integer", "minimum": 0, "maximum": 15 }
+                                            }
+                                        },
+                                        {
+                                            "type": "object",
+                                            "required": ["protocol", "mode", "sacn_universe", "priority"],
+                                            "properties": {
+                                                "protocol": { "const": "sacn" },
+                                                "mode": { "type": "object" },
+                                                "sacn_universe": { "type": "integer", "minimum": 1, "maximum": 63999 },
+                                                "priority": { "type": "integer", "minimum": 0, "maximum": 200 }
+                                            }
+                                        },
+                                        {
+                                            "type": "object",
+                                            "required": ["protocol"],
+                                            "properties": {
+                                                "protocol": { "const": "usb_dmx" },
+                                                "profile": { "type": "string", "enum": ["enttec_pro", "open_dmx"], "default": "enttec_pro" },
+                                                "device_serial": { "type": ["string", "null"] },
+                                                "port_name": { "type": ["string", "null"] },
+                                                "port_index": { "type": "integer", "minimum": 1, "maximum": 2, "default": 1 }
+                                            }
+                                        }
+                                    ]
+                                },
+                                "review_output": { "type": "boolean", "default": false }
+                            }
+                        }),
+                        json!({ "id": 1, "protocol": { "protocol": "usb_dmx", "profile": "enttec_pro", "device_serial": "EN123456", "port_index": 1 }, "review_output": false })
                     ),
                     "responses": ok_json("Updated ShowSnapshotDto")
                 }

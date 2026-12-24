@@ -57,6 +57,10 @@ use taktlight_engine::protocol::artnet::TrackedArtNetNode;
 use taktlight_engine::protocol::nic::{
     enumerate_ipv4_interfaces, AdapterSelection, NetworkInterfaceInfo,
 };
+use taktlight_engine::protocol::usb_dmx::{
+    OsSerialPortBackend, SerialPortBackend, UsbDmxBindingStatus, UsbDmxDeviceInfo, UsbDmxManager,
+    UsbDmxPreference, UsbDmxRouterHandle,
+};
 use taktlight_engine::show::bundle::{
     export_show_bundle_to_path, import_show_bundle_from_path, BundleExportReport,
     BundleImportSummary,
@@ -130,6 +134,11 @@ pub struct EngineSnapshotDto {
     pub jitter_samples_us: Vec<f32>,
     pub identified_fixture_id: Option<String>,
     pub last_network_error: Option<String>,
+    pub usb_dmx_devices: Vec<UsbDmxDeviceInfo>,
+    pub usb_dmx_bindings: Vec<UsbDmxBindingStatus>,
+    pub last_usb_dmx_error: Option<String>,
+    pub preferred_usb_dmx_serial: Option<String>,
+    pub preferred_usb_dmx_port: Option<String>,
     pub midi_status: MidiDeviceStatus,
     pub live_audio_config: LiveAudioConfig,
     pub live_audio_metrics: LiveAudioMetrics,
@@ -210,6 +219,8 @@ pub struct AppStateInner {
     pub adapter_selection: Arc<RwLock<AdapterSelection>>,
     pub stream_generation: Arc<AtomicU64>,
     pub engine_handle: Mutex<Option<EngineRunnerHandle>>,
+    pub usb_dmx_manager: Mutex<Option<UsbDmxManager>>,
+    pub usb_dmx_router: Option<UsbDmxRouterHandle>,
     pub fixture_library: RwLock<FixtureLibrary>,
     pub fixture_library_revision: AtomicU64,
     pub show_state: Arc<RwLock<ShowState>>,
@@ -588,12 +599,26 @@ impl AppState {
         };
         let (api_events_tx, _) = tokio::sync::broadcast::channel::<ApiEvent>(128);
         let external_sync_source = Arc::new(RwLock::new(initial_sync_source));
+        let initial_usb_pref = UsbDmxPreference {
+            serial_number: initial_live_io.preferred_usb_dmx_serial.clone(),
+            port_name: initial_live_io.preferred_usb_dmx_port.clone(),
+        };
+
+        let (usb_dmx_manager, usb_dmx_router) = if start_engine_thread {
+            let mgr = UsbDmxManager::spawn(false, initial_usb_pref);
+            let router = mgr.handle();
+            router.update_routes(plan.load().extract_usb_dmx_routes());
+            (Some(mgr), Some(router))
+        } else {
+            (None, None)
+        };
 
         let engine_handle = if start_engine_thread {
             let mut engine_cfg = EngineConfig::default();
             engine_cfg.audio_clock = Some(Arc::clone(&audio_clock));
             engine_cfg.app_epoch = Some(app_epoch);
             engine_cfg.external_sync_source = Some(Arc::clone(&external_sync_source));
+            engine_cfg.usb_dmx_router = usb_dmx_router.clone();
             Some(spawn_engine_loop(
                 engine_cfg,
                 Arc::clone(&plan),
@@ -695,6 +720,8 @@ impl AppState {
             adapter_selection,
             stream_generation: Arc::new(AtomicU64::new(0)),
             engine_handle: Mutex::new(engine_handle),
+            usb_dmx_manager: Mutex::new(usb_dmx_manager),
+            usb_dmx_router,
             fixture_library,
             fixture_library_revision: AtomicU64::new(1),
             show_state,
@@ -869,10 +896,17 @@ impl AppState {
         let rev = self.undo_history.lock().revision();
         if let Ok(compiled) = compile_render_plan(rev, &show, &lib) {
             let cell_count = compiled.cell_count as usize;
-            self.plan.store(Arc::new(compiled));
+            self.store_compiled_plan(compiled);
             self.energy_profiles_cache
                 .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
         }
+    }
+
+    fn store_compiled_plan(&self, compiled: RenderPlan) {
+        if let Some(router) = &self.usb_dmx_router {
+            router.update_routes(compiled.extract_usb_dmx_routes());
+        }
+        self.plan.store(Arc::new(compiled));
     }
 
     pub fn record_recent_project(&self, path: &std::path::Path) {
@@ -1114,10 +1148,54 @@ impl AppState {
 
     pub fn set_output_enabled(&self, enabled: bool) -> EngineSnapshotDto {
         self.output_enabled.store(enabled, Ordering::Release);
+        if let Some(router) = &self.usb_dmx_router {
+            router.set_output_enabled(enabled);
+        }
         if let Some(handle) = self.engine_handle.lock().as_ref() {
             let _ = handle.set_output_enabled(enabled);
         }
         let _ = self.api_events_tx.send(ApiEvent::runtime_updated("output_enabled"));
+        self.snapshot()
+    }
+
+    pub fn list_usb_dmx_devices(&self) -> Vec<UsbDmxDeviceInfo> {
+        if let Some(router) = &self.usb_dmx_router {
+            router.trigger_scan_sync()
+        } else if self.allow_live_audio_hardware {
+            OsSerialPortBackend.enumerate_ports().unwrap_or_default()
+        } else {
+            self.telemetry.read().usb_dmx_devices.clone()
+        }
+    }
+
+    pub fn set_preferred_usb_dmx_device(
+        &self,
+        serial: Option<String>,
+        port: Option<String>,
+    ) -> EngineSnapshotDto {
+        let cleaned_serial = serial
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let cleaned_port = port
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        {
+            let mut cfg = self.live_io_config.lock();
+            cfg.preferred_usb_dmx_serial = cleaned_serial.clone();
+            cfg.preferred_usb_dmx_port = cleaned_port.clone();
+            if let Some(path) = self.live_io_config_file.lock().as_deref() {
+                save_local_live_io_config(path, &cfg);
+            }
+        }
+        if let Some(router) = &self.usb_dmx_router {
+            router.set_preference(UsbDmxPreference {
+                serial_number: cleaned_serial,
+                port_name: cleaned_port,
+            });
+        }
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("usb_dmx_preference"));
         self.snapshot()
     }
 
@@ -1418,6 +1496,25 @@ impl AppState {
             ctrl.status_at(active_prof.as_ref(), cur_beat)
         };
 
+        let (preferred_usb_dmx_serial, preferred_usb_dmx_port) = {
+            let io_cfg = self.live_io_config.lock();
+            (
+                io_cfg.preferred_usb_dmx_serial.clone(),
+                io_cfg.preferred_usb_dmx_port.clone(),
+            )
+        };
+        let (usb_dmx_devices, usb_dmx_bindings, last_usb_dmx_error) =
+            if let Some(router) = &self.usb_dmx_router {
+                let usb_snap = router.telemetry_snapshot();
+                (usb_snap.devices, usb_snap.bindings, usb_snap.last_error)
+            } else {
+                (
+                    tel.usb_dmx_devices.clone(),
+                    tel.usb_dmx_bindings.clone(),
+                    tel.last_usb_dmx_error.clone(),
+                )
+            };
+
         EngineSnapshotDto {
             grand_master: rt.grand_master,
             blackout: rt.blackout,
@@ -1463,6 +1560,11 @@ impl AppState {
             jitter_samples_us: tel.jitter_samples_us.clone(),
             identified_fixture_id: rt.identified_fixture_id.clone(),
             last_network_error: tel.last_network_error.clone(),
+            usb_dmx_devices,
+            usb_dmx_bindings,
+            last_usb_dmx_error,
+            preferred_usb_dmx_serial,
+            preferred_usb_dmx_port,
             midi_status,
             live_audio_config,
             live_audio_metrics,
@@ -1631,7 +1733,7 @@ impl AppState {
         let lib = self.fixture_library.read();
         let compiled = compile_render_plan(revision, &show, &lib).map_err(|e| e.to_string())?;
         let cell_count = compiled.cell_count as usize;
-        self.plan.store(Arc::new(compiled));
+        self.store_compiled_plan(compiled);
         self.energy_profiles_cache
             .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
         drop(lib);
@@ -1865,7 +1967,7 @@ impl AppState {
         let lib = self.fixture_library.read();
         let compiled = compile_render_plan(revision, &show, &lib).map_err(|e| e.to_string())?;
         let cell_count = compiled.cell_count as usize;
-        self.plan.store(Arc::new(compiled));
+        self.store_compiled_plan(compiled);
         self.energy_profiles_cache
             .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
         let is_dirty = history.is_dirty();
@@ -1892,7 +1994,7 @@ impl AppState {
         let lib = self.fixture_library.read();
         let compiled = compile_render_plan(revision, &show, &lib).map_err(|e| e.to_string())?;
         let cell_count = compiled.cell_count as usize;
-        self.plan.store(Arc::new(compiled));
+        self.store_compiled_plan(compiled);
         self.energy_profiles_cache
             .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
         let is_dirty = history.is_dirty();
@@ -1924,7 +2026,7 @@ impl AppState {
         let compiled = compile_render_plan(revision, &next_show, &lib).map_err(|e| e.to_string())?;
         let cell_count = compiled.cell_count as usize;
         *show = next_show;
-        self.plan.store(Arc::new(compiled));
+        self.store_compiled_plan(compiled);
         self.energy_profiles_cache
             .store(Arc::new(build_cached_energy_profiles(&show, cell_count)));
         drop(lib);
@@ -2118,7 +2220,7 @@ impl AppState {
         let lib = self.fixture_library.read();
         let rev = self.undo_history.lock().revision();
         let compiled = compile_render_plan(rev, &show, &lib).map_err(|e| e.to_string())?;
-        self.plan.store(Arc::new(compiled));
+        self.store_compiled_plan(compiled);
         drop(lib);
         drop(show);
         Ok(self.build_show_snapshot(
@@ -2437,6 +2539,27 @@ impl AppState {
     }
 
     pub fn configure_universe(&self, config: UniverseConfig) -> Result<ShowSnapshotDto, String> {
+        if !(1..=64).contains(&config.id) {
+            return Err(format!("Universe id {} out of range [1, 64]", config.id));
+        }
+        if let taktlight_engine::state::plan::ProtocolKind::UsbDmx {
+            profile,
+            port_index,
+            ..
+        } = &config.protocol
+        {
+            if !(1..=2).contains(port_index) {
+                return Err(format!(
+                    "USB-DMX port_index {} out of range [1, 2]",
+                    port_index
+                ));
+            }
+            if *profile == taktlight_engine::protocol::usb_dmx::UsbDmxProfile::OpenDmx
+                && *port_index != 1
+            {
+                return Err("Open DMX interfaces only support port_index 1".to_string());
+            }
+        }
         let before = self
             .show_state
             .read()
@@ -4363,11 +4486,7 @@ fn set_output_enabled_command(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<EngineSnapshotDto, String> {
-    state.output_enabled.store(enabled, Ordering::Release);
-    if let Some(handle) = state.engine_handle.lock().as_ref() {
-        handle.set_output_enabled(enabled)?;
-    }
-    Ok(state.snapshot())
+    Ok(state.set_output_enabled(enabled))
 }
 
 #[tauri::command]
@@ -4376,6 +4495,20 @@ fn configure_universe_command(
     config: UniverseConfig,
 ) -> Result<ShowSnapshotDto, String> {
     state.configure_universe(config)
+}
+
+#[tauri::command]
+fn list_usb_dmx_devices(state: State<'_, AppState>) -> Vec<UsbDmxDeviceInfo> {
+    state.list_usb_dmx_devices()
+}
+
+#[tauri::command]
+fn set_preferred_usb_dmx_device(
+    state: State<'_, AppState>,
+    serial: Option<String>,
+    port: Option<String>,
+) -> EngineSnapshotDto {
+    state.set_preferred_usb_dmx_device(serial, port)
 }
 
 #[tauri::command]
@@ -5811,6 +5944,8 @@ pub fn run() {
             set_network_adapter,
             set_output_enabled_command,
             configure_universe_command,
+            list_usb_dmx_devices,
+            set_preferred_usb_dmx_device,
             rename_scene_bank_command,
             list_fixtures,
             get_fixture_detail,
@@ -5937,6 +6072,9 @@ pub fn run() {
                 if let Some(handle) = state.engine_handle.lock().take() {
                     handle.shutdown();
                 }
+                if let Some(usb_mgr) = state.usb_dmx_manager.lock().take() {
+                    usb_mgr.shutdown();
+                }
             }
         }
     });
@@ -5952,6 +6090,9 @@ impl Drop for AppStateInner {
         self.live_audio_capture.lock().stop();
         if let Some(handle) = self.engine_handle.lock().take() {
             handle.shutdown();
+        }
+        if let Some(usb_mgr) = self.usb_dmx_manager.lock().take() {
+            usb_mgr.shutdown();
         }
     }
 }

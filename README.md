@@ -26,6 +26,7 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
   * Runs completely offline with zero cloud dependencies, automatic `OfflineSink` fallback when a network adapter drops, and periodic NIC reconnection.
   * **Art-Net v4 (`UDP 6454`):** Unicast and Broadcast `ArtDmx` (`0x5000`), unicast-aware multi-universe frame sync via `ArtSync` (`0x5200`), and continuous multi-port node discovery via `ArtPoll` / `ArtPollReply` (keyed by IP and `BindIndex`).
   * **sACN / ANSI E1.31 (`UDP 5568`):** Multicast (`239.255.x.x`) and Unicast streaming with configurable universe priorities and non-blocking 3-packet `Stream_Terminated` pacing.
+  * **Optional Native USB-DMX (`ENTTEC Pro / Mk2` & `Open DMX / FTDI`):** Per-universe USB-DMX output running concurrently with Art-Net/sACN on isolated background worker threads (zero `44 Hz` jitter impact), with USB serial-number matching and `2 s` hot-plug auto-reconnect.
   * **DMX Monitor, Channel Park, Locate & Telemetry:** Real-time 512-channel byte inspector per universe (`DEC` / `HEX` / `PCT`) with patched fixture/channel ownership, channel parking/override, one-click fixture Locate/Identify, microsecond frame-time jitter histogram, and live `NET ERR` socket diagnostics.
 * **Open Fixture Library (OFL) `.json` & In-App Fixture Builder:**
   * Uses the open-source **Open Fixture Library (OFL) JSON schema** natively with offline JSON Schema validation, visual builder mode, and raw JSON editing.

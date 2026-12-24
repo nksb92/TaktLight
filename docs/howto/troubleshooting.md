@@ -119,6 +119,21 @@ If timeline clips or Auto Timeline zones drift off the beat:
 
 ---
 
+## USB-DMX Output Issues
+
+* **USB-DMX Adapter Not Listed in Patch / Top Bar:**
+  * Click the inline **Rescan** button in the Patch universe popover or the top-bar `USB` popover.
+  * On Windows, confirm the FTDI VCP driver is installed and the dongle appears under **Ports (COM & LPT)** in Device Manager.
+  * On Linux, verify the kernel created `/dev/ttyUSB0` or `/dev/ttyACM0` (`ls -l /dev/ttyUSB* /dev/ttyACM*`).
+* **Linux `Permission denied` on `/dev/ttyUSB0` (`USB ERR`):**
+  * Add your user to the `dialout` group (Debian/Ubuntu/Fedora: `sudo usermod -aG dialout "$USER"`) or `uucp` group (Arch: `sudo usermod -aG uucp "$USER"`), then log out and log back in.
+* **Windows `Access denied` on `COMx` (`USB ERR`):**
+  * Another application (QLC+, ENTTEC PRO-Manager, Freestyler, or a serial terminal) holds an exclusive lock on the COM port. Close the other application and click **Rescan** (or wait 2 seconds for automatic reconnect).
+* **Subtle Flicker on Open DMX / Unbuffered FTDI Dongles:**
+  * Open DMX adapters rely on host-timed serial `BREAK` signals (~`40 Hz`) and lack an onboard DMX buffer. Avoid USB power-saving hubs, close heavy background USB audio/webcam traffic on the same USB controller, or upgrade to a hardware-timed **ENTTEC DMX USB Pro** or Ethernet **Art-Net / sACN** node for mission-critical shows.
+
+---
+
 ## API and MCP Issues
 
 * **`401 Unauthorized`:** Bearer token authentication is enabled in **View → Automation & API...**. Include `-H "Authorization: Bearer <TOKEN>"` on HTTP/MCP calls or `?token=<TOKEN>` on WebSocket URLs.

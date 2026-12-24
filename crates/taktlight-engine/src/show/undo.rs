@@ -1284,6 +1284,38 @@ mod tests {
         history.undo(&mut show).unwrap();
         assert!(!show.network_outputs.universes.iter().any(|u| u.id == 5));
 
+        // ConfigureUniverse with USB-DMX (insert + undo + redo)
+        let u6 = UniverseConfig::new(
+            6,
+            ProtocolKind::UsbDmx {
+                profile: crate::protocol::usb_dmx::UsbDmxProfile::EnttecPro,
+                device_serial: Some("EN123456".into()),
+                port_name: Some("COM4".into()),
+                port_index: 2,
+            },
+        );
+        history
+            .execute(
+                &mut show,
+                ShowCommand::ConfigureUniverse {
+                    before: None,
+                    after: u6.clone(),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            show.network_outputs.universes.iter().find(|u| u.id == 6),
+            Some(&u6)
+        );
+        history.undo(&mut show).unwrap();
+        assert!(!show.network_outputs.universes.iter().any(|u| u.id == 6));
+        history.redo(&mut show).unwrap();
+        assert_eq!(
+            show.network_outputs.universes.iter().find(|u| u.id == 6),
+            Some(&u6)
+        );
+        history.undo(&mut show).unwrap();
+
         // Group upsert + update + delete + undo
         let grp = FixtureGroupDef {
             id: "grp_1".into(),

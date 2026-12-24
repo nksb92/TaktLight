@@ -57,6 +57,10 @@ pub struct LocalLiveIoConfig {
     pub api_port: u16,
     #[serde(default)]
     pub api_bearer_token: Option<String>,
+    #[serde(default)]
+    pub preferred_usb_dmx_serial: Option<String>,
+    #[serde(default)]
+    pub preferred_usb_dmx_port: Option<String>,
 }
 
 impl Default for LocalLiveIoConfig {
@@ -77,6 +81,8 @@ impl Default for LocalLiveIoConfig {
             api_enabled: false,
             api_port: DEFAULT_LOCAL_API_PORT,
             api_bearer_token: None,
+            preferred_usb_dmx_serial: None,
+            preferred_usb_dmx_port: None,
         }
     }
 }

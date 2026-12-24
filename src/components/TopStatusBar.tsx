@@ -17,10 +17,12 @@ import {
   Plug,
   Power,
   Redo2,
+  RefreshCw,
   RotateCcw,
   Save,
   Sparkles,
   Undo2,
+  Usb,
   XCircle,
 } from "lucide-react";
 import { type ChangeEvent, memo, useEffect, useRef, useState } from "react";
@@ -116,6 +118,17 @@ export function TopStatusBar() {
   const isOffline = useTaktStore((s) => s.isOffline);
   const lastNetworkError = useTaktStore((s) => s.lastNetworkError);
   const outputEnabled = useTaktStore((s) => s.outputEnabled);
+  const universes = useTaktStore((s) => s.universes);
+  const usbDmxDevices = useTaktStore((s) => s.usbDmxDevices);
+  const usbDmxBindings = useTaktStore((s) => s.usbDmxBindings);
+  const lastUsbDmxError = useTaktStore((s) => s.lastUsbDmxError);
+  const preferredUsbDmxSerial = useTaktStore((s) => s.preferredUsbDmxSerial);
+  const preferredUsbDmxPort = useTaktStore((s) => s.preferredUsbDmxPort);
+  const refreshUsbDmxDevices = useTaktStore((s) => s.refreshUsbDmxDevices);
+  const setPreferredUsbDmxDevice = useTaktStore(
+    (s) => s.setPreferredUsbDmxDevice,
+  );
+  const [usbMenuOpen, setUsbMenuOpen] = useState(false);
   const discoveryAvailable = useTaktStore((s) => s.discoveryAvailable);
   const activeInterface = useTaktStore((s) => s.activeInterface);
   const discoveredNodes = useTaktStore((s) => s.discoveredNodes);
@@ -161,6 +174,7 @@ export function TopStatusBar() {
 
   const openFileInputRef = useRef<HTMLInputElement | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const usbContainerRef = useRef<HTMLDivElement | null>(null);
   const [openMenu, setOpenMenu] = useState<"file" | "view" | "help" | null>(
     null,
   );
@@ -203,6 +217,27 @@ export function TopStatusBar() {
     return () =>
       window.removeEventListener("takt:open-file-fallback", onFallbackOpen);
   }, []);
+
+  useEffect(() => {
+    if (!usbMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        usbContainerRef.current &&
+        !usbContainerRef.current.contains(e.target as Node)
+      ) {
+        setUsbMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setUsbMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [usbMenuOpen]);
 
   useEffect(() => {
     if (!openMenu) {
@@ -997,36 +1032,240 @@ export function TopStatusBar() {
             ))}
           </select>
 
-          <HelpTooltip
-            text={
-              lastNetworkError
-                ? `Network error: ${lastNetworkError}`
+          {(() => {
+            const hasUsbUniverse = universes.some(
+              (u) => u.protocol.protocol === "usb_dmx",
+            );
+            const usbConnectedCount = usbDmxBindings.filter(
+              (b) => b.state === "connected",
+            ).length;
+            const usbHasError =
+              Boolean(lastUsbDmxError) ||
+              usbDmxBindings.some((b) => b.state === "error");
+            const usbWaiting =
+              hasUsbUniverse &&
+              usbConnectedCount === 0 &&
+              usbDmxBindings.some(
+                (b) => b.state === "reconnecting" || b.state === "disconnected",
+              );
+            const showUsbCluster = hasUsbUniverse || usbDmxDevices.length > 0;
+            const anyTxActive =
+              outputEnabled && (!isOffline || usbConnectedCount > 0);
+            const usbTooltip = lastUsbDmxError
+              ? `USB-DMX error: ${lastUsbDmxError}`
+              : !hasUsbUniverse
+                ? `${usbDmxDevices.length} USB-DMX adapter(s) detected. Assign a universe to USB-DMX in Patch to transmit.`
                 : !outputEnabled
-                  ? "Art-Net / sACN DMX transmission is currently paused."
-                  : isOffline
-                    ? "Running in offline loopback mode (no packets transmitted)."
-                    : `Transmitting DMX via ${activeInterface ? `${activeInterface.name} (${activeInterface.ipv4})` : "selected adapter"}.`
-            }
-          >
-            <span
-              data-testid="network-status-badge"
-              className={`font-mono text-[10px] uppercase px-1.5 py-0.5 rounded ${
-                lastNetworkError && isOffline
-                  ? "bg-signal/20 text-signal border border-signal"
-                  : isOffline || !outputEnabled
-                    ? "bg-slate text-fog border border-steel"
-                    : "bg-pine/25 text-mist border border-pine"
-              }`}
-            >
-              {!outputEnabled
-                ? "TX OFF"
-                : isOffline
-                  ? lastNetworkError
-                    ? "NET ERR"
-                    : "OFFLINE"
-                  : "TX ON"}
-            </span>
-          </HelpTooltip>
+                  ? "USB-DMX output paused (TX OFF)."
+                  : usbConnectedCount > 0
+                    ? `USB-DMX transmitting on ${usbDmxBindings
+                        .filter((b) => b.state === "connected")
+                        .map((b) => `U${b.universe_id} (${b.resolved_port ?? "USB"})`)
+                        .join(", ")}`
+                    : "Waiting for configured USB-DMX adapter to connect.";
+
+            return (
+              <>
+                <HelpTooltip
+                  text={
+                    lastNetworkError && !anyTxActive
+                      ? `Network error: ${lastNetworkError}`
+                      : !outputEnabled
+                        ? "Art-Net / sACN / USB-DMX transmission is currently paused."
+                        : anyTxActive
+                          ? isOffline
+                            ? `Transmitting via USB-DMX (${usbConnectedCount} universe${usbConnectedCount === 1 ? "" : "s"}); Ethernet in Offline Loopback.`
+                            : `Transmitting DMX via ${activeInterface ? `${activeInterface.name} (${activeInterface.ipv4})` : "selected adapter"}${usbConnectedCount > 0 ? ` + ${usbConnectedCount} USB-DMX` : ""}.`
+                          : "Running in offline loopback mode (no packets transmitted)."
+                  }
+                >
+                  <span
+                    data-testid="network-status-badge"
+                    className={`font-mono text-[10px] uppercase px-1.5 py-0.5 rounded ${
+                      lastNetworkError && isOffline && !anyTxActive
+                        ? "bg-signal/20 text-signal border border-signal"
+                        : !anyTxActive
+                          ? "bg-slate text-fog border border-steel"
+                          : "bg-pine/25 text-mist border border-pine"
+                    }`}
+                  >
+                    {!outputEnabled
+                      ? "TX OFF"
+                      : anyTxActive
+                        ? "TX ON"
+                        : lastNetworkError
+                          ? "NET ERR"
+                          : "OFFLINE"}
+                  </span>
+                </HelpTooltip>
+
+                {showUsbCluster && (
+                  <div ref={usbContainerRef} className="relative">
+                    <HelpTooltip text={usbTooltip}>
+                      <button
+                        type="button"
+                        data-testid="usb-dmx-status-badge"
+                        onClick={() => setUsbMenuOpen((open) => !open)}
+                        className={`flex items-center gap-1 font-mono text-[10px] uppercase px-1.5 py-0.5 rounded border transition-colors ${
+                          usbHasError
+                            ? "bg-signal/20 text-signal border-signal"
+                            : !outputEnabled && hasUsbUniverse
+                              ? "bg-slate text-fog border-steel"
+                              : usbConnectedCount > 0
+                                ? "bg-pine/25 text-mist border-pine"
+                                : usbWaiting
+                                  ? "bg-signal/20 text-frost border-signal"
+                                  : "bg-plum/20 text-frost border-plum"
+                        }`}
+                      >
+                        <Usb className="w-3 h-3" />
+                        <span>
+                          {usbHasError
+                            ? "USB ERR"
+                            : !outputEnabled && hasUsbUniverse
+                              ? "USB OFF"
+                              : usbConnectedCount > 0
+                                ? "USB ON"
+                                : usbWaiting
+                                  ? "USB WAIT"
+                                  : `USB ${usbDmxDevices.length}`}
+                        </span>
+                      </button>
+                    </HelpTooltip>
+
+                    {usbMenuOpen && (
+                      <div
+                        data-testid="usb-dmx-status-popover"
+                        className="absolute right-0 top-full mt-2 w-72 bg-slate-dark border border-steel rounded-panel p-3 shadow-2xl z-50 flex flex-col gap-2 font-mono text-[11px]"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-sans text-xs font-semibold text-frost">
+                            USB-DMX Output
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Rescan USB-DMX adapters"
+                            onClick={() => void refreshUsbDmxDevices()}
+                            className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-ink border border-steel text-fog hover:text-mist hover:border-plum text-[10px]"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Rescan</span>
+                          </button>
+                        </div>
+
+                        <label className="flex flex-col gap-1 text-fog">
+                          <span className="text-[10px] uppercase">
+                            Preferred Auto Device
+                          </span>
+                          <select
+                            aria-label="Preferred USB-DMX Device"
+                            value={
+                              preferredUsbDmxSerial
+                                ? `serial::${preferredUsbDmxSerial}`
+                                : preferredUsbDmxPort
+                                  ? `port::${preferredUsbDmxPort}`
+                                  : "auto"
+                            }
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === "auto") {
+                                void setPreferredUsbDmxDevice(null, null);
+                              } else if (val.startsWith("serial::")) {
+                                const serial = val.slice("serial::".length);
+                                const dev = usbDmxDevices.find(
+                                  (d) => d.serial_number === serial,
+                                );
+                                void setPreferredUsbDmxDevice(
+                                  serial,
+                                  dev?.port_name ?? null,
+                                );
+                              } else if (val.startsWith("port::")) {
+                                void setPreferredUsbDmxDevice(
+                                  null,
+                                  val.slice("port::".length),
+                                );
+                              }
+                            }}
+                            className="bg-ink border border-steel rounded px-1.5 py-1 text-frost"
+                          >
+                            <option value="auto">First Available Adapter</option>
+                            {usbDmxDevices.map((dev) => {
+                              const optVal = dev.serial_number
+                                ? `serial::${dev.serial_number}`
+                                : `port::${dev.port_name}`;
+                              return (
+                                <option key={optVal} value={optVal}>
+                                  {dev.product || dev.port_name} ({dev.port_name}
+                                  {dev.serial_number
+                                    ? ` · ${dev.serial_number}`
+                                    : ""}
+                                  )
+                                </option>
+                              );
+                            })}
+                            {preferredUsbDmxSerial &&
+                              !usbDmxDevices.some(
+                                (d) => d.serial_number === preferredUsbDmxSerial,
+                              ) && (
+                                <option value={`serial::${preferredUsbDmxSerial}`}>
+                                  {preferredUsbDmxSerial} (Disconnected)
+                                </option>
+                              )}
+                            {!preferredUsbDmxSerial &&
+                              preferredUsbDmxPort &&
+                              !usbDmxDevices.some(
+                                (d) => d.port_name === preferredUsbDmxPort,
+                              ) && (
+                                <option value={`port::${preferredUsbDmxPort}`}>
+                                  {preferredUsbDmxPort} (Disconnected)
+                                </option>
+                              )}
+                          </select>
+                        </label>
+
+                        {usbDmxBindings.length > 0 && (
+                          <div className="flex flex-col gap-1 border-t border-steel/60 pt-2">
+                            {usbDmxBindings.map((b) => (
+                              <div
+                                key={b.universe_id}
+                                className="flex items-center justify-between text-[10px]"
+                              >
+                                <span className="text-mist">
+                                  U{b.universe_id} ·{" "}
+                                  {b.resolved_port ??
+                                    b.configured_serial ??
+                                    b.configured_port ??
+                                    "Unbound"}
+                                </span>
+                                <span
+                                  className={
+                                    b.state === "connected"
+                                      ? "text-pine uppercase"
+                                      : b.state === "error" ||
+                                          b.state === "reconnecting"
+                                        ? "text-signal uppercase"
+                                        : "text-fog uppercase"
+                                  }
+                                >
+                                  {b.state}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {lastUsbDmxError && (
+                          <p className="text-[10px] text-signal leading-snug border-t border-steel/60 pt-1.5">
+                            {lastUsbDmxError}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
           <button
             type="button"

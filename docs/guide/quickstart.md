@@ -24,6 +24,7 @@ Before sending DMX to physical lighting fixtures, confirm your Ethernet adapter 
 3. Click the **Universe 1** header (or **Configure Universe**) to choose your protocol:
    * **Art-Net v4 (`UDP 6454`):** Choose **Broadcast** (quick benchtop setup) or **Unicast** with your node's IPv4 address (recommended for venues). TaktLight Universe `1` defaults to Art-Net `Net 0 / SubNet 0 / Uni 0`.
    * **sACN / ANSI E1.31 (`UDP 5568`):** Choose **Multicast** (`239.255.0.1` for Universe `1`) or **Unicast** and set priority (default `100`).
+   * **USB-DMX (Optional):** Choose **ENTTEC DMX USB Pro** (hardware-timed `44 Hz`, Port 1 or Mk2 Port 2) or **Open DMX / FTDI** (`~40 Hz`) and bind by USB serial number, OS port, or `Auto`. USB-DMX runs concurrently with Art-Net/sACN and continues transmitting even if Ethernet is set to **Offline Loopback**.
 4. Verify the **Top Status Bar**:
    * **Output** is **ON** (green/active) when you are ready to transmit packets.
    * **Grand Master** is raised above `0%` (default `100%`).

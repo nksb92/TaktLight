@@ -2,6 +2,7 @@ pub mod artnet;
 pub mod nic;
 pub mod sacn;
 pub mod sink;
+pub mod usb_dmx;
 
 use thiserror::Error;
 

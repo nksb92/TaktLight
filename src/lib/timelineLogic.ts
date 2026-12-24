@@ -962,29 +962,30 @@ export function formatWaveformRenderModeLabel(mode: WaveformRenderMode): string 
 }
 
 /**
- * Computes a frequency-tinted RGB waveform color from normalized Low/Mid/High
- * spectral amplitudes (DJ-deck style: Blue = Bass, Amber = Mid, Frost/White = Treble).
+ * Computes a club-standard DJ RGB waveform color from normalized Low/Mid/High
+ * spectral amplitudes (Red = Low/Bass, Green = Mid, Blue/Cyan = High,
+ * Orange/Yellow = Low+Mid, Cyan = Mid+High, White = full spectrum).
  */
 export function computeRgbWaveformColor(
   low: number,
   mid: number,
   high: number,
 ): string {
-  const lo = Math.max(0, Math.min(1, low));
-  const mi = Math.max(0, Math.min(1, mid));
-  const hi = Math.max(0, Math.min(1, high));
-  const total = lo + mi + hi;
-  if (total <= 1e-4) {
+  const lo = Number.isFinite(low) ? Math.max(0, Math.min(1, low)) : 0;
+  const mi = Number.isFinite(mid) ? Math.max(0, Math.min(1, mid)) : 0;
+  const hi = Number.isFinite(high) ? Math.max(0, Math.min(1, high)) : 0;
+  const peak = Math.max(lo, mi, hi);
+  if (peak <= 1e-4) {
     return "rgb(56, 189, 248)";
   }
-  const wLo = lo / total;
-  const wMi = mi / total;
-  const wHi = hi / total;
-  // Blend DJ palette anchors: Low #2563EB (37,99,235), Mid #F59E0B (245,158,11), High #F2F6FB (242,246,251)
-  const r = Math.round(37 * wLo + 245 * wMi + 242 * wHi);
-  const g = Math.round(99 * wLo + 158 * wMi + 246 * wHi);
-  const b = Math.round(235 * wLo + 11 * wMi + 251 * wHi);
-  return `rgb(${Math.max(0, Math.min(255, r))}, ${Math.max(0, Math.min(255, g))}, ${Math.max(0, Math.min(255, b))})`;
+  // Peak-normalize with contrast emphasis so the dominant frequency band stays vivid
+  const cr = (lo / peak) ** 1.6;
+  const cg = (mi / peak) ** 1.6;
+  const cb = (hi / peak) ** 1.6;
+  const r = Math.min(255, Math.round(cr * 255 + (1 - cr) * Math.max(cg, cb) * 24));
+  const g = Math.min(255, Math.round(cg * 240 + cb * 128 * (1 - cr * 0.5) + cr * 20));
+  const b = Math.min(255, Math.round(cb * 255 + (1 - cb) * Math.max(cr, cg) * 16));
+  return `rgb(${Math.max(0, r)}, ${Math.max(0, g)}, ${Math.max(0, b)})`;
 }
 
 /**
