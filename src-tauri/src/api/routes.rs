@@ -24,7 +24,7 @@ use taktlight_engine::show::xml::{
     ClipDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef, HazerLaneDef,
     SceneDef, TimelineDef, TrackDef, TrackType,
 };
-use taktlight_engine::state::plan::UniverseConfig;
+use taktlight_engine::state::plan::{ProtocolKind, UniverseConfig};
 
 use crate::{
     normalize_display_path, AppState, BundleExportResponseDto, BundleImportResponseDto,
@@ -56,6 +56,10 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
         .route("/api/v1/runtime/blackout", post(runtime_blackout_handler))
         .route("/api/v1/runtime/grand-master", post(runtime_grand_master_handler))
         .route("/api/v1/runtime/output", post(runtime_output_handler))
+        .route(
+            "/api/v1/runtime/usb-dmx",
+            get(runtime_usb_dmx_get_handler).post(runtime_usb_dmx_post_handler),
+        )
         .route("/api/v1/runtime/scenes/:scene_id/trigger", post(runtime_trigger_scene_handler))
         .route("/api/v1/runtime/scenes/:scene_id/release", post(runtime_release_scene_handler))
         .route("/api/v1/runtime/scenes/release-all", post(runtime_release_all_scenes_handler))
@@ -564,6 +568,62 @@ async fn list_universes_handler(
     ))
 }
 
+#[derive(Debug, Deserialize)]
+struct UsbDmxUpdateRequest {
+    #[serde(default)]
+    scan: bool,
+    #[serde(default)]
+    preferred_serial: Option<String>,
+    #[serde(default)]
+    preferred_port: Option<String>,
+    #[serde(default)]
+    clear_preference: bool,
+}
+
+async fn runtime_usb_dmx_get_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    let devices = ctx.app.list_usb_dmx_devices();
+    let snap = ctx.app.snapshot();
+    Ok(Json(json!({
+        "devices": devices,
+        "bindings": snap.usb_dmx_bindings,
+        "last_error": snap.last_usb_dmx_error,
+        "preferred_serial": snap.preferred_usb_dmx_serial,
+        "preferred_port": snap.preferred_usb_dmx_port,
+    })))
+}
+
+async fn runtime_usb_dmx_post_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<UsbDmxUpdateRequest>,
+) -> Result<Json<Value>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    if req.clear_preference {
+        let _ = ctx.app.set_preferred_usb_dmx_device(None, None);
+    } else if req.preferred_serial.is_some() || req.preferred_port.is_some() {
+        let _ = ctx
+            .app
+            .set_preferred_usb_dmx_device(req.preferred_serial, req.preferred_port);
+    }
+    let devices = if req.scan {
+        ctx.app.list_usb_dmx_devices()
+    } else {
+        ctx.app.snapshot().usb_dmx_devices
+    };
+    let snap = ctx.app.snapshot();
+    Ok(Json(json!({
+        "devices": devices,
+        "bindings": snap.usb_dmx_bindings,
+        "last_error": snap.last_usb_dmx_error,
+        "preferred_serial": snap.preferred_usb_dmx_serial,
+        "preferred_port": snap.preferred_usb_dmx_port,
+    })))
+}
+
 async fn configure_universe_handler(
     State(ctx): State<ApiRouterState>,
     headers: HeaderMap,
@@ -575,6 +635,14 @@ async fn configure_universe_handler(
             format!("Universe id {} out of range [1, 64]", cfg.id),
             Some(json!({ "field": "id", "min": 1, "max": 64 })),
         ));
+    }
+    if let ProtocolKind::UsbDmx { port_index, .. } = &cfg.protocol {
+        if !(1..=2).contains(port_index) {
+            return Err(ApiError::validation(
+                format!("USB-DMX port_index {} out of range [1, 2]", port_index),
+                Some(json!({ "field": "port_index", "min": 1, "max": 2 })),
+            ));
+        }
     }
     ctx.app
         .configure_universe(cfg)

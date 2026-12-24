@@ -824,4 +824,132 @@ mod tests {
         assert_eq!(estop_snap["hazer_runtime"]["hz_main"]["armed"], false);
         assert_eq!(estop_snap["hazer_runtime"]["hz_main"]["burst_active"], false);
     }
+
+    #[tokio::test]
+    async fn usb_dmx_rest_openapi_and_mcp_contract() {
+        let (_app, router) = build_test_router(Some("secret-usb"));
+
+        // Auth enforced on GET /api/v1/runtime/usb-dmx
+        let (st_unauth, _) =
+            send_json(&router, Method::GET, "/api/v1/runtime/usb-dmx", None, None).await;
+        assert_eq!(st_unauth, StatusCode::UNAUTHORIZED);
+
+        // Authenticated GET + POST preference update
+        let (st, usb_get) = send_json(
+            &router,
+            Method::GET,
+            "/api/v1/runtime/usb-dmx",
+            None,
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(usb_get["devices"].is_array());
+        assert!(usb_get["bindings"].is_array());
+
+        let (st, usb_post) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/runtime/usb-dmx",
+            Some(json!({ "scan": true, "preferred_serial": "EN555555" })),
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(usb_post["preferred_serial"], "EN555555");
+
+        // Configure USB-DMX universe via REST PUT /api/v1/show/universes
+        let (st, uni_res) = send_json(
+            &router,
+            Method::PUT,
+            "/api/v1/show/universes",
+            Some(json!({
+                "id": 3,
+                "protocol": {
+                    "protocol": "usb_dmx",
+                    "profile": "enttec_pro",
+                    "device_serial": "EN555555",
+                    "port_name": "COM4",
+                    "port_index": 2
+                }
+            })),
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(uni_res["show"]["network_outputs"]["universes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["id"] == 3 && u["protocol"]["protocol"] == "usb_dmx"));
+
+        // Invalid port_index rejected with 422
+        let (st_bad, _) = send_json(
+            &router,
+            Method::PUT,
+            "/api/v1/show/universes",
+            Some(json!({
+                "id": 3,
+                "protocol": {
+                    "protocol": "usb_dmx",
+                    "profile": "enttec_pro",
+                    "port_index": 3
+                }
+            })),
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st_bad, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // OpenAPI 3.1 includes /api/v1/runtime/usb-dmx
+        let (st_spec, spec) =
+            send_json(&router, Method::GET, "/openapi.json", None, None).await;
+        assert_eq!(st_spec, StatusCode::OK);
+        assert!(spec["paths"]["/api/v1/runtime/usb-dmx"].is_object());
+
+        // MCP configure_universe (usb_dmx) and list_usb_dmx_devices
+        let (st_mcp1, mcp_cfg) = send_json(
+            &router,
+            Method::POST,
+            "/mcp",
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {
+                    "name": "configure_universe",
+                    "arguments": {
+                        "id": 4,
+                        "protocol": "usb_dmx",
+                        "profile": "open_dmx",
+                        "port_name": "/dev/ttyUSB0",
+                        "port_index": 1
+                    }
+                }
+            })),
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st_mcp1, StatusCode::OK);
+        assert_ne!(mcp_cfg["result"]["isError"], true);
+
+        let (st_mcp2, mcp_list) = send_json(
+            &router,
+            Method::POST,
+            "/mcp",
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {
+                    "name": "list_usb_dmx_devices",
+                    "arguments": {}
+                }
+            })),
+            Some("secret-usb"),
+        )
+        .await;
+        assert_eq!(st_mcp2, StatusCode::OK);
+        assert_ne!(mcp_list["result"]["isError"], true);
+    }
 }
