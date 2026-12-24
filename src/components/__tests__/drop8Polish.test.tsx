@@ -103,9 +103,11 @@ describe("Drop 8: DJ Waveforms, MIDI Presets/Banking/Takeover, Hazer Safety & UX
     expect(formatWaveformRenderModeLabel("rgb")).toBe("RGB");
     expect(formatWaveformRenderModeLabel("mono")).toBe("Mono");
     expect(computeRgbWaveformColor(0, 0, 0)).toBe("rgb(56, 189, 248)");
-    expect(computeRgbWaveformColor(1, 0, 0)).toBe("rgb(37, 99, 235)");
-    expect(computeRgbWaveformColor(0, 1, 0)).toBe("rgb(245, 158, 11)");
-    expect(computeRgbWaveformColor(0, 0, 1)).toBe("rgb(242, 246, 251)");
+    expect(computeRgbWaveformColor(1, 0, 0)).toBe("rgb(255, 20, 16)");
+    expect(computeRgbWaveformColor(0, 1, 0)).toBe("rgb(24, 240, 16)");
+    expect(computeRgbWaveformColor(0, 0, 1)).toBe("rgb(24, 128, 255)");
+    expect(computeRgbWaveformColor(1, 1, 0)).toBe("rgb(255, 255, 16)");
+    expect(computeRgbWaveformColor(1, 1, 1)).toBe("rgb(255, 255, 255)");
     expect(sampleBandPeaksForColumn([], 0, 2)).toEqual({ low: 0, mid: 0, high: 0 });
     expect(
       sampleBandPeaksForColumn(
