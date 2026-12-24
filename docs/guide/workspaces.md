@@ -21,7 +21,7 @@ The Top Status Bar remains visible across all workspaces and is reserved strictl
 * **44 Hz Telemetry & Nodes Pill:** Shows live engine frame rate (`44.0 Hz`) and discovered online Art-Net `ArtPoll` nodes. Turns red if frame drops occur; clicking opens the **DMX Monitor**.
 * **AUTO Pill:** One-click global toggle for **Energy Auto-Pilot** showing the current energy tier (`SILENCE`, `LOW`, `MED`, `HIGH`, or `PAUSED` during manual busking override).
 * **Undo / Redo:** Reverses or reapplies authored `ShowState` mutations (`Ctrl+Z` / `Ctrl+Y`). Live runtime changes (Grand Master, Blackout, scene triggers) never clutter Undo history or dirty `.takt.xml`.
-* **Network Adapter & Output Toggle:** Select `Auto`, `Offline`, or a specific IPv4 NIC, and enable/disable live UDP DMX packet transmission.
+* **Network Adapter, USB-DMX Badge & Output Toggle:** Select `Auto`, `Offline`, or a specific IPv4 NIC, inspect/select your preferred USB-DMX dongle when present (`USB ON` / `USB WAIT` / `USB ERR`), and enable/disable live Ethernet and USB-DMX transmission.
 * **Grand Master & BLACKOUT:** Global dimmer scaling (`0%–100%`) and instant all-zero blackout override (bypassed only by explicitly parked channels in DMX Monitor).
 
 ---
@@ -32,7 +32,7 @@ Open **Patch** from the bottom dock to configure DMX universes, address fixtures
 
 ![Patch View — Dual-Universe 512-Channel DMX Footprint Grid](../assets/screenshots/patch-view.png)
 
-* **Universe Bar & Protocol Config:** Switch between universes (`U1`, `U2`, …) and configure each independently as **Art-Net v4** (`Broadcast` or `Unicast`, `Net`/`SubNet`/`Uni`) or **sACN E1.31** (`Multicast` or `Unicast`, `sACN Universe`, `Priority`).
+* **Universe Bar & Protocol Config:** Switch between universes (`U1`, `U2`, …) and configure each independently as **Art-Net v4** (`Broadcast` or `Unicast`, `Net`/`SubNet`/`Uni`), **sACN E1.31** (`Multicast` or `Unicast`, `sACN Universe`, `Priority`), or **USB-DMX** (**ENTTEC DMX USB Pro / Mk2** or **Open DMX / FTDI** with serial/port/Auto binding and inline Rescan).
 * **512-Channel Address Grid:** Visual map of all 512 DMX channels per universe with collision detection, drag-and-drop placement, click-to-move, ghost footprint previews, and batch auto-patching.
 * **Cross-Universe Rollover:** Choose whether fixtures that exceed channel `512` split across the universe boundary or jump whole to the next fitting block (with warnings if adjacent universes use different protocols).
 * **Locate / Identify:** Forces the selected fixture to full open white (`100%`) so you can verify DMX cabling and start addresses on stage without creating temporary scenes.

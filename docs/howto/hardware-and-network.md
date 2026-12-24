@@ -143,3 +143,38 @@ Open **Live → Sync** to lock TaktLight's live tempo or timeline playhead to ex
 | **Ableton Link** | BPM & Beat Phase | Pure-Rust UDP multicast (`224.76.78.75:20808`). Ensure TaktLight and your DAW/DJ app (Ableton Live, Traktor, Serato, Rekordbox, VirtualDJ) are on the same LAN/Wi-Fi subnet and OS firewall allows UDP `20808`. |
 | **MIDI Clock (24 PPQN)** | BPM & Beat Clock | Select the MIDI Input Port receiving `0xF8` clock ticks from your drum machine, DAW, or DJ mixer under **Live → MIDI**, then enable **MIDI Clock** sync. |
 | **Art-Net Timecode (`ArtTimeCode`)** | Timeline Playhead (SMPTE) | Receives `ArtTimeCode` (`0x9700`) packets on UDP `6454` over your selected NIC to slave the active Timeline playhead to external timecode generators (`24` / `25` / `29.97 DF` / `30 fps`). |
+
+---
+
+## USB-DMX Output (ENTTEC Pro and Open DMX)
+
+TaktLight supports optional native USB-DMX output alongside concurrent Art-Net v4 and sACN universes. You can assign any universe (`U1`–`U64`) in **Patch** to **USB-DMX** while other universes continue streaming over Ethernet — or run purely on USB-DMX with Ethernet set to **Offline Loopback**.
+
+### Supported Interfaces & Timing Modes
+
+| Interface Profile | Hardware Examples | Frame Timing | Multi-Universe Notes |
+| :--- | :--- | :--- | :--- |
+| **ENTTEC DMX USB Pro** (`enttec_pro`) | ENTTEC DMX USB Pro, ENTTEC DMX USB Pro Mk2, DMXking ultraDMX | **Hardware-timed `44 Hz`** (buffered in widget MCU via `0x7E` / `0x06` framing) | Supports **Port 1** (`Label 0x06`) and **Port 2 (Mk2)** (`Label 0xCA`) over a single physical USB port. Recommended for rock-solid live shows. |
+| **Open DMX / FTDI** (`open_dmx`) | ENTTEC Open DMX USB, generic FTDI FT232R / CH340 / CP210x RS-485 dongles | **Host-timed `~40 Hz`** (`250,000` baud `8N2`, `120 µs` BREAK + `20 µs` MAB on a dedicated worker thread) | Single universe per dongle. Because the widget has no internal microcontroller buffer, TaktLight isolates serial writes off the `44 Hz` engine thread using a drop-oldest latest-frame slot. |
+
+### Per-Universe Routing & Portable Device Matching
+
+1. Open **Patch**, click the universe protocol badge (`ARTNET` / `SACN` / `USB-DMX`), and select **USB-DMX**.
+2. Choose **Interface** (`ENTTEC DMX USB Pro` or `Open DMX / FTDI`) and **Device**:
+   * **Auto (Preferred / First Available):** Binds to your machine-local preferred adapter (configurable from the top-bar `USB` badge) or the first discovered USB-DMX dongle. Ideal for portable shows.
+   * **Specific Adapter (by USB Serial Number):** FTDI/ENTTEC EEPROM serial numbers (e.g. `EN123456`) survive Windows `COMx` renumbering and cross-OS Windows ↔ Linux transfers.
+   * **Specific OS Port Hint (`COM4`, `/dev/ttyUSB0`):** Fallback for unserialized CH340/CP210x clones.
+3. For 2-port **ENTTEC DMX USB Pro Mk2** interfaces, assign Universe 1 to **Port 1** and Universe 2 to **Port 2 (Mk2)** on the same device.
+
+### OS Driver & Permission Setup
+
+* **Windows:** Install the official **FTDI VCP (Virtual COM Port)** driver if Windows does not automatically expose the dongle as a `COMx` port in Device Manager. Close other DMX apps (QLC+, ENTTEC PRO-Manager) before opening the port in TaktLight.
+* **Linux:** No extra `libudev` system package is required. Ensure your user has read/write access to `/dev/ttyUSB*` or `/dev/ttyACM*`:
+  ```bash
+  # Debian / Ubuntu / Fedora:
+  sudo usermod -aG dialout "$USER"
+  # Arch / Manjaro:
+  sudo usermod -aG uucp "$USER"
+  ```
+  Log out and back in for the new group membership to take effect.
+* **Hot-Plug & Offline Independence:** TaktLight scans for USB-DMX adapters every `2 s` in the background. Unplugging a cable immediately drops the OS handle and switches the badge to `USB WAIT` (`Reconnecting`), then automatically resumes DMX transmission when plugged back in. Toggling the top-bar **Power** button (`TX OFF`) pauses both Ethernet and USB-DMX output cleanly.

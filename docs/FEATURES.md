@@ -15,7 +15,11 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 * **sACN / ANSI E1.31 (`UDP 5568`):**
   * Supports Multicast (`239.255.x.x`) and Unicast streaming.
   * Supports configurable universe priority and non-blocking 3-packet `Stream_Terminated` pacing when stopping output.
-* **Multi-Universe Architecture:** Supports multiple independently configured universes (Art-Net or sACN per universe) with automatic universe creation and cross-universe fixture rollover.
+* **Optional Native USB-DMX Output:**
+  * Supports **ENTTEC DMX USB Pro** (including dual-port **Mk2** Port 1 `0x06` & Port 2 `0xCA`) and **Open DMX / FTDI** (`250,000` baud `8N2` BREAK/MAB) concurrently with Art-Net and sACN universes.
+  * Runs serial I/O on dedicated background worker threads via a wait-free latest-frame `watch` slot so blocking USB writes or cable disconnects never disturb the `44 Hz` real-time loop.
+  * Supports portable USB serial-number matching, `2 s` hot-plug auto-reconnect, and machine-local preferred Auto dongle selection.
+* **Multi-Universe Architecture:** Supports multiple independently configured universes (Art-Net, sACN, or USB-DMX per universe) with automatic universe creation and cross-universe fixture rollover.
 * **Output Safety Modes:** Supports `Live`, `Edit Preview`, and `Blind` studio output modes, plus global `Grand Master` and instant `Blackout` controls.
 
 ---

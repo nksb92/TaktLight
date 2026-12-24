@@ -65,6 +65,7 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `POST` | `/api/v1/runtime/hazers/:id/burst` | `{ "duration_sec": 4.0, "level": 1.0 }` — Trigger a `max_burst_sec`-clamped burst on an armed lane. |
 | `POST` | `/api/v1/runtime/hazers/:id/stop-burst` | Stop an active atmospheric burst immediately. |
 | `POST` | `/api/v1/runtime/hazers/disarm-all` | Emergency E-Stop disarming all hazer/fogger safety lanes. |
+| `GET` / `POST` | `/api/v1/runtime/usb-dmx` | List discovered USB-DMX adapters & bindings (`GET`), or trigger a scan / set preferred Auto device (`POST`: `{ "scan": true, "preferred_serial": "EN123456" }`). |
 
 ### Show Authoring Surface (Validated & Undoable)
 | Method | Endpoint | Purpose |
@@ -72,7 +73,7 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `GET` | `/api/v1/show` | Complete `ShowSnapshotDto` (`show`, `revision`, `can_undo`, `can_redo`). |
 | `POST` | `/api/v1/show/undo` / `/api/v1/show/redo` | Undo or redo the latest `ShowCommand`. |
 | `GET` | `/api/v1/show/xml` | Export current show as `.takt.xml`. |
-| `GET` / `PUT` | `/api/v1/show/universes` | List or configure Art-Net/sACN universes. |
+| `GET` / `PUT` | `/api/v1/show/universes` | List or configure Art-Net, sACN, or USB-DMX (`{ "id": 1, "protocol": { "protocol": "usb_dmx", "profile": "enttec_pro", "device_serial": "EN123456", "port_index": 1 } }`) universes. |
 | `GET` / `POST` | `/api/v1/show/patch` | List patched fixtures or batch-patch with 2D layout (`row`, `grid`, `arc`, `auto`). |
 | `PATCH` / `DELETE` | `/api/v1/show/patch/:fixture_id` | Re-address, update calibration/role/grid position, or unpatch a fixture. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/groups` & `/:id` | Manage fixture/cell groups and spatial ordering. |
@@ -286,10 +287,11 @@ Always let your AI agent inspect live state before authoring:
 * `taktlight://runtime/state` — Live `EngineSnapshotDto` (BPM, active scenes, Grand Master, Blackout).
 * `taktlight://fixtures/library` — Available OFL fixture summaries, profile IDs, mode names, and pixel counts.
 
-### 18 Validated MCP Tools
+### 19 Validated MCP Tools
 | Category | Tool Name | Purpose |
 | :--- | :--- | :--- |
-| **Network & Patch** | `configure_universe` | Create/update an Art-Net v4 or sACN universe (`1..64`). |
+| **Network & Patch** | `configure_universe` | Create/update an Art-Net v4, sACN, or USB-DMX (`enttec_pro` / `open_dmx`) universe (`1..64`). |
+| | `list_usb_dmx_devices` | Scan and list discovered USB-DMX adapters, active universe bindings, and machine-local preferred device. |
 | | `patch_fixture_grid` | Batch-patch 1–64 fixtures with collision checks and `row`/`grid`/`arc`/`auto` 2D stage placement. |
 | | `move_fixture_patch` | Re-address an existing fixture to a new universe/channel. |
 | | `unpatch_fixture` | Remove a fixture by ID. |

@@ -53,6 +53,7 @@ flowchart LR
         MIX["Trait-Space Mixer (linear f32: HTP / LTP / Add / Scale)"]
         HAL["Trait-to-DMX Quantizer (Gamma + RGBW + Wheel Slots + Park)"]
         NET["UDP Socket Engine (Art-Net 6454 / sACN 5568 / Offline Sink)"]
+        USB["USB-DMX Worker Pool (watch Slot -> ENTTEC Pro / Open DMX Serial)"]
         SLOT["Latest Frame Slot (watch + frontend ACK gate)"]
     end
 
@@ -75,6 +76,7 @@ flowchart LR
     FX --> MIX
     MIX --> HAL
     HAL --> NET
+    HAL --> USB
     MIX --> SLOT
     HAL --> SLOT
     SLOT --> EVT
