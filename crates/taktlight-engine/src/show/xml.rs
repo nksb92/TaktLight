@@ -2941,14 +2941,36 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
             }
             "usb_dmx" => {
                 let profile = match u.mode.as_str() {
+                    "enttec_pro" | "" => UsbDmxProfile::EnttecPro,
                     "open_dmx" => UsbDmxProfile::OpenDmx,
-                    _ => UsbDmxProfile::EnttecPro,
+                    other => {
+                        return Err(ShowError::Xml(format!(
+                            "unsupported usb_dmx mode '{other}' on universe {}",
+                            u.id
+                        )))
+                    }
+                };
+                let port_index = match u.usb_output {
+                    None | Some(1) => 1,
+                    Some(2) if profile == UsbDmxProfile::EnttecPro => 2,
+                    Some(2) => {
+                        return Err(ShowError::Xml(format!(
+                            "Open DMX universe {} only supports single output port 1",
+                            u.id
+                        )))
+                    }
+                    Some(other) => {
+                        return Err(ShowError::Xml(format!(
+                            "invalid usb_output '{}' on universe {} (expected 1 or 2)",
+                            other, u.id
+                        )))
+                    }
                 };
                 ProtocolKind::UsbDmx {
                     profile,
                     device_serial: u.usb_serial.filter(|s| !s.trim().is_empty()),
                     port_name: u.usb_port.filter(|s| !s.trim().is_empty()),
-                    port_index: if u.usb_output == Some(2) { 2 } else { 1 },
+                    port_index,
                 }
             }
             other => {

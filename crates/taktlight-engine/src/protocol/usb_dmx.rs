@@ -514,10 +514,162 @@ pub fn resolve_device_for_route<'a>(
         .or_else(|| devices.first())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RouteBindingOutcome {
+    Assigned {
+        port_name: String,
+        serial_number: Option<String>,
+    },
+    Conflict {
+        port_name: String,
+        serial_number: Option<String>,
+        error: String,
+    },
+    Unresolved,
+}
+
+fn is_port_compatible_for_claim(
+    existing: Option<&(UsbDmxProfile, Option<String>, Vec<(u16, u8)>)>,
+    profile: UsbDmxProfile,
+    port_index: u8,
+) -> bool {
+    match existing {
+        None => true,
+        Some((existing_prof, _, uni_ports)) => {
+            *existing_prof == UsbDmxProfile::EnttecPro
+                && profile == UsbDmxProfile::EnttecPro
+                && !uni_ports.iter().any(|(_, p_idx)| *p_idx == port_index)
+        }
+    }
+}
+
+fn route_is_explicit(route: &UsbDmxUniverseRoute) -> bool {
+    route
+        .device_serial
+        .as_deref()
+        .is_some_and(|s| !s.is_empty())
+        || route.port_name.as_deref().is_some_and(|p| !p.is_empty())
+}
+
+fn plan_routes_across_devices(
+    routes: &[UsbDmxUniverseRoute],
+    devices: &[UsbDmxDeviceInfo],
+    preference: &UsbDmxPreference,
+) -> (
+    HashMap<String, (UsbDmxProfile, Option<String>, Vec<(u16, u8)>)>,
+    HashMap<u16, RouteBindingOutcome>,
+) {
+    let mut desired_by_port: HashMap<String, (UsbDmxProfile, Option<String>, Vec<(u16, u8)>)> =
+        HashMap::new();
+    let mut outcomes: HashMap<u16, RouteBindingOutcome> = HashMap::new();
+
+    // Pass 1: Explicit serial/port routes claim their targets first and detect conflicts.
+    for route in routes.iter().filter(|r| route_is_explicit(r)) {
+        if let Some(dev) = resolve_device_for_route(route, devices, preference) {
+            if is_port_compatible_for_claim(
+                desired_by_port.get(&dev.port_name),
+                route.profile,
+                route.port_index,
+            ) {
+                let entry = desired_by_port
+                    .entry(dev.port_name.clone())
+                    .or_insert_with(|| (route.profile, dev.serial_number.clone(), Vec::new()));
+                entry.2.push((route.universe_id, route.port_index));
+                outcomes.insert(
+                    route.universe_id,
+                    RouteBindingOutcome::Assigned {
+                        port_name: dev.port_name.clone(),
+                        serial_number: dev.serial_number.clone(),
+                    },
+                );
+            } else {
+                let owner_uid = desired_by_port
+                    .get(&dev.port_name)
+                    .and_then(|(_, _, up)| up.first().map(|(u, _)| *u))
+                    .unwrap_or(1);
+                outcomes.insert(
+                    route.universe_id,
+                    RouteBindingOutcome::Conflict {
+                        port_name: dev.port_name.clone(),
+                        serial_number: dev.serial_number.clone(),
+                        error: format!(
+                            "USB-DMX port conflict on {}: output already claimed by Universe {}",
+                            dev.port_name, owner_uid
+                        ),
+                    },
+                );
+            }
+        } else {
+            outcomes.insert(route.universe_id, RouteBindingOutcome::Unresolved);
+        }
+    }
+
+    // Pass 2: Auto routes select from remaining compatible device outputs without colliding.
+    for route in routes.iter().filter(|r| !route_is_explicit(r)) {
+        let is_avail = |d: &&UsbDmxDeviceInfo| {
+            is_port_compatible_for_claim(
+                desired_by_port.get(&d.port_name),
+                route.profile,
+                route.port_index,
+            )
+        };
+
+        let chosen = preference
+            .serial_number
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .and_then(|pref_serial| {
+                devices.iter().filter(is_avail).find(|d| {
+                    d.serial_number
+                        .as_deref()
+                        .is_some_and(|s| s.eq_ignore_ascii_case(pref_serial))
+                })
+            })
+            .or_else(|| {
+                preference
+                    .port_name
+                    .as_deref()
+                    .filter(|p| !p.is_empty())
+                    .and_then(|pref_port| {
+                        devices
+                            .iter()
+                            .filter(is_avail)
+                            .find(|d| d.port_name.eq_ignore_ascii_case(pref_port))
+                    })
+            })
+            .or_else(|| {
+                devices
+                    .iter()
+                    .filter(is_avail)
+                    .find(|d| d.is_known_dmx_usb && d.suggested_profile == route.profile)
+            })
+            .or_else(|| devices.iter().filter(is_avail).find(|d| d.is_known_dmx_usb))
+            .or_else(|| devices.iter().find(is_avail));
+
+        if let Some(dev) = chosen {
+            let entry = desired_by_port
+                .entry(dev.port_name.clone())
+                .or_insert_with(|| (route.profile, dev.serial_number.clone(), Vec::new()));
+            entry.2.push((route.universe_id, route.port_index));
+            outcomes.insert(
+                route.universe_id,
+                RouteBindingOutcome::Assigned {
+                    port_name: dev.port_name.clone(),
+                    serial_number: dev.serial_number.clone(),
+                },
+            );
+        } else {
+            outcomes.insert(route.universe_id, RouteBindingOutcome::Unresolved);
+        }
+    }
+
+    (desired_by_port, outcomes)
+}
+
 enum UsbSupervisorCommand {
     UpdateRoutes(Vec<UsbDmxUniverseRoute>),
     OutputEnabledChanged,
-    SetPreference(UsbDmxPreference),
+    SetPreference(UsbDmxPreference, Option<Sender<()>>),
     TriggerScan(Option<Sender<Vec<UsbDmxDeviceInfo>>>),
     Shutdown,
 }
@@ -576,13 +728,31 @@ impl UsbDmxRouterHandle {
 
     pub fn set_output_enabled(&self, enabled: bool) {
         self.output_enabled.store(enabled, Ordering::Release);
+        self.telemetry.rcu(|prev| {
+            let mut next = (**prev).clone();
+            for b in &mut next.bindings {
+                if enabled && b.state == UsbDmxConnectionState::Paused {
+                    b.state = UsbDmxConnectionState::Connected;
+                } else if !enabled && b.state == UsbDmxConnectionState::Connected {
+                    b.state = UsbDmxConnectionState::Paused;
+                }
+            }
+            next
+        });
         let _ = self
             .cmd_tx
             .send(UsbSupervisorCommand::OutputEnabledChanged);
     }
 
     pub fn set_preference(&self, pref: UsbDmxPreference) {
-        let _ = self.cmd_tx.send(UsbSupervisorCommand::SetPreference(pref));
+        let (ack_tx, ack_rx) = mpsc::channel();
+        if self
+            .cmd_tx
+            .send(UsbSupervisorCommand::SetPreference(pref, Some(ack_tx)))
+            .is_ok()
+        {
+            let _ = ack_rx.recv_timeout(Duration::from_millis(250));
+        }
     }
 
     pub fn trigger_scan_sync(&self) -> Vec<UsbDmxDeviceInfo> {
@@ -725,6 +895,8 @@ fn run_usb_supervisor(
     let mut workers: HashMap<String, WorkerState> = HashMap::new();
     let mut ever_connected_universes: HashSet<u16> = HashSet::new();
     let mut last_devices: Vec<UsbDmxDeviceInfo> = Vec::new();
+    let mut last_enum_error: Option<String> = None;
+    let mut has_scanned_once = false;
     let mut last_scan = Instant::now()
         .checked_sub(scan_interval)
         .unwrap_or_else(Instant::now);
@@ -734,6 +906,7 @@ fn run_usb_supervisor(
     loop {
         let mut force_reconcile = false;
         let mut scan_waiters: Vec<Sender<Vec<UsbDmxDeviceInfo>>> = Vec::new();
+        let mut pref_waiters: Vec<Sender<()>> = Vec::new();
         let mut should_shutdown = false;
 
         match cmd_rx.recv_timeout(poll_slice) {
@@ -744,6 +917,7 @@ fn run_usb_supervisor(
                     &mut preference,
                     &mut force_reconcile,
                     &mut scan_waiters,
+                    &mut pref_waiters,
                     &mut should_shutdown,
                 );
                 while let Ok(next_cmd) = cmd_rx.try_recv() {
@@ -753,6 +927,7 @@ fn run_usb_supervisor(
                         &mut preference,
                         &mut force_reconcile,
                         &mut scan_waiters,
+                        &mut pref_waiters,
                         &mut should_shutdown,
                     );
                 }
@@ -779,46 +954,33 @@ fn run_usb_supervisor(
             }
         }
 
-        let need_scan = force_reconcile
+        let need_port_scan = !has_scanned_once
             || any_worker_died
             || !scan_waiters.is_empty()
             || last_scan.elapsed() >= scan_interval;
 
-        if !need_scan {
+        if !need_port_scan && !force_reconcile {
             continue;
         }
 
-        last_scan = Instant::now();
-        let last_enum_error = match backend.enumerate_ports() {
-            Ok(devs) => {
-                last_devices = devs;
-                None
-            }
-            Err(err) => Some(err),
-        };
+        if need_port_scan {
+            last_scan = Instant::now();
+            has_scanned_once = true;
+            last_enum_error = match backend.enumerate_ports() {
+                Ok(devs) => {
+                    last_devices = devs;
+                    None
+                }
+                Err(err) => Some(err),
+            };
+        }
 
         // Remove dead workers so handles are dropped immediately before attempting reopen
         workers.retain(|_, w| w.alive.load(Ordering::Acquire));
 
-        // Group routes by resolved physical port
-        let mut desired_by_port: HashMap<String, (UsbDmxProfile, Option<String>, Vec<(u16, u8)>)> =
-            HashMap::new();
-        let mut route_resolution: HashMap<u16, Option<(String, Option<String>)>> = HashMap::new();
-
-        for route in &routes {
-            if let Some(dev) = resolve_device_for_route(route, &last_devices, &preference) {
-                route_resolution.insert(
-                    route.universe_id,
-                    Some((dev.port_name.clone(), dev.serial_number.clone())),
-                );
-                let entry = desired_by_port
-                    .entry(dev.port_name.clone())
-                    .or_insert_with(|| (route.profile, dev.serial_number.clone(), Vec::new()));
-                entry.2.push((route.universe_id, route.port_index));
-            } else {
-                route_resolution.insert(route.universe_id, None);
-            }
-        }
+        // Plan explicit and Auto routes across discovered physical ports with conflict detection
+        let (desired_by_port, route_outcomes) =
+            plan_routes_across_devices(&routes, &last_devices, &preference);
 
         // Stop workers whose port is no longer needed or whose profile / universe assignments changed
         let ports_to_stop: Vec<String> = workers
@@ -853,10 +1015,8 @@ fn run_usb_supervisor(
                 Ok(mut port) => {
                     let mut resolved_serial = dev_serial.clone();
                     if *profile == UsbDmxProfile::EnttecPro {
-                        if let Some(probed) = probe_enttec_pro_serial(&mut *port) {
-                            if resolved_serial.is_none() {
-                                resolved_serial = Some(probed);
-                            }
+                        if resolved_serial.is_none() {
+                            resolved_serial = probe_enttec_pro_serial(&mut *port);
                         }
                         if uni_ports.iter().any(|(_, p_idx)| *p_idx == 2) {
                             let _ = port.write_all(&build_enttec_mk2_api_key_packet());
@@ -928,9 +1088,15 @@ fn run_usb_supervisor(
         let mut overall_error = last_enum_error.clone();
 
         for route in &routes {
-            let resolved = route_resolution.get(&route.universe_id).cloned().flatten();
-            let (resolved_port, resolved_serial, state, err_msg) = match resolved {
-                Some((port_name, serial)) => {
+            let outcome = route_outcomes
+                .get(&route.universe_id)
+                .cloned()
+                .unwrap_or(RouteBindingOutcome::Unresolved);
+            let (resolved_port, resolved_serial, state, err_msg) = match outcome {
+                RouteBindingOutcome::Assigned {
+                    port_name,
+                    serial_number: serial,
+                } => {
                     if let Some(worker) = workers.get(&port_name) {
                         if worker.alive.load(Ordering::Acquire) {
                             let st = if is_output_on {
@@ -969,7 +1135,17 @@ fn run_usb_supervisor(
                         )
                     }
                 }
-                None => {
+                RouteBindingOutcome::Conflict {
+                    port_name,
+                    serial_number,
+                    error,
+                } => (
+                    Some(port_name),
+                    serial_number,
+                    UsbDmxConnectionState::Error,
+                    Some(error),
+                ),
+                RouteBindingOutcome::Unresolved => {
                     let st = if ever_connected_universes.contains(&route.universe_id) {
                         UsbDmxConnectionState::Reconnecting
                     } else {
@@ -1005,6 +1181,9 @@ fn run_usb_supervisor(
         for waiter in scan_waiters {
             let _ = waiter.send(last_devices.clone());
         }
+        for ack in pref_waiters {
+            let _ = ack.send(());
+        }
     }
 
     // Shutdown: stop all worker threads and release serial handles cleanly
@@ -1019,6 +1198,7 @@ fn process_cmd(
     preference: &mut UsbDmxPreference,
     force_reconcile: &mut bool,
     scan_waiters: &mut Vec<Sender<Vec<UsbDmxDeviceInfo>>>,
+    pref_waiters: &mut Vec<Sender<()>>,
     should_shutdown: &mut bool,
 ) {
     match cmd {
@@ -1029,9 +1209,12 @@ fn process_cmd(
         UsbSupervisorCommand::OutputEnabledChanged => {
             *force_reconcile = true;
         }
-        UsbSupervisorCommand::SetPreference(pref) => {
+        UsbSupervisorCommand::SetPreference(pref, ack) => {
             *preference = pref;
             *force_reconcile = true;
+            if let Some(tx) = ack {
+                pref_waiters.push(tx);
+            }
         }
         UsbSupervisorCommand::TriggerScan(waiter) => {
             *force_reconcile = true;
@@ -1471,5 +1654,108 @@ pub mod tests {
         assert_eq!(state_new.lock().open_count, 1);
 
         mgr.shutdown();
+    }
+
+    #[test]
+    fn repro_bug1a_auto_multi_universe_claims_distinct_dongles_instead_of_colliding() {
+        let mut dev1 = mock_enttec_device("COM4", "FT000001");
+        dev1.suggested_profile = UsbDmxProfile::OpenDmx;
+        let mut dev2 = mock_enttec_device("COM5", "FT000002");
+        dev2.suggested_profile = UsbDmxProfile::OpenDmx;
+
+        let backend = Arc::new(MockSerialPortBackend::new(vec![dev1, dev2]));
+        let mgr = UsbDmxManager::spawn_with_backend(
+            backend.clone(),
+            Duration::from_millis(25),
+            true,
+            UsbDmxPreference::default(),
+        );
+        let handle = mgr.handle();
+
+        // Two Auto OpenDmx universes (e.g. U1 + rollover U2 from inherit_next_universe)
+        // with two physical USB-DMX dongles plugged in must bind to COM4 and COM5 respectively.
+        handle.update_routes(vec![
+            UsbDmxUniverseRoute {
+                universe_id: 1,
+                profile: UsbDmxProfile::OpenDmx,
+                device_serial: None,
+                port_name: None,
+                port_index: 1,
+            },
+            UsbDmxUniverseRoute {
+                universe_id: 2,
+                profile: UsbDmxProfile::OpenDmx,
+                device_serial: None,
+                port_name: None,
+                port_index: 1,
+            },
+        ]);
+        let _ = handle.trigger_scan_sync();
+
+        let mut dmx1 = [0u8; 512];
+        dmx1[0] = 11;
+        let mut dmx2 = [0u8; 512];
+        dmx2[0] = 22;
+        handle.publish_universe_frame(1, &dmx1);
+        handle.publish_universe_frame(2, &dmx2);
+        std::thread::sleep(Duration::from_millis(70));
+
+        let snap = handle.telemetry_snapshot();
+        mgr.shutdown();
+
+        assert_eq!(snap.bindings.len(), 2);
+        assert_ne!(
+            snap.bindings[0].resolved_port,
+            snap.bindings[1].resolved_port,
+            "two Auto OpenDmx universes must not collide onto the same single-universe dongle: {:?}",
+            snap.bindings
+        );
+        assert!(
+            backend.port_state("COM5").lock().open_count >= 1,
+            "second dongle COM5 was never opened for Universe 2"
+        );
+    }
+
+    #[test]
+    fn repro_bug1b_conflicting_explicit_routes_on_single_port_do_not_report_false_connected() {
+        let mut dev1 = mock_enttec_device("COM4", "FT000001");
+        dev1.suggested_profile = UsbDmxProfile::OpenDmx;
+        let backend = Arc::new(MockSerialPortBackend::new(vec![dev1]));
+        let mgr = UsbDmxManager::spawn_with_backend(
+            backend.clone(),
+            Duration::from_millis(25),
+            true,
+            UsbDmxPreference::default(),
+        );
+        let handle = mgr.handle();
+
+        // Both universes explicitly target single-universe OpenDmx COM4:
+        // Universe 2 frames cannot be transmitted on OpenDmx, so Universe 2 must NOT report Connected.
+        handle.update_routes(vec![
+            UsbDmxUniverseRoute {
+                universe_id: 1,
+                profile: UsbDmxProfile::OpenDmx,
+                device_serial: None,
+                port_name: Some("COM4".to_string()),
+                port_index: 1,
+            },
+            UsbDmxUniverseRoute {
+                universe_id: 2,
+                profile: UsbDmxProfile::OpenDmx,
+                device_serial: None,
+                port_name: Some("COM4".to_string()),
+                port_index: 1,
+            },
+        ]);
+        let _ = handle.trigger_scan_sync();
+        let snap = handle.telemetry_snapshot();
+        mgr.shutdown();
+
+        assert_eq!(snap.bindings[0].state, UsbDmxConnectionState::Connected);
+        assert_ne!(
+            snap.bindings[1].state,
+            UsbDmxConnectionState::Connected,
+            "conflicting second OpenDmx universe on COM4 is blackholed by worker and must not report Connected"
+        );
     }
 }

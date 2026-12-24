@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
@@ -224,6 +224,7 @@ pub struct TickTransmitter {
     discovery_tracker: NodeDiscoveryTracker,
     last_arttimecode: Option<(ArtTimeCodePacket, f64)>,
     usb_dmx_router: Option<UsbDmxRouterHandle>,
+    active_usb_universes: HashSet<u16>,
 }
 
 fn universe_has_active_output(
@@ -259,6 +260,7 @@ impl TickTransmitter {
             discovery_tracker: NodeDiscoveryTracker::new(),
             last_arttimecode: None,
             usb_dmx_router: None,
+            active_usb_universes: HashSet::new(),
         }
     }
 
@@ -430,6 +432,36 @@ impl TickTransmitter {
             }
         }
 
+        // Flush a clearing [0; 512] frame to any previously-active USB-DMX universe that went all-zero / inactive
+        if !self.active_usb_universes.is_empty() {
+            let current_active_usb_ids: HashSet<u16> = plan
+                .universes
+                .iter()
+                .zip(frame.universes.iter())
+                .enumerate()
+                .filter_map(|(idx, (u, eval_uni))| match u.protocol {
+                    ProtocolKind::UsbDmx { .. }
+                        if universe_has_active_output(plan, idx, u.id, &eval_uni.dmx) =>
+                    {
+                        Some(u.id)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let inactive_usb_ids: Vec<u16> = self
+                .active_usb_universes
+                .iter()
+                .copied()
+                .filter(|id| !current_active_usb_ids.contains(id))
+                .collect();
+            for cleared_id in inactive_usb_ids {
+                self.active_usb_universes.remove(&cleared_id);
+                if let Some(router) = &self.usb_dmx_router {
+                    router.publish_universe_frame(cleared_id, &[0u8; 512]);
+                }
+            }
+        }
+
         let mut sent_any_artnet = false;
         let mut artnet_used_broadcast = false;
         let mut artnet_unicast_targets: Vec<Ipv4Addr> = Vec::new();
@@ -506,6 +538,7 @@ impl TickTransmitter {
                     if let Some(router) = &self.usb_dmx_router {
                         router.publish_universe_frame(uni_cfg.id, &eval_uni.dmx);
                     }
+                    self.active_usb_universes.insert(uni_cfg.id);
                 }
             }
         }
@@ -1478,6 +1511,102 @@ mod tests {
         );
 
         usb_mgr.shutdown();
+    }
+
+    #[test]
+    fn repro_bug2_clearing_last_nonzero_output_publishes_zero_frame_to_usb_dmx() {
+        use crate::engine::evaluator::EvaluatedUniverse;
+        use crate::protocol::usb_dmx::tests::{MockSerialEvent, MockSerialPortBackend};
+        use crate::protocol::usb_dmx::{UsbDmxManager, UsbDmxPreference, UsbDmxProfile};
+
+        let backend = Arc::new(MockSerialPortBackend::new(vec![UsbDmxDeviceInfo {
+            port_name: "COM15".to_string(),
+            vid: Some(0x0403),
+            pid: Some(0x6001),
+            serial_number: Some("EN151515".to_string()),
+            manufacturer: Some("ENTTEC".to_string()),
+            product: Some("DMX USB PRO".to_string()),
+            is_known_dmx_usb: true,
+            suggested_profile: UsbDmxProfile::EnttecPro,
+        }]));
+
+        let usb_mgr = UsbDmxManager::spawn_with_backend(
+            backend.clone(),
+            Duration::from_millis(20),
+            true,
+            UsbDmxPreference::default(),
+        );
+        let usb_handle = usb_mgr.handle();
+
+        // Unpatched USB-DMX universe (e.g. operator testing via Channel Park in DMX Monitor)
+        let mut plan = RenderPlan::default_studio_plan();
+        plan.fixtures.clear();
+        plan.universes = vec![UniverseConfig::new(
+            1,
+            ProtocolKind::UsbDmx {
+                profile: UsbDmxProfile::EnttecPro,
+                device_serial: Some("EN151515".to_string()),
+                port_name: None,
+                port_index: 1,
+            },
+        )];
+        plan.base_dmx = vec![[0u8; 512]];
+        usb_handle.update_routes(plan.extract_usb_dmx_routes());
+        let _ = usb_handle.trigger_scan_sync();
+
+        let mut tx =
+            TickTransmitter::new([0x11; 16], "TaktLight Test").with_usb_dmx_router(Some(usb_handle));
+        let mut sink = OfflineSink;
+
+        // Tick 1: Channel 1 parked at 255 -> transmits 255 to USB-DMX
+        let mut dmx_on = [0u8; 512];
+        dmx_on[0] = 255;
+        let frame_on = EvaluatedFrame {
+            revision: 1,
+            t_sec: 0.0,
+            universes: vec![EvaluatedUniverse {
+                universe_id: 1,
+                dmx: dmx_on,
+            }],
+            cell_preview_rgbd: Vec::new(),
+        };
+        tx.transmit_frame(&plan, &frame_on, &mut sink, None)
+            .expect("transmit parked 255");
+        std::thread::sleep(Duration::from_millis(30));
+
+        // Tick 2: Operator clears Channel Park -> all 512 channels return to 0
+        let frame_off = EvaluatedFrame {
+            revision: 1,
+            t_sec: 0.022727,
+            universes: vec![EvaluatedUniverse {
+                universe_id: 1,
+                dmx: [0u8; 512],
+            }],
+            cell_preview_rgbd: Vec::new(),
+        };
+        tx.transmit_frame(&plan, &frame_off, &mut sink, None)
+            .expect("transmit cleared 0");
+        std::thread::sleep(Duration::from_millis(40));
+
+        usb_mgr.shutdown();
+
+        let ch1_writes: Vec<u8> = backend
+            .port_state("COM15")
+            .lock()
+            .events
+            .iter()
+            .filter_map(|ev| match ev {
+                MockSerialEvent::Write(bytes) if bytes.len() == 518 && bytes[1] == 0x06 => {
+                    Some(bytes[5])
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            ch1_writes.last().copied(),
+            Some(0),
+            "USB-DMX stayed latched at non-zero DMX after channel park cleared: writes={ch1_writes:?}"
+        );
     }
 
     #[cfg(target_os = "linux")]
