@@ -287,11 +287,12 @@ Always let your AI agent inspect live state before authoring:
 * `taktlight://runtime/state` — Live `EngineSnapshotDto` (BPM, active scenes, Grand Master, Blackout).
 * `taktlight://fixtures/library` — Available OFL fixture summaries, profile IDs, mode names, and pixel counts.
 
-### 19 Validated MCP Tools
+### 20 Validated MCP Tools
 | Category | Tool Name | Purpose |
 | :--- | :--- | :--- |
 | **Network & Patch** | `configure_universe` | Create/update an Art-Net v4, sACN, or USB-DMX (`enttec_pro` / `open_dmx`) universe (`1..64`). |
 | | `list_usb_dmx_devices` | Scan and list discovered USB-DMX adapters, active universe bindings, and machine-local preferred device. |
+| | `set_preferred_usb_dmx_device` | Set or clear the machine-local preferred USB-DMX adapter used by `Auto` USB-DMX universes. |
 | | `patch_fixture_grid` | Batch-patch 1–64 fixtures with collision checks and `row`/`grid`/`arc`/`auto` 2D stage placement. |
 | | `move_fixture_patch` | Re-address an existing fixture to a new universe/channel. |
 | | `unpatch_fixture` | Remove a fixture by ID. |

@@ -29,7 +29,7 @@ All real-time DMX frame evaluation (`44.0 Hz`), OKLAB/linear-sRGB trait mixing, 
 | :--- | :--- |
 | **[Hardware & Network Recipes](howto/hardware-and-network.md)** | Art-Net v4 unicast/broadcast, sACN multicast/unicast, optional USB-DMX (ENTTEC Pro / Mk2 & Open DMX), static IPs (Windows & Linux), Ethernet DMX nodes, USB-MIDI controllers, WASAPI & PipeWire/PulseAudio loopback, and external sync. |
 | **[Show Programming Workflows](howto/show-programming.md)** | Referenceable OKLAB palettes, 1D/2D procedural FX & shader gizmos, Scene Banks & Sequences, Energy Auto-Pilot tuning, Auto Timeline refinement, and authoring custom OFL `.json` fixture profiles. |
-| **[API, MCP & Automation Guides](howto/api-and-mcp.md)** | Opt-in localhost HTTP REST & WebSocket API, OpenAPI 3.1 explorer, `curl` / Python / Bitfocus Companion examples, 19 MCP tools & 8 `taktlight://` resources, Claude/Cursor/Antigravity setup, and localhost security. |
+| **[API, MCP & Automation Guides](howto/api-and-mcp.md)** | Opt-in localhost HTTP REST & WebSocket API, OpenAPI 3.1 explorer, `curl` / Python / Bitfocus Companion examples, 20 MCP tools & 8 `taktlight://` resources, Claude/Cursor/Antigravity setup, and localhost security. |
 | **[Troubleshooting & FAQ](howto/troubleshooting.md)** | Diagnostic checklists for no DMX output, OS firewalls (UDP `6454`/`5568`), 0-based vs. 1-based universes, beat-grid alignment, audio loopback, missing-asset recovery, and FAQ. |
 
 ---
