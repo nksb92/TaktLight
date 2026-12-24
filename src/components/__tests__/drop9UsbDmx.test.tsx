@@ -279,4 +279,108 @@ describe("Drop 9: Optional USB-DMX Output", () => {
       screen.getByTestId("monitor-usb-dmx-binding-badge").textContent,
     ).toContain("USB-DMX");
   });
+
+  it("repro_bug4_js_xml_roundtrips_v1_4_usb_dmx_universes_without_corrupting_to_artnet", async () => {
+    await useTaktStore.getState().configureUniverse({
+      id: 1,
+      protocol: {
+        protocol: "usb_dmx",
+        profile: "enttec_pro",
+        device_serial: "EN123456",
+        port_name: "COM4",
+        port_index: 2,
+      },
+    });
+    const xml = await useTaktStore.getState().exportShowXml();
+    expect(xml).toContain('protocol="usb_dmx"');
+
+    await useTaktStore.getState().newProject();
+    await useTaktStore.getState().importShowXml(xml);
+
+    expect(useTaktStore.getState().universes[0].protocol).toEqual({
+      protocol: "usb_dmx",
+      profile: "enttec_pro",
+      device_serial: "EN123456",
+      port_name: "COM4",
+      port_index: 2,
+    });
+    expect(xml).toContain('version="1.4"');
+  });
+
+  it("repro_bug5_web_sim_recomputes_usb_dmx_bindings_on_undo_redo", async () => {
+    useTaktStore.setState({
+      isOffline: true,
+      outputEnabled: true,
+      usbDmxDevices: [MOCK_ENTTEC],
+    });
+    await useTaktStore.getState().configureUniverse({
+      id: 1,
+      protocol: {
+        protocol: "usb_dmx",
+        profile: "enttec_pro",
+        device_serial: "EN123456",
+        port_name: "COM4",
+        port_index: 1,
+      },
+    });
+    expect(useTaktStore.getState().usbDmxBindings).toHaveLength(1);
+
+    await useTaktStore.getState().undoShow();
+    expect(useTaktStore.getState().universes[0].protocol.protocol).toBe("art_net");
+    expect(useTaktStore.getState().usbDmxBindings).toHaveLength(0);
+
+    await useTaktStore.getState().redoShow();
+    expect(useTaktStore.getState().universes[0].protocol.protocol).toBe("usb_dmx");
+    expect(useTaktStore.getState().usbDmxBindings).toHaveLength(1);
+  });
+
+  it("repro_bug6_top_status_bar_shows_disconnected_preferred_device_and_allows_reset_to_auto", () => {
+    useTaktStore.setState({
+      isOffline: true,
+      outputEnabled: true,
+      usbDmxDevices: [MOCK_CH340],
+      preferredUsbDmxSerial: "EN_UNPLUGGED",
+      preferredUsbDmxPort: null,
+    });
+
+    const { rerender } = render(<TopStatusBar />);
+    fireEvent.click(screen.getByTestId("usb-dmx-status-badge"));
+    const prefSelect = screen.getByLabelText(
+      "Preferred USB-DMX Device",
+    ) as HTMLSelectElement;
+
+    // Must render a (Disconnected) option so value="serial::EN_UNPLUGGED" actually matches
+    // instead of silently snapping the DOM select to "auto" and swallowing reset-to-auto changes.
+    expect(prefSelect.value).toBe("serial::EN_UNPLUGGED");
+    fireEvent.change(prefSelect, { target: { value: "auto" } });
+    expect(useTaktStore.getState().preferredUsbDmxSerial).toBeNull();
+
+    // Disconnected preferred port option also renders and clears cleanly
+    useTaktStore.setState({
+      preferredUsbDmxSerial: null,
+      preferredUsbDmxPort: "COM99",
+    });
+    rerender(<TopStatusBar />);
+    const prefSelectPort = screen.getByLabelText(
+      "Preferred USB-DMX Device",
+    ) as HTMLSelectElement;
+    expect(prefSelectPort.value).toBe("port::COM99");
+    fireEvent.change(prefSelectPort, { target: { value: "auto" } });
+    expect(useTaktStore.getState().preferredUsbDmxPort).toBeNull();
+
+    // Escape key dismisses popover; outside click also dismisses popover
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("usb-dmx-status-popover")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("usb-dmx-status-badge"));
+    expect(screen.getByTestId("usb-dmx-status-popover")).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId("usb-dmx-status-popover")).toBeNull();
+  });
+
+  it("repro_bug7_compute_rgb_waveform_color_handles_nan_inputs_safely", async () => {
+    const { computeRgbWaveformColor } = await import("../../lib/timelineLogic");
+    const color = computeRgbWaveformColor(Number.NaN, 0.5, 0.2);
+    expect(color).not.toContain("NaN");
+  });
 });

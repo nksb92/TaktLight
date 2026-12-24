@@ -174,6 +174,7 @@ export function TopStatusBar() {
 
   const openFileInputRef = useRef<HTMLInputElement | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const usbContainerRef = useRef<HTMLDivElement | null>(null);
   const [openMenu, setOpenMenu] = useState<"file" | "view" | "help" | null>(
     null,
   );
@@ -216,6 +217,27 @@ export function TopStatusBar() {
     return () =>
       window.removeEventListener("takt:open-file-fallback", onFallbackOpen);
   }, []);
+
+  useEffect(() => {
+    if (!usbMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        usbContainerRef.current &&
+        !usbContainerRef.current.contains(e.target as Node)
+      ) {
+        setUsbMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setUsbMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [usbMenuOpen]);
 
   useEffect(() => {
     if (!openMenu) {
@@ -1078,7 +1100,7 @@ export function TopStatusBar() {
                 </HelpTooltip>
 
                 {showUsbCluster && (
-                  <div className="relative">
+                  <div ref={usbContainerRef} className="relative">
                     <HelpTooltip text={usbTooltip}>
                       <button
                         type="button"
@@ -1181,6 +1203,23 @@ export function TopStatusBar() {
                                 </option>
                               );
                             })}
+                            {preferredUsbDmxSerial &&
+                              !usbDmxDevices.some(
+                                (d) => d.serial_number === preferredUsbDmxSerial,
+                              ) && (
+                                <option value={`serial::${preferredUsbDmxSerial}`}>
+                                  {preferredUsbDmxSerial} (Disconnected)
+                                </option>
+                              )}
+                            {!preferredUsbDmxSerial &&
+                              preferredUsbDmxPort &&
+                              !usbDmxDevices.some(
+                                (d) => d.port_name === preferredUsbDmxPort,
+                              ) && (
+                                <option value={`port::${preferredUsbDmxPort}`}>
+                                  {preferredUsbDmxPort} (Disconnected)
+                                </option>
+                              )}
                           </select>
                         </label>
 
