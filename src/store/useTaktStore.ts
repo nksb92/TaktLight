@@ -385,6 +385,38 @@ export type SacnOutputMode =
   | { mode: "multicast" }
   | { mode: "unicast"; target_ip: string };
 
+export type UsbDmxProfile = "enttec_pro" | "open_dmx";
+
+export interface UsbDmxDeviceInfo {
+  port_name: string;
+  vid: number | null;
+  pid: number | null;
+  serial_number: string | null;
+  manufacturer: string | null;
+  product: string | null;
+  is_known_dmx_usb: boolean;
+  suggested_profile: UsbDmxProfile;
+}
+
+export type UsbDmxConnectionState =
+  | "connected"
+  | "reconnecting"
+  | "disconnected"
+  | "paused"
+  | "error";
+
+export interface UsbDmxBindingStatus {
+  universe_id: number;
+  profile: UsbDmxProfile;
+  port_index: number;
+  configured_serial?: string | null;
+  configured_port?: string | null;
+  resolved_port?: string | null;
+  resolved_serial?: string | null;
+  state: UsbDmxConnectionState;
+  last_error?: string | null;
+}
+
 export type ProtocolKind =
   | {
       protocol: "art_net";
@@ -398,6 +430,13 @@ export type ProtocolKind =
       mode: SacnOutputMode;
       sacn_universe: number;
       priority: number;
+    }
+  | {
+      protocol: "usb_dmx";
+      profile: UsbDmxProfile;
+      device_serial?: string | null;
+      port_name?: string | null;
+      port_index?: number;
     };
 
 export interface UniverseConfig {
@@ -481,6 +520,11 @@ export interface EngineSnapshotDto {
   jitter_samples_us: number[];
   identified_fixture_id?: string | null;
   last_network_error?: string | null;
+  usb_dmx_devices?: UsbDmxDeviceInfo[];
+  usb_dmx_bindings?: UsbDmxBindingStatus[];
+  last_usb_dmx_error?: string | null;
+  preferred_usb_dmx_serial?: string | null;
+  preferred_usb_dmx_port?: string | null;
   midi_status?: MidiDeviceStatus;
   live_audio_config?: LiveAudioConfig;
   live_audio_metrics?: LiveAudioMetrics;
@@ -730,6 +774,11 @@ function createInitialState() {
     interfaces: [] as NetworkInterfaceInfo[],
     isOffline: true,
     lastNetworkError: null as string | null,
+    usbDmxDevices: [] as UsbDmxDeviceInfo[],
+    usbDmxBindings: [] as UsbDmxBindingStatus[],
+    lastUsbDmxError: null as string | null,
+    preferredUsbDmxSerial: null as string | null,
+    preferredUsbDmxPort: null as string | null,
     discoveryAvailable: false,
     activeInterface: null as NetworkInterfaceInfo | null,
     discoveredNodes: [] as TrackedArtNetNode[],
@@ -1347,12 +1396,23 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
             : "";
         return `    <Universe id="${u.id}" protocol="artnet" mode="${mode}"${target} net="${u.protocol.net}" subnet="${u.protocol.subnet}" uni="${u.protocol.uni}" />`;
       }
-      const mode = u.protocol.mode.mode;
-      const target =
-        u.protocol.mode.mode === "unicast"
-          ? ` target_ip="${esc(u.protocol.mode.target_ip)}"`
-          : "";
-      return `    <Universe id="${u.id}" protocol="sacn" mode="${mode}"${target} sacn_universe="${u.protocol.sacn_universe}" priority="${u.protocol.priority}" />`;
+      if (u.protocol.protocol === "sacn") {
+        const mode = u.protocol.mode.mode;
+        const target =
+          u.protocol.mode.mode === "unicast"
+            ? ` target_ip="${esc(u.protocol.mode.target_ip)}"`
+            : "";
+        return `    <Universe id="${u.id}" protocol="sacn" mode="${mode}"${target} sacn_universe="${u.protocol.sacn_universe}" priority="${u.protocol.priority}" />`;
+      }
+      const serialAttr = u.protocol.device_serial
+        ? ` usb_serial="${esc(u.protocol.device_serial)}"`
+        : "";
+      const portAttr = u.protocol.port_name
+        ? ` usb_port="${esc(u.protocol.port_name)}"`
+        : "";
+      const outputAttr =
+        (u.protocol.port_index ?? 1) === 2 ? ` usb_output="2"` : "";
+      return `    <Universe id="${u.id}" protocol="usb_dmx" mode="${u.protocol.profile}"${serialAttr}${portAttr}${outputAttr} />`;
     })
     .join("\n");
 
@@ -2874,6 +2934,11 @@ export interface TaktStoreState {
   interfaces: NetworkInterfaceInfo[];
   isOffline: boolean;
   lastNetworkError: string | null;
+  usbDmxDevices: UsbDmxDeviceInfo[];
+  usbDmxBindings: UsbDmxBindingStatus[];
+  lastUsbDmxError: string | null;
+  preferredUsbDmxSerial: string | null;
+  preferredUsbDmxPort: string | null;
   discoveryAvailable: boolean;
   activeInterface: NetworkInterfaceInfo | null;
   discoveredNodes: TrackedArtNetNode[];
@@ -3045,6 +3110,11 @@ export interface TaktStoreState {
   setNetworkAdapter: (selection: AdapterSelection) => Promise<void>;
   setOutputEnabled: (enabled: boolean) => Promise<void>;
   configureUniverse: (config: UniverseConfig) => Promise<void>;
+  refreshUsbDmxDevices: () => Promise<UsbDmxDeviceInfo[]>;
+  setPreferredUsbDmxDevice: (
+    serial: string | null,
+    port: string | null,
+  ) => Promise<void>;
   toggleHistogram: () => void;
   refreshSnapshot: () => Promise<void>;
   initEngineConnection: () => () => void;
@@ -3650,6 +3720,26 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
           snapshot.last_network_error !== undefined
             ? snapshot.last_network_error
             : state.lastNetworkError,
+        usbDmxDevices:
+          snapshot.usb_dmx_devices !== undefined
+            ? snapshot.usb_dmx_devices
+            : state.usbDmxDevices,
+        usbDmxBindings:
+          snapshot.usb_dmx_bindings !== undefined
+            ? snapshot.usb_dmx_bindings
+            : state.usbDmxBindings,
+        lastUsbDmxError:
+          snapshot.last_usb_dmx_error !== undefined
+            ? snapshot.last_usb_dmx_error
+            : state.lastUsbDmxError,
+        preferredUsbDmxSerial:
+          snapshot.preferred_usb_dmx_serial !== undefined
+            ? snapshot.preferred_usb_dmx_serial
+            : state.preferredUsbDmxSerial,
+        preferredUsbDmxPort:
+          snapshot.preferred_usb_dmx_port !== undefined
+            ? snapshot.preferred_usb_dmx_port
+            : state.preferredUsbDmxPort,
         outputEnabled: snapshot.output_enabled ?? state.outputEnabled,
         discoveryAvailable: snapshot.discovery_available,
         activeInterface: snapshot.active_interface,
@@ -4518,7 +4608,16 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   },
 
   setOutputEnabled: async (enabled) => {
-    set({ outputEnabled: enabled });
+    set((state) => ({
+      outputEnabled: enabled,
+      usbDmxBindings: isTauriEnvironment()
+        ? state.usbDmxBindings
+        : state.usbDmxBindings.map((b) =>
+            b.resolved_port
+              ? { ...b, state: enabled ? "connected" : "paused" }
+              : b,
+          ),
+    }));
     if (isTauriEnvironment()) {
       const snapshot = await invokeSafe<EngineSnapshotDto>(
         "set_output_enabled_command",
@@ -4530,6 +4629,97 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         get().applyEngineSnapshot(snapshot);
       }
     }
+  },
+
+  refreshUsbDmxDevices: async () => {
+    if (isTauriEnvironment()) {
+      const devices = await invokeSafe<UsbDmxDeviceInfo[]>(
+        "list_usb_dmx_devices",
+        undefined,
+        "Failed to scan USB-DMX devices",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (devices) {
+        set({ usbDmxDevices: devices });
+        await get().refreshSnapshot();
+        return devices;
+      }
+      return get().usbDmxDevices;
+    }
+    const state = get();
+    return state.usbDmxDevices;
+  },
+
+  setPreferredUsbDmxDevice: async (serial, port) => {
+    const cleanedSerial = serial?.trim() || null;
+    const cleanedPort = port?.trim() || null;
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<EngineSnapshotDto>(
+        "set_preferred_usb_dmx_device",
+        { serial: cleanedSerial, port: cleanedPort },
+        "Failed to set preferred USB-DMX device",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) {
+        get().applyEngineSnapshot(snapshot);
+      }
+      return;
+    }
+    set((state) => ({
+      preferredUsbDmxSerial: cleanedSerial,
+      preferredUsbDmxPort: cleanedPort,
+      usbDmxBindings: state.universes
+        .filter((u) => u.protocol.protocol === "usb_dmx")
+        .map((u) => {
+          const proto = u.protocol;
+          if (proto.protocol !== "usb_dmx") {
+            throw new Error("unreachable");
+          }
+          const matched =
+            (proto.device_serial &&
+              state.usbDmxDevices.find(
+                (d) =>
+                  d.serial_number?.toLowerCase() ===
+                  proto.device_serial?.toLowerCase(),
+              )) ||
+            (proto.port_name &&
+              state.usbDmxDevices.find(
+                (d) =>
+                  d.port_name.toLowerCase() === proto.port_name?.toLowerCase(),
+              )) ||
+            (!proto.device_serial &&
+              !proto.port_name &&
+              ((cleanedSerial &&
+                state.usbDmxDevices.find(
+                  (d) =>
+                    d.serial_number?.toLowerCase() ===
+                    cleanedSerial.toLowerCase(),
+                )) ||
+                (cleanedPort &&
+                  state.usbDmxDevices.find(
+                    (d) =>
+                      d.port_name.toLowerCase() === cleanedPort.toLowerCase(),
+                  )) ||
+                state.usbDmxDevices.find((d) => d.is_known_dmx_usb) ||
+                state.usbDmxDevices[0])) ||
+            null;
+          return {
+            universe_id: u.id,
+            profile: proto.profile,
+            port_index: proto.port_index ?? 1,
+            configured_serial: proto.device_serial ?? null,
+            configured_port: proto.port_name ?? null,
+            resolved_port: matched?.port_name ?? null,
+            resolved_serial: matched?.serial_number ?? null,
+            state: matched
+              ? state.outputEnabled
+                ? "connected"
+                : "paused"
+              : "disconnected",
+            last_error: null,
+          };
+        }),
+    }));
   },
 
   configureUniverse: async (config) => {
@@ -4569,9 +4759,62 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       nextDmx[config.id] = new Uint8Array(DMX_UNIVERSE_CHANNELS);
     }
     const nextUndo = [...state._simUndo, { show: prevShow, coalesceKey: null }];
+    const nextUsbBindings: UsbDmxBindingStatus[] = nextUnis
+      .filter((u) => u.protocol.protocol === "usb_dmx")
+      .map((u) => {
+        const proto = u.protocol;
+        if (proto.protocol !== "usb_dmx") {
+          throw new Error("unreachable");
+        }
+        const matched =
+          (proto.device_serial &&
+            state.usbDmxDevices.find(
+              (d) =>
+                d.serial_number?.toLowerCase() ===
+                proto.device_serial?.toLowerCase(),
+            )) ||
+          (proto.port_name &&
+            state.usbDmxDevices.find(
+              (d) =>
+                d.port_name.toLowerCase() === proto.port_name?.toLowerCase(),
+            )) ||
+          (!proto.device_serial &&
+            !proto.port_name &&
+            ((state.preferredUsbDmxSerial &&
+              state.usbDmxDevices.find(
+                (d) =>
+                  d.serial_number?.toLowerCase() ===
+                  state.preferredUsbDmxSerial?.toLowerCase(),
+              )) ||
+              (state.preferredUsbDmxPort &&
+                state.usbDmxDevices.find(
+                  (d) =>
+                    d.port_name.toLowerCase() ===
+                    state.preferredUsbDmxPort?.toLowerCase(),
+                )) ||
+              state.usbDmxDevices.find((d) => d.is_known_dmx_usb) ||
+              state.usbDmxDevices[0])) ||
+          null;
+        return {
+          universe_id: u.id,
+          profile: proto.profile,
+          port_index: proto.port_index ?? 1,
+          configured_serial: proto.device_serial ?? null,
+          configured_port: proto.port_name ?? null,
+          resolved_port: matched?.port_name ?? null,
+          resolved_serial: matched?.serial_number ?? null,
+          state: matched
+            ? state.outputEnabled
+              ? "connected"
+              : "paused"
+            : "disconnected",
+          last_error: null,
+        };
+      });
     set({
       showState: nextShow,
       universes: nextUnis,
+      usbDmxBindings: nextUsbBindings,
       dmxByUniverse: nextDmx,
       _simUndo: nextUndo,
       _simRedo: [],

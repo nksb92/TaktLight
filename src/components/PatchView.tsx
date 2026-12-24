@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Move,
+  RefreshCw,
   Sparkles,
   Sun,
   Trash2,
@@ -15,6 +16,7 @@ import {
   type FixtureRole,
   formatFixtureRoleLabel,
   formatFixtureRoleShortBadge,
+  formatUniverseProtocolSublabel,
   getFixtureFootprint,
   getUniverseFreeStats,
   previewPlacement,
@@ -22,7 +24,11 @@ import {
   suggestFixtureRole,
   type WhiteMode,
 } from "../lib/patchLogic";
-import { type UniverseConfig, useTaktStore } from "../store/useTaktStore";
+import {
+  type UniverseConfig,
+  type UsbDmxProfile,
+  useTaktStore,
+} from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 
@@ -44,10 +50,7 @@ function formatFootprintLabel(inst: FixtureInstance): string {
 }
 
 function formatProtocolSublabel(config: UniverseConfig): string {
-  if (config.protocol.protocol === "art_net") {
-    return `Net ${config.protocol.net} Sub ${config.protocol.subnet} Uni ${config.protocol.uni}`;
-  }
-  return `sACN U${config.protocol.sacn_universe}`;
+  return formatUniverseProtocolSublabel(config);
 }
 
 export function PatchView() {
@@ -61,6 +64,8 @@ export function PatchView() {
   );
   const focusedPatchUniverse = useTaktStore((s) => s.focusedPatchUniverse);
   const identifiedFixtureId = useTaktStore((s) => s.identifiedFixtureId);
+  const usbDmxDevices = useTaktStore((s) => s.usbDmxDevices);
+  const refreshUsbDmxDevices = useTaktStore((s) => s.refreshUsbDmxDevices);
 
   const patchFixtures = useTaktStore((s) => s.patchFixtures);
   const setIdentifiedFixture = useTaktStore((s) => s.setIdentifiedFixture);
@@ -714,14 +719,21 @@ export function PatchView() {
                         editingUniverseId === uniId ? null : uniId,
                       )
                     }
-                    title="Click to configure Art-Net or sACN protocol"
+                    title="Click to configure Art-Net, sACN, or USB-DMX protocol"
                     className={`px-2 py-0.5 rounded font-mono text-[10px] font-semibold uppercase border transition-colors cursor-pointer ${
                       isArtNet
                         ? "bg-ember/15 border-ember text-ember hover:bg-ember/25"
-                        : "bg-cobalt/15 border-cobalt text-cobalt hover:bg-cobalt/25"
+                        : config.protocol.protocol === "usb_dmx"
+                          ? "bg-plum/15 border-plum text-frost hover:bg-plum/25"
+                          : "bg-cobalt/15 border-cobalt text-cobalt hover:bg-cobalt/25"
                     }`}
                   >
-                    {isArtNet ? "ARTNET" : "SACN"} ▾
+                    {isArtNet
+                      ? "ARTNET"
+                      : config.protocol.protocol === "usb_dmx"
+                        ? "USB-DMX"
+                        : "SACN"}{" "}
+                    ▾
                   </button>
                   <span className="font-mono text-[11px] text-fog">
                     {formatProtocolSublabel(config)}
@@ -770,7 +782,7 @@ export function PatchView() {
                                 uni: (uniId - 1) % 16,
                               },
                             });
-                          } else {
+                          } else if (nextProto === "sacn") {
                             void configureUniverse({
                               id: uniId,
                               review_output: false,
@@ -781,12 +793,26 @@ export function PatchView() {
                                 priority: 100,
                               },
                             });
+                          } else {
+                            void configureUniverse({
+                              id: uniId,
+                              review_output: false,
+                              protocol: {
+                                protocol: "usb_dmx",
+                                profile: "enttec_pro",
+                                device_serial: null,
+                                port_name: null,
+                                port_index: 1,
+                              },
+                            });
+                            void refreshUsbDmxDevices();
                           }
                         }}
                         className="bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
                       >
                         <option value="art_net">Art-Net</option>
                         <option value="sacn">sACN (E1.31)</option>
+                        <option value="usb_dmx">USB-DMX</option>
                       </select>
                     </label>
 
@@ -868,7 +894,7 @@ export function PatchView() {
                           />
                         </label>
                       </>
-                    ) : (
+                    ) : config.protocol.protocol === "sacn" ? (
                       <>
                         <label className="flex items-center gap-1 text-fog">
                           <span>sACN Uni</span>
@@ -926,6 +952,174 @@ export function PatchView() {
                             className="w-14 bg-ink border border-steel rounded px-1 py-0.5 text-frost"
                           />
                         </label>
+                      </>
+                    ) : (
+                      <>
+                        <HelpTooltip text="ENTTEC Pro uses a hardware-timed 44 Hz MCU buffer. Open DMX / FTDI is host-timed at ~40 Hz via serial BREAK.">
+                          <label className="flex items-center gap-1 text-fog">
+                            <span>Interface</span>
+                            <select
+                              aria-label={`Universe ${uniId} USB-DMX Profile`}
+                              value={config.protocol.profile}
+                              onChange={(e) => {
+                                if (config.protocol.protocol !== "usb_dmx") return;
+                                const nextProfile = e.target.value as UsbDmxProfile;
+                                void configureUniverse({
+                                  ...config,
+                                  review_output: false,
+                                  protocol: {
+                                    ...config.protocol,
+                                    profile: nextProfile,
+                                    port_index:
+                                      nextProfile === "enttec_pro"
+                                        ? (config.protocol.port_index ?? 1)
+                                        : 1,
+                                  },
+                                });
+                              }}
+                              className="bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                            >
+                              <option value="enttec_pro">ENTTEC DMX USB Pro</option>
+                              <option value="open_dmx">Open DMX / FTDI</option>
+                            </select>
+                          </label>
+                        </HelpTooltip>
+
+                        <label className="flex items-center gap-1 text-fog">
+                          <span>Device</span>
+                          <select
+                            aria-label={`Universe ${uniId} USB-DMX Device`}
+                            value={
+                              config.protocol.device_serial
+                                ? `serial::${config.protocol.device_serial}`
+                                : config.protocol.port_name
+                                  ? `port::${config.protocol.port_name}`
+                                  : "auto"
+                            }
+                            onChange={(e) => {
+                              if (config.protocol.protocol !== "usb_dmx") return;
+                              const val = e.target.value;
+                              if (val === "auto") {
+                                void configureUniverse({
+                                  ...config,
+                                  review_output: false,
+                                  protocol: {
+                                    ...config.protocol,
+                                    device_serial: null,
+                                    port_name: null,
+                                  },
+                                });
+                              } else if (val.startsWith("serial::")) {
+                                const serial = val.slice("serial::".length);
+                                const matched = usbDmxDevices.find(
+                                  (d) => d.serial_number === serial,
+                                );
+                                void configureUniverse({
+                                  ...config,
+                                  review_output: false,
+                                  protocol: {
+                                    ...config.protocol,
+                                    device_serial: serial,
+                                    port_name: matched?.port_name ?? null,
+                                  },
+                                });
+                              } else if (val.startsWith("port::")) {
+                                const port = val.slice("port::".length);
+                                void configureUniverse({
+                                  ...config,
+                                  review_output: false,
+                                  protocol: {
+                                    ...config.protocol,
+                                    device_serial: null,
+                                    port_name: port,
+                                  },
+                                });
+                              }
+                            }}
+                            className="bg-ink border border-steel rounded px-1.5 py-0.5 text-frost max-w-[220px]"
+                          >
+                            <option value="auto">
+                              Auto (Preferred / First Available)
+                            </option>
+                            {usbDmxDevices.map((dev) => {
+                              const optVal = dev.serial_number
+                                ? `serial::${dev.serial_number}`
+                                : `port::${dev.port_name}`;
+                              const label = `${dev.product || dev.port_name} (${dev.port_name}${dev.serial_number ? ` · ${dev.serial_number}` : ""})`;
+                              return (
+                                <option key={optVal} value={optVal}>
+                                  {label}
+                                </option>
+                              );
+                            })}
+                            {config.protocol.device_serial &&
+                              !usbDmxDevices.some(
+                                (d) =>
+                                  d.serial_number ===
+                                  (config.protocol.protocol === "usb_dmx"
+                                    ? config.protocol.device_serial
+                                    : null),
+                              ) && (
+                                <option
+                                  value={`serial::${config.protocol.device_serial}`}
+                                >
+                                  {config.protocol.device_serial} (Disconnected)
+                                </option>
+                              )}
+                            {!config.protocol.device_serial &&
+                              config.protocol.port_name &&
+                              !usbDmxDevices.some(
+                                (d) =>
+                                  d.port_name ===
+                                  (config.protocol.protocol === "usb_dmx"
+                                    ? config.protocol.port_name
+                                    : null),
+                              ) && (
+                                <option
+                                  value={`port::${config.protocol.port_name}`}
+                                >
+                                  {config.protocol.port_name} (Disconnected)
+                                </option>
+                              )}
+                          </select>
+                        </label>
+
+                        <button
+                          type="button"
+                          aria-label={`Rescan USB-DMX devices for Universe ${uniId}`}
+                          title="Rescan USB-DMX adapters"
+                          onClick={() => void refreshUsbDmxDevices()}
+                          className="p-1 rounded bg-ink border border-steel text-fog hover:text-mist hover:border-plum"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                        </button>
+
+                        {config.protocol.profile === "enttec_pro" && (
+                          <label className="flex items-center gap-1 text-fog">
+                            <span>Port</span>
+                            <select
+                              aria-label={`Universe ${uniId} USB-DMX Output Port`}
+                              value={config.protocol.port_index ?? 1}
+                              onChange={(e) => {
+                                if (config.protocol.protocol !== "usb_dmx") return;
+                                void configureUniverse({
+                                  ...config,
+                                  review_output: false,
+                                  protocol: {
+                                    ...config.protocol,
+                                    port_index: Number(e.target.value) === 2 ? 2 : 1,
+                                  },
+                                });
+                              }}
+                              className="bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                            >
+                              <option value={1}>Port 1</option>
+                              <option value={2}>Port 2 (Mk2)</option>
+                            </select>
+                          </label>
+                        )}
+
+                        <HelpLink topic="usbDmx" />
                       </>
                     )}
 

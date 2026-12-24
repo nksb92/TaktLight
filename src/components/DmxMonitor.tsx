@@ -110,6 +110,12 @@ function protocolBadge(uni: UniverseConfig): {
       classes: "bg-ember/20 text-ember border-ember",
     };
   }
+  if (uni.protocol.protocol === "usb_dmx") {
+    return {
+      label: "USB-DMX",
+      classes: "bg-plum/25 text-frost border-plum",
+    };
+  }
   return {
     label: "SACN",
     classes: "bg-cobalt/25 text-mist border-cobalt",
@@ -126,6 +132,7 @@ export function DmxMonitor() {
   const histogramOpen = useTaktStore((s) => s.histogramOpen);
   const patch = useTaktStore((s) => s.showState.patch);
   const fixtureDetailsCache = useTaktStore((s) => s.fixtureDetailsCache);
+  const usbDmxBindings = useTaktStore((s) => s.usbDmxBindings);
 
   const setSelectedUniverse = useTaktStore((s) => s.setSelectedUniverse);
   const setDisplayFormat = useTaktStore((s) => s.setDisplayFormat);
@@ -162,6 +169,9 @@ export function DmxMonitor() {
   const { config: currentUniConfig, isPreview: isPreviewUniverse } =
     resolveUniverseDisplayConfig(universes, selectedUniverseId);
   const currentUniBadge = protocolBadge(currentUniConfig);
+  const currentUsbBinding = usbDmxBindings.find(
+    (b) => b.universe_id === selectedUniverseId,
+  );
   const totalParkedCount = Object.keys(parkedChannels).length;
 
   const selectedValue =
@@ -190,6 +200,27 @@ export function DmxMonitor() {
               PREVIEW · {currentUniBadge.label}
             </span>
           )}
+          {!isPreviewUniverse &&
+            currentUniConfig.protocol.protocol === "usb_dmx" && (
+              <span
+                data-testid="monitor-usb-dmx-binding-badge"
+                className={`px-1.5 py-0.5 rounded border font-mono text-[10px] uppercase ${
+                  currentUsbBinding?.state === "connected"
+                    ? "bg-pine/20 border-pine text-mist"
+                    : currentUsbBinding?.state === "error" ||
+                        currentUsbBinding?.state === "reconnecting"
+                      ? "bg-signal/20 border-signal text-frost"
+                      : "bg-plum/20 border-plum text-frost"
+                }`}
+              >
+                USB-DMX ·{" "}
+                {currentUsbBinding?.resolved_port ??
+                  currentUniConfig.protocol.device_serial ??
+                  currentUniConfig.protocol.port_name ??
+                  "AUTO"}{" "}
+                · {currentUsbBinding?.state ?? "disconnected"}
+              </span>
+            )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

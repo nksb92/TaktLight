@@ -322,16 +322,33 @@ export function inheritNextUniverse(
       },
     };
   }
-  const nextSacn =
-    prev.protocol.sacn_universe >= 63999 ? 1 : prev.protocol.sacn_universe + 1;
+  if (prev.protocol.protocol === "sacn") {
+    const nextSacn =
+      prev.protocol.sacn_universe >= 63999 ? 1 : prev.protocol.sacn_universe + 1;
+    return {
+      id: newId,
+      review_output: true,
+      protocol: {
+        protocol: "sacn",
+        mode: prev.protocol.mode,
+        sacn_universe: nextSacn,
+        priority: prev.protocol.priority,
+      },
+    };
+  }
+  const nextPortIndex =
+    prev.protocol.profile === "enttec_pro" && (prev.protocol.port_index ?? 1) === 1
+      ? 2
+      : 1;
   return {
     id: newId,
     review_output: true,
     protocol: {
-      protocol: "sacn",
-      mode: prev.protocol.mode,
-      sacn_universe: nextSacn,
-      priority: prev.protocol.priority,
+      protocol: "usb_dmx",
+      profile: prev.protocol.profile,
+      device_serial: nextPortIndex === 2 ? (prev.protocol.device_serial ?? null) : null,
+      port_name: nextPortIndex === 2 ? (prev.protocol.port_name ?? null) : null,
+      port_index: nextPortIndex,
     },
   };
 }
@@ -347,7 +364,28 @@ export function hasCrossProtocolWarning(
   if (a.protocol.protocol === "sacn" && b.protocol.protocol === "sacn") {
     return JSON.stringify(a.protocol.mode) !== JSON.stringify(b.protocol.mode);
   }
+  if (a.protocol.protocol === "usb_dmx" && b.protocol.protocol === "usb_dmx") {
+    return a.protocol.profile !== b.protocol.profile;
+  }
   return false;
+}
+
+export function formatUniverseProtocolSublabel(config: UniverseConfig): string {
+  if (config.protocol.protocol === "art_net") {
+    return `Net ${config.protocol.net} Sub ${config.protocol.subnet} Uni ${config.protocol.uni}`;
+  }
+  if (config.protocol.protocol === "sacn") {
+    return `sACN U${config.protocol.sacn_universe}`;
+  }
+  const profLabel =
+    config.protocol.profile === "open_dmx" ? "Open DMX" : "ENTTEC Pro";
+  const portSuffix =
+    config.protocol.profile === "enttec_pro" && (config.protocol.port_index ?? 1) === 2
+      ? " P2"
+      : "";
+  const target =
+    config.protocol.device_serial || config.protocol.port_name || "Auto";
+  return `${profLabel}${portSuffix} · ${target}`;
 }
 
 export function checkDirectCollision(
