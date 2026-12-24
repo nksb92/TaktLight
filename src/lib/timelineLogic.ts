@@ -971,9 +971,9 @@ export function computeRgbWaveformColor(
   mid: number,
   high: number,
 ): string {
-  const lo = Math.max(0, Math.min(1, low));
-  const mi = Math.max(0, Math.min(1, mid));
-  const hi = Math.max(0, Math.min(1, high));
+  const lo = Number.isFinite(low) ? Math.max(0, Math.min(1, low)) : 0;
+  const mi = Number.isFinite(mid) ? Math.max(0, Math.min(1, mid)) : 0;
+  const hi = Number.isFinite(high) ? Math.max(0, Math.min(1, high)) : 0;
   const peak = Math.max(lo, mi, hi);
   if (peak <= 1e-4) {
     return "rgb(56, 189, 248)";
