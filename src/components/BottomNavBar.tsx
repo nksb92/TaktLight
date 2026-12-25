@@ -4,6 +4,7 @@ import { useTaktStore } from "../store/useTaktStore";
 export function BottomNavBar() {
   const activeTab = useTaktStore((s) => s.activeTab);
   const setActiveTab = useTaktStore((s) => s.setActiveTab);
+  const fohShowLock = useTaktStore((s) => s.fohShowLock);
 
   const isStudio =
     activeTab === "studio" ||
@@ -23,9 +24,11 @@ export function BottomNavBar() {
       >
         <button
           type="button"
+          disabled={fohShowLock}
+          title={fohShowLock ? "Disabled while FOH Show Lock is active" : undefined}
           aria-pressed={activeTab === "patch"}
           onClick={() => setActiveTab("patch")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
             activeTab === "patch"
               ? "bg-ember text-frost"
               : "text-fog hover:text-mist"
@@ -37,9 +40,11 @@ export function BottomNavBar() {
 
         <button
           type="button"
+          disabled={fohShowLock}
+          title={fohShowLock ? "Disabled while FOH Show Lock is active" : undefined}
           aria-pressed={isStudio}
           onClick={() => setActiveTab("studio")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
             isStudio ? "bg-ember text-frost" : "text-fog hover:text-mist"
           }`}
         >
@@ -64,9 +69,11 @@ export function BottomNavBar() {
 
         <button
           type="button"
+          disabled={fohShowLock}
+          title={fohShowLock ? "Disabled while FOH Show Lock is active" : undefined}
           aria-pressed={activeTab === "fixtures"}
           onClick={() => setActiveTab("fixtures")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
             activeTab === "fixtures"
               ? "bg-ember text-frost"
               : "text-fog hover:text-mist"
@@ -78,9 +85,11 @@ export function BottomNavBar() {
 
         <button
           type="button"
+          disabled={fohShowLock}
+          title={fohShowLock ? "Disabled while FOH Show Lock is active" : undefined}
           aria-pressed={activeTab === "monitor"}
           onClick={() => setActiveTab("monitor")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
             activeTab === "monitor"
               ? "bg-ember text-frost"
               : "text-fog hover:text-mist"

@@ -566,6 +566,8 @@ export interface EngineSnapshotDto {
   speed_multiplier?: number;
   speed_frozen?: boolean;
   flash_strobe_active?: boolean;
+  live_fade_override_sec?: number | null;
+  quick_color_override_hex?: string | null;
   group_dimmer_overrides?: Record<string, number>;
   active_timeline_id: string | null;
   timeline_playing: boolean;
@@ -875,6 +877,9 @@ function createInitialState() {
     speedMultiplier: 1,
     speedFrozen: false,
     flashStrobeActive: false,
+    liveFadeOverrideSec: null as number | null,
+    quickColorOverrideHex: null as string | null,
+    fohShowLock: false,
     groupDimmerOverrides: {} as Record<string, number>,
     midiStatus: { ...DEFAULT_MIDI_STATUS } as MidiDeviceStatus,
     midiLearnTarget: null as MidiTarget | null,
@@ -1270,6 +1275,7 @@ function synthesizeSimulationBuffer(state: {
   compiledCells: CompiledCell[];
   fixtureDetailsCache: Record<string, FixtureDetail>;
   identifiedFixtureId?: string | null;
+  quickColorOverrideHex?: string | null;
 }): ArrayBuffer {
   const hasBase =
     state.activeScenes.length > 0 ||
@@ -1366,6 +1372,7 @@ function synthesizeSimulationBuffer(state: {
     universes: state.universes,
     grandMaster: state.grandMaster,
     blackout: state.blackout,
+    quickColorOverrideHex: state.quickColorOverrideHex,
     tSec: state.telemetry.tSec,
   });
 
@@ -1400,6 +1407,7 @@ function synthesizeSimulationBuffer(state: {
       universes: state.universes,
       grandMaster: state.grandMaster,
       blackout: state.blackout,
+      quickColorOverrideHex: state.quickColorOverrideHex,
       tSec: state.telemetry.tSec,
     });
     cellPreviewBuffers = blindOut.dmxByUniverse;
@@ -3244,6 +3252,9 @@ export interface TaktStoreState {
   speedMultiplier: number;
   speedFrozen: boolean;
   flashStrobeActive: boolean;
+  liveFadeOverrideSec: number | null;
+  quickColorOverrideHex: string | null;
+  fohShowLock: boolean;
   groupDimmerOverrides: Record<string, number>;
   midiStatus: MidiDeviceStatus;
   midiLearnTarget: MidiTarget | null;
@@ -3539,6 +3550,10 @@ export interface TaktStoreState {
     config: Partial<EnergyAutoPilotConfig>,
   ) => Promise<void>;
   triggerAutoPilotNext: (kind: AutoPilotNextKind) => Promise<void>;
+  promoteAutoPilotScene: (sceneId: string) => Promise<void>;
+  setLiveFadeOverride: (fadeSec: number | null) => Promise<void>;
+  setQuickColorOverride: (hex: string | null) => Promise<void>;
+  setFohShowLock: (locked: boolean) => void;
   setExternalSyncSource: (source: ExternalSyncSource) => Promise<void>;
   setLiveIoSubTab: (tab: "midi" | "audio" | "autopilot" | "sync" | "hazer") => void;
   applyMidiPreset: (presetId: MidiControllerPresetId, replaceExisting?: boolean) => Promise<void>;
@@ -3939,6 +3954,14 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         speedFrozen: snapshot.speed_frozen ?? state.speedFrozen,
         flashStrobeActive:
           snapshot.flash_strobe_active ?? state.flashStrobeActive,
+        liveFadeOverrideSec:
+          snapshot.live_fade_override_sec !== undefined
+            ? snapshot.live_fade_override_sec
+            : state.liveFadeOverrideSec,
+        quickColorOverrideHex:
+          snapshot.quick_color_override_hex !== undefined
+            ? snapshot.quick_color_override_hex
+            : state.quickColorOverrideHex,
         groupDimmerOverrides:
           snapshot.group_dimmer_overrides ?? state.groupDimmerOverrides,
         ...(learnedCompleted ? { midiLearnTarget: null } : {}),
@@ -7086,14 +7109,15 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
 
     const seq = state._simSceneSeq;
     const triggerBeat = computeBeatAt(state._simBeatClock, tNow);
+    const fadeOv = state.liveFadeOverrideSec;
     const nextInst: ActiveSceneInstance = {
       scene_id: scene.id,
       bank: normBank,
       trigger_t_sec: tNow,
       trigger_beat: triggerBeat,
       trigger_order: seq,
-      fade_in_sec: Math.max(0, scene.fade_in_sec),
-      fade_out_sec: Math.max(0, scene.fade_out_sec),
+      fade_in_sec: Math.max(0, fadeOv !== null ? fadeOv : scene.fade_in_sec),
+      fade_out_sec: Math.max(0, fadeOv !== null ? fadeOv : scene.fade_out_sec),
       release_t_sec: null,
       release_start_alpha: 1,
     };
@@ -7886,6 +7910,12 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         current_scene_id: nextSceneId,
         current_color_scene_id: nextColorSceneId,
         current_palette_id: nextPaletteId,
+        phrase_duration_beats: config.enabled
+          ? activeProfile[effectiveTier].effect_rotate_beats || 16
+          : null,
+        upcoming_scene_ids: config.enabled
+          ? tierSceneIds.filter((id) => id !== nextSceneId).slice(0, 5)
+          : [],
       },
     }));
   },
@@ -7924,6 +7954,12 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     if ((kind === "scene" || kind === "both") && tierSceneIds.length > 0) {
       const idx = tierSceneIds.indexOf(nextScene ?? "");
       nextScene = tierSceneIds[(idx + 1) % tierSceneIds.length];
+    } else if (kind === "prev_scene" && tierSceneIds.length > 0) {
+      const idx = tierSceneIds.indexOf(nextScene ?? "");
+      nextScene =
+        idx > 0
+          ? tierSceneIds[idx - 1]
+          : tierSceneIds[tierSceneIds.length - 1];
     }
     if ((kind === "color" || kind === "both") && !rule.keep_baked_scene_colors) {
       if (colorSceneIds.length > 0) {
@@ -7932,6 +7968,16 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       } else if (rule.palette_ids.length > 0) {
         const idx = rule.palette_ids.indexOf(nextPalette ?? "");
         nextPalette = rule.palette_ids[(idx + 1) % rule.palette_ids.length];
+      }
+    }
+    const curIdx = tierSceneIds.indexOf(nextScene ?? "");
+    const upcoming: string[] = [];
+    if (tierSceneIds.length > 1) {
+      const maxQ = Math.min(5, tierSceneIds.length - 1);
+      for (let k = 1; k <= maxQ; k++) {
+        upcoming.push(
+          tierSceneIds[(Math.max(0, curIdx) + k) % tierSceneIds.length],
+        );
       }
     }
     set({
@@ -7945,8 +7991,99 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         current_scene_id: nextScene,
         current_color_scene_id: nextColorScene,
         current_palette_id: nextPalette,
+        phrase_duration_beats: rule.effect_rotate_beats || 16,
+        upcoming_scene_ids: upcoming,
       },
     });
+  },
+
+  promoteAutoPilotScene: async (sceneId) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "promote_autopilot_scene_command",
+        { sceneId, tSec: null },
+        "Failed to promote queued Auto-Pilot scene",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const st = get().autopilotStatus;
+    const profiles = get().showState.energy_profiles ?? [];
+    const prof =
+      profiles.find((p) => p.id === st.active_profile_id) ??
+      profiles[0] ??
+      createDefaultEnergyProfile("ep_default", "Auto-Pilot");
+    const tierSceneIds = resolveTierSceneIds(
+      get().showState.scenes,
+      get().showState.bank_energy_tiers,
+      prof,
+      st.effective_tier,
+    );
+    const curIdx = tierSceneIds.indexOf(sceneId);
+    const upcoming = tierSceneIds
+      .filter((id) => id !== sceneId)
+      .slice(0, 5);
+    if (curIdx >= 0 && tierSceneIds.length > 1) {
+      upcoming.length = 0;
+      const maxQ = Math.min(5, tierSceneIds.length - 1);
+      for (let k = 1; k <= maxQ; k++) {
+        upcoming.push(tierSceneIds[(curIdx + k) % tierSceneIds.length]);
+      }
+    }
+    set({
+      autopilotStatus: {
+        ...st,
+        paused_by_manual: false,
+        current_scene_id: sceneId,
+        upcoming_scene_ids: upcoming,
+      },
+    });
+  },
+
+  setLiveFadeOverride: async (fadeSec) => {
+    const normalized =
+      fadeSec !== null && Number.isFinite(fadeSec)
+        ? Math.max(0, Math.min(30, fadeSec))
+        : null;
+    set({ liveFadeOverrideSec: normalized });
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_live_fade_override_command",
+        { fadeSec: normalized },
+        "Failed to update Live Fade override",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+    }
+  },
+
+  setQuickColorOverride: async (hex) => {
+    const normalized = hex && hex.trim() ? hex.trim().toUpperCase() : null;
+    set({ quickColorOverrideHex: normalized });
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_quick_color_override_command",
+        { hex: normalized },
+        "Failed to update Live Quick Color",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  setFohShowLock: (locked) => {
+    set((state) => ({
+      fohShowLock: locked,
+      ...(locked ? { activeTab: "live" as const } : {}),
+      patchToast: locked
+        ? "FOH Show Lock enabled (Live-only mode)"
+        : state.fohShowLock
+          ? "FOH Show Lock disabled"
+          : state.patchToast,
+    }));
   },
 
   setExternalSyncSource: async (source) => {

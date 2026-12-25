@@ -1914,6 +1914,7 @@ export function evaluateSimulationLayersToDmx(args: {
   universes: UniverseConfig[];
   grandMaster: number;
   blackout: boolean;
+  quickColorOverrideHex?: string | null;
   tSec: number;
 }): { dmxByUniverse: Uint8Array[]; softwareStrobeClamped: boolean } {
   const {
@@ -1926,6 +1927,7 @@ export function evaluateSimulationLayersToDmx(args: {
     universes,
     grandMaster,
     blackout,
+    quickColorOverrideHex = null,
     tSec,
   } = args;
 
@@ -3168,6 +3170,16 @@ export function evaluateSimulationLayersToDmx(args: {
     } else if (spec.trait_kind === "shutter" && alpha > 0.5) {
       for (const fxIdx of fixtures) {
         fxStates[fxIdx].shutter = spec.state;
+      }
+    }
+  }
+
+  if (quickColorOverrideHex) {
+    const rgb = srgbHexToLinearRgb(quickColorOverrideHex);
+    for (const cellSt of cellStates) {
+      if (cellSt.dimmerTouched || cellSt.colorTouched) {
+        cellSt.color = rgb;
+        cellSt.colorTouched = true;
       }
     }
   }

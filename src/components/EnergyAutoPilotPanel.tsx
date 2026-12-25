@@ -194,7 +194,11 @@ function DraftNumberInput({
   );
 }
 
-export function EnergyAutoPilotPanel() {
+export function EnergyAutoPilotPanel({
+  hideTransport = false,
+}: {
+  hideTransport?: boolean;
+} = {}) {
   const showState = useTaktStore((s) => s.showState);
   const bankEnergyTiers = useTaktStore((s) => s.bankEnergyTiers);
   const autopilotColorBanks = useTaktStore((s) => s.autopilotColorBanks);
@@ -394,25 +398,29 @@ export function EnergyAutoPilotPanel() {
             )}
             <HelpLink topic="energyAutoPilot" />
 
-            <button
-              type="button"
-              data-testid="autopilot-next-scene-btn"
-              onClick={() => void triggerAutoPilotNext("scene")}
-              className="px-2.5 py-1.5 rounded border border-steel bg-ink text-mist hover:border-ember font-mono text-xs flex items-center gap-1"
-            >
-              <Shuffle className="w-3 h-3 text-ember" />
-              <span>Next Scene</span>
-            </button>
+            {!hideTransport && (
+              <>
+                <button
+                  type="button"
+                  data-testid="autopilot-next-scene-btn"
+                  onClick={() => void triggerAutoPilotNext("scene")}
+                  className="px-2.5 py-1.5 rounded border border-steel bg-ink text-mist hover:border-ember font-mono text-xs flex items-center gap-1"
+                >
+                  <Shuffle className="w-3 h-3 text-ember" />
+                  <span>Next Scene</span>
+                </button>
 
-            <button
-              type="button"
-              data-testid="autopilot-next-color-btn"
-              onClick={() => void triggerAutoPilotNext("color")}
-              className="px-2.5 py-1.5 rounded border border-steel bg-ink text-mist hover:border-plum font-mono text-xs flex items-center gap-1"
-            >
-              <Palette className="w-3 h-3 text-plum" />
-              <span>Next Color</span>
-            </button>
+                <button
+                  type="button"
+                  data-testid="autopilot-next-color-btn"
+                  onClick={() => void triggerAutoPilotNext("color")}
+                  className="px-2.5 py-1.5 rounded border border-steel bg-ink text-mist hover:border-plum font-mono text-xs flex items-center gap-1"
+                >
+                  <Palette className="w-3 h-3 text-plum" />
+                  <span>Next Color</span>
+                </button>
+              </>
+            )}
           </div>
 
           {/* Unified Tier Mode Selector (Auto | Lock | Idle | Low | Med | High) */}

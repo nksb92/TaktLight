@@ -24,6 +24,7 @@ import {
   Sparkles,
   Sun,
   Undo2,
+  Unlock,
   Usb,
   XCircle,
 } from "lucide-react";
@@ -179,6 +180,8 @@ export function TopStatusBar() {
   const importShowXml = useTaktStore((s) => s.importShowXml);
   const setStudioLayout = useTaktStore((s) => s.setStudioLayout);
   const resetStudioLayout = useTaktStore((s) => s.resetStudioLayout);
+  const fohShowLock = useTaktStore((s) => s.fohShowLock);
+  const setFohShowLock = useTaktStore((s) => s.setFohShowLock);
 
   const openFileInputRef = useRef<HTMLInputElement | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -287,16 +290,19 @@ export function TopStatusBar() {
         setOpenMenu(null);
         void saveProjectToFile();
       } else if (key === "o") {
+        if (useTaktStore.getState().fohShowLock) return;
         e.preventDefault();
         e.stopPropagation();
         setOpenMenu(null);
         void requestProjectAction({ type: "open_project" });
       } else if (key === "n") {
+        if (useTaktStore.getState().fohShowLock) return;
         e.preventDefault();
         e.stopPropagation();
         setOpenMenu(null);
         void requestProjectAction({ type: "new_project" });
       } else if (key === ",") {
+        if (useTaktStore.getState().fohShowLock) return;
         e.preventDefault();
         e.stopPropagation();
         setOpenMenu(null);
@@ -324,6 +330,7 @@ export function TopStatusBar() {
         e.stopPropagation();
         setUiScalePct(100);
       } else if (key === "z" || key === "y") {
+        if (useTaktStore.getState().fohShowLock) return;
         const target = e.target as HTMLElement | null;
         const tag = target?.tagName ?? "";
         const isEditingText =
@@ -391,11 +398,12 @@ export function TopStatusBar() {
             <button
               type="button"
               data-testid="menu-file-btn"
+              disabled={fohShowLock}
               aria-expanded={openMenu === "file"}
               onClick={() =>
                 setOpenMenu((cur) => (cur === "file" ? null : "file"))
               }
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-xs transition-colors ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                 openMenu === "file"
                   ? "bg-slate border-ember text-frost"
                   : "bg-ink border-steel text-mist hover:border-fog"
@@ -978,10 +986,37 @@ export function TopStatusBar() {
               type="button"
               data-testid="topbar-settings-btn"
               aria-label="Open Settings"
+              disabled={fohShowLock}
               onClick={() => openSettingsModal()}
-              className="p-1.5 rounded-md bg-ink border border-steel text-mist hover:border-fog hover:text-frost transition-colors"
+              className="p-1.5 rounded-md bg-ink border border-steel text-mist hover:border-fog hover:text-frost transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Settings className="w-3.5 h-3.5" />
+            </button>
+          </HelpTooltip>
+          <HelpTooltip
+            text={
+              fohShowLock
+                ? "FOH Show Lock is ON (Live-only mode). Click to unlock editing & menus."
+                : "Enable FOH Show Lock: restrict interface to Live Console only during gigs."
+            }
+          >
+            <button
+              type="button"
+              data-testid="topbar-foh-lock-btn"
+              aria-pressed={fohShowLock}
+              onClick={() => setFohShowLock(!fohShowLock)}
+              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
+                fohShowLock
+                  ? "bg-ember/25 border-ember text-frost"
+                  : "bg-ink border-steel text-mist hover:border-fog hover:text-frost"
+              }`}
+            >
+              {fohShowLock ? (
+                <Lock className="w-3 h-3 text-ember" />
+              ) : (
+                <Unlock className="w-3 h-3 text-fog" />
+              )}
+              <span>{fohShowLock ? "FOH LOCKED" : "FOH Lock"}</span>
             </button>
           </HelpTooltip>
         </div>
@@ -1058,7 +1093,7 @@ export function TopStatusBar() {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            disabled={!canUndo}
+            disabled={!canUndo || fohShowLock}
             onClick={() => void undoShow()}
             aria-label="Undo"
             title="Undo (Ctrl+Z)"
@@ -1068,7 +1103,7 @@ export function TopStatusBar() {
           </button>
           <button
             type="button"
-            disabled={!canRedo}
+            disabled={!canRedo || fohShowLock}
             onClick={() => void redoShow()}
             aria-label="Redo"
             title="Redo (Ctrl+Y)"
