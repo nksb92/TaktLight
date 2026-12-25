@@ -42,7 +42,7 @@ TaktLight ships with the built-in **RLCV3** standard profile (`standard/rlcv3.js
 2. In the left **Fixture Library** panel, select **RLCV3** (or a custom fixture you imported/authored in the **Fixtures** view).
 3. Choose an operating **Mode** (for example, `1 Segment (RGB + Dimmer)` for 4-channel washes or `24 Segments (RGB + Dimmer)` for pixel bars).
 4. Set **Count** (e.g., `4`), starting **Universe** (`1`), and starting **DMX Address** (`1`), then click **Patch** (or drag onto the 512-channel address grid).
-5. Optional: Click **Auto-Detect Roles** (or assign `Wash`, `Pixel Bar`, `Blinder`, or `Strobe` per fixture) so Energy Auto-Pilot and Auto Timeline automatically tailor effects to each fixture type.
+5. Optional: Click **Auto-Detect Categories** (or assign `Wash`, `Pixel Bar`, `Blinder`, or `Strobe` per fixture) so Energy Auto-Pilot and Auto Timeline automatically tailor effects to each fixture type.
 6. Benchtop test: Select a patched fixture and click **Locate / Identify** to drive that fixture to full white and confirm DMX addressing on the physical rig.
 
 ![Patch View — 512-Channel Universe Grid and Fixture Roles](../assets/screenshots/patch-view.png)
@@ -54,20 +54,21 @@ TaktLight ships with the built-in **RLCV3** standard profile (`standard/rlcv3.js
 TaktLight evaluates 1D ordering rules and 2D spatial shaders directly from each fixture's `(X, Y)` stage position.
 
 1. Switch to **Studio** in the bottom navigation dock.
-2. In the **2D Stage Grid**, drag fixtures to match their physical layout on stage (use scroll-wheel zoom, middle-drag or space-drag pan, and the rotation handle as needed).
-3. Click **Auto-Fit** to frame your rig cleanly.
-4. Select fixtures (or switch to **Cells** mode to pick individual pixels on a multi-cell bar) and create a named **Group** (such as `All Washes` or `All Tubes`) with your preferred 1D spatial order (`Linear`, `Center Out`, `Mirror`, or `Odd/Even`).
+2. In the **2D View**, drag fixtures to match their physical layout on stage (use scroll-wheel zoom, middle-drag / `Alt`-drag / `Space`-drag pan, and the orange outer rotation handle or footer `X`/`Y`/`R` inputs as needed).
+3. Click **Fit All** to frame your rig cleanly.
+4. Click **Select** to open the fixture list and pixel pattern rail, select fixtures (or switch to **Cells** mode to pick individual pixels on a multi-cell bar), and save a named **Group** (such as `All Washes` or `All Tubes`) with your preferred 1D spatial order (`Linear`, `Center Out`, `Mirror`, or `Odd/Even`).
 
 ---
 
 ## 5. Build a Palette, FX Block & Scene
 
-1. In **Studio**, open the **Palettes** panel and create (or edit) a multi-stop **Color Palette** (interpolated smoothly in OKLAB) and a **Dimmer Palette** (e.g., `Full 100%`).
-2. In **Scenes & FX**, create a new **Scene** (for example, `Warm Wash` in bank `Colors` or `2D Plasma Wave` in bank `FX`).
-3. Add an **FX Block** targeting your fixture group:
-   * Start with a **Static Trait** (`dimmer` = `100%`, `color` referencing your Color Palette), or
-   * Choose a **1D Curve Oscillator** (`Sine`, `Triangle`, `Saw`, `Pulse`), **Step Chase**, or **2D Spatial Shader** (`Linear Sweep`, `Radial Pulse`, `Angular Pinwheel`, `Plasma Noise`).
-4. Toggle **BPM / Beats** timing to lock effect cycles to the live beat clock.
+1. In **Studio**, select a scene in **Bank 1** (or click **`+`** on a bank column to add a new scene) and choose its **Target** group or fixture at the top of the right-hand **FX Rack**.
+2. Set base dimmer or static colors in **Scene Controls** (`DIMMER` → `MASTER` / `SEGMENT`, `COLOR` picker & favorites), or open **`+ Palette Builder`** to create reusable multi-stop **Color Palettes** interpolated in OKLAB.
+3. Click an effect tile in the **FX Rack** to add an FX layer (use **`+`** at the bottom of the rack to stack multiple layers in one scene):
+   * **`COLOR WAVE`** / **`WAVE CURVE`** (`1D Curve Oscillator`: `Sinus`, `Triangle`, `Saw`, `Square`, `Strobe`, `Pulse`),
+   * **`STEP CHASER`** / **`DIMMER STEP`** (pixel runners and stepped dimmer patterns), or
+   * **`2D COLOR MAP`** / **`2D VALUE MAP`** (`2D Spatial Shader`: `Linear Sweep`, `Radial Wave`, `Pinwheel`, `Plasma`) with interactive on-canvas gizmo handles and **`Fit`** / **`Auto`** framing.
+4. Note: Dedicated color-only scenes (`COLOR WAVE`, `2D COLOR MAP`) leave dimmer channels untouched so they can layer cleanly over separate dimmer banks; raise **`MASTER`** dimmer in **Scene Controls** (or activate a dimmer scene in another bank) to see light output immediately.
 
 ![Studio Workspace — 2D Spatial Shader Gizmo and Scene Banks](../assets/screenshots/studio-workspace.png)
 

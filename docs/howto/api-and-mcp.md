@@ -287,7 +287,7 @@ Always let your AI agent inspect live state before authoring:
 * `taktlight://runtime/state` — Live `EngineSnapshotDto` (BPM, active scenes, Grand Master, Blackout).
 * `taktlight://fixtures/library` — Available OFL fixture summaries, profile IDs, mode names, and pixel counts.
 
-### 20 Validated MCP Tools
+### 22 Validated MCP Tools
 | Category | Tool Name | Purpose |
 | :--- | :--- | :--- |
 | **Network & Patch** | `configure_universe` | Create/update an Art-Net v4, sACN, or USB-DMX (`enttec_pro` / `open_dmx`) universe (`1..64`). |
@@ -306,7 +306,9 @@ Always let your AI agent inspect live state before authoring:
 | | `place_timeline_clips` | Populate clips snapped to `beat`, `bar`, `kick`, `snare`, or `any_transient`. |
 | **OFL Fixtures** | `validate_ofl_fixture` | Validate custom OFL `.json` offline against embedded schemas. |
 | | `save_ofl_fixture` | Validate and persist a custom OFL profile under `user/<slug>.json`. |
-| **Live & Safety** | `control_runtime` | Live Grand Master, Blackout, scene trigger/release, BPM, Tap/Sync Tap, speed multiplier/freeze, and timeline transport. |
+| **Live, MIDI & Safety** | `control_runtime` | Live Grand Master, Blackout, scene trigger/release, BPM, Tap/Sync Tap, speed multiplier/freeze, and timeline transport. |
+| | `apply_midi_preset` | Apply a built-in USB-MIDI controller template (`akai_apc_mini_mk2`, `novation_launchpad`, `behringer_xtouch_mini`) mapped to the current show's scenes, groups, transport, Auto-Pilot, and Hazer lanes. |
+| | `upsert_hazer_lane` | Create or update an atmospheric `<HazerLane>` safety lane (`max_output_dmx`, `max_burst_sec`, output/fan channels) via undoable `ShowCommand`. |
 | | `undo_show` / `redo_show` | Undo or redo the latest show mutation. |
 | | `export_show_bundle` | Export a SHA-256 verified portable `.takt.zip` show bundle. |
 
@@ -314,10 +316,19 @@ Always let your AI agent inspect live state before authoring:
 
 ## AI Show Authoring
 
-Because every MCP authoring call maps to TaktLight's reversible `ShowCommand` pipeline, you can ask your AI assistant to automate repetitive setup work safely and press `Ctrl+Z` if you want to revert:
+### Recommended Agent Workflow (Inspect → Author → Verify → Package)
+Because every MCP authoring call executes through TaktLight's reversible `ShowCommand` pipeline and immediately synchronizes the live UI, follow this reliable four-step loop with your AI assistant:
 
+1. **Inspect First:** Have the assistant read `taktlight://show/summary`, `taktlight://fixtures/library`, and `taktlight://show/patch` so it reuses existing IDs, avoids DMX channel collisions, and respects your current stage coordinate bounds.
+2. **Author in Logical Layers:** Configure universes (`configure_universe` / `list_usb_dmx_devices`) → patch fixtures (`patch_fixture_grid`) → create groups & palettes (`upsert_fixture_group`, `create_color_palette`) → compose FX & scenes (`upsert_fx_block`, `upsert_scene`) → optionally wire MIDI & Hazer safety lanes (`apply_midi_preset`, `upsert_hazer_lane`).
+3. **Verify Live:** Trigger a scene or timeline via `control_runtime` (or click pads in TaktLight's UI) and inspect the 2D Stage Grid and DMX Monitor. If a step looks wrong, press **`Ctrl+Z`** in TaktLight or ask the agent to call `undo_show`.
+4. **Package for Showtime:** Call `export_show_bundle` (or **File → Export Bundle (.takt.zip)...**) to freeze a SHA-256 verified show archive before moving to the venue machine.
+
+### Example Prompts
 * **Patch a Rig in Seconds:**
   > *"Read `taktlight://fixtures/library`, configure Universe 1 as Art-Net unicast to `2.0.0.10`, and patch 8 vertical 24-segment RLCV3 tubes in an arc across the back of the stage with `pixel_bar` roles."*
+* **Configure Hybrid USB-DMX + Hazer Safety + MIDI Preset:**
+  > *"Run `list_usb_dmx_devices`, bind Universe 2 to my ENTTEC Pro dongle via `configure_universe`, add a `Stage Hazer` safety lane on U2 ch 500 (fan 501, max DMX 210, max burst 8 s) with `upsert_hazer_lane`, and wire my Akai APC Mini mk2 using `apply_midi_preset`."*
 * **Build Coordinated Palettes & Banks:**
   > *"Create four triadic and analogous OKLAB color palettes for a cyberpunk theme, create a `Center Out` group of all tubes, and author a `Low`, `Medium`, and `High` scene set with 2D plasma and radial waves."*
 * **Author a Custom OFL Fixture from a DMX Chart:**

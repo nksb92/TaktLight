@@ -1,6 +1,22 @@
 # Hardware & Network Recipes
 
-This guide provides step-by-step recipes for connecting TaktLight to Ethernet DMX nodes (Art-Net v4 and sACN), configuring static IPv4 interfaces on Windows and Linux, mapping USB-MIDI controllers, routing system audio loopback, and locking to external clocks.
+This guide provides step-by-step recipes and pre-show checklists for connecting TaktLight to Ethernet DMX nodes (**Art-Net v4** and **sACN**), running optional **USB-DMX** dongles concurrently, configuring static IPv4 interfaces on Windows and Linux, calibrating physical fixtures, mapping **USB-MIDI** controllers, operating **Hazer / Fogger Safety Lanes**, routing system audio loopback, and locking to external clocks.
+
+---
+
+## Pre-Show Bench and Venue Check
+
+Run this 5-minute physical rig checklist before doors open whenever setting up on a new stage or venue network:
+
+1. **Select Your Dedicated Lighting NIC:** In the **Top Status Bar**, switch **Network Adapter** from `Auto` to your wired Ethernet lighting interface so Art-Net/sACN packets never route onto venue Wi-Fi.
+2. **Verify Node Discovery & Output Power:** Toggle **Output** (`TX ON`) and open **Monitor**. Confirm your Art-Net nodes appear under **Discovered Art-Net Nodes** (`NODES: N` in the top pill) and verify zero `NET ERR` / `USB ERR` banners.
+3. **Verify `44.0 Hz` Real-Time Stability:** Glance at the **Frame Timing Jitter Histogram** in **Monitor** (`p99 < 500 µs`, `0` dropped frames).
+4. **Test DMX Addressing with `Locate / Identify`:** Open **Patch**, select each newly cabled fixture, and click **Locate / Identify** to drive it to full open white (`100%`) without altering your scenes. Confirm the exact physical fixture lights up cleanly without color shift or channel offset.
+5. **Calibrate Fixture Curves & RGBW Extraction (Patch):**
+   * **Low-End Flicker?** Raise `min_dimmer_dmx` (e.g., `3`–`6`) so smooth fades skip cheap LED PWM steps while exact `0.0` still snaps cleanly to DMX `0`.
+   * **Harsh Mid-Fade Jump?** Adjust perceptual **Gamma ($\gamma$)** (default `2.2`; try `2.4`–`2.8` on high-output LED pars).
+   * **RGBW / RGBWW Fixtures:** Choose **RGBW White Extraction** mode (`Off`, `Replace`, or `Add`) and tune **`White Gain`** so neutral/pastel OKLAB colors look crisp instead of desaturated or overly cold.
+6. **Park House or Work Lights (Optional):** If stage work lights or venue house dimmers share a DMX universe with your show rig, lock their channels in **Monitor → Channel Park** so **BLACKOUT** and **Grand Master** never plunge the room into darkness during load-in. Clear parked channels with **Clear All Parked** before showtime.
 
 ---
 
@@ -9,8 +25,8 @@ This guide provides step-by-step recipes for connecting TaktLight to Ethernet DM
 TaktLight speaks **Art-Net v4** over **UDP port `6454`** (`ArtDmx`, `ArtSync`, and `ArtPoll`/`ArtPollReply`).
 
 ### Broadcast vs. Unicast
-* **Broadcast (`mode="broadcast"`):** Easiest for a dedicated benchtop switch with 1–2 universes. Sends `ArtDmx` to the interface's subnet broadcast address (e.g., `2.255.255.255` or `192.168.1.255`). Avoid broadcast on shared Wi-Fi or large multi-universe networks.
-* **Unicast (`mode="unicast"`):** Recommended for venues and multi-universe rigs. Sends packets directly to each node's IPv4 address (e.g., `2.0.0.10` or `192.168.1.50`), drastically reducing network noise.
+* **Broadcast (`mode="broadcast"`):** Fastest for a dedicated benchtop switch with 1–2 universes. Sends `ArtDmx` to the interface's subnet broadcast address (e.g., `2.255.255.255` or `192.168.1.255`). Avoid broadcast on shared Wi-Fi or large multi-universe networks.
+* **Unicast (`mode="unicast"`):** Recommended for venues and multi-universe rigs. Sends packets directly to each node's IPv4 address (e.g., `2.0.0.10` or `192.168.1.50`), minimizing switch load while still sending unicast-aware `ArtSync` packets so multi-universe pixel arrays latch together without tearing.
 
 ### Universe Addressing (0-Based Art-Net vs. 1-Based TaktLight)
 Art-Net ports use 0-based `Net (0..127)`, `SubNet (0..15)`, and `Universe (0..15)`. TaktLight numbers its internal universes starting at **Universe 1**:
@@ -41,8 +57,20 @@ TaktLight speaks **sACN / ANSI E1.31** over **UDP port `5568`** with configurabl
 
 ### Step-by-Step Setup
 1. In **Patch**, select the universe header and set protocol to **sACN**.
-2. Set the 1-based **sACN Universe** (`1–63999`, matching your node's sACN universe configuration) and **Priority** (`100` standard; raise above another console's priority to take precedence).
+2. Set the 1-based **sACN Universe** (`1–63999`, matching your node's sACN universe configuration) and **Priority** (`100` standard; raise above another console's priority to take precedence, or set lower when acting as a backup).
 3. Select your dedicated Ethernet interface in the **Top Status Bar** so multicast joins bind to the lighting NIC instead of Wi-Fi.
+
+---
+
+## Multi-Protocol Hybrid Rigs
+
+TaktLight configures output protocols **per universe (`U1`–`U64`)**, allowing you to mix Ethernet and USB hardware seamlessly in one show:
+
+* **Example Hybrid Rig:**
+  * **`U1` + `U2` → Art-Net Unicast (`2.0.0.10`):** Main stage LED pixel bars over a 2-port Ethernet node.
+  * **`U3` → sACN Multicast (`sACN U3`, Priority `120`):** Venue house truss washes tapped into the house sACN switch.
+  * **`U4` → USB-DMX (`ENTTEC DMX USB Pro`, Serial `EN123456`):** Dedicated front-of-house floor washes or atmospheric hazer run directly from the booth.
+* **Cross-Universe Rollover Caution:** When batch-patching multi-cell pixel bars near channel `512`, TaktLight warns you if a fixture would split across two universes using different protocols (for example, `U2` Art-Net into `U3` sACN or USB-DMX). Set rollover to **Move Whole Fixture** to keep each fixture cleanly on a single hardware interface.
 
 ---
 
@@ -51,7 +79,7 @@ TaktLight speaks **sACN / ANSI E1.31** over **UDP port `5568`** with configurabl
 Most Art-Net nodes ship on `2.x.x.x / 255.0.0.0`, `10.x.x.x / 255.0.0.0`, or `192.168.1.x / 255.255.255.0`. Always configure your laptop's lighting Ethernet NIC with a matching static IP and **leave the Default Gateway blank** so internet traffic continues routing over Wi-Fi if needed.
 
 ### Windows 10 / 11
-1. Open **Settings → Network & internet → Ethernet** (or run `ncpa.cpl` → right-click Ethernet adapter → **Properties → Internet Protocol Version 4 (TCP/IPv4)**).
+1. Open **Settings → Network & internet → Ethernet** (or press `Win+R`, run `ncpa.cpl`, right-click your Ethernet adapter → **Properties → Internet Protocol Version 4 (TCP/IPv4)**).
 2. Select **Use the following IP address**:
    * **IP address:** `2.0.0.1` (for a `2.x.x.x` Art-Net node, or `10.0.0.1` / `192.168.1.10`)
    * **Subnet mask:** `255.0.0.0` (for `2.x.x.x` / `10.x.x.x`) or `255.255.255.0` (for `192.168.1.x`)
@@ -87,20 +115,22 @@ For a `192.168.1.x` sACN/Art-Net network, replace `2.0.0.1/8` with `192.168.1.10
 TaktLight uses **`midir`** for zero-driver USB-MIDI input and outgoing LED feedback.
 
 ### Connecting & Mapping via MIDI Learn
-1. Plug in your USB-MIDI controller (e.g., **Akai APC Mini**, **Novation Launchpad**, **Korg nanoKONTROL2**, **Behringer X-Touch Mini**) before or while TaktLight is running.
+1. Plug in your USB-MIDI controller (e.g., **Akai APC Mini mk2**, **Novation Launchpad**, **Korg nanoKONTROL2**, **Behringer X-Touch Mini**) before or while TaktLight is running.
 2. Open **Live → MIDI**.
 3. Click **Refresh** if the controller was plugged in after launch, then select its **Input Port** (and **Output Port** for LED feedback).
 4. Click **Learn** next to any bindable target:
-   * Global controls: `Grand Master`, `Blackout`, `Tap / Sync`, `Flash / Strobe`, `Speed Master`, `Speed Freeze`
-   * Busking & scenes: `Group Dimmer`, `Scene Trigger`
-   * Energy Auto-Pilot: `Auto-Pilot Toggle`, `Lock Tier`, `Next Scene`, `Next Color`
+   * **Global Controls:** `Grand Master`, `Blackout`, `Tap / Sync`, `Flash / Strobe`, `Speed Master`, `Speed Freeze`, `MIDI Bank Prev`, `MIDI Bank Next`.
+   * **Busking & Scenes:** `Group Dimmer`, `Scene Trigger`.
+   * **Energy Auto-Pilot:** `Auto-Pilot Toggle`, `Lock Tier`, `Next Scene`, `Next Color`.
+   * **Atmospheric Safety:** `Hazer Arm`, `Hazer Burst`, `Hazer Output`, `Hazer E-Stop`.
 5. Move a fader, turn a knob, or press a pad on your hardware controller. TaktLight records the MIDI channel, message type (`CC` or `Note`), and control number inside `.takt.xml` (`<MidiMappings>`).
-6. With an **Output Port** connected, TaktLight sends Note/CC feedback back to your controller so active scenes, Blackout, and Auto-Pilot pads stay illuminated in sync with the engine.
+6. With an **Output Port** connected, TaktLight sends Note/CC feedback back to your controller so active scenes, Blackout, armed hazers, and Auto-Pilot pads stay illuminated in sync with the engine.
 
 ### MIDI Presets, Banking, and Soft-Takeover
 1. **One-Click Controller Presets:** In **Live → MIDI**, pick a built-in hardware template (**Akai APC Mini mk2**, **Novation Launchpad**, or **Behringer X-Touch Mini**) and click **Apply Preset**. TaktLight maps your show's current scenes, fixture groups, transport buttons, Auto-Pilot controls, and first Hazer lane across **Banks 1–2** in one undoable transaction (`Ctrl+Z`).
-2. **Multi-Bank Pages (`Bank 1–8`):** Switch pages with the `Bank 1–8` buttons, keys `1`–`8` (when the MIDI tab is open), or bound hardware `MIDI Bank Prev` / `MIDI Bank Next` pads. Global bindings (`bank` unset) remain active on every bank, while banked pads and faders switch cleanly with synced LED feedback.
-3. **Fader Pickup / Soft-Takeover:** Leave **Pickup: ON** enabled when using non-motorized faders. After switching MIDI banks or adjusting a slider in the UI, moving a physical fader will **not** jump DMX levels until the physical knob/fader crosses or reaches the current software value (indicated by the `Pickup ↑/↓` badge).
+2. **Multi-Bank Pages (`Bank 1–8`):** Switch pages with the `Bank 1–8` buttons, keys `1`–`8` (when the MIDI tab is open), or bound hardware `MIDI Bank Prev` / `MIDI Bank Next` pads.
+   * **Global vs. Banked Bindings:** Leave safety controls (`Grand Master`, `Blackout`, `Tap / Sync`, `Hazer E-Stop`) unbanked (global) so they always work regardless of which page is selected, while putting different scene sets and group faders on `Bank 1`, `Bank 2`, etc.
+3. **Fader Pickup / Soft-Takeover:** Leave **Pickup: ON** enabled when using non-motorized faders. After switching MIDI banks or adjusting a slider in the UI, moving a physical fader will **not** jump DMX levels until the physical knob/fader crosses or reaches the current software value (indicated by the `Pickup ↑/↓` badge). Toggle **Pickup: OFF** only if you use motorized faders.
 
 ---
 
@@ -108,22 +138,25 @@ TaktLight uses **`midir`** for zero-driver USB-MIDI input and outgoing LED feedb
 
 Atmospheric units (hazers, foggers, CO₂ jets) require stricter guardrails than LED lighting fixtures. Open **Live → Atmo** to configure dedicated `<HazerLanes>` in `.takt.xml`:
 
-* **Explicit Arming Interlock (`SAFE` / `ARMED`):** Every lane boots **SAFE (disarmed)** and forces DMX `0` on both Output and Fan channels regardless of slider position or MIDI/API burst commands. Click **ARMED** explicitly before firing haze.
-* **Bounded `Max Burst` Cutoff:** Every burst command (`BURST` button, MIDI `Hazer Burst`, or REST API) is clamped to the lane's configured `max_burst_sec` (`1–60 s`) and auto-terminates deterministically inside the 44 Hz Rust engine even if the UI is busy or disconnected.
-* **Maximum Output Ceiling (`Max DMX`):** Caps the output channel below `255` (for example, `220`) to protect venues with sensitive optical smoke detectors.
-* **Blackout, Grand Master & Auto-Pilot Immunity:** Armed hazer lanes are evaluated in Stage 4.5 after lighting mixing so toggling **BLACKOUT**, pulling **Grand Master** to `0%`, firing **Flash/Strobe**, or running **Energy Auto-Pilot** never accidentally kills or surges atmospheric machines. Only **E-STOP ALL**, disarming the lane, or manual **Channel Park** in DMX Monitor overrides the lane.
+### Step-by-Step Safe Hazer Setup
+1. **Reserve Dedicated High DMX Channels:** Address your hazer/fogger at the top of a universe (for example, channel `500` for Output and `501` for Fan) well away from patched lighting fixtures so accidental fixture rollovers never touch it.
+2. **Create a Hazer Lane (`Live → Atmo`):** Enter a descriptive name (e.g., `Stage Left Hazer`), Universe, Output Channel, optional Fan Channel, **`Max DMX`** ceiling (for example, `220` instead of `255` in venues with optical smoke detectors), and **`Max Burst`** limit (`1–60 s`, e.g., `8 s`).
+3. **Explicit Arming Interlock (`SAFE` / `ARMED`):** Every lane boots **`SAFE` (disarmed)** and forces DMX `0` on both Output and Fan channels regardless of slider position or MIDI/API burst commands. Click **`ARMED`** explicitly only when the stage is clear and ready for haze.
+4. **Fire Bounded Bursts Safely:** Clicking **`BURST`** (or triggering via MIDI/REST) runs a deterministic countdown timer inside the `44.0 Hz` Rust loop clamped to `max_burst_sec` — even if the UI freezes or a MIDI controller disconnects mid-press, the engine cuts haze output automatically when the timer expires.
+5. **Blackout, Grand Master & Auto-Pilot Immunity:** Armed hazer lanes are evaluated in Stage 4.5 after lighting mixing so toggling **BLACKOUT**, pulling **Grand Master** to `0%`, firing **Flash/Strobe**, or running **Energy Auto-Pilot** never kills or surges atmospheric machines. Only **`E-STOP ALL`**, disarming the lane, or manual **Channel Park** in DMX Monitor overrides the lane.
 
 ---
 
 ## Audio Loopback
 
-Live audio-reactive mode and **Energy Auto-Pilot** can listen to a microphone/line-in interface or directly capture the music playing out of your computer (DJ software, browser, DAW, or media player) via loopback.
+Live audio-reactive mode and **Energy Auto-Pilot** can listen to a microphone/line-in interface or directly capture music playing out of your computer (DJ software, browser, DAW, or media player) via loopback.
 
 ### Windows (WASAPI Loopback)
 1. Open **Live → Audio**.
 2. Toggle **System Loopback** on and choose your playback device (for example, `Speakers (Realtek Audio) [Loopback]` or your DJ audio interface output).
-3. Leave **Auto-Gain (AGC)** enabled for consistent energy classification across loud and quiet tracks.
+3. Leave **Auto-Gain (AGC)** enabled for consistent energy classification across loud and quiet tracks (rolling `12 s` normalization with digital-silence guard).
 4. Play music and confirm the 4-band level meters (`Sub`, `Low-Mid`, `Mid`, `High`) and BPM confidence indicator respond smoothly.
+5. Optional: Expand **Advanced Tuning** only if you want to adjust `Reaction` speed or `Phase Lead` to compensate for PA/DSP latency.
 
 ### Linux (PipeWire / PulseAudio)
 Because raw Linux ALSA does not expose output sinks as loopback inputs automatically, TaktLight scans PipeWire/PulseAudio monitor sources (`*.monitor`) via `pactl`:
@@ -138,11 +171,11 @@ Because raw Linux ALSA does not expose output sinks as loopback inputs automatic
 
 Open **Live → Sync** to lock TaktLight's live tempo or timeline playhead to external show equipment:
 
-| Source | What It Locks | Setup Notes |
+| Source | What It Locks | Setup Recipe |
 | :--- | :--- | :--- |
-| **Ableton Link** | BPM & Beat Phase | Pure-Rust UDP multicast (`224.76.78.75:20808`). Ensure TaktLight and your DAW/DJ app (Ableton Live, Traktor, Serato, Rekordbox, VirtualDJ) are on the same LAN/Wi-Fi subnet and OS firewall allows UDP `20808`. |
-| **MIDI Clock (24 PPQN)** | BPM & Beat Clock | Select the MIDI Input Port receiving `0xF8` clock ticks from your drum machine, DAW, or DJ mixer under **Live → MIDI**, then enable **MIDI Clock** sync. |
-| **Art-Net Timecode (`ArtTimeCode`)** | Timeline Playhead (SMPTE) | Receives `ArtTimeCode` (`0x9700`) packets on UDP `6454` over your selected NIC to slave the active Timeline playhead to external timecode generators (`24` / `25` / `29.97 DF` / `30 fps`). |
+| **Ableton Link** | BPM & Beat Phase | Pure-Rust UDP multicast (`224.76.78.75:20808`). Connect TaktLight and your DAW/DJ app (Ableton Live, Traktor, Serato, Rekordbox, VirtualDJ) to the same LAN/Wi-Fi subnet, allow UDP `20808` in your OS firewall, and enable **Ableton Link** in **Live → Sync**. Beat phase stays phase-locked automatically across tempo nudges. |
+| **MIDI Clock (`24 PPQN`)** | BPM & Beat Clock | Connect your drum machine, hardware synth, DAW, or DJ mixer via USB-MIDI (or virtual MIDI loopback), select its port under **Live → MIDI**, and enable **MIDI Clock** sync under **Live → Sync** to lock TaktLight to incoming `0xF8` ticks. |
+| **Art-Net Timecode (`ArtTimeCode`)** | Timeline Playhead (SMPTE) | Route your external SMPTE/Art-Net timecode generator (`24` / `25` / `29.97 DF` / `30 fps`) to your selected lighting NIC on UDP `6454`, open your target timeline, and enable **Art-Net Timecode** under **Live → Sync** so the active timeline playhead slaves directly to incoming timecode. |
 
 ---
 
@@ -161,7 +194,7 @@ TaktLight supports optional native USB-DMX output alongside concurrent Art-Net v
 
 1. Open **Patch**, click the universe protocol badge (`ARTNET` / `SACN` / `USB-DMX`), and select **USB-DMX**.
 2. Choose **Interface** (`ENTTEC DMX USB Pro` or `Open DMX / FTDI`) and **Device**:
-   * **Auto (Preferred / First Available):** Binds to your machine-local preferred adapter (configurable from the top-bar `USB` badge) or the first discovered USB-DMX dongle. Ideal for portable shows.
+   * **Auto (Preferred / First Available):** Binds to your machine-local preferred adapter (configurable from the top-bar `USB` badge) or the first discovered USB-DMX dongle. Ideal for portable shows moved between laptops.
    * **Specific Adapter (by USB Serial Number):** FTDI/ENTTEC EEPROM serial numbers (e.g. `EN123456`) survive Windows `COMx` renumbering and cross-OS Windows ↔ Linux transfers.
    * **Specific OS Port Hint (`COM4`, `/dev/ttyUSB0`):** Fallback for unserialized CH340/CP210x clones.
 3. For 2-port **ENTTEC DMX USB Pro Mk2** interfaces, assign Universe 1 to **Port 1** and Universe 2 to **Port 2 (Mk2)** on the same device.

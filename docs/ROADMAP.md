@@ -7,6 +7,8 @@ This document outlines the planned feature drops for TaktLight following the cor
 Features are grouped into focused, themed drops rather than mixed incremental patches. Each drop targets a single workflow domain, keeps `.takt.xml` schema migrations clean and versioned, and ships as a self-contained release.
 
 > **Post-Drop 6 Documentation Policy:** Once **Drop 6 (Documentation & How To)** ships, every subsequent drop must update the user manual, task-oriented How-To guides, API/MCP/WebSocket reference docs, troubleshooting FAQ, and contextual in-app help links as part of the release before it is considered complete.
+>
+> **Feature & UI Uniformity Policy:** Every feature and drop must comply with the workspace rule files (`GEMINI.md` and `.agents/rules/ui-and-feature-uniformity.md`) — enforcing canonical UI primitives, AGE Design System V1.0 color restraint, consistent terminology/interactions, one canonical control per outcome, backward-compatible `.takt.xml` schemas, and four-surface API/MCP/store parity.
 
 | Drop | Theme | Status | Core Focus | Primary Architecture Touchpoints |
 | :--- | :--- | :--- | :--- | :--- |
@@ -18,13 +20,15 @@ Features are grouped into focused, themed drops rather than mixed incremental pa
 | **Drop 6** | **Documentation & How To** | Implemented | User manual, task oriented How To guides, API & MCP developer docs, hardware/network setup recipes, troubleshooting FAQ, starter shows, in app help links, brand logo & icons, `GEMINI.md` doc-sync rule | `docs/`, `examples/`, `README.md`, `GEMINI.md`, `src-tauri/icons/`, OpenAPI/MCP docs, in app Help links |
 | **Drop 7** | **Secure In-App Updates** | Deferred | Self-modifying in-app updater deferred for supply-chain minimalism; TaktLight ships a read-only, offline-safe GitHub Release check (`Help -> Check for New Releases...`) instead | `src/lib/releaseCheckLogic.ts`, `ReleaseCheckModal.tsx`, `TopStatusBar.tsx` |
 | **Drop 8** | **UX Simplification, DJ Waveforms & Polish** | Implemented | Control surface simplification & intuitive workflow pass, DJ-style 3-band / RGB frequency-colored timeline waveforms, MIDI presets/banking & fader soft-takeover, Hazer/Fogger safety lanes, Keyboard Shortcuts modal & live hotkeys | `audio/mod.rs` (`AudioAnalysisCache`), `TimelineEditor.tsx`, `LiveControlView.tsx`, `HazerSafetyPanel.tsx`, `KeyboardShortcutsModal.tsx`, `PalettesAndControls.tsx`, `midi/mod.rs`, `state/runtime.rs`, `docs/` |
-| **Drop 9** | **Optional USB-DMX Output** | Implemented | Non-blocking ENTTEC DMX USB Pro / Mk2 & Open DMX / FTDI serial output alongside Art-Net and sACN, hot-plug device detection, per-universe USB-DMX routing (`v1.4` `.takt.xml`), REST/OpenAPI/MCP parity | `protocol/usb_dmx.rs`, `engine/runner.rs`, `PatchView.tsx`, `TopStatusBar.tsx`, `DmxMonitor.tsx`, `docs/` |
-| **Drop 10** | **Moving Heads (M7)** | Planned | 16-bit Pan/Tilt, XY Pad, motion FX, Beam/Optical traits (`Zoom`, `Focus`, `Iris`, `Gobo`, `Prism`, `Frost`), extended color (`RGBAW+UV`, `CMY`) & Virtual Dimmer, per-fixture stage bounds, Art-Net RDM | 16-bit & beam trait quantizer, `<PositionPalette>` / `<BeamPalette>`, `<StageBounds>` schema, RDM packet handler, `docs/` |
+| **Drop 9** | **Optional USB-DMX Output** | Implemented | Non-blocking ENTTEC DMX USB Pro / Mk2 & Open DMX / FTDI serial output alongside Art-Net and sACN, hot-plug device detection, per-universe USB-DMX routing (`v1.4` `.takt.xml`), REST/OpenAPI/MCP parity (no dynamic plugin ABI; Ethernet primary + OLA/Art-Net bridges for exotic dongles) | `protocol/usb_dmx.rs`, `engine/runner.rs`, `PatchView.tsx`, `TopStatusBar.tsx`, `DmxMonitor.tsx`, `docs/` |
+| **Drop 9.5** | **Stabilization, Settings, Studio FX & Pro Live Console** | Planned (Next) | 5-phase QA stabilization & UX upgrade: workspace uniformity rule enforcement, engine/API/Linux/autosave bug fixes, unified Settings modal + UI Scale (`90%–130%`) + restrained neutral chrome, 4-tile unified Studio FX + Trait-Space Step Chaser color + random sequence order/jump + Momentary Locate + 2D group dimming + fixture nicknames, collapsible Pro Live Console + Spotify-style Auto-Pilot Player Dock (3–5 effect waiting queue) + FOH Show Lock + Live FFT Spectrum, 5 Generic profiles + Patch Sheet (`CSV`/HTML/`PDF`)/Rig Check + WSLg WebDriver harness | `.agents/rules/`, `show/{spatial,xml,undo}.rs`, `audio/{live,autopilot}.rs`, `SettingsModal.tsx`, `SceneAndFxManager.tsx`, `PalettesAndControls.tsx`, `FixtureGrid2D.tsx`, `LiveControlView.tsx`, `PatchView.tsx`, `ui-driver.mjs`, `docs/` |
+| **Drop 10** | **Moving Heads (M7)** | Planned | 16-bit Pan/Tilt, XY Pad, motion FX, Beam/Optical traits (`Zoom`, `Focus`, `Iris`, `Gobo`, `Prism`, `Frost`), extended color (`RGBAW+UV`, `CMY`) & Virtual Dimmer, per-fixture stage bounds, Move-in-Black pre-positioning, Live 2D stage tracking / followspot targets, Art-Net RDM | 16-bit & beam trait quantizer, `<PositionPalette>` / `<BeamPalette>`, `<StageBounds>` schema, tracking solver, RDM packet handler, `docs/` |
+| **Drop 10.5** | **Offline OFL Fixture Database & Browser** | Planned (Post-Drop 10) | Bundled compressed offline Open Fixture Library (~4,000+ CC0/MIT profiles) + optional Apache-2.0 QLC+ (`.qxf`) supplement & fast in-app manufacturer/model search in `Fixtures` & `Patch` once all static and moving-head traits are natively supported | Bundled compressed OFL/QLC+ archive & index, `GEMINI.md` rule update, `FixtureBuilder.tsx`, `PatchView.tsx`, `docs/` |
 | **Drop 11** | **DJ Link & Hybrid Sync** | Planned | Pioneer/AlphaTheta Pro DJ Link & Denon StagelinQ ingestion, link-local NIC binding, lock-free beat/phrase sync, hybrid Energy Auto-Pilot drop anticipation, live deck status UI | `sync/{mod,prodjlink,stagelinq}.rs`, `protocol/nic.rs`, `state/runtime.rs`, `src-tauri/src/live_io.rs`, `audio/autopilot.rs`, `TopStatusBar.tsx`, `EnergyAutoPilotPanel.tsx`, `useLiveBeatPhase.ts` |
-| **Drop 12** | **Touch Remote, OSC & DMX In** | Planned | Tablet/phone Web Remote busking surface over local Axum server (opt-in LAN + PIN/token), native UDP OSC In/Out, Art-Net/sACN DMX Input & `HTP`/`LTP` merge | `src-tauri/src/api/`, `sync/osc.rs`, `protocol/{artnet,sacn}.rs`, `state/runtime.rs`, Web Remote UI, `docs/` |
-| **Drop 13** | **Live Show Runner (Setlists, Cue Lists & Rig Morphing)** | Planned | Multi-song Setlist timeline queue, theatrical/band `GO` Cue Lists with fade/wait/follow times, Fixture Cloning / Venue Rig Morphing | `show/xml.rs`, `show/undo.rs`, `engine/evaluator.rs`, `TimelineEditor.tsx`, `LiveControlView.tsx`, `PatchView.tsx`, `docs/` |
-| **Drop 14** | **macOS Support** | Planned | Native Apple Silicon & Intel `.dmg` builds, CI signing & notarization, CoreAudio loopback parity, macOS updater artifacts | `tauri.conf.json`, `.github/workflows/{ci,release}.yml`, `audio/live.rs`, `engine/runner.rs`, `docs/` |
-| **Drop 15** | **3D Preview & Video Pixel Mapping** | Planned | MVR/GDTF visualizer export, lightweight 2.5D/3D beam preview, image/shader/Spout/Syphon/NDI video pixel mapping onto 2D LED matrices | `show/export/`, 2.5D/3D preview canvas, `fx/media.rs`, `src-tauri/src/live_io.rs`, `docs/` |
+| **Drop 12** | **Touch Remote, Live Decks, Stream Deck, OSC & DMX In** | Planned | Tablet/phone Web Remote busking surface over local Axum server (opt-in LAN + PIN/token), optional multi-page Custom Live Decks & Tauri v2 Multi-Monitor Pop-Out windows, native Elgato Stream Deck USB driver (keys + dials), native UDP OSC In/Out, Art-Net/sACN DMX Input & `HTP`/`LTP` merge | `src-tauri/src/api/`, `protocol/streamdeck.rs`, `sync/osc.rs`, `protocol/{artnet,sacn}.rs`, `state/runtime.rs`, `show/xml.rs`, Web Remote & Pop-Out UI, `docs/` |
+| **Drop 13** | **Live Show Runner (Setlists, Cue Lists & Rig Morphing)** | Planned | Multi-song Setlist timeline queue, theatrical/band `GO` Cue Lists with fade/wait/follow times, Timeline `Blend` vs. `Cover` clip modes & reusable Scene Groups, Fixture Cloning / Venue Rig Morphing, and cross-show `.takt.xml` Scene/Palette/Bank import | `show/xml.rs`, `show/undo.rs`, `engine/evaluator.rs`, `TimelineEditor.tsx`, `LiveControlView.tsx`, `PatchView.tsx`, `docs/` |
+| **Drop 14** | **macOS Support & Localization (i18n)** | Planned | Native Apple Silicon & Intel `.dmg` builds, CI signing & notarization, CoreAudio loopback parity, macOS updater artifacts, and multi-language UI localization (`EN` / `DE`) with automated translation-completeness tests | `tauri.conf.json`, `.github/workflows/{ci,release}.yml`, `audio/live.rs`, `engine/runner.rs`, `src/i18n/`, `docs/` |
+| **Drop 15** | **3D Preview & Video Pixel Mapping** | Planned | MVR/GDTF visualizer export, lightweight 2.5D/3D beam preview (trusses, fog, gobos, 3D followspot tracking coordinates), image/shader/Spout/Syphon/NDI video pixel mapping onto 2D LED matrices | `show/export/`, 2.5D/3D preview canvas, `fx/media.rs`, `src-tauri/src/live_io.rs`, `docs/` |
 | **Drop 16** | **Pro Redundancy** | Planned | Primary/Backup laptop sACN priority failover & heartbeat sync | `protocol/sink.rs`, `sync/failover.rs`, `TopStatusBar.tsx`, `docs/` |
 
 ---
@@ -231,6 +235,44 @@ Adds optional native USB-DMX output alongside Art-Net and sACN so operators with
 
 ### 2. Documentation & How-To Updates
 * **USB-DMX Setup & Troubleshooting:** Document supported ENTTEC Pro / Open DMX hardware, driver notes (Windows/Linux permissions and `dialout` group), per-universe routing, and serial latency caveats vs. Ethernet nodes in the Hardware & Network Recipes, Troubleshooting FAQ, and in-app help links.
+* **Architectural Non-Goal (No Dynamic USB-DMX Plugin ABI):** TaktLight deliberately avoids a dynamic `.dll`/`.so` or WASM plugin interface for third-party USB-DMX hardware to preserve crash isolation, supply-chain security, and deterministic `44.0 Hz` timing. Ethernet (`Art-Net` / `sACN`) remains the primary transport; high-demand USB protocols may be added natively in Rust if needed, and exotic USB dongles are supported via external OLA / Art-Net bridges.
+
+---
+
+## Drop 9.5: Stabilization, Unified Settings, Studio FX Unification & Pro Live Console
+
+Consolidates findings from full end-to-end live-show QA (`#25`–`#44` and operator usage notes) into five focused implementation phases prior to Moving Heads (Drop 10), anchored by the workspace uniformity rule file (`.agents/rules/ui-and-feature-uniformity.md`) enforced via `GEMINI.md` and CI/PR skills.
+
+### Phase 1: Core Engine, API, Linux & Autosave Stabilization (`#25`–`#29`, `#33`, `#35`, `#36`, `#39`, `#42.1`)
+* **Engine & Serialization Fixes:** Accept both `"blocks(2)"` and `{"blocks": 2}` in `OrderRule` serde (`#39`); derive `Warm White` / `Cold White` levels from RGB luminance and correlated color temperature on non-RGB bi-color fixtures (`#28`); exclude Timeline Super-Scenes (`timeline_ref != null`) from Auto Timeline candidate pools (`#26`); and add a background `60 s` dirty-check timer for `.autosave` snapshots alongside revision-count triggers.
+* **Multi-Surface & Linux Parity:** Synchronize Local Runtime HTTP API (`/api/v1/runtime/*`) mutations into `EngineSnapshotDto` and `LiveControlView` (`#25`); route `POST /api/v1/show/timelines/{id}/analyze` and persisted `audio_file` Auto Timeline analysis through `symphonia` (`#26`); support Linux WebKitGTK `file://` (`text/uri-list`) audio drag-and-drop via Rust `symphonia`; and ensure 2D gizmo auto-fit updates cleanly on fixture drags across Windows and Linux.
+* **Global Controls, Feedback & Accessibility:** Render severity-aware info/warning/error toasts globally (`#25`); provide global `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` Undo/Redo and global Studio/Live `keyBindings` with text-input and modifier guards (`#25`); derive Studio MIDI labels from `showState.midi_mappings` with a Hazer lane selector in MIDI Learn (`#27`); suppress duplicate native `title` tooltips inside `<HelpTooltip>` wrappers (`#33`); fix inspector `scrollTop` resets (`#35`), stuck `GROUPS` `+` popovers (`#42.1`), 2D empty-canvas deselection (`#36`), multi-cell 2D auto-layout overlap (`#28`), Patch numeric input draft clamping (`#28`), `BottomNavBar` scroll padding, modal focus traps / `Escape` handling, Monitor lifetime vs. window dropped-frame stats + Reset (`#29`), and Playwright E2E selectors (`#28`).
+
+### Phase 2: Unified Settings Modal, UI Scaling & Visual Color Restraint (`#31`)
+* **Unified Tabbed Settings Modal (`SettingsModal.tsx`):** Consolidate scattered dropdown toggles, `AutomationSettingsModal`, and `ReleaseCheckModal` into a single visual Settings modal (`⚙` in Top Bar / `Ctrl+,`) covering **Appearance & Help** (with visual toggle previews and a global **Show Help Tooltips** toggle), **Project & Safety** (`Autosave`), **Audio / MIDI / Network Defaults**, **Automation & API**, and **Updates**, keeping `File` and `View` menus focused strictly on file actions and live workspace overlays.
+* **Persistent UI Scale & Offline Typography (`#31`):** Add persistent **UI Scale** (`90%–130%` presets/slider plus `Ctrl++` / `Ctrl+-` / `Ctrl+0`), bundle local `.woff2` `DM Sans` (`font-sans`) and `Fira Code` (`font-mono`) offline assets, and enlarge typography and click targets (`28–32 px`) in dense panels such as Live I/O sub-tabs.
+* **AGE Design System Color Restraint:** Audit buttons and panel chrome across all workspaces so resting controls use neutral `ink` / `slate` / `steel` surfaces, reserving accent colors (`ember`, `pine`, `cobalt`, `plum`, `signal`) strictly for active states, primary actions, and safety alerts.
+
+### Phase 3: Studio 4-Tile FX Unification, 2D Group Clarity & Timeline Entry (`#37`, `#38`, `#40`, `#41`, `#42.2–3`, `#30`)
+* **Unified 4-Tile FX Picker (`#37`):** Consolidate the 6 FX picker tiles into 4 clear choices — **`COLOR FX`** (`[2D Stage | 1D Order]`), **`DIMMER WAVE`** (`[2D Stage | 1D Order]`), **`STEP CHASER`**, and **`DIMMER STEP`** — defaulting to visual `2D Stage` gizmos with `1..N` fixture order badges in `1D Order` mode and full `.takt.xml` backward compatibility.
+* **Trait-Space Step Chaser Color & Daslight `FX` Badges (`#38.1`):** Extend `StepChase` with a normalized Trait-Space **Color / Palette** mode (Chase Color + optional Background Color, working identically on 3ch RGB-only, RGB+Dimmer, RGBW, and multi-cell bars); render compact **`FX`** pill badges on modulated channel strips in `PalettesAndControls.tsx`; and fix the `SEGMENT` `0%` dimmer trap (`#30`) by hiding `SEGMENT` on 1-cell targets and initializing newly activated dimmer faders to `100%`.
+* **Studio Auto-Play, `BLIND` Mode & Honest WYSIWYG Dark-Output Hint (`#40`, `#41`):** Auto-play scenes in Studio when `TX OFF` or when an explicit Studio **`BLIND`** local-preview toggle is active, and display a dismissible inline quick-fix hint whenever a playing Studio scene evaluates dark due to missing Color (`[+ Set White]`) or `0%` Dimmer (`[+ Set Dimmer 100%]`) — never injecting fake non-WYSIWYG preview values.
+* **Sequence Builder Simplification, Random Order & Drag-Song-to-Studio:** Streamline `SCENE SEQUENCE` with sequence-level `Beats / Seconds` and default step duration/fade, compact 1-line draggable steps, active-step highlighting, plus seeded deterministic **Random Step Order** and optional **Random Next-Scene Jump** at sequence completion; allow dragging an audio file directly onto Studio (or clicking `+ Timeline`) to auto-create and open a Timeline Super-Scene immediately.
+* **2D Group Highlighting, Patch Nicknames & Momentary Locate (`#38.2`, `#42.2–3`):** Dim non-member fixtures (`opacity: 0.25`) with a clear group border and `GROUP: name (M / N)` header badge when a Group is active (plus listing Groups under `2D View → Select`); add reversible per-fixture **Rename / Nickname** in Patch; and make **`Locate`** **Momentary (Hold-to-Locate)** by default (`Shift+Click` to latch with a prominent Top Bar `LOCATE` warning badge).
+
+### Phase 4: Pro Live Control Console, Standalone Auto-Pilot Player & Real-Time FFT Spectrum (`#32`, `#43.1`)
+* **Standalone Auto-Pilot Player Dock (`LiveControlView.tsx`, `audio/autopilot.rs`):** Elevate Energy Auto-Pilot into the primary standalone feature of the Live page via a persistent, full-width bottom player bar themed like a music player (always visible even when the right sidebar or 2D Stage Preview is collapsed):
+  * **Left ("Now Playing" Effect(s)):** Distinct `lucide-react` effect icon(s) for the currently active Auto-Pilot scene/role lanes (`Wash`, `Pixel Bar`, `Blinder`, `Strobe`), active OKLAB palette swatch, and live Energy Tier badge.
+  * **Center (Music-Player Transport):** Prominent circular **Play / Pause** button (`ember` when running, paused state on soft manual override), flanked by **Previous / Next Effect** and **Next Color** controls with an integrated beat-phrase progress bar.
+  * **Right (Effects Waiting Queue):** Compact **3–5 item upcoming effects queue** exposed from a deterministic shuffle-bag lookahead in `AudioAutopilot` (`AutopilotStatusDto` + lock-free `RuntimeControl` skip/promote across IPC, REST/WS, OpenAPI/MCP, and `useTaktStore.ts` Web Simulation). Keep `EnergyAutoPilotPanel.tsx` in the sidebar focused strictly on profile and tier tuning to preserve one canonical control per outcome.
+* **Collapsible Full-Screen Live Console & FOH Show Lock (`#32`, `#43.1`):** Add persisted draggable splitters and 1-click collapse toggles for both the **Right Sidebar** and **`LIVE 2D STAGE PREVIEW`** (keeping a slim persistent `BPM / Tap / Speed` header strip when collapsed) so `LIVE SCENE PADS` can expand to ~95–100% full screen, plus a one-click **FOH Show Lock** mode that restricts operation to `Live` only (disabling Patch/Studio edits, destructive context menus, Settings, and show loading during live gigs).
+* **Live Scene Pad & Busking Upgrades (`#43.1`):** Add `S / M / L / Touch XL` pad sizing, subtle bank accent borders with high-contrast active glow, visible Hotkey / MIDI / Flash (`lucide-react`) pad badges, global **Live Fade-Time Override** (`Snap 0s | 0.5s | 2s | 4s`), and an 8-swatch **Live Quick-Color Bar** via `RuntimeControl`.
+* **Real-Time Loopback FFT Spectrum Display:** Stream compact log-spaced FFT magnitude bars from Rust's `LiveAudioAnalyzer` into Live Control, replacing the plain energy bar with a live multi-band **Spectrum Display** and overlaid Energy Tier indicator (with optional toggle to classic meter).
+
+### Phase 5: First-Time Onboarding, Pro Gig-Prep Helpers & WSLg WebDriver Harness (`#30`, `#44.1–2`)
+* **Onboarding, Generic Fixtures & 2D Quick-Arrange (`#30`):** Ship 5 first-party static Generic OFL profiles (`Generic Dimmer 1ch`, `Generic RGB 3ch`, `Generic RGBW 4ch`, `Generic Dimmer+RGB 4ch`, `Generic Strobe 2ch`), an Empty-Patch Quickstart Strip (including an in-app `examples/*.takt.xml` Starter Show picker), a 2D Grid Quick-Arrange toolbar (`Line H`, `Line V`, `Arc/Circle`, `Grid`, `Distribute Evenly`), `Alt+1..5` workspace shortcuts, and high-blast-radius confirmation modals (`Delete Bank`, `Delete non-empty Track`, `MIDI Preset` overwrite) paired with non-blocking `[Undo]` toasts for single-item deletes.
+* **Patch Sheet Export & 60-Second Pre-Show Rig Check (`#44.1–2`):** Add 1-click **Export / Print DMX Patch Sheet** (`CSV`, printable HTML, and formatted `PDF` sheet/table) and an interactive **Pre-Show Rig Check** stepper (`←` / `→` stepping through patched fixtures while cycling `White / Red / Green / Blue`).
+* **WSLg Linux Real-App Workflow Testing:** Configure a **WSL2 / WSLg** Linux build-and-GUI verification flow and extend `real-app-workflow-test` (`ui-driver.mjs`) with a **WebKitGTK WebDriver** adapter alongside Windows WebView2 CDP, plus full post-Drop-6 documentation sync.
 
 ---
 
@@ -246,14 +288,29 @@ Extends TaktLight from static LED, pixel-bar, tube, par, and strobe rigs to auto
 * **Optical Traits & `<BeamPalette>`:** Add normalized `Zoom`, `Focus`, `Iris`, `Gobo Wheel` (with rotation speed/index), `Prism` (with rotation), and `Frost` traits plus referenceable `<BeamPalette>` presets.
 * **Extended Color Mixing & Virtual Dimmer:** Expand Stage 4 color extraction to support `Amber`, `UV`, `Lime`, and subtractive `CMY` mixing (for discharge moving heads), and add automatic **Virtual Dimmer** scaling for fixtures without a hardware master dimmer channel.
 
-### 3. Per-Fixture Stage Bounds (`<StageBounds>`)
+### 3. Per-Fixture Stage Bounds (`<StageBounds>`), Move-in-Black & Live Stage Tracking
 * **Physical Calibration:** Per-fixture `Pan Invert`, `Tilt Invert`, `Pan/Tilt Swap`, and `Min/Max` angle bounding boxes so fixtures stay aimed at the stage and avoid blind spots or rigging obstructions.
+* **Move-in-Black (Pre-Positioning):** Automatically pre-position Pan/Tilt, Gobo, and Color channels while dimmer is at `0` before upcoming timeline clips or cue transitions so beams do not visibly sweep across the stage during fade-in.
+* **Live Stage Tracking / Followspot Targets:** Support one or more live target points dragged on the stage plan (or steered via MIDI faders) with assigned moving heads automatically solving Pan/Tilt aim, per-target zoom, and arrival-gated dimmer/color, fading cleanly back to active scenes on release.
 
 ### 4. Art-Net RDM (`ArtTodRequest` / `ArtRdm`)
 * **Remote Fixture Management:** Discover RDM-capable fixtures behind Art-Net nodes and inspect or reconfigure DMX start addresses and operating modes directly from the Patch View.
 
 ### 5. Documentation & How-To Updates
 * **Moving-Head & RDM Guides:** Document Pan/Tilt calibration, `<StageBounds>`, `<PositionPalette>` / `<BeamPalette>` workflows, OFL moving-head authoring, and Art-Net RDM discovery in the user manual, API/MCP docs, Troubleshooting FAQ, and contextual in-app help links.
+
+---
+
+## Drop 10.5: Offline Open Fixture Library (OFL) Database & In-App Browser (`#34`)
+
+Scheduled immediately after **Drop 10 (Moving Heads)** so every static and automated trait in the Open Fixture Library (`Intensity`, `RGB/RGBAW+UV/CMY`, `WW/CW`, `Virtual Dimmer`, `ShutterStrobe`, `WheelSlot`, `Multi-Cell`, `16-bit Pan/Tilt`, `Zoom`, `Focus`, `Iris`, `Gobo`, `Prism`, `Frost`) works natively out of the box without partial-compatibility workarounds.
+
+### 1. Bundled Compressed Offline OFL & QLC+ Snapshot
+* **100% Offline Venue Patching:** Update `GEMINI.md` to permit bundling a compressed, license-compliant (`CC0-1.0` / `MIT`) offline snapshot and search index of the ~4,000+ Open Fixture Library catalog directly inside TaktLight releases (updated per TaktLight release, zero internet required at FOH), optionally supplemented by converted Apache-2.0 **QLC+ (`.qxf`)** fixture profiles (with upstream license/notice attribution) for legacy and budget fixtures absent from OFL.
+* **Instant Manufacturer & Model Browser:** Search, filter by category/channel count, preview modes/channels, and patch or copy any fixture into `fixtures/user/` in one click directly inside **Fixtures** and **Patch**.
+
+### 2. Documentation & How-To Updates
+* **OFL Browser Guides:** Update `GEMINI.md`, Quickstart, Workspace Reference, and Custom Fixture Authoring docs to cover searching the bundled offline OFL catalog alongside authoring custom `.json` profiles.
 
 ---
 
@@ -292,22 +349,29 @@ Integrates club-standard DJ networking protocols directly into TaktLight's lock-
 
 ---
 
-## Drop 12: Touch Remote, OSC & DMX In
+## Drop 12: Touch Remote, Custom Live Decks, Stream Deck, OSC & DMX In
 
-Expands live control beyond the host laptop with touch-friendly remote busking, native OSC interoperability, and external DMX console/fader-wing merging.
+Expands live control beyond the host laptop with touch-friendly remote busking, customizable multi-page live decks, multi-monitor FOH pop-out windows, native Elgato Stream Deck support, native OSC interoperability, and external DMX console/fader-wing merging.
 
 ### 1. Tablet & Phone Touch Web Remote
 * **Responsive Busking Web UI:** Serve a touch-optimized live control interface (scene trigger pads, Grand Master, Blackout, Flash/Strobe, Tempo/Sync Tap, Group Dimmers, and Energy Auto-Pilot toggle) directly from TaktLight's existing Axum HTTP/WebSocket server (`src-tauri/src/api/`).
 * **Venue-Safe Opt-In LAN Access:** Keep `127.0.0.1` loopback-only as the default; add an explicit opt-in LAN bind toggle with mandatory PIN or Bearer token authentication and a QR code quick-connect modal for tablets and phones.
 
-### 2. OSC (Open Sound Control) In & Out
+### 2. Optional Custom Live Decks & Multi-Monitor Pop-Out Windows (`#43.2`, `#43.3`)
+* **Two-Tier Custom Live Decks (`#43.2`):** Keep the auto-populated Live View as the zero-config default while allowing operators to author named custom Live Pages (freely placing Group/Scene/Speed/Hazer **Faders**, Scene/Flash/Blackout **Buttons**, and **Color Swatches** on a grid with a show-safe **Lock** toggle) shared between desktop Live Control and the Touch Web Remote.
+* **Multi-Monitor Pop-Out Windows (`#43.3`):** Detach Live Decks, the 2D Stage Preview, or DMX Monitor into secondary Tauri v2 OS windows for dual-monitor and dedicated touchscreen FOH setups with credit-gated frame streaming.
+
+### 3. Native Elgato Stream Deck USB Support
+* **Direct USB HID Driver (`protocol/streamdeck.rs`):** Drive Elgato Stream Deck hardware directly over USB on a non-blocking background I/O thread (no Bitfocus Companion middleman required), rendering live scene names, colors, active states, and multi-page navigation across devices plus Stream Deck+ rotary dials.
+
+### 4. OSC (Open Sound Control) In & Out
 * **Native UDP OSC Bridge (`sync/osc.rs`):** Receive and transmit OSC messages over UDP for TouchOSC, Lemur, Bitfocus Companion, DAWs, and VJ software (Resolume, TouchDesigner) with low-latency routing into `RuntimeControl` and live state feedback.
 
-### 3. Art-Net & sACN DMX Input / Merge
+### 5. Art-Net & sACN DMX Input / Merge
 * **External Fader Wing & Console Merge:** Listen for incoming Art-Net or sACN universes on a background I/O task and either merge (`HTP` / `LTP`) them with TaktLight's output or map incoming DMX channels to live scene triggers, group dimmers, and Grand Master overrides.
 
-### 4. Documentation & How-To Updates
-* **Remote, OSC & DMX-In Guides:** Document Web Remote LAN security setup, OSC address maps, and Art-Net/sACN DMX-In merge recipes in the user manual, API reference, Troubleshooting FAQ, and in-app help links.
+### 6. Documentation & How-To Updates
+* **Remote, Live Decks, Stream Deck, OSC & DMX-In Guides:** Document Web Remote LAN security setup, Custom Live Deck authoring, Multi-Monitor Pop-Out workflows, Stream Deck USB/udev setup, OSC address maps, and Art-Net/sACN DMX-In merge recipes in the user manual, API reference, Troubleshooting FAQ, and in-app help links.
 
 ---
 
@@ -321,17 +385,22 @@ Equips TaktLight for full multi-song concerts, live bands, theatrical cueing, an
 ### 2. Theatrical & Band Cue Lists (`GO` Stack)
 * **Linear `GO` / `Back` Cue Stack:** Add structured Cue Lists with numbered cues, per-cue `Fade In`, `Fade Out`, `Delay`, and `Follow / Wait` times, cue notes, and jump/skip controls alongside existing busking scenes and audio timelines.
 
-### 3. Fixture Cloning & Venue Rig Morphing
-* **Non-Destructive Rig Remapping:** Clone or remap an existing show's fixtures to a different venue's fixture count or OFL profile (for example, scaling 8 pixel bars to 12 bars or swapping wash models) while automatically preserving groups, palettes, scenes, FX, and timeline clips via reversible `ShowCommand` transactions.
+### 3. Timeline `Blend` vs. `Cover` Clip Modes & Reusable Scene Groups
+* **Explicit Clip Layering Semantics:** Allow per-clip selection between **Blend** (overlay/flash clips that fade cleanly back into the tracks beneath them) and **Cover** (exclusive masking over lower tracks) in `engine/evaluator.rs` and `.takt.xml`.
+* **Reusable Timeline Scene Groups:** Group multi-track clip segments into named reusable timeline blocks for recurring choruses, drops, and transitions.
 
-### 4. Documentation & How-To Updates
-* **Live Show Runner Guides:** Add Setlist, Cue List (`GO` stack), and Venue Rig Morphing walkthroughs to the user manual, update `.takt.xml` schema and API/MCP docs, and wire contextual in-app help links.
+### 4. Fixture Cloning, Venue Rig Morphing & Cross-Show `.takt.xml` Import (`#44.3`)
+* **Non-Destructive Rig Remapping:** Clone or remap an existing show's fixtures to a different venue's fixture count or OFL profile (for example, scaling 8 pixel bars to 12 bars or swapping wash models) while automatically preserving groups, palettes, scenes, FX, and timeline clips via reversible `ShowCommand` transactions.
+* **Selective Import from Another `.takt.xml` Show (`#44.3`):** Cherry-pick Color Palettes, Dimmer Palettes, FX Blocks, or Scene Banks from an existing `.takt.xml` file into the active project (`File → Import from Show...`) using the shared ID/group/fixture remapping pipeline.
+
+### 5. Documentation & How-To Updates
+* **Live Show Runner Guides:** Add Setlist, Cue List (`GO` stack), Timeline Blend/Cover & Scene Group, Cross-Show Import, and Venue Rig Morphing walkthroughs to the user manual, update `.takt.xml` schema and API/MCP docs, and wire contextual in-app help links.
 
 ---
 
-## Drop 14: macOS Support
+## Drop 14: macOS Support & Localization (i18n)
 
-Brings native Apple Silicon and Intel desktop support to macOS, expanding TaktLight to Mac-based DJs and lighting designers while preserving full cross-platform parity.
+Brings native Apple Silicon and Intel desktop support to macOS alongside multi-language UI localization, expanding TaktLight to Mac-based and international lighting operators while preserving cross-platform parity.
 
 ### 1. Packaging, Signing & CI/CD
 * **Universal / Architecture `.dmg` Builds:** Add `macos-latest` build, test, and release jobs to `.github/workflows/{ci,release}.yml` producing signed and notarized `.dmg` installers, macOS `taktlight-mcp` binaries, and Ed25519-signed Tauri updater artifacts (`latest.json`).
@@ -339,8 +408,11 @@ Brings native Apple Silicon and Intel desktop support to macOS, expanding TaktLi
 ### 2. macOS Audio & Realtime Parity
 * **CoreAudio Loopback & Scheduling:** Support macOS system audio capture (ScreenCaptureKit / CoreAudio loopback or virtual audio devices such as BlackHole) in `audio/live.rs` and add a `#[cfg(target_os = "macos")]` real-time thread priority guard in `engine/runner.rs` to maintain the `< 500 µs` p99 44 Hz jitter SLA.
 
-### 3. Documentation & How-To Updates
-* **macOS Setup & Audio Recipes:** Document macOS installation, firewall permissions, and CoreAudio loopback setup in `README.md`, the Hardware & Network Recipes, Troubleshooting FAQ, and in-app help links.
+### 3. Localization (`EN` / `DE` i18n)
+* **Typed Translation Catalog (`src/i18n/`):** Extract UI chrome copy into an offline translation catalog starting with English (`en`) and German (`de`, preserving universal lighting terms such as `LIVE`, `BLIND`, `FX`, `BPM`, `DMX`, `HTP`/`LTP`), backed by an automated Vitest completeness check (`all_texts_translated`) so new UI keys cannot ship untranslated.
+
+### 4. Documentation & How-To Updates
+* **macOS & Localization Guides:** Document macOS installation, firewall permissions, CoreAudio loopback setup, and UI language selection in `README.md`, the Hardware & Network Recipes, Troubleshooting FAQ, and in-app help links.
 
 ---
 
@@ -350,7 +422,7 @@ Adds spatial visualization for moving-head and multi-fixture rigs alongside medi
 
 ### 1. MVR / GDTF Export & 2.5D / 3D Beam Preview
 * **Visualizer Interop (`MVR` / `GDTF`):** Export patched fixtures, 3D stage positions, and universe assignments to **MVR** for offline pre-programming in external visualizers (Capture, Depence, Vision).
-* **Lightweight 2.5D / 3D Stage Preview:** Add an optional WebGL/Canvas 2.5D/3D beam preview mode visualizing fixture Pan/Tilt aim, Zoom/Beam angle, Color, Dimmer, and Strobe directly inside TaktLight without impacting the 44 Hz Rust engine.
+* **Lightweight 2.5D / 3D Stage Preview:** Add an optional WebGL/Canvas 2.5D/3D beam preview mode visualizing trusses/venue geometry, fixture Pan/Tilt aim, Zoom/Beam angle, Color, Dimmer, Fog, Gobos, and Strobe directly inside TaktLight (and upgrading Drop 10's Live Followspot Tracking to full 3D room coordinates) without impacting the 44 Hz Rust engine.
 
 ### 2. Video & Image Pixel Mapping
 * **2D Media Sampler (`fx/media.rs`):** Sample static images, animated GIFs, procedural shaders, or live video feeds (Spout on Windows, Syphon on macOS, or NDI/pipe bridges) onto 2D LED matrices and pixel-bar arrays using existing fixture `(X, Y)` stage coordinates.
