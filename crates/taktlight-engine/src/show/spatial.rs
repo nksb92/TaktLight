@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ShowError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum OrderRule {
     #[default]
@@ -15,6 +15,31 @@ pub enum OrderRule {
     Mirror,
     OddEven,
     Blocks(u16),
+}
+
+impl<'de> Deserialize<'de> for OrderRule {
+    /// Accepts the textual form (`"linear"`, `"blocks(2)"`) as well as the externally
+    /// tagged serde form (`{"blocks": 2}`) so API clients and `.takt.xml` both round-trip.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Tagged {
+            Blocks(u16),
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Repr {
+            Text(String),
+            Tagged(Tagged),
+        }
+        match Repr::deserialize(deserializer)? {
+            Repr::Text(s) => s.parse().map_err(serde::de::Error::custom),
+            Repr::Tagged(Tagged::Blocks(k)) if k >= 1 => Ok(Self::Blocks(k)),
+            Repr::Tagged(Tagged::Blocks(k)) => Err(serde::de::Error::custom(format!(
+                "invalid order rule blocks({k})"
+            ))),
+        }
+    }
 }
 
 impl fmt::Display for OrderRule {
@@ -138,6 +163,19 @@ mod tests {
             assert_eq!(parsed.to_string(), txt);
         }
         assert!("blocks(0)".parse::<OrderRule>().is_err());
+        assert_eq!(
+            serde_json::from_str::<OrderRule>("\"blocks(2)\"").unwrap(),
+            OrderRule::Blocks(2)
+        );
+        assert_eq!(
+            serde_json::from_str::<OrderRule>("{\"blocks\": 2}").unwrap(),
+            OrderRule::Blocks(2)
+        );
+        assert_eq!(
+            serde_json::from_str::<OrderRule>("\"center_out\"").unwrap(),
+            OrderRule::CenterOut
+        );
+        assert!(serde_json::from_str::<OrderRule>("{\"blocks\": 0}").is_err());
         assert!("bogus".parse::<OrderRule>().is_err());
     }
 

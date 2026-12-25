@@ -1163,6 +1163,184 @@ pub fn analyze_wav_bytes_streaming(
     ))
 }
 
+/// Decode any supported container/codec (MP3, FLAC, OGG/Vorbis, WAV/PCM, AAC/M4A)
+/// through `symphonia` and analyze it in streaming chunks (interleaved f32).
+pub fn analyze_audio_bytes_symphonia(
+    bytes: &[u8],
+    transient_sensitivity: f32,
+) -> Result<AudioAnalysisResult, String> {
+    use symphonia::core::audio::SampleBuffer;
+    use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+    use symphonia::core::errors::Error as SymError;
+    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+    use symphonia::core::probe::Hint;
+
+    let sha256 = compute_sha256_hex(bytes);
+    let cursor = std::io::Cursor::new(bytes.to_vec());
+    let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
+    let probed = symphonia::default::get_probe()
+        .format(
+            &Hint::new(),
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .map_err(|e| format!("unsupported or corrupt audio file: {e}"))?;
+    let mut format = probed.format;
+    let track = format
+        .tracks()
+        .iter()
+        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .ok_or_else(|| "no decodable audio track".to_string())?;
+    let track_id = track.id;
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|e| format!("unsupported audio codec: {e}"))?;
+    let mut sample_rate = track.codec_params.sample_rate.unwrap_or(0);
+    let mut channels = track
+        .codec_params
+        .channels
+        .map(|c| c.count())
+        .unwrap_or(0);
+
+    // Decode the first packet eagerly to learn the real rate/channel layout, then
+    // stream the remainder lazily to keep memory bounded.
+    let mut pending: Option<Vec<f32>> = None;
+    let mut sbuf: Option<SampleBuffer<f32>> = None;
+    let mut next_chunk = |format: &mut Box<dyn symphonia::core::formats::FormatReader>,
+                          sample_rate: &mut u32,
+                          channels: &mut usize|
+     -> Option<Vec<f32>> {
+        loop {
+            let packet = match format.next_packet() {
+                Ok(p) => p,
+                Err(_) => return None,
+            };
+            if packet.track_id() != track_id {
+                continue;
+            }
+            match decoder.decode(&packet) {
+                Ok(decoded) => {
+                    let spec = *decoded.spec();
+                    *sample_rate = spec.rate;
+                    *channels = spec.channels.count();
+                    let buf = sbuf.get_or_insert_with(|| {
+                        SampleBuffer::<f32>::new(decoded.capacity() as u64, spec)
+                    });
+                    if (buf.capacity() as u64) < (decoded.capacity() * spec.channels.count()) as u64
+                    {
+                        *buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+                    }
+                    buf.copy_interleaved_ref(decoded);
+                    return Some(buf.samples().to_vec());
+                }
+                Err(SymError::DecodeError(_)) => continue,
+                Err(_) => return None,
+            }
+        }
+    };
+
+    if let Some(first) = next_chunk(&mut format, &mut sample_rate, &mut channels) {
+        pending = Some(first);
+    }
+    if pending.is_none() || sample_rate == 0 || channels == 0 {
+        return Err("audio file contains no decodable samples".into());
+    }
+
+    let sr = sample_rate;
+    let ch = channels;
+    let chunks = std::iter::from_fn(move || {
+        if let Some(p) = pending.take() {
+            return Some(p);
+        }
+        let mut s = sr;
+        let mut c = ch;
+        next_chunk(&mut format, &mut s, &mut c).filter(|_| c == ch)
+    });
+    Ok(analyze_streaming_chunks(
+        sr,
+        ch,
+        sha256,
+        transient_sensitivity,
+        chunks,
+    ))
+}
+
+/// Decode any symphonia-supported audio container/codec (MP3, FLAC, OGG/Vorbis, WAV/PCM, AAC/M4A)
+/// into a mono `f32` PCM buffer and its sample rate (Hz) for Track Energy / Auto Timeline analysis.
+pub fn decode_mono_pcm_symphonia(bytes: &[u8]) -> Result<(Vec<f32>, u32), String> {
+    use symphonia::core::audio::SampleBuffer;
+    use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+    use symphonia::core::errors::Error as SymError;
+    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+    use symphonia::core::probe::Hint;
+
+    let cursor = std::io::Cursor::new(bytes.to_vec());
+    let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
+    let probed = symphonia::default::get_probe()
+        .format(
+            &Hint::new(),
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .map_err(|e| format!("unsupported or corrupt audio file: {e}"))?;
+    let mut format = probed.format;
+    let track = format
+        .tracks()
+        .iter()
+        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .ok_or_else(|| "no decodable audio track".to_string())?;
+    let track_id = track.id;
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|e| format!("unsupported audio codec: {e}"))?;
+    let mut sample_rate = track.codec_params.sample_rate.unwrap_or(0);
+    let mut mono = Vec::<f32>::new();
+    let mut sbuf: Option<SampleBuffer<f32>> = None;
+
+    while let Ok(packet) = format.next_packet() {
+        if packet.track_id() != track_id {
+            continue;
+        }
+        match decoder.decode(&packet) {
+            Ok(decoded) => {
+                let spec = *decoded.spec();
+                sample_rate = spec.rate;
+                let ch = spec.channels.count().max(1);
+                let buf = sbuf.get_or_insert_with(|| {
+                    SampleBuffer::<f32>::new(decoded.capacity() as u64, spec)
+                });
+                if (buf.capacity() as u64) < (decoded.capacity() * ch) as u64 {
+                    *buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+                }
+                buf.copy_interleaved_ref(decoded);
+                let interleaved = buf.samples();
+                if ch == 1 {
+                    mono.extend_from_slice(interleaved);
+                } else {
+                    let inv = 1.0 / (ch as f32);
+                    for frame in interleaved.chunks_exact(ch) {
+                        let sum: f32 = frame.iter().copied().sum();
+                        mono.push(sum * inv);
+                    }
+                }
+            }
+            Err(SymError::DecodeError(_)) => continue,
+            Err(_) => break,
+        }
+    }
+
+    if mono.is_empty() || sample_rate == 0 {
+        return Err("audio file contains no decodable samples".into());
+    }
+    Ok((mono, sample_rate))
+}
+
 /// Generate a synthetic drum track (80 Hz kick on beats 1 & 3, 3 kHz snare on beats 2 & 4)
 /// in `4096`-frame mono chunks for deterministic unit testing and studio preview.
 pub fn generate_synthetic_drum_track_chunks(
@@ -1296,6 +1474,69 @@ pub fn generate_synthetic_sectioned_track_chunks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn make_wav16(samples: &[i16], sr: u32, ch: u16) -> Vec<u8> {
+        let data_len = (samples.len() * 2) as u32;
+        let mut w = Vec::new();
+        w.extend_from_slice(b"RIFF");
+        w.extend_from_slice(&(36 + data_len).to_le_bytes());
+        w.extend_from_slice(b"WAVEfmt ");
+        w.extend_from_slice(&16u32.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&ch.to_le_bytes());
+        w.extend_from_slice(&sr.to_le_bytes());
+        w.extend_from_slice(&(sr * ch as u32 * 2).to_le_bytes());
+        w.extend_from_slice(&(ch * 2).to_le_bytes());
+        w.extend_from_slice(&16u16.to_le_bytes());
+        w.extend_from_slice(b"data");
+        w.extend_from_slice(&data_len.to_le_bytes());
+        for s in samples {
+            w.extend_from_slice(&s.to_le_bytes());
+        }
+        w
+    }
+
+    #[test]
+    fn symphonia_path_decodes_generated_wav_and_matches_native_wav_parser() {
+        let chunks = generate_synthetic_drum_track_chunks(44_100, 120.0, 6.0, 0.1);
+        let pcm: Vec<i16> = chunks
+            .iter()
+            .flatten()
+            .map(|s| (s * 32767.0) as i16)
+            .collect();
+        let wav = make_wav16(&pcm, 44_100, 1);
+        let sym = analyze_audio_bytes_symphonia(&wav, 0.65).unwrap();
+        let native = analyze_wav_bytes_streaming(&wav, 0.65).unwrap();
+        assert_eq!(sym.sample_rate, 44_100);
+        assert!((sym.duration_sec - 6.0).abs() < 0.05, "{}", sym.duration_sec);
+        assert!((sym.duration_sec - native.duration_sec).abs() < 0.01);
+        assert!(!sym.transients.is_empty());
+        assert_eq!(sym.sha256, native.sha256);
+    }
+
+    #[test]
+    fn symphonia_path_rejects_garbage_bytes() {
+        assert!(analyze_audio_bytes_symphonia(b"not audio at all, definitely", 0.5).is_err());
+        assert!(decode_mono_pcm_symphonia(b"not audio at all, definitely").is_err());
+    }
+
+    #[test]
+    fn decode_mono_pcm_symphonia_handles_mono_and_stereo_downmix() {
+        let mono_in: Vec<i16> = (0..1024).map(|i| if i % 2 == 0 { 16384 } else { -16384 }).collect();
+        let wav_mono = make_wav16(&mono_in, 44_100, 1);
+        let (pcm_m, sr_m) = decode_mono_pcm_symphonia(&wav_mono).unwrap();
+        assert_eq!(sr_m, 44_100);
+        assert_eq!(pcm_m.len(), 1024);
+        assert!((pcm_m[0] - 0.5).abs() < 0.01);
+
+        let stereo_in: Vec<i16> = vec![16384, -16384, 32767, 32767].repeat(128);
+        let wav_stereo = make_wav16(&stereo_in, 48_000, 2);
+        let (pcm_s, sr_s) = decode_mono_pcm_symphonia(&wav_stereo).unwrap();
+        assert_eq!(sr_s, 48_000);
+        assert_eq!(pcm_s.len(), 256);
+        assert!(pcm_s[0].abs() < 0.01, "L+R cancel to ~0, got {}", pcm_s[0]);
+        assert!(pcm_s[1] > 0.95, "L+R full scale -> ~1.0, got {}", pcm_s[1]);
+    }
 
     #[test]
     fn interpolated_audio_clock_smooths_buffer_callbacks_handles_drift_and_clamps_negative_latency() {
