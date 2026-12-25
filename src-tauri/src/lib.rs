@@ -117,6 +117,8 @@ pub struct EngineSnapshotDto {
     pub speed_multiplier: f32,
     pub speed_frozen: bool,
     pub flash_strobe_active: bool,
+    pub live_fade_override_sec: Option<f32>,
+    pub quick_color_override_hex: Option<String>,
     pub group_dimmer_overrides: BTreeMap<String, f32>,
     pub active_timeline_id: Option<String>,
     pub timeline_playing: bool,
@@ -1566,6 +1568,8 @@ impl AppState {
             speed_multiplier: rt.beat_clock.speed_multiplier,
             speed_frozen: rt.beat_clock.frozen,
             flash_strobe_active: rt.flash_strobe_active,
+            live_fade_override_sec: rt.live_fade_override_sec,
+            quick_color_override_hex: rt.quick_color_override_hex.clone(),
             group_dimmer_overrides: rt.group_dimmer_overrides.clone(),
             active_timeline_id: rt.active_timeline_id.clone(),
             timeline_playing: rt.timeline_playing,
@@ -4214,6 +4218,44 @@ impl AppState {
         Ok(self.snapshot())
     }
 
+    pub fn promote_autopilot_scene(
+        &self,
+        scene_id: &str,
+        t_sec: Option<f64>,
+    ) -> Result<EngineSnapshotDto, String> {
+        let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
+        let plan = self.plan.load();
+        let profiles = self.energy_profiles_cache.load();
+        let active_id = self.autopilot.lock().active_profile_id().map(str::to_string);
+        let profile = resolve_active_energy_profile(&profiles, active_id.as_deref())
+            .ok_or_else(|| "No Energy Profile configured in show".to_string())?;
+        let valid_scenes: Vec<String> = plan.scenes.iter().map(|s| s.id.clone()).collect();
+
+        let mut err_out: Option<String> = None;
+        self.update_runtime(|rt| {
+            let beat = compute_autopilot_beat_pos(rt, t_now, profile.fallback_bpm);
+            let mut ap = self.autopilot.lock();
+            match ap.promote_scene(scene_id, &profile, &valid_scenes, beat) {
+                Ok(dec) => apply_autopilot_decision(rt, &plan, &dec, t_now),
+                Err(e) => err_out = Some(e),
+            }
+        });
+        if let Some(err) = err_out {
+            return Err(err);
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn set_live_fade_override(&self, fade_sec: Option<f32>) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_live_fade_override(fade_sec));
+        self.snapshot()
+    }
+
+    pub fn set_quick_color_override(&self, hex: Option<String>) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_quick_color_override(hex));
+        self.snapshot()
+    }
+
     pub fn set_external_sync_source(
         &self,
         source: ExternalSyncSource,
@@ -5587,6 +5629,31 @@ fn trigger_autopilot_next_command(
 }
 
 #[tauri::command]
+fn promote_autopilot_scene_command(
+    state: State<'_, AppState>,
+    scene_id: String,
+    t_sec: Option<f64>,
+) -> Result<EngineSnapshotDto, String> {
+    state.promote_autopilot_scene(&scene_id, t_sec)
+}
+
+#[tauri::command]
+fn set_live_fade_override_command(
+    state: State<'_, AppState>,
+    fade_sec: Option<f32>,
+) -> EngineSnapshotDto {
+    state.set_live_fade_override(fade_sec)
+}
+
+#[tauri::command]
+fn set_quick_color_override_command(
+    state: State<'_, AppState>,
+    hex: Option<String>,
+) -> EngineSnapshotDto {
+    state.set_quick_color_override(hex)
+}
+
+#[tauri::command]
 fn set_external_sync_source_command(
     state: State<'_, AppState>,
     source: ExternalSyncSource,
@@ -6307,6 +6374,9 @@ pub fn run() {
             delete_energy_profile_command,
             configure_energy_autopilot_command,
             trigger_autopilot_next_command,
+            promote_autopilot_scene_command,
+            set_live_fade_override_command,
+            set_quick_color_override_command,
             set_external_sync_source_command,
             upsert_timeline_command,
             delete_timeline_command,

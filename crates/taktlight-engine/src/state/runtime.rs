@@ -139,6 +139,10 @@ pub struct RuntimeControl {
     pub autopilot_dimmer_ceiling: Option<(String, f32)>,
     #[serde(default)]
     pub hazer_lanes: BTreeMap<String, HazerLaneRuntime>,
+    #[serde(default)]
+    pub live_fade_override_sec: Option<f32>,
+    #[serde(default)]
+    pub quick_color_override_hex: Option<String>,
 }
 
 impl Default for RuntimeControl {
@@ -167,6 +171,8 @@ impl Default for RuntimeControl {
             autopilot_role_banks: Vec::new(),
             autopilot_dimmer_ceiling: None,
             hazer_lanes: BTreeMap::new(),
+            live_fade_override_sec: None,
+            quick_color_override_hex: None,
         }
     }
 }
@@ -246,8 +252,30 @@ impl RuntimeControl {
         self.active_scenes.retain(|s| !s.is_finished(t_now_sec));
     }
 
+    pub fn set_live_fade_override(&mut self, fade_sec: Option<f32>) {
+        self.live_fade_override_sec = fade_sec.and_then(|v| {
+            if v.is_finite() {
+                Some(v.clamp(0.0, 30.0))
+            } else {
+                None
+            }
+        });
+    }
+
+    pub fn set_quick_color_override(&mut self, hex: Option<String>) {
+        self.quick_color_override_hex = hex.and_then(|s| {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_uppercase())
+            }
+        });
+    }
+
     pub fn trigger_scene(&mut self, scene: &SceneDef, t_now_sec: f64) {
-        self.trigger_scene_in_bank_with_fade(scene, None, None, t_now_sec);
+        let fade = self.live_fade_override_sec;
+        self.trigger_scene_in_bank_with_fade(scene, None, fade, t_now_sec);
     }
 
     pub fn trigger_scene_in_bank_with_fade(
@@ -346,10 +374,14 @@ impl RuntimeControl {
     }
 
     pub fn release_scene(&mut self, scene_id: &str, t_now_sec: f64) {
+        let fade_ov = self.live_fade_override_sec;
         for active in &mut self.active_scenes {
             if active.scene_id == scene_id && active.release_t_sec.is_none() {
                 active.release_start_alpha = active.alpha_at(t_now_sec);
                 active.release_t_sec = Some(t_now_sec);
+                if let Some(f) = fade_ov {
+                    active.fade_out_sec = f.max(0.0);
+                }
             }
         }
         self.prune_finished_scenes(t_now_sec);

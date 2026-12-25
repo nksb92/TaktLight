@@ -77,6 +77,9 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
         .route("/api/v1/runtime/timeline/transport", post(runtime_timeline_transport_handler))
         .route("/api/v1/runtime/autopilot", post(runtime_autopilot_handler))
         .route("/api/v1/runtime/autopilot/next", post(runtime_autopilot_next_handler))
+        .route("/api/v1/runtime/autopilot/promote", post(runtime_autopilot_promote_handler))
+        .route("/api/v1/runtime/live-fade", post(runtime_live_fade_handler))
+        .route("/api/v1/runtime/quick-color", post(runtime_quick_color_handler))
         .route("/api/v1/runtime/midi/bank", post(runtime_midi_bank_handler))
         .route("/api/v1/runtime/midi/soft-takeover", post(runtime_midi_soft_takeover_handler))
         .route("/api/v1/runtime/hazers/:id/arm", post(runtime_hazer_arm_handler))
@@ -512,6 +515,51 @@ async fn runtime_autopilot_next_handler(
         .trigger_autopilot_next(req.kind, None)
         .map(Json)
         .map_err(ApiError::from_engine_err)
+}
+
+#[derive(Deserialize)]
+struct AutoPilotPromoteReq {
+    scene_id: String,
+}
+
+async fn runtime_autopilot_promote_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<AutoPilotPromoteReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .promote_autopilot_scene(&req.scene_id, None)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+#[derive(Deserialize)]
+struct LiveFadeReq {
+    fade_sec: Option<f32>,
+}
+
+async fn runtime_live_fade_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<LiveFadeReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.set_live_fade_override(req.fade_sec)))
+}
+
+#[derive(Deserialize)]
+struct QuickColorReq {
+    hex: Option<String>,
+}
+
+async fn runtime_quick_color_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<QuickColorReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.set_quick_color_override(req.hex)))
 }
 
 // ---------- Show Authoring ----------

@@ -25,6 +25,8 @@ const MAX_DETECT_BPM: f64 = 230.0;
 
 /// Minimum `tempo_confidence` required to consider BPM locked and drive the PLL beat clock.
 pub const TEMPO_LOCK_CONFIDENCE: f32 = 0.30;
+/// Number of log-spaced real-time FFT spectrum display bands streamed to the Live console.
+pub const SPECTRUM_BANDS: usize = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioInputDeviceInfo {
@@ -114,6 +116,8 @@ pub struct LiveAudioMetrics {
     pub spectral_brightness: f32,
     #[serde(default)]
     pub sub_sustain: f32,
+    #[serde(default)]
+    pub spectrum_bands: [f32; SPECTRUM_BANDS],
 }
 
 #[inline]
@@ -165,6 +169,7 @@ pub struct LiveAudioAnalyzer {
     bass_energy: f32,
     mid_energy: f32,
     high_energy: f32,
+    spectrum_bands: [f32; SPECTRUM_BANDS],
     estimated_bpm: Option<f32>,
     tempo_confidence: f32,
     beat_phase: f32,
@@ -226,6 +231,7 @@ impl LiveAudioAnalyzer {
             bass_energy: 0.0,
             mid_energy: 0.0,
             high_energy: 0.0,
+            spectrum_bands: [0.0; SPECTRUM_BANDS],
             estimated_bpm: None,
             tempo_confidence: 0.0,
             beat_phase: 0.0,
@@ -396,6 +402,7 @@ impl LiveAudioAnalyzer {
                 beat_phase: comp_phase,
                 bar_beat_index: bar_slot,
                 downbeat_confidence: self.downbeat_confidence,
+                spectrum_bands: self.spectrum_bands,
                 ..Default::default()
             };
         }
@@ -617,6 +624,7 @@ impl LiveAudioAnalyzer {
             beat_phase: comp_phase,
             bar_beat_index: bar_slot,
             downbeat_confidence: self.downbeat_confidence,
+            spectrum_bands: self.spectrum_bands,
             ..Default::default()
         }
     }
@@ -753,6 +761,45 @@ impl LiveAudioAnalyzer {
             (self.mid_energy + mid_alpha * (mid_inst - self.mid_energy)).clamp(0.0, 1.0);
         self.high_energy =
             (self.high_energy + high_alpha * (high_inst - self.high_energy)).clamp(0.0, 1.0);
+
+        // 2b. 24-band log-spaced FFT magnitude bars (40 Hz .. 12 kHz) for real-time Spectrum Display
+        let f_min = 40.0f32;
+        let f_max = 12_000.0f32.min((self.sample_rate as f32) * 0.45);
+        let log_ratio = (f_max / f_min).max(2.0).ln();
+        for b in 0..SPECTRUM_BANDS {
+            let t0 = (b as f32) / (SPECTRUM_BANDS as f32);
+            let t1 = ((b + 1) as f32) / (SPECTRUM_BANDS as f32);
+            let hz0 = f_min * (t0 * log_ratio).exp();
+            let hz1 = f_min * (t1 * log_ratio).exp();
+            let (raw_mag, gain_boost) = if hz1 <= 220.0 {
+                let lo = ((hz0 / low_hz_per_bin).floor() as usize).clamp(1, FFT_SIZE / 2 - 1);
+                let hi = ((hz1 / low_hz_per_bin).ceil() as usize).clamp(lo, FFT_SIZE / 2 - 1);
+                let mut sum = 0.0f32;
+                for bin in lo..=hi {
+                    sum += (low_buf[bin].re * low_buf[bin].re + low_buf[bin].im * low_buf[bin].im)
+                        .sqrt()
+                        / norm_scale;
+                }
+                (sum / ((hi - lo + 1) as f32), 2.8)
+            } else {
+                let lo = ((hz0 / hz_per_bin).floor() as usize).clamp(1, FFT_SIZE / 2 - 1);
+                let hi = ((hz1 / hz_per_bin).ceil() as usize).clamp(lo, FFT_SIZE / 2 - 1);
+                let mut sum = 0.0f32;
+                for bin in lo..=hi {
+                    sum += (buf[bin].re * buf[bin].re + buf[bin].im * buf[bin].im).sqrt()
+                        / norm_scale;
+                }
+                (sum / ((hi - lo + 1) as f32), 3.2 + t0 * 7.5)
+            };
+            let inst = ((1.0 + raw_mag * gain_boost * 6.0).ln() / (1.0f32 + 6.0).ln()).clamp(0.0, 1.0);
+            let a = if inst > self.spectrum_bands[b] {
+                band_up_alpha
+            } else {
+                band_down_alpha
+            };
+            self.spectrum_bands[b] =
+                (self.spectrum_bands[b] + a * (inst - self.spectrum_bands[b])).clamp(0.0, 1.0);
+        }
 
         // 3. 1.2s Rolling Median/p90 Self-Normalized Flux Threshold + Decoupled Cooldowns
         let (low_med, low_p90) =
@@ -3595,5 +3642,35 @@ malformed_single_col
             ),
             None
         );
+    }
+
+    #[test]
+    fn spectrum_bands_separate_low_and_high_frequency_tones_cleanly() {
+        let sr = 48_000u32;
+        let mut a_low = LiveAudioAnalyzer::new(sr);
+        let mut a_high = LiveAudioAnalyzer::new(sr);
+        let mut m_low = LiveAudioMetrics::default();
+        let mut m_high = LiveAudioMetrics::default();
+        let chunk_n = 1024usize;
+        for step in 0..8 {
+            let mut buf_low = vec![0.0f32; chunk_n];
+            let mut buf_high = vec![0.0f32; chunk_n];
+            for i in 0..chunk_n {
+                let t = ((step * chunk_n + i) as f32) / (sr as f32);
+                buf_low[i] = 0.6 * (2.0 * std::f32::consts::PI * 80.0 * t).sin();
+                buf_high[i] = 0.6 * (2.0 * std::f32::consts::PI * 4_500.0 * t).sin();
+            }
+            let now = ((step + 1) * chunk_n) as f64 / (sr as f64);
+            m_low = a_low.process_samples_ex(&buf_low, 1.0, false, 0.55, 0.35, now);
+            m_high = a_high.process_samples_ex(&buf_high, 1.0, false, 0.55, 0.35, now);
+        }
+        assert_eq!(m_low.spectrum_bands.len(), SPECTRUM_BANDS);
+        let low_bass: f32 = m_low.spectrum_bands[0..6].iter().copied().sum();
+        let low_treb: f32 = m_low.spectrum_bands[16..24].iter().copied().sum();
+        assert!(low_bass > low_treb * 2.0, "80 Hz tone should peak in low bands: bass={low_bass}, treb={low_treb}");
+
+        let hi_bass: f32 = m_high.spectrum_bands[0..6].iter().copied().sum();
+        let hi_treb: f32 = m_high.spectrum_bands[16..24].iter().copied().sum();
+        assert!(hi_treb > hi_bass * 2.0, "4.5 kHz tone should peak in high bands: bass={hi_bass}, treb={hi_treb}");
     }
 }

@@ -2469,6 +2469,19 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
         &mut cell_states,
     );
 
+    // Live Quick-Color Bar Override (RuntimeControl): tints active cells in linear sRGB
+    // without disturbing dimmer envelopes or procedural FX motion.
+    if let Some(hex) = runtime.quick_color_override_hex.as_deref() {
+        if let Some(rgb) = crate::mixer::color::parse_hex_to_linear_rgb(hex) {
+            for cs in &mut cell_states {
+                if cs.dimmer_touched || cs.color_touched {
+                    cs.color = rgb;
+                    cs.color_touched = true;
+                }
+            }
+        }
+    }
+
     // Live Group Dimmer Overrides (MIDI / Busking faders): scale group fixtures/cells in-place
     if !runtime.group_dimmer_overrides.is_empty() {
         for (group_id, &scale) in &runtime.group_dimmer_overrides {
