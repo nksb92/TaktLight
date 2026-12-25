@@ -20,10 +20,9 @@ All curated starter shows use only the built-in **`standard/rlcv3.json`** OFL pr
 
 ## How to Open a Starter Show
 
-1. Launch TaktLight.
-2. Choose **File → Open Project...** (`Ctrl+O`).
-3. Navigate to the `examples/` folder and select any `.takt.xml` file above.
-4. Switch to **Studio** or **Live** in the bottom navigation dock and click scene pads — watch the **2D Stage Grid** and **DMX Monitor** animate immediately at `44.0 Hz`.
+* **One-Click Offline Quickstart (Recommended):** On an empty show in **Patch**, click any of the 5 starter show buttons directly in the **Empty-Patch Quickstart Strip** — no file dialog or internet required.
+* **Via File Menu:** Choose **File → Open Project...** (`Ctrl+O`), navigate to the `examples/` folder, and select any `.takt.xml` file above.
+* Switch to **Studio** (`Alt+2`) or **Live** (`Alt+3`) in the bottom navigation dock and click scene pads — watch the **2D Stage Grid** and **DMX Monitor** animate immediately at `44.0 Hz`.
 
 ---
 

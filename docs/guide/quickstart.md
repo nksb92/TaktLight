@@ -36,14 +36,16 @@ For static IP instructions, firewall rules, and common node recipes, see [Hardwa
 
 ## 3. Patch Fixtures from the Open Fixture Library (OFL)
 
-TaktLight ships with the built-in **RLCV3** standard profile (`standard/rlcv3.json`, supporting 1-segment 4-channel wash mode up to 24-segment 73-channel pixel-tube mode) and supports any valid Open Fixture Library `.json` profile.
+TaktLight ships with the built-in **RLCV3** standard profile (`standard/rlcv3.json`, supporting 1-segment 4-channel wash mode up to 24-segment 73-channel pixel-tube mode) plus **5 first-party Generic static OFL profiles** (`Generic Dimmer 1ch`, `Generic RGB 3ch`, `Generic RGBW 4ch`, `Generic Dimmer+RGB 4ch`, `Generic Strobe 2ch`), and supports any valid Open Fixture Library `.json` profile.
 
-1. Open the **Patch** tab in the bottom navigation dock.
-2. In the left **Fixture Library** panel, select **RLCV3** (or a custom fixture you imported/authored in the **Fixtures** view).
+> **Fastest First-Time Setup:** On an empty show, use the **Empty-Patch Quickstart Strip** at the top of **Patch** to quick-patch 4× Generic RGB / RGBW / Dimmer / Strobe fixtures or load any of the 5 curated Starter Shows offline in one click.
+
+1. Open the **Patch** tab in the bottom navigation dock (or press `Alt+1`).
+2. In the left **Fixture Library** panel, select **RLCV3**, one of the 5 **Generic** profiles, or a custom fixture you imported/authored in the **Fixtures** view.
 3. Choose an operating **Mode** (for example, `1 Segment (RGB + Dimmer)` for 4-channel washes or `24 Segments (RGB + Dimmer)` for pixel bars).
-4. Set **Count** (e.g., `4`), starting **Universe** (`1`), and starting **DMX Address** (`1`), then click **Patch** (or drag onto the 512-channel address grid).
+4. Set **Count** (e.g., `4`), starting **Universe** (`1`), and starting **DMX Address** (`1`), then click **Patch** (or drag onto the 512-channel address grid). You can rename any fixture inline to a friendly stage nickname (e.g., `SL Wash 1`), export a **CSV / Printable PDF Patch Sheet**, and run **Rig Check** to step through every fixture (`←`/`→`, `Space` cycling White/Red/Green/Blue).
 5. Optional: Click **Auto-Detect Categories** (or assign `Wash`, `Pixel Bar`, `Blinder`, or `Strobe` per fixture) so Energy Auto-Pilot and Auto Timeline automatically tailor effects to each fixture type.
-6. Benchtop test: Select a patched fixture and click **Locate / Identify** to drive that fixture to full white and confirm DMX addressing on the physical rig.
+6. Benchtop test: Select a patched fixture and hold **Locate / Identify** (momentary by default; `Shift+Click` to latch with a Top Bar `LOCATE` warning badge) to drive that fixture to full white and confirm DMX addressing on the physical rig.
 
 ![Patch View — 512-Channel Universe Grid and Fixture Roles](../assets/screenshots/patch-view.png)
 
@@ -53,10 +55,10 @@ TaktLight ships with the built-in **RLCV3** standard profile (`standard/rlcv3.js
 
 TaktLight evaluates 1D ordering rules and 2D spatial shaders directly from each fixture's `(X, Y)` stage position.
 
-1. Switch to **Studio** in the bottom navigation dock.
-2. In the **2D View**, drag fixtures to match their physical layout on stage (use scroll-wheel zoom, middle-drag / `Alt`-drag / `Space`-drag pan, and the orange outer rotation handle or footer `X`/`Y`/`R` inputs as needed).
+1. Switch to **Studio** in the bottom navigation dock (or press `Alt+2`).
+2. In the **2D View**, use the **Arrange** toolbar (`Line H`, `Line V`, `Arc / Circle`, `Grid`, `Distribute Evenly` — single-step Undo) or drag fixtures to match their physical layout on stage (scroll-wheel zoom, middle-drag / `Alt`-drag / `Space`-drag pan, and the orange outer rotation handle or footer `X`/`Y`/`R` inputs).
 3. Click **Fit All** to frame your rig cleanly.
-4. Click **Select** to open the fixture list and pixel pattern rail, select fixtures (or switch to **Cells** mode to pick individual pixels on a multi-cell bar), and save a named **Group** (such as `All Washes` or `All Tubes`) with your preferred 1D spatial order (`Linear`, `Center Out`, `Mirror`, or `Odd/Even`).
+4. Click **Select** to open the fixture list, saved Groups, and pixel pattern rail, select fixtures (or switch to **Cells** mode to pick individual pixels on a multi-cell bar), and save a named **Group** (such as `All Washes` or `All Tubes`) with your preferred 1D spatial order (`Linear`, `Center Out`, `Mirror`, or `Odd/Even`). Selecting a group dims non-members and shows a `GROUP` badge on the canvas.
 
 ---
 
@@ -64,11 +66,12 @@ TaktLight evaluates 1D ordering rules and 2D spatial shaders directly from each 
 
 1. In **Studio**, select a scene in **Bank 1** (or click **`+`** on a bank column to add a new scene) and choose its **Target** group or fixture at the top of the right-hand **FX Rack**.
 2. Set base dimmer or static colors in **Scene Controls** (`DIMMER` → `MASTER` / `SEGMENT`, `COLOR` picker & favorites), or open **`+ Palette Builder`** to create reusable multi-stop **Color Palettes** interpolated in OKLAB.
-3. Click an effect tile in the **FX Rack** to add an FX layer (use **`+`** at the bottom of the rack to stack multiple layers in one scene):
-   * **`COLOR WAVE`** / **`WAVE CURVE`** (`1D Curve Oscillator`: `Sinus`, `Triangle`, `Saw`, `Square`, `Strobe`, `Pulse`),
-   * **`STEP CHASER`** / **`DIMMER STEP`** (pixel runners and stepped dimmer patterns), or
-   * **`2D COLOR MAP`** / **`2D VALUE MAP`** (`2D Spatial Shader`: `Linear Sweep`, `Radial Wave`, `Pinwheel`, `Plasma`) with interactive on-canvas gizmo handles and **`Fit`** / **`Auto`** framing.
-4. Note: Dedicated color-only scenes (`COLOR WAVE`, `2D COLOR MAP`) leave dimmer channels untouched so they can layer cleanly over separate dimmer banks; raise **`MASTER`** dimmer in **Scene Controls** (or activate a dimmer scene in another bank) to see light output immediately.
+3. Click one of the 4 unified effect tiles in the **FX Rack** to add an FX layer (use **`+`** at the bottom of the rack to stack multiple layers in one scene):
+   * **`COLOR FX`** (`[2D Stage | 1D Order]` — `Linear Sweep`, `Radial Wave`, `Pinwheel`, `Plasma` with on-canvas gizmos, or 1D `Sinus`/`Triangle`/`Saw`/`Square`/`Pulse` waves),
+   * **`DIMMER WAVE`** (`[2D Stage | 1D Order]` — 2D value maps or 1D dimmer curves),
+   * **`STEP CHASER`** (pixel/fixture runners with Trait-Space **Chase Color** + optional **Background Color**), or
+   * **`DIMMER STEP`** (stepped dimmer chasers).
+4. Note: Dedicated color-only scenes leave dimmer channels untouched so they layer cleanly over separate dimmer banks. If a playing Studio scene evaluates dark because Color or Dimmer is unset, Studio shows a quick-fix inline banner (`[+ Set White]` or `[+ Set Dimmer 100%]`) instead of faking preview output. Toggle **`BLIND`** in Studio to preview scenes locally without touching live DMX when `TX ON`.
 
 ![Studio Workspace — 2D Spatial Shader Gizmo and Scene Banks](../assets/screenshots/studio-workspace.png)
 

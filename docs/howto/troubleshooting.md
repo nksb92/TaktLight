@@ -97,6 +97,12 @@ If timeline clips or Auto Timeline zones drift off the beat:
   * Open **Patch**, select the fixture, and adjust **RGBW White Extraction** (`Off`, `Replace`, or `Add`) and **`White Gain`** to match your fixture's white emitter brightness and color temperature.
 * **Color Wheel Fixture Switches Slots Frequently During Gradients:**
   * Use fewer, higher-contrast color stops or static palettes for physical color-wheel fixtures. TaktLight applies OKLAB nearest-slot matching with hysteresis to minimize wheel chatter, but rapid multi-hue rainbow fades will still cross physical slot boundaries.
+* **Studio Scene Plays Dark in 2D Preview:**
+  * TaktLight's 2D Stage Grid is strictly WYSIWYG and never invents preview light when Color or Dimmer is unset. Look for the inline **Dark-Output Hint** banner (`[+ Set White]` or `[+ Set Dimmer 100%]`) inside Studio, or toggle **`BLIND`** if `TX ON` is active and you want to audition a scene locally before going live.
+* **Top-Bar Menus or Workspace Tabs Are Disabled (`FOH LOCK`):**
+  * **FOH Show Lock** is active in the Top Status Bar to prevent accidental show edits during a gig. Click the **`FOH LOCK`** toggle button in the Top Status Bar to unlock Patch, Studio, Settings, and file actions.
+* **Fixture Stays Locked at Full White After Testing (`LOCATE` Badge):**
+  * `Locate` was latched with `Shift+Click` (normal click/hold is momentary). Click the amber **`LOCATE`** warning badge in the Top Status Bar (or close **Rig Check**) to release Locate immediately.
 * **Energy Auto-Pilot Pauses When Clicking a Scene Pad (`AUTO · PAUSED`):**
   * This is **Soft Manual Override** working as designed so manual busking never fights Auto-Pilot. Click the **`AUTO`** pill in the Top Status Bar to resume automated playback smoothly on the next musical boundary.
 
@@ -152,8 +158,8 @@ If timeline clips or Auto Timeline zones drift off the beat:
 
 ## API and MCP Issues
 
-* **`401 Unauthorized`:** Bearer token authentication is enabled in **View → Automation & API...**. Include `-H "Authorization: Bearer <TOKEN>"` on HTTP/MCP calls or `?token=<TOKEN>` on WebSocket URLs.
-* **Connection Refused (`127.0.0.1:8765`):** The Local API is disabled by default. Enable it in **View → Automation & API...** and verify no other application is occupying port `8765` (or change the port).
+* **`401 Unauthorized`:** Bearer token authentication is enabled in **Settings (`Ctrl+,`) → Automation & API**. Include `-H "Authorization: Bearer <TOKEN>"` on HTTP/MCP calls or `?token=<TOKEN>` on WebSocket URLs.
+* **Connection Refused (`127.0.0.1:8765`):** The Local API is disabled by default. Enable it in **Settings (`Ctrl+,`) → Automation & API** and verify no other application is occupying port `8765` (or change the port).
 * **`taktlight-mcp` Refuses Remote URL:** By design, `taktlight-mcp` enforces loopback-only (`127.0.0.1` / `localhost` / `::1`) connections for venue safety. Run the MCP host on the same machine as TaktLight.
 
 ---

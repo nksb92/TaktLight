@@ -27,7 +27,7 @@ Instead of hardcoding RGB values inside every scene, anchor your entire show on 
 Before authoring FX, organize your stage layout and selection groups cleanly in **Studio → 2D Stage Grid** and **Palettes & Controls**:
 
 ### Workflow: Laying Out the 2D Stage Grid & Multi-Cell Masks
-1. **Match Physical Stage Geometry:** Drag fixtures on the **2D Stage Grid** to match their real-world truss/floor positions (scroll to zoom `15%–1200%`, use the rotation handle to angle vertical or diagonal LED tubes, and click **Auto-Fit** to frame the rig). Both 1D ordering and 2D spatial shaders sample these exact `(X, Y)` coordinates.
+1. **Match Physical Stage Geometry:** Open the **Arrange** toolbar in **2D View** (`Line H`, `Line V`, `Arc / Circle`, `Grid`, `Distribute Evenly` — single-step atomic Undo) or drag fixtures to match their real-world truss/floor positions (scroll to zoom `15%–1200%`, use the rotation handle to angle vertical or diagonal LED tubes, and click **Auto-Fit** to frame the rig). Both 1D ordering and 2D spatial shaders sample these exact `(X, Y)` coordinates. Selecting a saved Group dims non-members (`opacity: 0.25`) with a clear `GROUP` header badge.
 2. **Create Whole-Rig and Per-Zone Groups (`Fixtures` Mode):**
    * Select all washes and save a group (`All Washes`), front truss vs. back truss (`Front Wash`, `Back Wash`), and all LED pixel bars (`All Tubes`).
 3. **Create Partial-Cell Sub-Groups (`Cells` Mode):**
@@ -94,25 +94,27 @@ When you dial in a great combination of stacked scenes, live group dimmers, and 
 ### Workflow: Building a Multi-Step Scene Sequence
 Use a **Scene Sequence** when you want automated multi-look progression without attaching an audio file:
 1. In **Studio → Scene & FX Manager**, create a new **Scene Sequence**.
-2. Add existing scenes as ordered steps and configure each step's **Hold Duration** (in **Beats** locked to live BPM or **Seconds**) and **Crossfade** time.
-3. Choose playback mode: **`Loop`** (continuous cycling), **`One-Shot`** (runs once and stops), or **`Bounce`** (plays forward then backward).
+2. Set sequence-level defaults (**Beats** locked to live BPM or **Seconds**, default step duration & fade) and add existing scenes as compact 1-line draggable steps.
+3. Choose playback mode: **`Loop`** (continuous cycling), **`One-Shot`** (runs once and stops), **`Bounce`** (plays forward then backward), or seeded deterministic **`Random`** (with optional **Random Next-Scene Jump** at sequence completion).
 
 ---
 
 ## Live Busking Workflow
 
-Switch to the **Live** workspace in the bottom dock when running a show hands-on alongside a DJ, band, or live stream.
+Switch to the **Live** workspace in the bottom dock (`Alt+3`) when running a show hands-on alongside a DJ, band, or live stream.
 
 ### Step-by-Step Live Busking Setup
-1. **Filter Your Scene Pads:** Use the **Bank Filter** pills (`All Banks` or a single bank name) above the Scene Pads to focus on colors, chases, or blinders during fast transitions, and use **Stop All** to clear active pads cleanly.
-2. **Choose `Tempo Tap` vs. `Sync Tap` (`T` Hotkey):**
+1. **Maximize Pad Real Estate & Enable FOH Show Lock:** Collapse or drag the Right Sidebar and `LIVE 2D STAGE PREVIEW` splitters (retaining a slim `BPM / Tap / Speed` header strip when collapsed), pick pad sizing (**`S / M / L / XL`**), use **Bank Filter** pills (`All Banks` or a single bank), and engage **FOH Lock** in the Top Bar during live gigs so accidental clicks cannot switch away from `Live` or open destructive menus.
+2. **Override Fades & Colors on the Fly:** Pick a global **Live Fade-Time Override** (`Scene | Snap 0s | 0.5s | 2s | 4s`) or tap any swatch on the 8-swatch **Live Quick-Color Bar** (both lock-free via `RuntimeControl`).
+3. **Monitor & Steer Auto-Pilot from the Player Dock:** Use the persistent bottom **Auto-Pilot Player Dock** to Play/Pause, jump **Prev / Next Effect** or **Next Color**, track the beat-phrase progress bar, or click any scene in the **3–5 item upcoming queue** to promote it next — while watching the **24-Band Real-Time FFT Spectrum Display** in `Live → Audio`.
+4. **Choose `Tempo Tap` vs. `Sync Tap` (`T` Hotkey):**
    * **Band / Unknown BPM → `Tempo Tap`:** Tap **`T`** (or the Tap button) on consecutive quarter notes to measure live BPM and lock phase continuously.
    * **DJ / Click Track with Known BPM → `Sync Tap`:** Type the exact numeric BPM (for example, `128.0`), switch the toggle to **`Sync Tap`**, and tap **`T`** on beat 1 to snap downbeat phase immediately *without* drifting the locked BPM.
-3. **Ride Speed & Intensity Dynamically:**
+5. **Ride Speed & Intensity Dynamically:**
    * Click global **Speed Master** presets (**`0.25x`**, **`0.5x`**, **`1x`**, **`2x`**, **`4x`**, **`Freeze`**) to cut a drop to half-time or double a chase during a build — changes take effect lock-free via `RuntimeControl` without dirtying `.takt.xml`.
    * Hold momentary **Flash / Strobe** for impact accents.
    * Use **Group Mixer Strips** to ride per-group **Dimmer**, **Hue Shift**, **Saturation**, **Strobe**, **`Full` / `Excl Full`**, **`Flash` / `Excl Flash`**, or group **Blackout**.
-4. **Keep Emergency Controls Accessible:** Top-bar **Grand Master**, **`Shift+B`** global **BLACKOUT**, and **Live → Atmo** (`E-STOP ALL` for hazers) are always one click or keystroke away.
+6. **Keep Emergency Controls Accessible:** Top-bar **Grand Master**, **`Shift+B`** global **BLACKOUT**, and **Live → Atmo** (`E-STOP ALL` for hazers) are always one click or keystroke away.
 
 ---
 

@@ -29,7 +29,7 @@ All real-time DMX frame evaluation (`44.0 Hz`), OKLAB/linear-sRGB trait mixing, 
 | :--- | :--- |
 | **[Hardware & Network Recipes](howto/hardware-and-network.md)** | Pre-show rig check, Art-Net v4 unicast/broadcast, sACN multicast/unicast, hybrid multi-protocol rigs, optional USB-DMX (ENTTEC Pro / Mk2 & Open DMX), static IPs (Windows & Linux), USB-MIDI presets/banking/soft-takeover, Hazer safety lanes, WASAPI & PipeWire/PulseAudio loopback, and external sync. |
 | **[Show Programming Workflows](howto/show-programming.md)** | Referenceable OKLAB palettes, fixture & partial-cell grouping, 1D/2D procedural FX & shader gizmos, Scene Banks, Live Snapshots & Sequences, live busking, Energy Auto-Pilot tuning, multi-track keyframe timelines, Auto Timeline refinement, custom OFL `.json` authoring, and `.takt.zip` venue handoff. |
-| **[API, MCP & Automation Guides](howto/api-and-mcp.md)** | Opt-in localhost HTTP REST & WebSocket API, OpenAPI 3.1 explorer, `curl` / Python / Bitfocus Companion examples, 22 MCP tools & 8 `taktlight://` resources, Claude/Cursor/Antigravity setup, AI show-authoring workflow, and localhost security. |
+| **[API, MCP & Automation Guides](howto/api-and-mcp.md)** | Opt-in localhost HTTP REST & WebSocket API, OpenAPI 3.1 explorer, `curl` / Python / Bitfocus Companion examples, 23 MCP tools & 8 `taktlight://` resources, Claude/Cursor/Antigravity setup, AI show-authoring workflow, and localhost security. |
 | **[Troubleshooting & FAQ](howto/troubleshooting.md)** | Diagnostic checklists for no DMX output, OS firewalls (UDP `6454`/`5568`), 0-based vs. 1-based universes, beat-grid alignment, audio loopback, missing-asset recovery, and FAQ. |
 
 ---
@@ -39,4 +39,4 @@ All real-time DMX frame evaluation (`44.0 Hz`), OKLAB/linear-sRGB trait mixing, 
 * **[Feature Overview](FEATURES.md)** — Complete inventory of implemented engine, UI, Live Control, Timeline, and automation capabilities.
 * **[Architecture](ARCHITECTURE.md)** — 4-stage `44 Hz` Rust pipeline, `.takt.xml` schema, OFL compilation, and thread boundaries.
 * **[Energy Auto-Pilot Specification](ENERGY_AUTOPILOT_SPEC.md)** — DSP energy estimation, AGC, hysteresis, and 3-tier automated scene/palette selection.
-* **[Feature Roadmap](ROADMAP.md)** — Completed drops (Drops 1–6, 8–9) and planned milestones (Drops 10–16).
+* **[Feature Roadmap](ROADMAP.md)** — Completed drops (Drops 1–6, 8–9.5) and planned milestones (Drops 10–16).

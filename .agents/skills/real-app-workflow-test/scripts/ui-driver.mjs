@@ -19,9 +19,195 @@ import { chromium } from "@playwright/test";
 
 const CDP_PORT = Number(process.env.TAKTLIGHT_CDP_PORT ?? "9222");
 const CDP_URL = process.env.TAKTLIGHT_CDP_URL ?? `http://127.0.0.1:${CDP_PORT}`;
+const WEBDRIVER_URL = process.env.TAKTLIGHT_WEBDRIVER_URL ?? "";
 const DIALOG_QUEUE_FILE =
   process.env.TAKTLIGHT_TEST_DIALOG_QUEUE_FILE ??
   path.join(os.tmpdir(), `taktlight-cdp-dialog-queue-${CDP_PORT}.txt`);
+
+async function wdFetch(baseUrl, method, endpoint, body) {
+  const res = await fetch(`${baseUrl.replace(/\/$/, "")}${endpoint}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(
+      `WebDriver ${method} ${endpoint} failed (${res.status}): ${JSON.stringify(json)}`,
+    );
+  }
+  return json.value;
+}
+
+async function getOrCreateWebDriverSession(baseUrl) {
+  const portTag = baseUrl.replace(/[^a-z0-9]/gi, "_");
+  const sessionFile = path.join(os.tmpdir(), `taktlight-wd-session-${portTag}.txt`);
+  if (fs.existsSync(sessionFile)) {
+    const existing = fs.readFileSync(sessionFile, "utf8").trim();
+    if (existing) {
+      try {
+        await wdFetch(baseUrl, "GET", `/session/${existing}/title`);
+        return existing;
+      } catch {
+        // Stale session; create fresh session below
+      }
+    }
+  }
+  const appBinary =
+    process.env.TAKTLIGHT_LINUX_BIN ??
+    path.resolve(process.cwd(), "target/debug/taktlight-app");
+  const created = await wdFetch(baseUrl, "POST", "/session", {
+    capabilities: {
+      alwaysMatch: {
+        "tauri:options": { application: appBinary },
+      },
+    },
+  });
+  const sid = created?.sessionId ?? created?.value?.sessionId;
+  if (!sid) {
+    throw new Error(`WebDriver did not return sessionId: ${JSON.stringify(created)}`);
+  }
+  fs.writeFileSync(sessionFile, sid, "utf8");
+  return sid;
+}
+
+function wdSelectorForTarget(target) {
+  if (!target) fail("Missing locator target.");
+  if (target.startsWith("testid:")) {
+    const id = target.slice("testid:".length);
+    return { using: "css selector", value: `[data-testid="${id.replace(/"/g, '\\"')}"]` };
+  }
+  if (target.startsWith("css:")) {
+    return { using: "css selector", value: target.slice("css:".length) };
+  }
+  if (target.startsWith("label:")) {
+    const lbl = target.slice("label:".length);
+    return { using: "css selector", value: `[aria-label="${lbl.replace(/"/g, '\\"')}"]` };
+  }
+  if (target.startsWith("text:")) {
+    const txt = target.slice("text:".length).replace(/'/g, "");
+    return { using: "xpath", value: `//*[contains(normalize-space(.), '${txt}')]` };
+  }
+  if (target.startsWith("role:")) {
+    const parts = target.slice("role:".length).split(":");
+    const role = parts[0];
+    const name = parts.slice(1).join(":").replace(/'/g, "");
+    const tag = role === "button" ? "button" : "*";
+    return {
+      using: "xpath",
+      value: `//${tag}[contains(normalize-space(.), '${name}') or @aria-label='${name}']`,
+    };
+  }
+  return { using: "css selector", value: target };
+}
+
+async function runWebDriverCommand(baseUrl, command, positionals, flags, settleMs) {
+  const sid = await getOrCreateWebDriverSession(baseUrl);
+  const elKey = "element-6066-11e4-a52e-4f735466cecf";
+  const findEl = async (target) => {
+    const loc = wdSelectorForTarget(target);
+    const val = await wdFetch(baseUrl, "POST", `/session/${sid}/element`, loc);
+    return val?.[elKey] ?? val?.ELEMENT;
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  switch (command) {
+    case "status": {
+      const title = await wdFetch(baseUrl, "GET", `/session/${sid}/title`);
+      const url = await wdFetch(baseUrl, "GET", `/session/${sid}/url`);
+      const bridgeStatus = await wdFetch(
+        baseUrl,
+        "POST",
+        `/session/${sid}/execute/sync`,
+        {
+          script: "return window.__TAKTLIGHT_TEST__ ? window.__TAKTLIGHT_TEST__.getStatus() : null;",
+          args: [],
+        },
+      );
+      printJson({
+        ok: true,
+        transport: "webkitgtk-webdriver",
+        webdriverUrl: baseUrl,
+        sessionId: sid,
+        title,
+        url,
+        hasTestBridge: Boolean(bridgeStatus),
+        bridgeStatus,
+      });
+      return;
+    }
+    case "screenshot": {
+      const outRel = positionals[0];
+      if (!outRel) fail("Usage: screenshot <out.png>");
+      const outPath = path.resolve(process.cwd(), outRel);
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      const b64 = await wdFetch(baseUrl, "GET", `/session/${sid}/screenshot`);
+      const buf = Buffer.from(b64, "base64");
+      fs.writeFileSync(outPath, buf);
+      printJson({ ok: true, command: "screenshot", transport: "webkitgtk-webdriver", path: outPath, bytes: buf.length });
+      return;
+    }
+    case "click": {
+      const elId = await findEl(positionals[0]);
+      await wdFetch(baseUrl, "POST", `/session/${sid}/element/${elId}/click`, {});
+      await sleep(settleMs);
+      printJson({ ok: true, command: "click", transport: "webkitgtk-webdriver", target: positionals[0] });
+      return;
+    }
+    case "fill": {
+      const [target, value] = positionals;
+      const elId = await findEl(target);
+      await wdFetch(baseUrl, "POST", `/session/${sid}/element/${elId}/clear`, {});
+      await wdFetch(baseUrl, "POST", `/session/${sid}/element/${elId}/value`, {
+        text: flags.enter ? `${value}\n` : String(value ?? ""),
+      });
+      await sleep(settleMs);
+      printJson({ ok: true, command: "fill", transport: "webkitgtk-webdriver", target, value });
+      return;
+    }
+    case "read-bridge": {
+      const [query, ...qArgs] = positionals;
+      const allowed = new Set([
+        "status",
+        "dmx",
+        "nonzero-dmx",
+        "patch",
+        "scenes",
+        "fx",
+        "timelines",
+        "cells",
+        "canvas-geometry",
+      ]);
+      if (!query || !allowed.has(query)) {
+        fail(`Read-only query must be one of: ${Array.from(allowed).join(", ")}.`);
+      }
+      const data = await wdFetch(baseUrl, "POST", `/session/${sid}/execute/sync`, {
+        script: `
+          const b = window.__TAKTLIGHT_TEST__;
+          if (!b) return { __missingBridge: true };
+          const q = arguments[0], a = arguments[1] || [];
+          switch (q) {
+            case "status": return b.getStatus();
+            case "dmx": return b.getDmxSlice(Number(a[0] ?? 1), Number(a[1] ?? 1), Number(a[2] ?? 32));
+            case "nonzero-dmx": return b.getNonZeroDmx(Number(a[0] ?? 1));
+            case "patch": return b.getPatch();
+            case "scenes": return b.getScenes();
+            case "fx": return b.getFxBlocks();
+            case "timelines": return b.getTimelines();
+            case "cells": return b.getCellPreviews();
+            case "canvas-geometry": return b.getCanvasGeometry();
+            default: return null;
+          }
+        `,
+        args: [query, qArgs],
+      });
+      printJson({ ok: true, command: "read-bridge", transport: "webkitgtk-webdriver", query, data });
+      return;
+    }
+    default:
+      fail(`WebKitGTK WebDriver adapter currently supports status, screenshot, click, fill, and read-bridge (got '${command}').`);
+  }
+}
 
 function printJson(obj) {
   process.stdout.write(`${JSON.stringify(obj, null, 2)}\n`);
@@ -297,6 +483,27 @@ async function main() {
 
   const { positionals, flags } = parseFlags(rest);
   const settleMs = flags.wait !== undefined ? Number(flags.wait) : 180;
+  const activeWebDriverUrl =
+    typeof flags.webdriver === "string"
+      ? flags.webdriver
+      : flags.webdriver === true
+        ? "http://127.0.0.1:4444"
+        : WEBDRIVER_URL;
+
+  if (
+    activeWebDriverUrl &&
+    command !== "synth-wav" &&
+    command !== "queue-dialog"
+  ) {
+    await runWebDriverCommand(
+      activeWebDriverUrl,
+      command,
+      positionals,
+      flags,
+      settleMs,
+    );
+    return;
+  }
 
   // Offline / filesystem-only helper commands that don't require an active CDP connection first
   if (command === "synth-wav") {

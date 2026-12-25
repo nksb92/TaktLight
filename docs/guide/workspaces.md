@@ -16,7 +16,8 @@ The Top Status Bar remains visible across all workspaces and is reserved strictl
   * Toggle **FX Inspector** and **2D Grid & Dock** visibility in Studio, or **Reset Layout**.
   * Toggle **Key Mapping Overlay** to inspect and assign keyboard shortcuts directly on Studio scene tiles.
   * **Snapshot Live Output** captures the current live DMX mix into a new authored scene in one undoable step.
-  * **Automation & API...** opens the Local HTTP/WebSocket API and MCP configuration modal.
+* **Settings Modal (`⚙` / `Ctrl+,`):** Unified 5-tab settings dialog covering **Appearance & Help** (persistent **UI Scale `90%–130%`**, `Ctrl++`/`Ctrl+-`/`Ctrl+0`, and global **Show Help Tooltips** toggle), **Project & Safety** (`Autosave`), **Audio / MIDI / Network Defaults**, **Automation & API** (Local HTTP/WS/MCP server & configs), and **Updates** (read-only GitHub release check).
+* **FOH Show Lock & `LOCATE` Badge:** One-click **FOH Lock** restricts operation to `Live` only (locking out Patch/Studio edits, destructive menus, Settings, and file loading during live gigs). When a fixture's Locate override is latched (`Shift+Click`), a prominent **`LOCATE`** warning badge appears in the Top Bar for instant one-click release.
 * **Help Menu:** Direct links to the Quickstart Guide, Workspace Reference, Hardware & Network Recipes, Show Programming Workflows, API & MCP Reference, Troubleshooting & FAQ, Starter Shows, **Keyboard Shortcuts (`?`)**, and **Check for New Releases...** (read-only GitHub release notifier, enabled by default and silent when offline; never downloads or executes installers automatically).
 * **44 Hz Telemetry & Nodes Pill:** Shows live engine frame rate (`44.0 Hz`) and discovered online Art-Net `ArtPoll` nodes. Turns red if frame drops occur; clicking opens the **DMX Monitor**.
 * **AUTO Pill:** One-click global toggle for **Energy Auto-Pilot** showing the current energy tier (`SILENCE`, `LOW`, `MED`, `HIGH`, or `PAUSED` during manual busking override).
@@ -35,7 +36,8 @@ Open **Patch** from the bottom dock to configure DMX universes, address fixtures
 * **Universe Bar & Protocol Config:** Switch between universes (`U1`–`U64`) and configure each independently as **Art-Net v4** (`Broadcast` or `Unicast`, `Net`/`SubNet`/`Uni`), **sACN E1.31** (`Multicast` or `Unicast`, `sACN Universe`, `Priority`), or **USB-DMX** (**ENTTEC DMX USB Pro / Mk2** or **Open DMX / FTDI** with serial/port/`Auto` binding and inline Rescan).
 * **512-Channel Address Grid:** Visual map of all 512 DMX channels per universe with collision detection, drag-and-drop placement, click-to-move, ghost footprint previews, and batch auto-patching.
 * **Cross-Universe Rollover:** Choose whether fixtures exceeding channel `512` split across the universe boundary or jump whole to the next fitting block (with warnings if adjacent universes use different protocols).
-* **Locate / Identify:** Forces the selected fixture to full open white (`100%`) so you can verify DMX cabling and start addresses on stage without creating temporary scenes.
+* **Empty-Patch Quickstart, Rename, Patch Sheet & Rig Check:** On empty shows, the **Empty-Patch Quickstart Strip** lets you quick-patch Generic fixtures or load any of the 5 Starter Shows offline in one click. Rename any patched fixture inline (undoable), export a **CSV** or printable **HTML / PDF DMX Patch Sheet**, and run **Rig Check** to step through every fixture (`←`/`→`, `Space` cycling White/Red/Green/Blue) with `Pass` / `Issue` markers.
+* **Momentary `Locate / Identify`:** Hold to drive the selected fixture to full open white (`100%`) and release automatically; `Shift+Click` latches Locate with a Top Bar `LOCATE` badge.
 * **Per-Fixture Calibration:**
   * **Gamma ($\gamma$):** Perceptual dimmer curve (default `2.2`, applied exactly once in Stage 4; linear `0.0` always quantizes to exact DMX `0`).
   * **Min / Max Dimmer DMX:** Deadzone clamp for fixtures whose LEDs flicker near the bottom or saturate near the top.
@@ -51,10 +53,11 @@ The **Studio** workspace is TaktLight's main show-authoring environment combinin
 ![Studio Workspace — Scene Banks, FX Inspector, Palettes and 2D Stage Grid](../assets/screenshots/studio-workspace.png)
 
 ### 2D Stage Grid
-* Pan (`Middle-drag`, `Alt-drag`, or `Space-drag`) and zoom (`15%–1200%`), negative coordinates, optional snap-to-grid (`1%`–`20%`), **Fit All** framing, outer rotation handles, footer `X`/`Y`/`R` + **Locate** bar, and marquee multi-selection.
-* Toggle **Select** to open the fixture list and pattern rail, and switch between **Fixtures** mode (whole fixtures) and **Cells** mode (individual pixels on multi-segment bars/matrices) with quick pattern selectors (`All`, `1/2`, `1/3`, `1/4`, `Invert`, `Shift ◂/▸`, `None`).
+* Pan (`Middle-drag`, `Alt-drag`, or `Space-drag`) and zoom (`15%–1200%`), negative coordinates, optional snap-to-grid (`1%`–`20%`), **Fit All** framing, **Arrange** Quick-Arrange presets (`Line H`, `Line V`, `Arc / Circle`, `Grid`, `Distribute Evenly` in one atomic Undo step), outer rotation handles, footer `X`/`Y`/`R` + **Locate** bar, marquee multi-selection, and empty-canvas click deselection.
+* Toggle **Select** to open the fixture list, saved Groups, and pattern rail, and switch between **Fixtures** mode (whole fixtures) and **Cells** mode (individual pixels on multi-segment bars/matrices) with quick pattern selectors (`All`, `1/2`, `1/3`, `1/4`, `Invert`, `Shift ◂/▸`, `None`).
+* **Group Highlighting & 1D Order Badges:** Selecting a Group dims non-members (`opacity: 0.25`) with a `GROUP: name (M / N)` canvas badge; editing a 1D Order FX overlays `1..N` order badges on target fixtures.
 * Live per-cell RGB/dimmer preview driven directly from the Rust engine's evaluated frame (including Color Wheels, software/hardware strobe gating, and parked channels).
-* **Interactive 2D Shader Gizmos:** When editing a 2D Spatial Shader (`2D COLOR MAP` or `2D VALUE MAP` — `Linear Sweep`, `Radial Wave`, `Pinwheel`, `Plasma`), drag, scale, rotate, or click **Fit** / **Auto** to align the shader bounding box directly on the stage canvas.
+* **Interactive 2D Shader Gizmos:** When editing a 2D Stage shader (`COLOR FX` or `DIMMER WAVE` in `2D Stage` mode — `Linear Sweep`, `Radial Wave`, `Pinwheel`, `Plasma`), drag, scale, rotate, or click **Fit** / **Auto** to align the shader bounding box directly on the stage canvas.
 
 ### Palettes & Controls
 * Create named **Color Palettes** (multi-stop OKLAB gradients via the visual Color Palette Builder) and **Dimmer Palettes** (`0.0..1.0`) alongside quick **`0% / 50% / 100%`** dimmer presets.
@@ -62,9 +65,9 @@ The **Studio** workspace is TaktLight's main show-authoring environment combinin
 * Manage **Fixture Groups** and 1D spatial ordering (`Linear`, `Reverse`, `Center Out`, `Mirror`, `Odd/Even`, `Blocks`).
 
 ### Scene & FX Manager
-* Organize scenes into color-coded **Banks** with exclusive (within-bank) or stacked (cross-bank) playback and per-scene `Fade In` / `Fade Out` times.
-* Compose scenes from reusable **FX Blocks** (`Static Trait`, `1D Curve Oscillator`, `Step Chase`, `2D Spatial Matrix Shader`) or build multi-step **Scene Sequences** (`Loop`, `One-Shot`, `Bounce`).
-* Tag Studio Banks with Auto-Pilot roles (`Idle`, `Low`, `Medium`, `High`, `Color`) for deterministic Energy Auto-Pilot and Auto Timeline selection.
+* Organize scenes into color-coded **Banks** with exclusive (within-bank) or stacked (cross-bank) playback, per-scene `Fade In` / `Fade Out` times, Studio **`BLIND`** local preview toggle, honest inline Dark-Output Hint (`[+ Set White]` / `[+ Set Dimmer 100%]`), and **`+ Timeline`** / Drag-Song-to-Studio timeline creation.
+* Compose scenes from the unified 4-tile FX Rack — **`COLOR FX`** (`2D Stage | 1D Order`), **`DIMMER WAVE`** (`2D Stage | 1D Order`), **`STEP CHASER`** (with Trait-Space Chase Color & Background Color), and **`DIMMER STEP`** — with compact **`FX`** badges on modulated channel strips, or build multi-step **Scene Sequences** (`Loop`, `One-Shot`, `Bounce`, seeded deterministic **`Random`**, and optional **Random Next-Scene Jump**).
+* Tag Studio Banks with Auto-Pilot roles (`Idle`, `Low`, `Medium`, `High`, `Color`) for deterministic Energy Auto-Pilot and Auto Timeline selection. Deleting a non-empty Bank opens a confirmation dialog.
 
 ---
 
@@ -74,16 +77,17 @@ Open **Live** from the bottom dock for hands-on busking, tempo synchronization, 
 
 ![Live Control Workspace — Scene Pads, 2D Stage Preview, Speed Master and Auto-Pilot](../assets/screenshots/live-control.png)
 
-* **Live Stage Preview & Scene Pads:** Trigger/release scenes across banks with quick **Bank Filter** pills (`All Banks` or focus any single bank), live visual feedback, and one-click **Stop All**. Press **`T`** for Tap/Sync Tempo and **`Shift+B`** for global Blackout.
+* **Collapsible Full-Screen Live Console & Scene Pads:** Collapse or resize the Right Sidebar and `LIVE 2D STAGE PREVIEW` (retaining a slim `BPM / Tap / Speed` header strip when collapsed) so Scene Pads expand up to full screen. Switch pad sizes (**`S / M / L / XL`**), filter by **Bank Filter** pills, see Hotkey/MIDI/Flash badges, override fades globally (**`Scene | Snap 0s | 0.5s | 2s | 4s`**), tap the 8-swatch **Live Quick-Color Bar**, and clear pads with **Stop All**. Press **`T`** for Tap/Sync Tempo and **`Shift+B`** for global Blackout.
+* **Standalone Auto-Pilot Player Dock:** Persistent full-width bottom player bar displaying active role icons, OKLAB palette swatch, Energy Tier badge, **Play / Pause / Prev / Next / Next Color** transport, beat-phrase progress bar, and a clickable **3–5 item upcoming effects queue**.
 * **Switchable Tempo Tap / Sync Tap:**
   * **Tempo Tap:** Tap consecutive beats to calculate a new BPM and align phase.
   * **Sync Tap:** Keep a fixed numeric BPM locked (for example, `128.0 BPM` from a DJ deck) and tap to re-zero downbeat phase immediately without changing the BPM.
 * **Busking Speed Master & Flash/Strobe:** Global rate multipliers (`0.25x`, `0.5x`, `1x`, `2x`, `4x`, `Freeze`) and momentary `Flash / Strobe` applied lock-free via `RuntimeControl`.
 * **Group Live Mixer Strips:** Per-group live overrides for **Dimmer**, **Hue Shift**, **Saturation**, **Strobe**, **`Full` / `Excl Full`**, **`Flash` / `Excl Flash`**, and group **Blackout**.
 * **Live I/O & Safety Sub-Tabs:**
-  * **MIDI (`midir`):** Connect USB-MIDI input/output ports, apply one-click hardware presets (**Akai APC Mini mk2**, **Novation Launchpad**, **Behringer X-Touch Mini**), switch **Banks 1–8** (keys `1`–`8`), enable **Fader Pickup / Soft-Takeover** so non-motorized faders never jump DMX levels on bank changes, map controls via **MIDI Learn**, and stream outgoing LED feedback.
-  * **Audio (`cpal`):** Select microphone, line-in, or system audio loopback (Windows WASAPI / Linux PipeWire & PulseAudio `*.monitor`) with Auto-Gain (AGC), kick/snare detection, live beat sync, kick flash, RMS dimmer/speed modulation, and collapsible **Advanced Tuning** (`Reaction` & `Phase Lead`).
-  * **Auto-Pilot:** Configure 4-tier Music Energy Auto-Pilot (`Silence`, `Low`, `Medium`, `High`), named Mood Profiles, Auto/Hold/Fixed rotation rules, lock/override tiers, step to next scene/color, and tune per-tier modifiers.
+  * **MIDI (`midir`):** Connect USB-MIDI input/output ports, apply one-click hardware presets (**Akai APC Mini mk2**, **Novation Launchpad**, **Behringer X-Touch Mini** — with confirmation when overwriting existing mappings), switch **Banks 1–8** (keys `1`–`8`), enable **Fader Pickup / Soft-Takeover** so non-motorized faders never jump DMX levels on bank changes, map controls via **MIDI Learn**, and stream outgoing LED feedback.
+  * **Audio (`cpal`):** View the **24-Band Real-Time FFT Spectrum Display** (with Energy Tier badge and classic meter toggle), select microphone, line-in, or system audio loopback (Windows WASAPI / Linux PipeWire & PulseAudio `*.monitor`) with Auto-Gain (AGC), kick/snare detection, live beat sync, kick flash, RMS dimmer/speed modulation, and collapsible **Advanced Tuning** (`Reaction` & `Phase Lead`).
+  * **Auto-Pilot:** Tune 4-tier Music Energy Auto-Pilot (`Silence`, `Low`, `Medium`, `High`), named Mood Profiles, Auto/Hold/Fixed rotation rules, lock/override tiers, and per-tier modifiers (transport & upcoming queue live canonically in the bottom **Auto-Pilot Player Dock**).
   * **Sync:** Lock BPM, beat phase, or timeline playhead to **Ableton Link**, **MIDI Clock (`24 PPQN`)**, or **Art-Net Timecode (`ArtTimeCode`)**.
   * **Atmo (Hazer / Fogger Safety Lanes):** Configure atmospheric DMX lanes with explicit `SAFE` / `ARMED` interlocks, bounded `max_burst_sec` auto-cutoff timers, `Max DMX` caps, `E-STOP ALL`, and strict immunity from global Blackout, Grand Master, Flash/Strobe, and Energy Auto-Pilot.
 
@@ -137,18 +141,19 @@ Open **Monitor** from the bottom dock (or click the **44.0 Hz** pill in the Top 
 
 * **512-Channel Universe Table:** Displays real-time output values per channel in `DEC` (`0–255`), `HEX` (`00–FF`), or `PCT` (`0–100%`) along with owning fixture name and channel function.
 * **Channel Park:** Click any channel to lock a session-only manual override (`0–255`) that bypasses scenes, timelines, Grand Master, and Blackout (useful for house lights, work lights, or fixture testing). Use **Clear All Parked** to release all overrides.
-* **Frame Timing Jitter Histogram:** Visualizes real-time `44.0 Hz` loop timing (`mean`, `p99`, `max`, `dropped frames`) to confirm `< 500 µs` real-time stability.
+* **Frame Timing Jitter Histogram:** Visualizes real-time `44.0 Hz` loop timing (`mean`, `p99`, `max`, plus separate **Window** vs. **Lifetime** dropped-frame counters and a **Reset** button) to confirm `< 500 µs` real-time stability.
 * **Discovered Art-Net Nodes & `NET ERR` / `USB ERR` Banners:** Lists every responding `ArtPollReply` node (IP, port, `BindIndex`, short name, online status) and surfaces Ethernet or USB-DMX errors immediately.
 
 ---
 
 ## Automation and Settings
 
-Open **View → Automation & API...** to manage external integrations and portable bundles:
+Open **Settings** (**`⚙`** in the Top Status Bar or **`Ctrl+,`**) to configure appearance, safety defaults, external integrations, and updates:
 
 ![Automation, Local HTTP/WebSocket API and MCP Settings Modal](../assets/screenshots/automation-api-modal.png)
 
-* **Local HTTP / WebSocket Server:** Disabled by default and bound strictly to `127.0.0.1`. Configure port (default `8765`), generate or rotate an optional **Bearer Token**, and copy URLs for the offline interactive API Explorer (`/docs`), OpenAPI 3.1 spec (`/openapi.json`), and WebSocket endpoint (`/api/v1/ws`).
+* **Appearance & Help / Project & Safety / I/O Defaults / Updates:** Configure persistent **UI Scale** (`90%–130%` or `Ctrl++` / `Ctrl+-` / `Ctrl+0`), toggle **Show Help Tooltips**, manage **Autosave**, inspect default Audio/MIDI/Network preferences, and run read-only GitHub release checks.
+* **Automation & API (Local HTTP / WebSocket Server):** Disabled by default and bound strictly to `127.0.0.1`. Configure port (default `8765`), generate or rotate an optional **Bearer Token**, and copy URLs for the offline interactive API Explorer (`/docs`), OpenAPI 3.1 spec (`/openapi.json`), and WebSocket endpoint (`/api/v1/ws`).
 * **MCP Client Configs:** Copy ready-to-paste JSON configurations for **Claude Desktop** (`taktlight-mcp` stdio), **Cursor** (Streamable HTTP), **Antigravity** (Streamable HTTP), and generic MCP hosts.
 * **User Data Directory:**
   * **Windows:** `%APPDATA%\TaktLight\`
@@ -166,6 +171,9 @@ Press **`?`** anywhere in TaktLight (or open **Help → Keyboard Shortcuts**) to
 | **Global** | `Ctrl+N` / `Ctrl+O` | New Project / Open Project (`.takt.xml`) |
 | **Global** | `Ctrl+S` / `Ctrl+Shift+S` | Save Project / Save As |
 | **Global** | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo authored show edits |
+| **Global** | `Alt+1`–`Alt+5` | Switch workspace (`Patch`, `Studio`, `Live`, `Fixtures`, `Monitor`; locked to `Live` when FOH Lock is active) |
+| **Global** | `Ctrl+,` | Open unified **Settings** modal |
+| **Global** | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Increase / decrease / reset **UI Scale** (`90%–130%`) |
 | **Global** | `Shift+B` | Toggle global **BLACKOUT** |
 | **Global** | `?` | Open / close Keyboard Shortcuts modal |
 | **Live Control** | `T` | Tap Tempo / Sync Tap beat phase |

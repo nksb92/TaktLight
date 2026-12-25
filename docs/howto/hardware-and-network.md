@@ -11,7 +11,10 @@ Run this 5-minute physical rig checklist before doors open whenever setting up o
 1. **Select Your Dedicated Lighting NIC:** In the **Top Status Bar**, switch **Network Adapter** from `Auto` to your wired Ethernet lighting interface so Art-Net/sACN packets never route onto venue Wi-Fi.
 2. **Verify Node Discovery & Output Power:** Toggle **Output** (`TX ON`) and open **Monitor**. Confirm your Art-Net nodes appear under **Discovered Art-Net Nodes** (`NODES: N` in the top pill) and verify zero `NET ERR` / `USB ERR` banners.
 3. **Verify `44.0 Hz` Real-Time Stability:** Glance at the **Frame Timing Jitter Histogram** in **Monitor** (`p99 < 500 µs`, `0` dropped frames).
-4. **Test DMX Addressing with `Locate / Identify`:** Open **Patch**, select each newly cabled fixture, and click **Locate / Identify** to drive it to full open white (`100%`) without altering your scenes. Confirm the exact physical fixture lights up cleanly without color shift or channel offset.
+4. **Export Your DMX Patch Sheet & Run the 60-Second Rig Check:**
+   * Click **CSV** or **Print / PDF** in **Patch** to hand your stage crew a formatted DMX address table (`Universe`, `Address`, `Channels`, `Name`, `Mode`, `Role`).
+   * Click **Rig Check** in **Patch** to step sequentially through every patched fixture (`←` / `→`), pressing **`Space`** to cycle `White / Red / Green / Blue` and marking each fixture **Pass** or **Issue** (closing Rig Check automatically clears Locate & Quick-Color overrides).
+   * For ad-hoc single-fixture checks, hold **Locate / Identify** (momentary by default; `Shift+Click` to latch with a Top Bar `LOCATE` badge).
 5. **Calibrate Fixture Curves & RGBW Extraction (Patch):**
    * **Low-End Flicker?** Raise `min_dimmer_dmx` (e.g., `3`–`6`) so smooth fades skip cheap LED PWM steps while exact `0.0` still snaps cleanly to DMX `0`.
    * **Harsh Mid-Fade Jump?** Adjust perceptual **Gamma ($\gamma$)** (default `2.2`; try `2.4`–`2.8` on high-output LED pars).
