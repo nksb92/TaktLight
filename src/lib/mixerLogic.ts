@@ -15,6 +15,14 @@ import {
   transformCellUv,
   type WhiteMode,
 } from "./patchLogic";
+import {
+  applyStageBounds,
+  evaluateMotion2DPhase,
+  type LiveBeamOverride,
+  type LivePositionOverride,
+  type MotionShape2D,
+  quantizeLinear16Bit,
+} from "./movingHeadLogic";
 import type { EnergyTier } from "./liveControlLogic";
 import type { UniverseConfig } from "../store/useTaktStore";
 
@@ -112,6 +120,25 @@ export type FxElementDef =
       kind: "scene_sequence";
       playback_mode: SequencePlaybackMode;
       steps: SceneSequenceStepDef[];
+    }
+  | {
+      kind: "motion_2d";
+      op: MergeOp;
+      shape: MotionShape2D;
+      center_pan: number;
+      center_tilt: number;
+      pan_amplitude: number;
+      tilt_amplitude: number;
+      rate_beats: number | null;
+      speed_hz: number | null;
+      rate_cycles?: number | null;
+      phase_deg?: number;
+      phase_spread_deg: number;
+      lissajous_ratio_x?: number;
+      lissajous_ratio_y?: number;
+      lissajous_phase_deg?: number;
+      palette_ref: string | null;
+      order: OrderRuleStr | null;
     };
 
 export function computeSceneSequenceDurationSec(
@@ -1855,6 +1882,8 @@ export function evaluateSimulationLayersToDmx(args: {
   grandMaster: number;
   blackout: boolean;
   tSec: number;
+  livePositionOverrides?: Record<string, LivePositionOverride>;
+  liveBeamOverrides?: Record<string, LiveBeamOverride>;
 }): { dmxByUniverse: Uint8Array[]; softwareStrobeClamped: boolean } {
   const {
     show,
@@ -1867,6 +1896,8 @@ export function evaluateSimulationLayersToDmx(args: {
     grandMaster,
     blackout,
     tSec,
+    livePositionOverrides = {},
+    liveBeamOverrides = {},
   } = args;
 
   const dmxByUniverse = universes.map(() => new Uint8Array(512));
@@ -1949,10 +1980,26 @@ export function evaluateSimulationLayersToDmx(args: {
       )
     : null;
 
+  const hasLivePositionOrBeam =
+    Object.keys(livePositionOverrides).length > 0 ||
+    Object.keys(liveBeamOverrides).length > 0;
+  const hasAnyPanTiltFixture = show.patch.some((inst) => {
+    const mode = fixtureDetailsCache[inst.profile]?.expanded_modes.find(
+      (m) => m.name === inst.mode,
+    );
+    return Boolean(
+      mode?.channels.some(
+        (c) => c.role.kind === "pan" || c.role.kind === "tilt",
+      ),
+    );
+  });
+
   if (
     activeLayers.length === 0 &&
     runningScenes.length === 0 &&
-    activeTimeline === null
+    activeTimeline === null &&
+    !hasLivePositionOrBeam &&
+    !hasAnyPanTiltFixture
   ) {
     return { dmxByUniverse, softwareStrobeClamped: false };
   }
@@ -1963,6 +2010,26 @@ export function evaluateSimulationLayersToDmx(args: {
     anyCellTouched: false,
     anyCellDimmerTouched: false,
     shutter: { kind: "open" } as ShutterState,
+    pan: 0.5,
+    panTouched: false,
+    tilt: 0.5,
+    tiltTouched: false,
+    zoom: 0.5,
+    zoomTouched: false,
+    focus: 0.5,
+    focusTouched: false,
+    iris: 1.0,
+    irisTouched: false,
+    goboSlot: 0,
+    goboSlotTouched: false,
+    goboRotation: 0,
+    goboRotationTouched: false,
+    prism: 0,
+    prismTouched: false,
+    prismRotation: 0,
+    prismRotationTouched: false,
+    frost: 0,
+    frostTouched: false,
     customChannels: {} as Record<string, number>,
   }));
   const cellStates = Array.from({ length: totalCells }, () => ({
@@ -2528,6 +2595,42 @@ export function evaluateSimulationLayersToDmx(args: {
           }
           fxStates[cellToFixture[cellIdx]].anyCellTouched = true;
         }
+      } else if (elem.kind === "motion_2d") {
+        const basePhase = resolveBasePhase(
+          bBlock,
+          tLocal,
+          cycleCycles,
+          elem.rate_beats,
+          elem.speed_hz,
+          elem.rate_cycles,
+        );
+        const posPal = elem.palette_ref
+          ? (show.position_palettes ?? []).find((p) => p.id === elem.palette_ref)
+          : undefined;
+        const cPan = posPal ? posPal.pan : elem.center_pan;
+        const cTilt = posPal ? posPal.tilt : elem.center_tilt;
+        const totalFx = fixtures.length;
+        fixtures.forEach((fxIdx, idx) => {
+          const u = totalFx > 1 ? idx / (totalFx - 1) : 0;
+          const [p, t] = evaluateMotion2DPhase(
+            elem.shape,
+            basePhase,
+            u,
+            elem.phase_deg ?? 0,
+            elem.phase_spread_deg,
+            cPan,
+            cTilt,
+            elem.pan_amplitude,
+            elem.tilt_amplitude,
+            elem.lissajous_ratio_x ?? 1,
+            elem.lissajous_ratio_y ?? 2,
+            elem.lissajous_phase_deg ?? 90,
+          );
+          fxStates[fxIdx].pan = applyScalarMerge(elem.op, fxStates[fxIdx].pan, p, alpha);
+          fxStates[fxIdx].panTouched = true;
+          fxStates[fxIdx].tilt = applyScalarMerge(elem.op, fxStates[fxIdx].tilt, t, alpha);
+          fxStates[fxIdx].tiltTouched = true;
+        });
       }
     }
   };
@@ -3036,6 +3139,70 @@ export function evaluateSimulationLayersToDmx(args: {
     }
   }
 
+  for (const [target, ov] of Object.entries(livePositionOverrides)) {
+    const { fixtures } = resolveTarget(
+      target,
+      null,
+      show,
+      fixtureCellStarts,
+      fixtureCellCounts,
+      cellToFixture,
+      totalCells,
+    );
+    for (const fxIdx of fixtures) {
+      fxStates[fxIdx].pan = clamp01(ov.pan);
+      fxStates[fxIdx].panTouched = true;
+      fxStates[fxIdx].tilt = clamp01(ov.tilt);
+      fxStates[fxIdx].tiltTouched = true;
+    }
+  }
+
+  for (const [target, ov] of Object.entries(liveBeamOverrides)) {
+    const { fixtures } = resolveTarget(
+      target,
+      null,
+      show,
+      fixtureCellStarts,
+      fixtureCellCounts,
+      cellToFixture,
+      totalCells,
+    );
+    for (const fxIdx of fixtures) {
+      if (ov.zoom != null) {
+        fxStates[fxIdx].zoom = clamp01(ov.zoom);
+        fxStates[fxIdx].zoomTouched = true;
+      }
+      if (ov.focus != null) {
+        fxStates[fxIdx].focus = clamp01(ov.focus);
+        fxStates[fxIdx].focusTouched = true;
+      }
+      if (ov.iris != null) {
+        fxStates[fxIdx].iris = clamp01(ov.iris);
+        fxStates[fxIdx].irisTouched = true;
+      }
+      if (ov.gobo_slot != null) {
+        fxStates[fxIdx].goboSlot = Math.max(0, Math.round(ov.gobo_slot));
+        fxStates[fxIdx].goboSlotTouched = true;
+      }
+      if (ov.gobo_rotation != null) {
+        fxStates[fxIdx].goboRotation = Math.max(-1, Math.min(1, ov.gobo_rotation));
+        fxStates[fxIdx].goboRotationTouched = true;
+      }
+      if (ov.prism != null) {
+        fxStates[fxIdx].prism = clamp01(ov.prism);
+        fxStates[fxIdx].prismTouched = true;
+      }
+      if (ov.prism_rotation != null) {
+        fxStates[fxIdx].prismRotation = Math.max(-1, Math.min(1, ov.prism_rotation));
+        fxStates[fxIdx].prismRotationTouched = true;
+      }
+      if (ov.frost != null) {
+        fxStates[fxIdx].frost = clamp01(ov.frost);
+        fxStates[fxIdx].frostTouched = true;
+      }
+    }
+  }
+
   for (const fxSt of fxStates) {
     if (!fxSt.masterTouched && fxSt.anyCellDimmerTouched) fxSt.masterDimmer = 1;
     if (blackout) fxSt.masterDimmer = 0;
@@ -3089,6 +3256,42 @@ export function evaluateSimulationLayersToDmx(args: {
         c.role.kind === "color_intensity" &&
         ["White", "Warm White", "Cold White"].includes(c.role.color),
     );
+    const hasCmy =
+      channels.some((c) => c.role.kind === "color_intensity" && c.role.color === "Cyan") &&
+      channels.some((c) => c.role.kind === "color_intensity" && c.role.color === "Magenta") &&
+      channels.some((c) => c.role.kind === "color_intensity" && c.role.color === "Yellow") &&
+      !channels.some(
+        (c) =>
+          c.role.kind === "color_intensity" &&
+          ["Red", "Green", "Blue"].includes(c.role.color),
+      );
+    const [boundedPan, boundedTilt] = applyStageBounds(
+      inst.stage_bounds,
+      fxSt.pan,
+      fxSt.tilt,
+    );
+
+    const writeLinearSlotTs = (ch: ExpandedChannel, normVal: number) => {
+      const linear = inst.address + ch.dmx_offset;
+      const uId = linear <= 512 ? inst.universe : inst.universe + 1;
+      const addr = linear <= 512 ? linear : linear - 512;
+      const b = uniMap.get(uId);
+      if (!b || addr < 1 || addr > 512) return;
+      if (ch.fine_channel_offset !== null && channels[ch.fine_channel_offset]) {
+        const fineCh = channels[ch.fine_channel_offset];
+        const fLin = inst.address + fineCh.dmx_offset;
+        const fUId = fLin <= 512 ? inst.universe : inst.universe + 1;
+        const fAddr = fLin <= 512 ? fLin : fLin - 512;
+        const fBuf = uniMap.get(fUId);
+        const [coarse, fine] = quantizeLinear16Bit(normVal);
+        b[addr - 1] = coarse;
+        if (fBuf && fAddr >= 1 && fAddr <= 512) {
+          fBuf[fAddr - 1] = fine;
+        }
+      } else {
+        b[addr - 1] = Math.round(clamp01(normVal) * 255);
+      }
+    };
 
     for (const ch of channels) {
       const linear = inst.address + ch.dmx_offset;
@@ -3098,6 +3301,69 @@ export function evaluateSimulationLayersToDmx(args: {
       if (!buf || addr < 1 || addr > 512) continue;
 
       if (ch.role.kind === "fine_alias") continue;
+      if (ch.role.kind === "pan") {
+        writeLinearSlotTs(ch, boundedPan);
+        continue;
+      }
+      if (ch.role.kind === "tilt") {
+        writeLinearSlotTs(ch, boundedTilt);
+        continue;
+      }
+      if (ch.role.kind === "zoom") {
+        if (fxSt.zoomTouched) writeLinearSlotTs(ch, fxSt.zoom);
+        else buf[addr - 1] = ch.default_value;
+        continue;
+      }
+      if (ch.role.kind === "focus") {
+        if (fxSt.focusTouched) writeLinearSlotTs(ch, fxSt.focus);
+        else buf[addr - 1] = ch.default_value;
+        continue;
+      }
+      if (ch.role.kind === "iris") {
+        if (fxSt.irisTouched) writeLinearSlotTs(ch, fxSt.iris);
+        else buf[addr - 1] = ch.default_value;
+        continue;
+      }
+      if (ch.role.kind === "frost") {
+        if (fxSt.frostTouched) writeLinearSlotTs(ch, fxSt.frost);
+        else buf[addr - 1] = ch.default_value;
+        continue;
+      }
+      if (ch.role.kind === "gobo_wheel") {
+        if (fxSt.goboSlotTouched && ch.role.slots.length > 0) {
+          const s =
+            fxSt.goboSlot === 0
+              ? ch.role.slots[0]
+              : (ch.role.slots.find((sl) => sl.slot_number === fxSt.goboSlot) ??
+                ch.role.slots[Math.min(fxSt.goboSlot - 1, ch.role.slots.length - 1)]);
+          buf[addr - 1] = Math.floor((s.dmx_range[0] + s.dmx_range[1]) / 2);
+        } else {
+          buf[addr - 1] = ch.default_value;
+        }
+        continue;
+      }
+      if (ch.role.kind === "prism") {
+        if (fxSt.prismTouched) {
+          buf[addr - 1] = Math.round(clamp01(fxSt.prism) * 255);
+        } else {
+          buf[addr - 1] = ch.default_value;
+        }
+        continue;
+      }
+      if (ch.role.kind === "gobo_rotation" || ch.role.kind === "prism_rotation") {
+        const touched =
+          ch.role.kind === "gobo_rotation"
+            ? fxSt.goboRotationTouched
+            : fxSt.prismRotationTouched;
+        const speed =
+          ch.role.kind === "gobo_rotation" ? fxSt.goboRotation : fxSt.prismRotation;
+        if (touched) {
+          buf[addr - 1] = Math.round(clamp01((speed + 1) * 0.5) * 255);
+        } else {
+          buf[addr - 1] = ch.default_value;
+        }
+        continue;
+      }
       if (ch.role.kind === "unmapped") {
         const lowerName = ch.name.toLowerCase();
         const customVal =
@@ -3177,6 +3443,26 @@ export function evaluateSimulationLayersToDmx(args: {
             )
           : [perceptualRgb[0], perceptualRgb[1], perceptualRgb[2], 0];
 
+        const isCmyCh =
+          hasCmy && ["Cyan", "Magenta", "Yellow"].includes(ch.role.color);
+        if (isCmyCh) {
+          const baseRgb: [number, number, number] = cellSt.colorTouched
+            ? perceptualRgb
+            : [1, 1, 1];
+          const vDim = cellHasDedicatedInt
+            ? 1
+            : clamp01(cellSt.dimmer * strobeGate);
+          const eff = [baseRgb[0] * vDim, baseRgb[1] * vDim, baseRgb[2] * vDim];
+          const cmyComp =
+            ch.role.color === "Cyan"
+              ? clamp01(1 - eff[0])
+              : ch.role.color === "Magenta"
+                ? clamp01(1 - eff[1])
+                : clamp01(1 - eff[2]);
+          writeLinearSlotTs(ch, cmyComp);
+          continue;
+        }
+
         let comp = 0;
         if (ch.role.color === "Red") comp = rw;
         else if (ch.role.color === "Green") comp = gw;
@@ -3184,7 +3470,11 @@ export function evaluateSimulationLayersToDmx(args: {
         else if (["White", "Warm White", "Cold White"].includes(ch.role.color))
           comp = ww;
         else if (ch.role.color === "Amber")
-          comp = Math.min(perceptualRgb[0], perceptualRgb[1] * 1.5);
+          comp = clamp01(Math.min(perceptualRgb[0], perceptualRgb[1] * 1.45) * (1 - perceptualRgb[2] * 0.85));
+        else if (ch.role.color === "Lime")
+          comp = clamp01(Math.min(perceptualRgb[1], perceptualRgb[0] * 1.25 + perceptualRgb[1] * 0.35) * (1 - perceptualRgb[2] * 0.85));
+        else if (ch.role.color === "UV" || ch.role.color === "Indigo")
+          comp = clamp01(perceptualRgb[2] * (0.35 + 0.65 * perceptualRgb[0]) * (1 - perceptualRgb[1] * 0.9));
         else if (ch.role.color === "Yellow")
           comp = Math.min(perceptualRgb[0], perceptualRgb[1]);
         else if (ch.role.color === "Cyan")

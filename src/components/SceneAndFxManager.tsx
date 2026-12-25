@@ -104,9 +104,14 @@ export function classifySceneMode(
     blk.elements.length === 1
       ? blk.elements[0]
       : (blk.elements.find(
-          (e) => e.kind === "scene_sequence" || e.trait !== "dimmer",
+          (e) =>
+            e.kind === "scene_sequence" ||
+            e.kind === "motion_2d" ||
+            e.trait !== "dimmer",
         ) ?? blk.elements[0]);
-  if (primary.kind === "scene_sequence") return "effect";
+  if (primary.kind === "scene_sequence" || primary.kind === "motion_2d") {
+    return "effect";
+  }
   if (primary.trait === "color") {
     if (primary.kind === "static_trait") return "color";
     if (primary.kind === "spatial_shader_2d" && primary.rate_cycles === 0) {
@@ -155,6 +160,9 @@ function describeElementShort(el: FxElementDef | undefined): string {
   if (el.kind === "static_trait") {
     if (el.trait === "color") return "STATIC COLOR";
     return "DIMMER";
+  }
+  if (el.kind === "motion_2d") {
+    return "MOTION 2D";
   }
   switch (classifyElementSubmenu(el)) {
     case "color_fx":
@@ -329,6 +337,26 @@ function buildElementFromForm(params: {
         kind: "scene_sequence",
         playback_mode: params.sequencePlaybackMode ?? "loop",
         steps: params.sequenceSteps ?? [],
+      };
+    case "motion_2d":
+      return {
+        kind: "motion_2d",
+        op: params.op,
+        shape: "circle",
+        center_pan: 0.5,
+        center_tilt: 0.5,
+        pan_amplitude: 0.25,
+        tilt_amplitude: 0.2,
+        rate_beats: useBeats ? params.rateBeats : null,
+        speed_hz: useHz ? params.speedHz : null,
+        rate_cycles: !useHz && !useBeats ? rateCycles : null,
+        phase_deg: params.phaseDeg,
+        phase_spread_deg: params.phaseSpreadDeg,
+        lissajous_ratio_x: 2,
+        lissajous_ratio_y: 3,
+        lissajous_phase_deg: 90,
+        palette_ref: paletteRef,
+        order: params.order,
       };
   }
 }
@@ -723,6 +751,12 @@ export function SceneAndFxManager({
       setFxSeqPlaybackMode(el.playback_mode ?? "loop");
       setFxSeqSteps(el.steps ?? []);
       setSeqDropNotice(null);
+      return;
+    }
+    if (el.kind === "motion_2d") {
+      setFxOp(el.op);
+      setFxPhaseDeg(el.phase_deg ?? 0);
+      setFxPhaseSpreadDeg(el.phase_spread_deg);
       return;
     }
     setFxTrait(el.trait);
@@ -1602,7 +1636,10 @@ export function SceneAndFxManager({
       procInBlk[0] ??
       (blk && blk.elements.length > 0
         ? (blk.elements.find(
-            (e) => e.kind !== "scene_sequence" && e.trait === "color",
+            (e) =>
+              e.kind !== "scene_sequence" &&
+              e.kind !== "motion_2d" &&
+              e.trait === "color",
           ) ?? blk.elements[0])
         : undefined);
     const typeLabel = describeElementShort(primaryEl);
