@@ -1287,8 +1287,114 @@ function buildDetailFromJson(
   };
 }
 
+const STANDARD_GENERIC_PROFILES: Array<[string, Record<string, unknown>]> = [
+  [
+    "standard/generic_dimmer_1ch.json",
+    {
+      $schema:
+        "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+      name: "Generic Dimmer 1ch",
+      shortName: "GenDim1",
+      categories: ["Dimmer"],
+      meta: { authors: ["TaktLight"], createDate: "2026-12-25", lastModifyDate: "2026-12-25" },
+      availableChannels: {
+        Dimmer: { defaultValue: 0, capability: { type: "Intensity" } },
+      },
+      modes: [{ name: "1ch Dimmer", shortName: "1ch", channels: ["Dimmer"] }],
+    },
+  ],
+  [
+    "standard/generic_rgb_3ch.json",
+    {
+      $schema:
+        "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+      name: "Generic RGB 3ch",
+      shortName: "GenRGB3",
+      categories: ["Color Changer"],
+      meta: { authors: ["TaktLight"], createDate: "2026-12-25", lastModifyDate: "2026-12-25" },
+      availableChannels: {
+        Red: { defaultValue: 0, capability: { type: "ColorIntensity", color: "Red" } },
+        Green: { defaultValue: 0, capability: { type: "ColorIntensity", color: "Green" } },
+        Blue: { defaultValue: 0, capability: { type: "ColorIntensity", color: "Blue" } },
+      },
+      modes: [{ name: "3ch RGB", shortName: "3ch", channels: ["Red", "Green", "Blue"] }],
+    },
+  ],
+  [
+    "standard/generic_rgbw_4ch.json",
+    {
+      $schema:
+        "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+      name: "Generic RGBW 4ch",
+      shortName: "GenRGBW4",
+      categories: ["Color Changer"],
+      meta: { authors: ["TaktLight"], createDate: "2026-12-25", lastModifyDate: "2026-12-25" },
+      availableChannels: {
+        Red: { defaultValue: 0, capability: { type: "ColorIntensity", color: "Red" } },
+        Green: { defaultValue: 0, capability: { type: "ColorIntensity", color: "Green" } },
+        Blue: { defaultValue: 0, capability: { type: "ColorIntensity", color: "Blue" } },
+        White: { defaultValue: 0, capability: { type: "ColorIntensity", color: "White" } },
+      },
+      modes: [
+        { name: "4ch RGBW", shortName: "4ch", channels: ["Red", "Green", "Blue", "White"] },
+      ],
+    },
+  ],
+  [
+    "standard/generic_dimmer_rgb_4ch.json",
+    {
+      $schema:
+        "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+      name: "Generic Dimmer+RGB 4ch",
+      shortName: "GenDRGB4",
+      categories: ["Color Changer"],
+      meta: { authors: ["TaktLight"], createDate: "2026-12-25", lastModifyDate: "2026-12-25" },
+      availableChannels: {
+        Dimmer: { defaultValue: 0, capability: { type: "Intensity" } },
+        Red: { defaultValue: 0, capability: { type: "ColorIntensity", color: "Red" } },
+        Green: { defaultValue: 0, capability: { type: "ColorIntensity", color: "Green" } },
+        Blue: { defaultValue: 0, capability: { type: "ColorIntensity", color: "Blue" } },
+      },
+      modes: [
+        { name: "4ch Dimmer+RGB", shortName: "4ch", channels: ["Dimmer", "Red", "Green", "Blue"] },
+      ],
+    },
+  ],
+  [
+    "standard/generic_strobe_2ch.json",
+    {
+      $schema:
+        "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+      name: "Generic Strobe 2ch",
+      shortName: "GenStr2",
+      categories: ["Strobe"],
+      meta: { authors: ["TaktLight"], createDate: "2026-12-25", lastModifyDate: "2026-12-25" },
+      availableChannels: {
+        Dimmer: { defaultValue: 0, capability: { type: "Intensity" } },
+        Strobe: {
+          defaultValue: 0,
+          capabilities: [
+            { dmxRange: [0, 9], type: "ShutterStrobe", shutterEffect: "Open" },
+            {
+              dmxRange: [10, 255],
+              type: "ShutterStrobe",
+              shutterEffect: "Strobe",
+              speedStart: "1Hz",
+              speedEnd: "20Hz",
+            },
+          ],
+        },
+      },
+      modes: [{ name: "2ch Strobe", shortName: "2ch", channels: ["Dimmer", "Strobe"] }],
+    },
+  ],
+];
+
 export function getDefaultShippedFixtures(): FixtureDetail[] {
   return [
     buildDetailFromJson("standard/rlcv3.json", "standard", rlcv3Profile),
+    ...STANDARD_GENERIC_PROFILES.map(([id, def]) =>
+      buildDetailFromJson(id, "standard", def),
+    ),
   ];
 }

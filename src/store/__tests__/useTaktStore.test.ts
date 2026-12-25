@@ -81,7 +81,7 @@ describe("useTaktStore", () => {
   it("loads the standard RLCV3 profile, validates, saves, and deletes user fixtures", async () => {
     useTaktStore.getState().resetForTest();
     await useTaktStore.getState().loadFixtures();
-    expect(useTaktStore.getState().fixtureSummaries).toHaveLength(1);
+    expect(useTaktStore.getState().fixtureSummaries).toHaveLength(6);
     expect(useTaktStore.getState().fixtureSummaries[0].id).toBe("standard/rlcv3.json");
 
     const draft = createDefaultBuilderDraft();
@@ -91,7 +91,7 @@ describe("useTaktStore", () => {
       .getState()
       .saveUserFixture("Bench Test Bar", validJson);
     expect(saveRes.ok).toBe(true);
-    expect(useTaktStore.getState().fixtureSummaries).toHaveLength(2);
+    expect(useTaktStore.getState().fixtureSummaries).toHaveLength(7);
 
     const badSave = await useTaktStore
       .getState()
@@ -101,7 +101,7 @@ describe("useTaktStore", () => {
     await useTaktStore
       .getState()
       .deleteUserFixture("user/bench_test_bar.json");
-    expect(useTaktStore.getState().fixtureSummaries).toHaveLength(1);
+    expect(useTaktStore.getState().fixtureSummaries).toHaveLength(6);
   });
 
   it("patches split fixtures, undoes/redoes, coalesces grid drags, and exports/imports XML", async () => {

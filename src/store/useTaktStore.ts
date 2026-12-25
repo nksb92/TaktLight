@@ -818,6 +818,16 @@ function compileCellsLocally(
   return cells;
 }
 
+function compareFixtureSummaries(a: FixtureSummary, b: FixtureSummary): number {
+  const rank = (id: string): number => {
+    if (id === "standard/rlcv3.json") return 0;
+    if (id.startsWith("standard/")) return 1;
+    return 2;
+  };
+  const diff = rank(a.id) - rank(b.id);
+  return diff !== 0 ? diff : a.id.localeCompare(b.id);
+}
+
 function createInitialState() {
   const shipped = getDefaultShippedFixtures();
   const detailsCache: Record<string, FixtureDetail> = {};
@@ -1319,8 +1329,8 @@ function synthesizeSimulationBuffer(state: {
           trait_kind: "color",
           op: "ltp",
           palette_ref: null,
-          hex_start: "#FFFFFF",
-          hex_end: "#FFFFFF",
+          hex_start: state.quickColorOverrideHex ?? "#FFFFFF",
+          hex_end: state.quickColorOverrideHex ?? "#FFFFFF",
         },
       },
     );
@@ -3449,6 +3459,9 @@ export interface TaktStoreState {
   ) => Promise<void>;
   unpatchFixture: (fixtureId: string) => Promise<void>;
   renameFixture: (fixtureId: string, name: string) => Promise<void>;
+  batchUpdateFixtureGridPos: (
+    updates: Array<[string, GridPos]>,
+  ) => Promise<void>;
   updateFixtureGridPos: (
     fixtureId: string,
     gridPos: GridPos,
@@ -5331,7 +5344,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     set({
       fixtureSummaries: Object.values(cache)
         .map((d) => d.summary)
-        .sort((a, b) => a.id.localeCompare(b.id)),
+        .sort(compareFixtureSummaries),
     });
   },
 
@@ -5407,8 +5420,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
           );
           return {
             fixtureDetailsCache: nextCache,
-            fixtureSummaries: [...filtered, detail.summary].sort((a, b) =>
-              a.id.localeCompare(b.id),
+            fixtureSummaries: [...filtered, detail.summary].sort(
+              compareFixtureSummaries,
             ),
             selectedFixtureId: detail.summary.id,
           };
@@ -5476,7 +5489,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       const nextCache = { ...state.fixtureDetailsCache, [id]: detail };
       const nextSummaries = Object.values(nextCache)
         .map((d) => d.summary)
-        .sort((a, b) => a.id.localeCompare(b.id));
+        .sort(compareFixtureSummaries);
       return {
         fixtureDetailsCache: nextCache,
         fixtureSummaries: nextSummaries,
@@ -5806,6 +5819,42 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       canRedo: false,
     });
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  batchUpdateFixtureGridPos: async (updates) => {
+    if (updates.length === 0) return;
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "batch_update_fixture_grid_pos_command",
+        { updates },
+        "Failed to arrange fixtures on 2D stage",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    const map = new Map<string, GridPos>(updates);
+    const nextPatch = prevShow.patch.map((f) => {
+      const pos = map.get(f.id);
+      return pos ? { ...f, grid_pos: pos } : f;
+    });
+    const nextShow: ShowStateDto = { ...prevShow, patch: nextPatch };
+    const nextUndo = [...state._simUndo, { show: prevShow, coalesceKey: null }];
+
+    set({
+      showState: nextShow,
+      compiledCells: compileCellsLocally(nextPatch, state.fixtureDetailsCache),
+      _simUndo: nextUndo,
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: true,
+      canRedo: false,
+      patchToast: "Arranged fixtures on 2D stage",
+    });
   },
 
   updateFixtureGridPos: async (fixtureId, gridPos, coalesceKey) => {
@@ -6622,7 +6671,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       const nextSummaries = [
         ...state.fixtureSummaries.filter((s) => s.id !== profileId),
         detail.summary,
-      ];
+      ].sort(compareFixtureSummaries);
       const nextMissing = state.missingFixtures.filter(
         (m) => m.profile !== profileId,
       );

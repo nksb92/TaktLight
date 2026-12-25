@@ -116,6 +116,7 @@ import {
 } from "../lib/liveControlLogic";
 import { AutoTimelinePanel } from "./AutoTimelinePanel";
 import { ClipAutomationDrawer } from "./ClipAutomationDrawer";
+import { ConfirmModal } from "./ConfirmModal";
 import { HelpLink } from "./HelpLink";
 import { TimelineRightInspector } from "./TimelineRightInspector";
 
@@ -2348,8 +2349,23 @@ export function TimelineEditor({
     [currentTimeline, resolvedSelectedClip, upsertTimeline],
   );
 
-  const handleDeleteTrack = async (trackId: string) => {
+  const [pendingDeleteTrack, setPendingDeleteTrack] = useState<{
+    id: string;
+    name: string;
+    clipCount: number;
+  } | null>(null);
+
+  const handleDeleteTrack = async (trackId: string, forceConfirmed = false) => {
     if (!currentTimeline) return;
+    const target = currentTimeline.tracks.find((tr) => tr.id === trackId);
+    if (!forceConfirmed && target && target.clips.length > 0) {
+      setPendingDeleteTrack({
+        id: target.id,
+        name: target.name,
+        clipCount: target.clips.length,
+      });
+      return;
+    }
     await saveTimelineTracks(
       currentTimeline.tracks.filter((tr) => tr.id !== trackId),
     );
@@ -6782,6 +6798,19 @@ export function TimelineEditor({
           })()}
         </div>
       )}
+
+      <ConfirmModal
+        open={pendingDeleteTrack !== null}
+        title={`Delete Track "${pendingDeleteTrack?.name ?? ""}"?`}
+        message={`This track contains ${pendingDeleteTrack?.clipCount ?? 0} clip(s) that will be removed. You can undo afterward with Ctrl+Z.`}
+        confirmLabel="Delete Track"
+        onCancel={() => setPendingDeleteTrack(null)}
+        onConfirm={() => {
+          const t = pendingDeleteTrack;
+          setPendingDeleteTrack(null);
+          if (t) void handleDeleteTrack(t.id, true);
+        }}
+      />
     </div>
   );
 }

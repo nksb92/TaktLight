@@ -9,6 +9,9 @@ const SHORTCUT_GROUPS: ReadonlyArray<{
   {
     title: "Global",
     items: [
+      { keys: "Alt+1 … Alt+5", action: "Switch workspace (Patch, Studio, Live, Fixtures, Monitor)" },
+      { keys: "Ctrl+,", action: "Open unified Settings modal" },
+      { keys: "Ctrl++ / Ctrl+- / Ctrl+0", action: "Adjust / reset UI Scale (90%–130%)" },
       { keys: "Ctrl+Z / Ctrl+Y", action: "Undo / Redo show edits" },
       { keys: "Ctrl+S", action: "Save project (.takt.xml)" },
       { keys: "Shift+B", action: "Toggle global Blackout" },

@@ -33,6 +33,9 @@ export function App() {
   const discardAutosave = useTaktStore((s) => s.discardAutosave);
   const patchToast = useTaktStore((s) => s.patchToast);
   const dismissToast = useTaktStore((s) => s.dismissToast);
+  const canUndo = useTaktStore((s) => s.canUndo);
+  const undoShow = useTaktStore((s) => s.undoShow);
+  const fohShowLock = useTaktStore((s) => s.fohShowLock);
   const uiScalePct = useTaktStore((s) => s.uiScalePct);
 
   useEffect(() => {
@@ -296,6 +299,25 @@ export function App() {
           }`}
         >
           <span className="leading-snug break-words">{patchToast}</span>
+          {canUndo &&
+            !isErrorToast &&
+            !fohShowLock &&
+            /removed|deleted|unpatched|renamed|arranged|saved|cleared|updated/i.test(
+              patchToast,
+            ) && (
+              <button
+                type="button"
+                data-testid="toast-undo-btn"
+                aria-label="Undo last action"
+                onClick={() => {
+                  dismissToast();
+                  void undoShow();
+                }}
+                className="shrink-0 px-2 py-0.5 rounded border border-steel bg-ink text-frost hover:border-ember transition-colors"
+              >
+                Undo
+              </button>
+            )}
           <button
             type="button"
             aria-label="Dismiss notification"

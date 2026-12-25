@@ -1,5 +1,6 @@
 import {
   Crosshair,
+  LayoutGrid,
   Magnet,
   Maximize2,
   Plus,
@@ -27,6 +28,10 @@ import {
   type GridPos,
   type OrderRuleStr,
 } from "../lib/patchLogic";
+import {
+  computeQuickArrangePositions,
+  type QuickArrangePreset,
+} from "../lib/patchSheetLogic";
 import { registerCanvasGeometry } from "../lib/testBridge";
 import { type CellSelectionPattern, useTaktStore } from "../store/useTaktStore";
 import { HelpTooltip } from "./HelpTooltip";
@@ -140,6 +145,9 @@ export function FixtureGrid2D({
     (s) => s.createGroupFromSelectedFixtures,
   );
   const updateFixtureGridPos = useTaktStore((s) => s.updateFixtureGridPos);
+  const batchUpdateFixtureGridPos = useTaktStore(
+    (s) => s.batchUpdateFixtureGridPos,
+  );
   const upsertFxBlock = useTaktStore((s) => s.upsertFxBlock);
   const applyCellSelectionPattern = useTaktStore(
     (s) => s.applyCellSelectionPattern,
@@ -169,6 +177,18 @@ export function FixtureGrid2D({
   );
   const [showSelectionPanels, setShowSelectionPanels] = useState<boolean>(!_compact);
   const [quickGroupName, setQuickGroupName] = useState<string>("Stage Group");
+  const [arrangeMenuOpen, setArrangeMenuOpen] = useState(false);
+
+  const handleQuickArrange = (preset: QuickArrangePreset) => {
+    setArrangeMenuOpen(false);
+    const pool =
+      selectedFixtureIds.length >= 2
+        ? showState.patch.filter((f) => selectedFixtureIds.includes(f.id))
+        : showState.patch;
+    if (pool.length === 0) return;
+    const updates = computeQuickArrangePositions(pool, preset);
+    void batchUpdateFixtureGridPos(updates);
+  };
   const [dragRenderTick, setDragRenderTick] = useState<number>(0);
   const dragOverridesRef = useRef<Record<string, GridPos>>({});
   const gizmoDragCoalesceKeyRef = useRef<string | null>(null);
@@ -1825,9 +1845,9 @@ export function FixtureGrid2D({
   return (
     <div className="h-full min-h-0 flex flex-col">
       <section className="h-full min-h-0 bg-slate-dark border border-steel rounded p-1.5 flex flex-col gap-1.5">
-        {/* Slim Daslight 2D View Top Toolbar — fixed single row so canvas never shifts on selection */}
-        <div className="shrink-0 flex items-center justify-between gap-1.5 bg-slate border border-steel/70 rounded px-2 py-1 overflow-x-auto">
-          <div className="flex items-center gap-1.5 shrink-0">
+        {/* Slim Daslight 2D View Top Toolbar — wraps cleanly without clipping 2D View or popovers */}
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-1 bg-slate border border-steel/70 rounded px-1.5 py-1">
+          <div className="flex items-center gap-1 shrink-0">
             <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-frost whitespace-nowrap">
               2D View
             </span>
@@ -1913,7 +1933,7 @@ export function FixtureGrid2D({
             </HelpTooltip>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {/* Selection Mode: Whole Fixtures vs Individual Cells */}
             <HelpTooltip text="Fixtures mode selects & moves whole fixtures; Cells mode clicks or marquees individual segments for partial-fixture groups.">
               <div className="flex items-center gap-0.5 bg-ink border border-steel rounded p-0.5 font-mono text-[10px]">
@@ -2013,6 +2033,53 @@ export function FixtureGrid2D({
                 <span>FX</span>
               </button>
             </HelpTooltip>
+
+            {showState.patch.length > 0 && (
+              <div className="relative">
+                <HelpTooltip text="Quick-Arrange selected (or all) fixtures in one atomic Undo step">
+                  <button
+                    type="button"
+                    data-testid="grid-quick-arrange-btn"
+                    aria-expanded={arrangeMenuOpen}
+                    onClick={() => setArrangeMenuOpen((v) => !v)}
+                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                      arrangeMenuOpen
+                        ? "bg-slate border-ember text-frost"
+                        : "bg-ink border-steel text-mist hover:border-fog"
+                    }`}
+                  >
+                    <LayoutGrid className="w-3 h-3" />
+                    <span>Arrange</span>
+                  </button>
+                </HelpTooltip>
+                {arrangeMenuOpen && (
+                  <div
+                    data-testid="grid-quick-arrange-menu"
+                    className="absolute right-0 top-6 z-30 bg-slate-dark border border-steel rounded shadow-xl p-1 flex flex-col gap-0.5 min-w-[130px] font-mono text-[10px]"
+                  >
+                    {(
+                      [
+                        { id: "line_h", label: "Line H" },
+                        { id: "line_v", label: "Line V" },
+                        { id: "arc", label: "Arc / Circle" },
+                        { id: "grid", label: "Grid" },
+                        { id: "distribute", label: "Distribute Evenly" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`grid-arrange-${opt.id}`}
+                        onClick={() => handleQuickArrange(opt.id)}
+                        className="px-2 py-1 rounded text-left text-mist hover:bg-ink hover:text-frost"
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {!hideUndoRedo && (
               <div className="flex items-center gap-1">

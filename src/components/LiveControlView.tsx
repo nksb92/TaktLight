@@ -45,6 +45,7 @@ import {
   useTaktStore,
 } from "../store/useTaktStore";
 import { AutoPilotPlayerDock } from "./AutoPilotPlayerDock";
+import { ConfirmModal } from "./ConfirmModal";
 import { EnergyAutoPilotPanel } from "./EnergyAutoPilotPanel";
 import { HazerSafetyPanel } from "./HazerSafetyPanel";
 import { HelpLink } from "./HelpLink";
@@ -200,6 +201,8 @@ export function LiveControlView() {
     useState<MidiControllerPresetId>("akai_apc_mini_mk2");
   const [padBankFilter, setPadBankFilter] = useState<string>("__all__");
   const [advancedAudioOpen, setAdvancedAudioOpen] = useState(false);
+  const [pendingMidiPresetOverwrite, setPendingMidiPresetOverwrite] =
+    useState<MidiControllerPresetId | null>(null);
   const [liveLayout, setLiveLayout] = useState<LiveLayoutPrefs>(
     loadLiveLayoutPrefs,
   );
@@ -1389,7 +1392,13 @@ export function LiveControlView() {
                   <button
                     type="button"
                     data-testid="midi-preset-apply-btn"
-                    onClick={() => void applyMidiPreset(selectedPresetId, true)}
+                    onClick={() => {
+                      if (midiMappings.length > 0) {
+                        setPendingMidiPresetOverwrite(selectedPresetId);
+                      } else {
+                        void applyMidiPreset(selectedPresetId, true);
+                      }
+                    }}
                     className="px-2.5 py-1 rounded border border-plum bg-plum/25 hover:bg-plum/40 font-mono text-[11px] font-semibold text-frost whitespace-nowrap transition-colors"
                   >
                     Apply Preset
@@ -2249,6 +2258,19 @@ export function LiveControlView() {
 
       {/* Persistent Standalone Auto-Pilot Music-Player Dock */}
       <AutoPilotPlayerDock />
+
+      <ConfirmModal
+        open={pendingMidiPresetOverwrite !== null}
+        title="Overwrite Existing MIDI Mappings?"
+        message={`Applying this MIDI controller preset will replace ${midiMappings.length} existing MIDI binding(s). You can undo afterward with Ctrl+Z.`}
+        confirmLabel="Replace Mappings"
+        onCancel={() => setPendingMidiPresetOverwrite(null)}
+        onConfirm={() => {
+          const preset = pendingMidiPresetOverwrite;
+          setPendingMidiPresetOverwrite(null);
+          if (preset) void applyMidiPreset(preset, true);
+        }}
+      />
     </div>
   );
 }

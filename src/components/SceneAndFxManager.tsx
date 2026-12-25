@@ -63,6 +63,7 @@ const BANK_ENERGY_BADGE: Record<EnergyTier, string> = {
 };
 const BANK_COLOR_ROLE_BADGE =
   "bg-pink-500/20 border-pink-400 text-frost";
+import { ConfirmModal } from "./ConfirmModal";
 import { HelpTooltip } from "./HelpTooltip";
 import { SplitHandle } from "./SplitHandle";
 
@@ -509,6 +510,9 @@ export function SceneAndFxManager({
   const [seqDefaultDuration, setSeqDefaultDuration] = useState<number>(4);
   const [seqDefaultFadeSec, setSeqDefaultFadeSec] = useState<number>(0);
   const [studioAudioDragOver, setStudioAudioDragOver] = useState(false);
+  const [pendingDeleteBank, setPendingDeleteBank] = useState<string | null>(
+    null,
+  );
   const [fxShader, setFxShader] = useState<Shader2DKind>("linear_sweep");
   const [fxSpatialFreq, setFxSpatialFreq] = useState(1.0);
   const [fxDirectionDeg, setFxDirectionDeg] = useState(0);
@@ -5751,8 +5755,16 @@ export function SceneAndFxManager({
             type="button"
             data-testid={`delete-bank-${bankContextMenu.bank}`}
             onClick={() => {
-              void deleteSceneBank(bankContextMenu.bank);
+              const targetBank = bankContextMenu.bank;
               setBankContextMenu(null);
+              const countInBank = showState.scenes.filter(
+                (s) => (s.bank ?? "Bank 1") === targetBank,
+              ).length;
+              if (countInBank > 0) {
+                setPendingDeleteBank(targetBank);
+              } else {
+                void deleteSceneBank(targetBank);
+              }
             }}
             className="w-full px-3 py-1.5 text-left text-signal hover:bg-ink border-t border-steel/50"
           >
@@ -5833,6 +5845,19 @@ export function SceneAndFxManager({
             paletteRef: pal.id,
             inlineColors: stops,
           });
+        }}
+      />
+
+      <ConfirmModal
+        open={pendingDeleteBank !== null}
+        title={`Delete Bank "${pendingDeleteBank ?? ""}"?`}
+        message={`This bank contains ${showState.scenes.filter((s) => (s.bank ?? "Bank 1") === pendingDeleteBank).length} scene(s) that will be removed or reassigned. You can undo afterward with Ctrl+Z.`}
+        confirmLabel="Delete Bank"
+        onCancel={() => setPendingDeleteBank(null)}
+        onConfirm={() => {
+          const b = pendingDeleteBank;
+          setPendingDeleteBank(null);
+          if (b) void deleteSceneBank(b);
         }}
       />
     </div>

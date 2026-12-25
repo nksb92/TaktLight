@@ -276,6 +276,34 @@ export function TopStatusBar() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Alt+1..5 workspace navigation shortcuts (Patch, Studio, Live, Fixtures, Monitor)
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName ?? "";
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        const tabMap: Record<string, "patch" | "studio" | "live" | "fixtures" | "monitor"> = {
+          "1": "patch",
+          "2": "studio",
+          "3": "live",
+          "4": "fixtures",
+          "5": "monitor",
+        };
+        const nextTab = tabMap[e.key];
+        if (nextTab) {
+          if (useTaktStore.getState().fohShowLock && nextTab !== "live") return;
+          e.preventDefault();
+          e.stopPropagation();
+          setActiveTab(nextTab);
+          return;
+        }
+      }
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
