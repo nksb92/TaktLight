@@ -16,15 +16,16 @@ use taktlight_engine::midi::{MidiControllerPresetId, MidiControllerPresetInfo};
 use taktlight_engine::ofl::library::{FixtureDetail, FixtureSummary};
 use taktlight_engine::show::beat_grid::{beat_at_time, time_at_beat};
 use taktlight_engine::show::patch::{
-    auto_patch_batch, FixtureCalibration, FixtureInstance, FixtureRole,
+    auto_patch_batch, FixtureCalibration, FixtureInstance, FixtureRole, StageBounds,
 };
 use taktlight_engine::show::spatial::GridPos;
 use taktlight_engine::show::undo::ShowCommand;
 use taktlight_engine::show::xml::{
-    ClipDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef, HazerLaneDef,
-    SceneDef, TimelineDef, TrackDef, TrackType,
+    BeamPaletteDef, ClipDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef,
+    HazerLaneDef, PositionPaletteDef, SceneDef, TimelineDef, TrackDef, TrackType,
 };
 use taktlight_engine::state::plan::{ProtocolKind, UniverseConfig};
+use taktlight_engine::state::runtime::LiveBeamOverride;
 
 use crate::{
     normalize_display_path, AppState, BundleExportResponseDto, BundleImportResponseDto,
@@ -84,6 +85,29 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
         .route("/api/v1/runtime/hazers/:id/burst", post(runtime_hazer_burst_handler))
         .route("/api/v1/runtime/hazers/:id/stop-burst", post(runtime_hazer_stop_burst_handler))
         .route("/api/v1/runtime/hazers/disarm-all", post(runtime_hazer_disarm_all_handler))
+        // Moving Heads Live Runtime (XY Pad Position, Beam Override, Art-Net RDM)
+        .route(
+            "/api/v1/runtime/position",
+            post(runtime_set_position_handler).delete(runtime_clear_position_handler),
+        )
+        .route(
+            "/api/v1/runtime/beam",
+            post(runtime_set_beam_handler).delete(runtime_clear_beam_handler),
+        )
+        .route("/api/v1/runtime/rdm/discover", post(runtime_rdm_discover_handler))
+        .route("/api/v1/runtime/rdm/devices", get(runtime_rdm_list_devices_handler))
+        .route(
+            "/api/v1/runtime/rdm/devices/:uid/address",
+            post(runtime_rdm_set_address_handler),
+        )
+        .route(
+            "/api/v1/runtime/rdm/devices/:uid/personality",
+            post(runtime_rdm_set_personality_handler),
+        )
+        .route(
+            "/api/v1/runtime/rdm/devices/:uid/identify",
+            post(runtime_rdm_set_identify_handler),
+        )
         // Show Authoring control surface (validated, undoable ShowCommand pipeline)
         .route("/api/v1/show", get(show_snapshot_handler))
         .route("/api/v1/show/undo", post(show_undo_handler))
@@ -100,6 +124,10 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
         .route(
             "/api/v1/show/patch/:fixture_id",
             patch(update_fixture_handler).delete(unpatch_fixture_handler),
+        )
+        .route(
+            "/api/v1/show/patch/:fixture_id/stage-bounds",
+            axum::routing::put(update_fixture_stage_bounds_handler),
         )
         .route(
             "/api/v1/show/groups",
@@ -121,6 +149,22 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
         .route(
             "/api/v1/show/palettes/dimmer/:id",
             delete(delete_dimmer_palette_handler),
+        )
+        .route(
+            "/api/v1/show/palettes/position",
+            get(list_position_palettes_handler).put(upsert_position_palette_handler),
+        )
+        .route(
+            "/api/v1/show/palettes/position/:id",
+            delete(delete_position_palette_handler),
+        )
+        .route(
+            "/api/v1/show/palettes/beam",
+            get(list_beam_palettes_handler).put(upsert_beam_palette_handler),
+        )
+        .route(
+            "/api/v1/show/palettes/beam/:id",
+            delete(delete_beam_palette_handler),
         )
         .route(
             "/api/v1/show/fx",
@@ -966,6 +1010,7 @@ struct UpdateFixturePatchReq {
     grid_pos: Option<GridPos>,
     calibration: Option<FixtureCalibration>,
     role: Option<Option<FixtureRole>>,
+    stage_bounds: Option<StageBounds>,
 }
 
 async fn update_fixture_handler(
@@ -982,7 +1027,7 @@ async fn update_fixture_handler(
         ));
     }
 
-    let snap = ctx
+    let mut snap = ctx
         .app
         .update_fixture_patch_atomic(
             &fixture_id,
@@ -994,7 +1039,26 @@ async fn update_fixture_handler(
             req.role,
         )
         .map_err(ApiError::from_engine_err)?;
+    if let Some(sb) = req.stage_bounds {
+        snap = ctx
+            .app
+            .update_fixture_stage_bounds(&fixture_id, sb, None)
+            .map_err(ApiError::from_engine_err)?;
+    }
     Ok(Json(snap))
+}
+
+async fn update_fixture_stage_bounds_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(fixture_id): Path<String>,
+    Json(stage_bounds): Json<StageBounds>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .update_fixture_stage_bounds(&fixture_id, stage_bounds, None)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
 }
 
 async fn unpatch_fixture_handler(
@@ -1143,6 +1207,76 @@ async fn delete_dimmer_palette_handler(
     ctx.check_auth(&headers, None)?;
     ctx.app
         .delete_dimmer_palette(&id)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+async fn list_position_palettes_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<PositionPaletteDef>>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.show_state.read().position_palettes.clone()))
+}
+
+async fn upsert_position_palette_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(palette): Json<PositionPaletteDef>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    if !(0.0..=1.0).contains(&palette.pan) || !(0.0..=1.0).contains(&palette.tilt) {
+        return Err(ApiError::validation(
+            "Position palette pan and tilt must be in range [0.0, 1.0]",
+            Some(json!({ "pan": palette.pan, "tilt": palette.tilt })),
+        ));
+    }
+    ctx.app
+        .upsert_position_palette(palette)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+async fn delete_position_palette_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .delete_position_palette(&id)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+async fn list_beam_palettes_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<BeamPaletteDef>>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.show_state.read().beam_palettes.clone()))
+}
+
+async fn upsert_beam_palette_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(palette): Json<BeamPaletteDef>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .upsert_beam_palette(palette)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+async fn delete_beam_palette_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .delete_beam_palette(&id)
         .map(Json)
         .map_err(ApiError::from_engine_err)
 }
@@ -1754,4 +1888,159 @@ async fn runtime_hazer_disarm_all_handler(
 ) -> Result<Json<EngineSnapshotDto>, ApiError> {
     ctx.check_auth(&headers, None)?;
     Ok(Json(ctx.app.disarm_all_hazers()))
+}
+
+#[derive(Deserialize)]
+struct LivePositionReq {
+    #[serde(default = "default_target_all")]
+    target: String,
+    pan: f32,
+    tilt: f32,
+}
+
+fn default_target_all() -> String {
+    "all".to_string()
+}
+
+#[derive(Deserialize)]
+struct ClearTargetQuery {
+    target: Option<String>,
+}
+
+async fn runtime_set_position_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<LivePositionReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    if !(0.0..=1.0).contains(&req.pan) || !(0.0..=1.0).contains(&req.tilt) {
+        return Err(ApiError::validation(
+            "pan and tilt must be in range [0.0, 1.0]",
+            Some(json!({ "pan": req.pan, "tilt": req.tilt })),
+        ));
+    }
+    Ok(Json(
+        ctx.app
+            .set_live_position_override(req.target, req.pan, req.tilt),
+    ))
+}
+
+async fn runtime_clear_position_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Query(q): Query<ClearTargetQuery>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.clear_live_position_override(q.target)))
+}
+
+#[derive(Deserialize)]
+struct LiveBeamReq {
+    #[serde(default = "default_target_all")]
+    target: String,
+    #[serde(flatten)]
+    beam: LiveBeamOverride,
+}
+
+async fn runtime_set_beam_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<LiveBeamReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.set_live_beam_override(req.target, req.beam)))
+}
+
+async fn runtime_clear_beam_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Query(q): Query<ClearTargetQuery>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(ctx.app.clear_live_beam_override(q.target)))
+}
+
+#[derive(Deserialize, Default)]
+struct RdmDiscoverReq {
+    net: Option<u8>,
+    addresses: Option<Vec<u8>>,
+    target_ip: Option<String>,
+}
+
+async fn runtime_rdm_discover_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    req: Option<Json<RdmDiscoverReq>>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    let body = req.map(|Json(v)| v).unwrap_or_default();
+    ctx.app
+        .rdm_discover(body.net, body.addresses, body.target_ip)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+async fn runtime_rdm_list_devices_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    let snap = ctx.app.snapshot();
+    Ok(Json(json!({
+        "devices": snap.discovered_rdm_devices
+    })))
+}
+
+#[derive(Deserialize)]
+struct RdmAddressReq {
+    dmx_address: u16,
+}
+
+async fn runtime_rdm_set_address_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(uid): Path<String>,
+    Json(req): Json<RdmAddressReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .rdm_set_dmx_address(&uid, req.dmx_address)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+#[derive(Deserialize)]
+struct RdmPersonalityReq {
+    personality: u8,
+}
+
+async fn runtime_rdm_set_personality_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(uid): Path<String>,
+    Json(req): Json<RdmPersonalityReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .rdm_set_personality(&uid, req.personality)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
+}
+
+#[derive(Deserialize)]
+struct RdmIdentifyReq {
+    identify: bool,
+}
+
+async fn runtime_rdm_set_identify_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(uid): Path<String>,
+    Json(req): Json<RdmIdentifyReq>,
+) -> Result<Json<EngineSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .rdm_set_identify(&uid, req.identify)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
 }

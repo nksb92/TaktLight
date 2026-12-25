@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::str::FromStr;
 
 use crate::fx::automation::CompiledClipPhaseLut;
-use crate::mixer::color::{CompiledColorPalette, CompiledDimmerPalette};
+use crate::mixer::color::{
+    CompiledBeamPalette, CompiledColorPalette, CompiledDimmerPalette, CompiledPositionPalette,
+};
 use crate::mixer::quantizer::resolve_slot_oklab;
 use crate::ofl::expander::ChannelRole;
 use crate::ofl::library::FixtureLibrary;
@@ -97,6 +99,7 @@ pub fn compile_render_plan(
             profile: inst.profile.clone(),
             mode: inst.mode.clone(),
             calibration: inst.calibration,
+            stage_bounds: inst.stage_bounds.sanitized(),
             role: inst.role,
             cell_start,
             cell_count,
@@ -104,6 +107,9 @@ pub fn compile_render_plan(
             has_hardware_shutter: false,
             fixture_has_master_intensity: false,
             has_fixture_white: false,
+            has_pan_tilt: false,
+            has_cmy_mixing: false,
+            has_optical_traits: false,
             cell_has_dedicated_intensity: Vec::new(),
             cell_has_white: Vec::new(),
         };
@@ -199,6 +205,16 @@ pub fn compile_render_plan(
         .dimmer_palettes
         .iter()
         .map(CompiledDimmerPalette::from_def)
+        .collect();
+    let position_palettes: Vec<CompiledPositionPalette> = show
+        .position_palettes
+        .iter()
+        .map(CompiledPositionPalette::from_def)
+        .collect();
+    let beam_palettes: Vec<CompiledBeamPalette> = show
+        .beam_palettes
+        .iter()
+        .map(CompiledBeamPalette::from_def)
         .collect();
 
     // Validate target precedence across referenced scene FX blocks
@@ -366,6 +382,8 @@ pub fn compile_render_plan(
         groups: compiled_groups,
         color_palettes,
         dimmer_palettes,
+        position_palettes,
+        beam_palettes,
         static_layers: Vec::new(),
         show_bpm: show.bpm,
         fx_blocks,
@@ -404,6 +422,7 @@ mod tests {
             },
             calibration: FixtureCalibration::default(),
             role: None,
+            stage_bounds: Default::default(),
         });
         show.groups.push(FixtureGroupDef {
             id: "grp_rev".into(),

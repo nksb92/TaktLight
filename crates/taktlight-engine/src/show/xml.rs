@@ -19,11 +19,14 @@ use crate::state::plan::{ArtNetOutputMode, ProtocolKind, SacnOutputMode, Univers
 use super::auto_timeline_def::{
     AutoScope, AutoTimelineSettingsDef, AutoTrackMode, AutoZoneDef, SectionKind, SectionVocabulary,
 };
-use super::patch::{validate_patch_no_collisions, FixtureCalibration, FixtureInstance, FixtureRole, WhiteMode};
+use super::patch::{
+    validate_patch_no_collisions, FixtureCalibration, FixtureInstance, FixtureRole, StageBounds,
+    WhiteMode,
+};
 use super::spatial::{GridPos, OrderRule};
 use super::ShowError;
 
-pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.4";
+pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.5";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColorPaletteDef {
@@ -79,6 +82,38 @@ pub struct DimmerPaletteDef {
     pub name: String,
     pub value_start: f32,
     pub value_end: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PositionPaletteDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_half")]
+    pub pan: f32,
+    #[serde(default = "default_half")]
+    pub tilt: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct BeamPaletteDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iris: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gobo_slot: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gobo_rotation: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prism: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prism_rotation: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frost: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -213,6 +248,61 @@ pub enum FxElementDef {
         #[serde(default)]
         steps: Vec<SceneSequenceStepDef>,
     },
+    #[serde(rename = "motion_2d")]
+    Motion2D {
+        #[serde(default = "default_ltp")]
+        op: String,
+        #[serde(default = "default_circle")]
+        shape: String,
+        #[serde(default = "default_half")]
+        center_pan: f32,
+        #[serde(default = "default_half")]
+        center_tilt: f32,
+        #[serde(default = "default_motion_amp")]
+        pan_amplitude: f32,
+        #[serde(default = "default_motion_amp")]
+        tilt_amplitude: f32,
+        #[serde(default)]
+        rate_beats: Option<f32>,
+        #[serde(default)]
+        speed_hz: Option<f32>,
+        #[serde(default)]
+        rate_cycles: Option<f32>,
+        #[serde(default)]
+        phase_deg: f32,
+        #[serde(default)]
+        phase_spread_deg: f32,
+        #[serde(default = "default_one")]
+        lissajous_ratio_x: f32,
+        #[serde(default = "default_two")]
+        lissajous_ratio_y: f32,
+        #[serde(default = "default_ninety")]
+        lissajous_phase_deg: f32,
+        #[serde(default)]
+        palette_ref: Option<String>,
+        #[serde(default)]
+        order: Option<OrderRule>,
+    },
+}
+
+fn default_ltp() -> String {
+    "ltp".to_string()
+}
+
+fn default_circle() -> String {
+    "circle".to_string()
+}
+
+fn default_motion_amp() -> f32 {
+    0.25
+}
+
+fn default_two() -> f32 {
+    2.0
+}
+
+fn default_ninety() -> f32 {
+    90.0
 }
 
 fn default_one() -> f32 {
@@ -603,6 +693,10 @@ pub struct ShowState {
     #[serde(default)]
     pub dimmer_palettes: Vec<DimmerPaletteDef>,
     #[serde(default)]
+    pub position_palettes: Vec<PositionPaletteDef>,
+    #[serde(default)]
+    pub beam_palettes: Vec<BeamPaletteDef>,
+    #[serde(default)]
     pub patch: Vec<FixtureInstance>,
     #[serde(default)]
     pub groups: Vec<FixtureGroupDef>,
@@ -642,6 +736,8 @@ impl Default for ShowState {
             network_outputs: NetworkOutputsConfig::default(),
             color_palettes: Vec::new(),
             dimmer_palettes: Vec::new(),
+            position_palettes: Vec::new(),
+            beam_palettes: Vec::new(),
             patch: Vec::new(),
             groups: Vec::new(),
             fx_library: Vec::new(),
@@ -1100,6 +1196,38 @@ enum PaletteItemXml {
         #[serde(rename = "@value_end")]
         value_end: f32,
     },
+    PositionPalette {
+        #[serde(rename = "@id")]
+        id: String,
+        #[serde(rename = "@name")]
+        name: String,
+        #[serde(rename = "@pan", default = "default_half")]
+        pan: f32,
+        #[serde(rename = "@tilt", default = "default_half")]
+        tilt: f32,
+    },
+    BeamPalette {
+        #[serde(rename = "@id")]
+        id: String,
+        #[serde(rename = "@name")]
+        name: String,
+        #[serde(rename = "@zoom", default, skip_serializing_if = "Option::is_none")]
+        zoom: Option<f32>,
+        #[serde(rename = "@focus", default, skip_serializing_if = "Option::is_none")]
+        focus: Option<f32>,
+        #[serde(rename = "@iris", default, skip_serializing_if = "Option::is_none")]
+        iris: Option<f32>,
+        #[serde(rename = "@gobo_slot", default, skip_serializing_if = "Option::is_none")]
+        gobo_slot: Option<u16>,
+        #[serde(rename = "@gobo_rotation", default, skip_serializing_if = "Option::is_none")]
+        gobo_rotation: Option<f32>,
+        #[serde(rename = "@prism", default, skip_serializing_if = "Option::is_none")]
+        prism: Option<f32>,
+        #[serde(rename = "@prism_rotation", default, skip_serializing_if = "Option::is_none")]
+        prism_rotation: Option<f32>,
+        #[serde(rename = "@frost", default, skip_serializing_if = "Option::is_none")]
+        frost: Option<f32>,
+    },
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -1138,6 +1266,56 @@ struct FixtureInstanceXml {
     grid_pos: GridPosXml,
     #[serde(rename = "Calibration", default)]
     calibration: CalibrationXml,
+    #[serde(
+        rename = "StageBounds",
+        default,
+        skip_serializing_if = "StageBoundsXml::is_default"
+    )]
+    stage_bounds: StageBoundsXml,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct StageBoundsXml {
+    #[serde(rename = "@pan_invert", default, skip_serializing_if = "is_false")]
+    pan_invert: bool,
+    #[serde(rename = "@tilt_invert", default, skip_serializing_if = "is_false")]
+    tilt_invert: bool,
+    #[serde(rename = "@pan_tilt_swap", default, skip_serializing_if = "is_false")]
+    pan_tilt_swap: bool,
+    #[serde(rename = "@pan_min", default)]
+    pan_min: f32,
+    #[serde(rename = "@pan_max", default = "default_one")]
+    pan_max: f32,
+    #[serde(rename = "@tilt_min", default)]
+    tilt_min: f32,
+    #[serde(rename = "@tilt_max", default = "default_one")]
+    tilt_max: f32,
+}
+
+impl Default for StageBoundsXml {
+    fn default() -> Self {
+        Self {
+            pan_invert: false,
+            tilt_invert: false,
+            pan_tilt_swap: false,
+            pan_min: 0.0,
+            pan_max: 1.0,
+            tilt_min: 0.0,
+            tilt_max: 1.0,
+        }
+    }
+}
+
+impl StageBoundsXml {
+    fn is_default(&self) -> bool {
+        !self.pan_invert
+            && !self.tilt_invert
+            && !self.pan_tilt_swap
+            && self.pan_min.abs() <= 1e-6
+            && (self.pan_max - 1.0).abs() <= 1e-6
+            && self.tilt_min.abs() <= 1e-6
+            && (self.tilt_max - 1.0).abs() <= 1e-6
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1499,6 +1677,52 @@ enum FxElementXml {
         playback_mode: Option<String>,
         #[serde(rename = "Step", default)]
         steps: Vec<SceneSequenceStepXml>,
+    },
+    Motion2D {
+        #[serde(rename = "@op", default = "default_ltp")]
+        op: String,
+        #[serde(rename = "@shape", default = "default_circle")]
+        shape: String,
+        #[serde(rename = "@center_pan", default = "default_half")]
+        center_pan: f32,
+        #[serde(rename = "@center_tilt", default = "default_half")]
+        center_tilt: f32,
+        #[serde(rename = "@pan_amplitude", default = "default_motion_amp")]
+        pan_amplitude: f32,
+        #[serde(rename = "@tilt_amplitude", default = "default_motion_amp")]
+        tilt_amplitude: f32,
+        #[serde(
+            rename = "@rate_beats",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        rate_beats: Option<f32>,
+        #[serde(rename = "@speed_hz", default, skip_serializing_if = "Option::is_none")]
+        speed_hz: Option<f32>,
+        #[serde(
+            rename = "@rate_cycles",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        rate_cycles: Option<f32>,
+        #[serde(rename = "@phase_deg", default)]
+        phase_deg: f32,
+        #[serde(rename = "@phase_spread_deg", default)]
+        phase_spread_deg: f32,
+        #[serde(rename = "@lissajous_ratio_x", default = "default_one")]
+        lissajous_ratio_x: f32,
+        #[serde(rename = "@lissajous_ratio_y", default = "default_two")]
+        lissajous_ratio_y: f32,
+        #[serde(rename = "@lissajous_phase_deg", default = "default_ninety")]
+        lissajous_phase_deg: f32,
+        #[serde(
+            rename = "@palette_ref",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        palette_ref: Option<String>,
+        #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
+        order: Option<String>,
     },
     AutomationCurve {
         #[serde(rename = "@target")]
@@ -2108,6 +2332,41 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
                 steps: converted_steps,
             })
         }
+        FxElementXml::Motion2D {
+            op,
+            shape,
+            center_pan,
+            center_tilt,
+            pan_amplitude,
+            tilt_amplitude,
+            rate_beats,
+            speed_hz,
+            rate_cycles,
+            phase_deg,
+            phase_spread_deg,
+            lissajous_ratio_x,
+            lissajous_ratio_y,
+            lissajous_phase_deg,
+            palette_ref,
+            order,
+        } => Ok(FxElementDef::Motion2D {
+            op,
+            shape,
+            center_pan,
+            center_tilt,
+            pan_amplitude,
+            tilt_amplitude,
+            rate_beats,
+            speed_hz,
+            rate_cycles,
+            phase_deg,
+            phase_spread_deg,
+            lissajous_ratio_x,
+            lissajous_ratio_y,
+            lissajous_phase_deg,
+            palette_ref,
+            order: order.as_deref().map(OrderRule::from_str).transpose()?,
+        }),
         FxElementXml::AutomationCurve { .. } => Err(ShowError::Xml(
             "AutomationCurve is only valid inside a Timeline Clip".to_string(),
         )),
@@ -2270,6 +2529,41 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
                 })
                 .collect(),
         },
+        FxElementDef::Motion2D {
+            op,
+            shape,
+            center_pan,
+            center_tilt,
+            pan_amplitude,
+            tilt_amplitude,
+            rate_beats,
+            speed_hz,
+            rate_cycles,
+            phase_deg,
+            phase_spread_deg,
+            lissajous_ratio_x,
+            lissajous_ratio_y,
+            lissajous_phase_deg,
+            palette_ref,
+            order,
+        } => FxElementXml::Motion2D {
+            op: op.clone(),
+            shape: shape.clone(),
+            center_pan: *center_pan,
+            center_tilt: *center_tilt,
+            pan_amplitude: *pan_amplitude,
+            tilt_amplitude: *tilt_amplitude,
+            rate_beats: *rate_beats,
+            speed_hz: *speed_hz,
+            rate_cycles: *rate_cycles,
+            phase_deg: *phase_deg,
+            phase_spread_deg: *phase_spread_deg,
+            lissajous_ratio_x: *lissajous_ratio_x,
+            lissajous_ratio_y: *lissajous_ratio_y,
+            lissajous_phase_deg: *lissajous_phase_deg,
+            palette_ref: palette_ref.clone(),
+            order: order.map(|o| o.to_string()),
+        },
     }
 }
 
@@ -2386,37 +2680,71 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
             value_end: dp.value_end,
         });
     }
+    for pp in &show.position_palettes {
+        palette_items.push(PaletteItemXml::PositionPalette {
+            id: pp.id.clone(),
+            name: pp.name.clone(),
+            pan: pp.pan.clamp(0.0, 1.0),
+            tilt: pp.tilt.clamp(0.0, 1.0),
+        });
+    }
+    for bp in &show.beam_palettes {
+        palette_items.push(PaletteItemXml::BeamPalette {
+            id: bp.id.clone(),
+            name: bp.name.clone(),
+            zoom: bp.zoom.map(|v| v.clamp(0.0, 1.0)),
+            focus: bp.focus.map(|v| v.clamp(0.0, 1.0)),
+            iris: bp.iris.map(|v| v.clamp(0.0, 1.0)),
+            gobo_slot: bp.gobo_slot,
+            gobo_rotation: bp.gobo_rotation.map(|v| v.clamp(-1.0, 1.0)),
+            prism: bp.prism.map(|v| v.clamp(0.0, 1.0)),
+            prism_rotation: bp.prism_rotation.map(|v| v.clamp(-1.0, 1.0)),
+            frost: bp.frost.map(|v| v.clamp(0.0, 1.0)),
+        });
+    }
 
     let fixtures_xml: Vec<FixtureInstanceXml> = show
         .patch
         .iter()
-        .map(|fx| FixtureInstanceXml {
-            id: fx.id.clone(),
-            profile: fx.profile.clone(),
-            mode: fx.mode.clone(),
-            name: fx.name.clone(),
-            universe: fx.universe,
-            address: fx.address,
-            channel_count: Some(fx.channel_count),
-            role: fx.role.map(|r| r.as_str().to_string()),
-            grid_pos: GridPosXml {
-                x: fx.grid_pos.x,
-                y: fx.grid_pos.y,
-                rotation: fx.grid_pos.rotation,
-                scale_x: fx.grid_pos.scale_x,
-                scale_y: fx.grid_pos.scale_y,
-            },
-            calibration: CalibrationXml {
-                gamma: fx.calibration.gamma,
-                min_dimmer_dmx: fx.calibration.min_dimmer_dmx,
-                max_dimmer_dmx: fx.calibration.max_dimmer_dmx,
-                white_mode: match fx.calibration.white_mode {
-                    WhiteMode::Replace => "replace".to_string(),
-                    WhiteMode::Add => "add".to_string(),
-                    WhiteMode::Off => "off".to_string(),
+        .map(|fx| {
+            let sb = fx.stage_bounds.sanitized();
+            FixtureInstanceXml {
+                id: fx.id.clone(),
+                profile: fx.profile.clone(),
+                mode: fx.mode.clone(),
+                name: fx.name.clone(),
+                universe: fx.universe,
+                address: fx.address,
+                channel_count: Some(fx.channel_count),
+                role: fx.role.map(|r| r.as_str().to_string()),
+                grid_pos: GridPosXml {
+                    x: fx.grid_pos.x,
+                    y: fx.grid_pos.y,
+                    rotation: fx.grid_pos.rotation,
+                    scale_x: fx.grid_pos.scale_x,
+                    scale_y: fx.grid_pos.scale_y,
                 },
-                white_gain: fx.calibration.white_gain,
-            },
+                calibration: CalibrationXml {
+                    gamma: fx.calibration.gamma,
+                    min_dimmer_dmx: fx.calibration.min_dimmer_dmx,
+                    max_dimmer_dmx: fx.calibration.max_dimmer_dmx,
+                    white_mode: match fx.calibration.white_mode {
+                        WhiteMode::Replace => "replace".to_string(),
+                        WhiteMode::Add => "add".to_string(),
+                        WhiteMode::Off => "off".to_string(),
+                    },
+                    white_gain: fx.calibration.white_gain,
+                },
+                stage_bounds: StageBoundsXml {
+                    pan_invert: sb.pan_invert,
+                    tilt_invert: sb.tilt_invert,
+                    pan_tilt_swap: sb.pan_tilt_swap,
+                    pan_min: sb.pan_min,
+                    pan_max: sb.pan_max,
+                    tilt_min: sb.tilt_min,
+                    tilt_max: sb.tilt_max,
+                },
+            }
         })
         .collect();
 
@@ -2984,6 +3312,8 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
 
     let mut color_palettes = Vec::new();
     let mut dimmer_palettes = Vec::new();
+    let mut position_palettes = Vec::new();
+    let mut beam_palettes = Vec::new();
     for item in parsed.palettes.items {
         match item {
             PaletteItemXml::ColorPalette {
@@ -3010,6 +3340,40 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 value_start,
                 value_end,
             }),
+            PaletteItemXml::PositionPalette {
+                id,
+                name,
+                pan,
+                tilt,
+            } => position_palettes.push(PositionPaletteDef {
+                id,
+                name,
+                pan: pan.clamp(0.0, 1.0),
+                tilt: tilt.clamp(0.0, 1.0),
+            }),
+            PaletteItemXml::BeamPalette {
+                id,
+                name,
+                zoom,
+                focus,
+                iris,
+                gobo_slot,
+                gobo_rotation,
+                prism,
+                prism_rotation,
+                frost,
+            } => beam_palettes.push(BeamPaletteDef {
+                id,
+                name,
+                zoom: zoom.map(|v| v.clamp(0.0, 1.0)),
+                focus: focus.map(|v| v.clamp(0.0, 1.0)),
+                iris: iris.map(|v| v.clamp(0.0, 1.0)),
+                gobo_slot,
+                gobo_rotation: gobo_rotation.map(|v| v.clamp(-1.0, 1.0)),
+                prism: prism.map(|v| v.clamp(0.0, 1.0)),
+                prism_rotation: prism_rotation.map(|v| v.clamp(-1.0, 1.0)),
+                frost: frost.map(|v| v.clamp(0.0, 1.0)),
+            }),
         }
     }
 
@@ -3017,6 +3381,8 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
         .iter()
         .map(|p| p.id.clone())
         .chain(dimmer_palettes.iter().map(|p| p.id.clone()))
+        .chain(position_palettes.iter().map(|p| p.id.clone()))
+        .chain(beam_palettes.iter().map(|p| p.id.clone()))
         .collect();
 
     let mut patch = Vec::with_capacity(parsed.patch.fixtures.len());
@@ -3049,6 +3415,16 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 white_gain: fx.calibration.white_gain,
             },
             role: fx.role.as_deref().and_then(FixtureRole::from_str_opt),
+            stage_bounds: StageBounds {
+                pan_invert: fx.stage_bounds.pan_invert,
+                tilt_invert: fx.stage_bounds.tilt_invert,
+                pan_tilt_swap: fx.stage_bounds.pan_tilt_swap,
+                pan_min: fx.stage_bounds.pan_min,
+                pan_max: fx.stage_bounds.pan_max,
+                tilt_min: fx.stage_bounds.tilt_min,
+                tilt_max: fx.stage_bounds.tilt_max,
+            }
+            .sanitized(),
         });
     }
     validate_patch_no_collisions(&patch)?;
@@ -3593,6 +3969,8 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
         },
         color_palettes,
         dimmer_palettes,
+        position_palettes,
+        beam_palettes,
         patch,
         groups,
         fx_library,
@@ -3631,7 +4009,8 @@ fn validate_fx_palette_ref(el: &FxElementDef, palette_ids: &HashSet<String>) -> 
         FxElementDef::StaticTrait { palette_ref, .. }
         | FxElementDef::Curve1D { palette_ref, .. }
         | FxElementDef::StepChase { palette_ref, .. }
-        | FxElementDef::SpatialShader2D { palette_ref, .. } => palette_ref.as_deref(),
+        | FxElementDef::SpatialShader2D { palette_ref, .. }
+        | FxElementDef::Motion2D { palette_ref, .. } => palette_ref.as_deref(),
         FxElementDef::SceneSequence { .. } => None,
     };
     if let Some(id) = pref {
@@ -4495,8 +4874,8 @@ mod tests {
             ),
         ];
 
-        let xml_out = serialize_show_xml(&show).expect("serialize v1.4 usb_dmx");
-        assert!(xml_out.contains("version=\"1.4\""));
+        let xml_out = serialize_show_xml(&show).expect("serialize usb_dmx");
+        assert!(xml_out.contains(&format!("version=\"{CURRENT_SHOW_SCHEMA_VERSION}\"")));
         assert!(xml_out.contains("protocol=\"usb_dmx\""));
         assert!(xml_out.contains("mode=\"enttec_pro\""));
         assert!(xml_out.contains("mode=\"open_dmx\""));
@@ -4504,7 +4883,7 @@ mod tests {
         assert!(xml_out.contains("usb_output=\"2\""));
         assert!(!xml_out.contains("usb_output=\"1\""));
 
-        let parsed = deserialize_show_xml(&xml_out).expect("deserialize v1.4 usb_dmx");
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize usb_dmx");
         assert_eq!(parsed.network_outputs.universes, show.network_outputs.universes);
 
         // Existing v1.3 XML without USB-DMX attributes loads cleanly
@@ -4525,5 +4904,107 @@ mod tests {
             parsed_v13.network_outputs.universes[0].protocol,
             ProtocolKind::ArtNet { .. }
         ));
+    }
+
+    #[test]
+    fn moving_heads_v1_5_xml_roundtrip_and_v1_4_backward_compatibility() {
+        let mut show = ShowState::default();
+        show.position_palettes.push(PositionPaletteDef {
+            id: "pos_dj".into(),
+            name: "DJ Booth".into(),
+            pan: 0.42,
+            tilt: 0.68,
+        });
+        show.beam_palettes.push(BeamPaletteDef {
+            id: "beam_narrow".into(),
+            name: "Tight Star Prism".into(),
+            zoom: Some(0.15),
+            focus: Some(0.62),
+            iris: Some(0.4),
+            gobo_slot: Some(2),
+            gobo_rotation: Some(0.35),
+            prism: Some(1.0),
+            prism_rotation: Some(-0.5),
+            frost: Some(0.0),
+        });
+        show.patch.push(FixtureInstance {
+            id: "mh_1".into(),
+            profile: "user/pro_spot.json".into(),
+            mode: "17ch Extended".into(),
+            name: "Spot Left".into(),
+            universe: 1,
+            address: 1,
+            channel_count: 17,
+            grid_pos: GridPos::default(),
+            calibration: FixtureCalibration::default(),
+            role: None,
+            stage_bounds: StageBounds {
+                pan_invert: true,
+                tilt_invert: false,
+                pan_tilt_swap: true,
+                pan_min: 0.15,
+                pan_max: 0.85,
+                tilt_min: 0.10,
+                tilt_max: 0.70,
+            },
+        });
+        show.fx_library.push(FxBlockDef {
+            id: "fx_fig8".into(),
+            name: "Crowd Figure-8".into(),
+            target_group: Some("all".into()),
+            duration_beats: 8.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![FxElementDef::Motion2D {
+                op: "ltp".into(),
+                shape: "figure8".into(),
+                center_pan: 0.5,
+                center_tilt: 0.45,
+                pan_amplitude: 0.3,
+                tilt_amplitude: 0.2,
+                rate_beats: Some(8.0),
+                speed_hz: None,
+                rate_cycles: None,
+                phase_deg: 0.0,
+                phase_spread_deg: 90.0,
+                lissajous_ratio_x: 1.0,
+                lissajous_ratio_y: 2.0,
+                lissajous_phase_deg: 90.0,
+                palette_ref: Some("pos_dj".into()),
+                order: Some(OrderRule::Linear),
+            }],
+        });
+
+        let xml_out = serialize_show_xml(&show).expect("serialize v1.5 moving head show");
+        assert!(xml_out.contains("version=\"1.5\""));
+        assert!(xml_out.contains("<PositionPalette"));
+        assert!(xml_out.contains("<BeamPalette"));
+        assert!(xml_out.contains("<StageBounds"));
+        assert!(xml_out.contains("<Motion2D"));
+
+        let parsed = deserialize_show_xml(&xml_out).expect("deserialize v1.5 moving head show");
+        assert_eq!(parsed.position_palettes, show.position_palettes);
+        assert_eq!(parsed.beam_palettes, show.beam_palettes);
+        assert_eq!(parsed.patch[0].stage_bounds, show.patch[0].stage_bounds);
+        assert_eq!(parsed.fx_library, show.fx_library);
+
+        // Existing v1.4 XML loads cleanly with empty palettes and default StageBounds
+        let legacy_v14 = r#"<TaktLightShow version="1.4" name="V1.4 Rig" bpm="128">
+  <NetworkOutputs artsync="true">
+    <Universe id="1" protocol="artnet" mode="broadcast" net="0" subnet="0" uni="0"/>
+  </NetworkOutputs>
+  <Patch>
+    <FixtureInstance id="fx_1" profile="standard/rlcv3.json" mode="6ch" name="Tube" universe="1" address="1" channel_count="6"/>
+  </Patch>
+  <Palettes/>
+  <Groups/>
+  <FxLibrary/>
+  <Scenes/>
+  <Timelines/>
+</TaktLightShow>"#;
+        let parsed_v14 = deserialize_show_xml(legacy_v14).expect("deserialize v1.4");
+        assert!(parsed_v14.position_palettes.is_empty());
+        assert!(parsed_v14.beam_palettes.is_empty());
+        assert!(parsed_v14.patch[0].stage_bounds.is_default());
     }
 }

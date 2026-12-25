@@ -54,10 +54,19 @@
       "type": "boolean"
     },
     "speedStart": {
-      "$ref": "definitions.json#/definitions/frequencyHz"
+      "$ref": "definitions.json#/definitions/speedValue"
     },
     "speedEnd": {
-      "$ref": "definitions.json#/definitions/frequencyHz"
+      "$ref": "definitions.json#/definitions/speedValue"
+    },
+    "angleStart": {
+      "type": "string"
+    },
+    "angleEnd": {
+      "type": "string"
+    },
+    "effectName": {
+      "type": "string"
     },
     "wheel": {
       "type": ["string", "array"]

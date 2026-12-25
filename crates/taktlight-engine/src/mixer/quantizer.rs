@@ -1,13 +1,16 @@
 use std::collections::HashMap;
 
-use crate::ofl::expander::{ChannelRole, ChannelTarget, ResolvedWheelSlot, StrobeRange};
+use crate::ofl::expander::{
+    ChannelRole, ChannelTarget, PrismRange, ResolvedWheelSlot, RotationDirection, RotationRange,
+    StrobeRange,
+};
 use crate::ofl::model::{OflColor, OflShutterEffect};
 use crate::show::patch::{FixtureCalibration, WhiteMode};
 use crate::state::plan::{CompiledChannelSlot, CompiledFixture};
 
 use super::color::{
-    linear_channel_to_srgb, linear_rgb_to_oklab, oklab_distance, parse_hex_to_oklab,
-    resolve_named_css_color_to_oklab,
+    extract_extended_emitters, linear_channel_to_srgb, linear_rgb_to_oklab, oklab_distance,
+    parse_hex_to_oklab, resolve_named_css_color_to_oklab, rgb_to_cmy,
 };
 use super::traits::{CellTraitState, FixtureTraitState, ShutterState};
 
@@ -294,19 +297,144 @@ fn color_component_for_ofl(
     bw: f32,
     ww: f32,
     orig_rgb: [f32; 3],
+    cmy_mode: bool,
 ) -> f32 {
+    if cmy_mode {
+        let (c, m, y) = rgb_to_cmy(orig_rgb[0], orig_rgb[1], orig_rgb[2]);
+        return match color {
+            OflColor::Cyan => c,
+            OflColor::Magenta => m,
+            OflColor::Yellow => y,
+            _ => 0.0,
+        };
+    }
+    let (amber, lime, uv) = extract_extended_emitters(orig_rgb[0], orig_rgb[1], orig_rgb[2]);
     match color {
         OflColor::Red => rw,
         OflColor::Green => gw,
         OflColor::Blue => bw,
         OflColor::White | OflColor::WarmWhite | OflColor::ColdWhite => ww,
-        OflColor::Amber => orig_rgb[0].min(orig_rgb[1] * 1.5),
+        OflColor::Amber => amber,
         OflColor::Yellow => orig_rgb[0].min(orig_rgb[1]),
         OflColor::Cyan => orig_rgb[1].min(orig_rgb[2]),
         OflColor::Magenta => orig_rgb[0].min(orig_rgb[2]),
-        OflColor::Lime => orig_rgb[1],
-        OflColor::Indigo | OflColor::Uv => orig_rgb[2],
+        OflColor::Lime => lime,
+        OflColor::Indigo | OflColor::Uv => uv,
     }
+}
+
+/// Linearly quantizes mechanical/optical traits (`Pan`, `Tilt`, `Zoom`, `Focus`, `Iris`, `Frost`)
+/// without fixture dimmer gamma or dimmer deadzone clamping, supporting 16-bit coarse/fine pairs.
+fn write_linear_slot<F>(
+    slot_idx: usize,
+    fixture: &CompiledFixture,
+    val: f32,
+    write_channel: &mut F,
+) where
+    F: FnMut(&CompiledChannelSlot, u8),
+{
+    let v = if val.is_finite() {
+        val.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let slot = &fixture.channels[slot_idx];
+    if let Some(fine_off) = slot.fine_channel_offset {
+        if let Some(fine_slot) = fixture.channels.get(fine_off) {
+            let v16 = (v * 65535.0).round().clamp(0.0, 65535.0) as u16;
+            write_channel(slot, (v16 >> 8) as u8);
+            write_channel(fine_slot, (v16 & 0xFF) as u8);
+            return;
+        }
+    }
+    let v8 = (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    write_channel(slot, v8);
+}
+
+pub fn select_gobo_wheel_dmx(gobo_slot: u16, slots: &[ResolvedWheelSlot], default_val: u8) -> u8 {
+    if slots.is_empty() {
+        return default_val;
+    }
+    // Slot 0 means Open (first slot, or slot_number == 1); 1-based slot numbers also accepted directly
+    let chosen = if gobo_slot == 0 {
+        slots.first()
+    } else {
+        slots
+            .iter()
+            .find(|s| s.slot_number == gobo_slot)
+            .or_else(|| slots.get((gobo_slot as usize).saturating_sub(1)))
+            .or_else(|| slots.last())
+    };
+    match chosen {
+        Some(s) => ((s.dmx_range[0] as u16 + s.dmx_range[1] as u16) / 2) as u8,
+        None => default_val,
+    }
+}
+
+pub fn map_rotation_dmx(speed: f32, ranges: &[RotationRange], default_val: u8) -> u8 {
+    let s = if speed.is_finite() {
+        speed.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    if ranges.is_empty() {
+        // Generic centered fallback: -1.0 -> 0, 0.0 -> 128, +1.0 -> 255
+        return (((s + 1.0) * 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
+    if s.abs() <= 0.02 {
+        if let Some(stop) = ranges.iter().find(|r| r.direction == RotationDirection::Stop) {
+            return ((stop.dmx_range[0] as u16 + stop.dmx_range[1] as u16) / 2) as u8;
+        }
+        return default_val;
+    }
+    let wanted = if s > 0.0 {
+        RotationDirection::Cw
+    } else {
+        RotationDirection::Ccw
+    };
+    let mag = s.abs();
+    if let Some(range) = ranges.iter().find(|r| r.direction == wanted) {
+        let d0 = range.dmx_range[0] as f32;
+        let d1 = range.dmx_range[1] as f32;
+        let t = if range.inverted_speed { 1.0 - mag } else { mag };
+        return (d0 + t * (d1 - d0)).round().clamp(0.0, 255.0) as u8;
+    }
+    if let Some(range) = ranges.iter().find(|r| r.direction == RotationDirection::Cw) {
+        let d0 = range.dmx_range[0] as f32;
+        let d1 = range.dmx_range[1] as f32;
+        let t = if range.inverted_speed { 1.0 - mag } else { mag };
+        return (d0 + t * (d1 - d0)).round().clamp(0.0, 255.0) as u8;
+    }
+    (((s + 1.0) * 0.5) * 255.0).round().clamp(0.0, 255.0) as u8
+}
+
+pub fn map_prism_dmx(prism: f32, ranges: &[PrismRange], default_val: u8) -> u8 {
+    let p = if prism.is_finite() {
+        prism.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if ranges.is_empty() {
+        return (p * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
+    if p <= 0.05 {
+        if let Some(off) = ranges.iter().find(|r| !r.active) {
+            return ((off.dmx_range[0] as u16 + off.dmx_range[1] as u16) / 2) as u8;
+        }
+        return 0;
+    }
+    let active_ranges: Vec<&PrismRange> = ranges.iter().filter(|r| r.active).collect();
+    if active_ranges.is_empty() {
+        return default_val;
+    }
+    let idx = ((p * (active_ranges.len() as f32)).floor() as usize).min(active_ranges.len() - 1);
+    let r = active_ranges[idx];
+    if active_ranges.len() == 1 {
+        let d0 = r.dmx_range[0] as f32;
+        let d1 = r.dmx_range[1] as f32;
+        return (d0 + p * (d1 - d0)).round().clamp(0.0, 255.0) as u8;
+    }
+    ((r.dmx_range[0] as u16 + r.dmx_range[1] as u16) / 2) as u8
 }
 
 fn write_scalar_slot<F>(
@@ -430,6 +558,8 @@ where
         }
     };
 
+    let (bounded_pan, bounded_tilt) = fixture.stage_bounds.apply(fx_state.pan, fx_state.tilt);
+
     for (ch_idx, ch) in fixture.channels.iter().enumerate() {
         match &ch.role {
             ChannelRole::FineAlias { .. } => {
@@ -437,6 +567,76 @@ where
             }
             ChannelRole::Unmapped { .. } => {
                 write_channel(ch, ch.default_value);
+            }
+            ChannelRole::Pan => {
+                if fx_state.pan_touched || !fixture.stage_bounds.is_default() {
+                    write_linear_slot(ch_idx, fixture, bounded_pan, &mut write_channel);
+                } else {
+                    write_linear_slot(ch_idx, fixture, bounded_pan, &mut write_channel);
+                }
+            }
+            ChannelRole::Tilt => {
+                write_linear_slot(ch_idx, fixture, bounded_tilt, &mut write_channel);
+            }
+            ChannelRole::Zoom => {
+                if fx_state.zoom_touched {
+                    write_linear_slot(ch_idx, fixture, fx_state.zoom, &mut write_channel);
+                } else {
+                    write_channel(ch, ch.default_value);
+                }
+            }
+            ChannelRole::Focus => {
+                if fx_state.focus_touched {
+                    write_linear_slot(ch_idx, fixture, fx_state.focus, &mut write_channel);
+                } else {
+                    write_channel(ch, ch.default_value);
+                }
+            }
+            ChannelRole::Iris => {
+                if fx_state.iris_touched {
+                    write_linear_slot(ch_idx, fixture, fx_state.iris, &mut write_channel);
+                } else {
+                    write_channel(ch, ch.default_value);
+                }
+            }
+            ChannelRole::Frost => {
+                if fx_state.frost_touched {
+                    write_linear_slot(ch_idx, fixture, fx_state.frost, &mut write_channel);
+                } else {
+                    write_channel(ch, ch.default_value);
+                }
+            }
+            ChannelRole::GoboWheel { slots, .. } => {
+                if fx_state.gobo_slot_touched {
+                    let dmx = select_gobo_wheel_dmx(fx_state.gobo_slot, slots, ch.default_value);
+                    write_channel(ch, dmx);
+                } else {
+                    write_channel(ch, ch.default_value);
+                }
+            }
+            ChannelRole::GoboRotation { ranges } => {
+                if fx_state.gobo_rotation_touched {
+                    let dmx = map_rotation_dmx(fx_state.gobo_rotation, ranges, ch.default_value);
+                    write_channel(ch, dmx);
+                } else {
+                    write_channel(ch, ch.default_value);
+                }
+            }
+            ChannelRole::Prism { ranges } => {
+                if fx_state.prism_touched {
+                    let dmx = map_prism_dmx(fx_state.prism, ranges, ch.default_value);
+                    write_channel(ch, dmx);
+                } else {
+                    write_channel(ch, ch.default_value);
+                }
+            }
+            ChannelRole::PrismRotation { ranges } => {
+                if fx_state.prism_rotation_touched {
+                    let dmx = map_rotation_dmx(fx_state.prism_rotation, ranges, ch.default_value);
+                    write_channel(ch, dmx);
+                } else {
+                    write_channel(ch, ch.default_value);
+                }
             }
             ChannelRole::ShutterStrobe { capabilities } => {
                 let dmx = map_hardware_shutter_dmx(fx_state.shutter, capabilities, ch.default_value);
@@ -482,7 +682,8 @@ where
                 }
             },
             ChannelRole::ColorIntensity { color } => {
-                let (cell_dim, cell_color, has_int, has_white) = match ch.target {
+                let (cell_dim, cell_color, cell_color_touched, has_int, has_white) = match ch.target
+                {
                     ChannelTarget::Cell { cell_index, .. } => {
                         let idx = cell_index as usize;
                         let st = local_cells.get(idx).cloned().unwrap_or_default();
@@ -490,21 +691,68 @@ where
                             || (fixture.cell_count == 1 && fixture_has_master_intensity);
                         let white = cell_has_white_at(idx)
                             || (fixture.cell_count == 1 && has_fixture_white);
-                        (st.dimmer, st.color, dedicated, white)
+                        (st.dimmer, st.color, st.color_touched, dedicated, white)
                     }
                     ChannelTarget::Fixture => {
                         let st = local_cells.first().cloned().unwrap_or_default();
                         let dedicated = fixture_has_master_intensity || cell_has_intensity_at(0);
                         let white = has_fixture_white || cell_has_white_at(0);
-                        (st.dimmer, st.color, dedicated, white)
+                        (st.dimmer, st.color, st.color_touched, dedicated, white)
                     }
                 };
 
-                let perceptual_rgb = [
-                    linear_channel_to_srgb(cell_color[0]),
-                    linear_channel_to_srgb(cell_color[1]),
-                    linear_channel_to_srgb(cell_color[2]),
-                ];
+                let is_cmy_channel = fixture.has_cmy_mixing
+                    && matches!(color, OflColor::Cyan | OflColor::Magenta | OflColor::Yellow);
+
+                let perceptual_rgb = if is_cmy_channel && !cell_color_touched {
+                    // Untouched color on a CMY fixture defaults to open white (C=0, M=0, Y=0)
+                    [1.0, 1.0, 1.0]
+                } else {
+                    [
+                        linear_channel_to_srgb(cell_color[0]),
+                        linear_channel_to_srgb(cell_color[1]),
+                        linear_channel_to_srgb(cell_color[2]),
+                    ]
+                };
+
+                // Virtual Dimmer: when no hardware dimmer exists on the fixture/cell, fold both
+                // cell dimmer and master dimmer (if untouched, master_dimmer == 1.0 or 0.0).
+                let virtual_dim = if has_int {
+                    1.0
+                } else {
+                    let master_factor = if !fixture_has_master_intensity
+                        && fx_state.master_dimmer_touched
+                    {
+                        fx_state.master_dimmer
+                    } else {
+                        1.0
+                    };
+                    (cell_dim * master_factor * strobe_gate).clamp(0.0, 1.0)
+                };
+
+                if is_cmy_channel {
+                    let effective_rgb = if has_int {
+                        perceptual_rgb
+                    } else {
+                        [
+                            perceptual_rgb[0] * virtual_dim,
+                            perceptual_rgb[1] * virtual_dim,
+                            perceptual_rgb[2] * virtual_dim,
+                        ]
+                    };
+                    let component = color_component_for_ofl(
+                        *color,
+                        effective_rgb[0],
+                        effective_rgb[1],
+                        effective_rgb[2],
+                        0.0,
+                        effective_rgb,
+                        true,
+                    );
+                    // Subtractive CMY flags are optical filters (linear, no dimmer deadzone)
+                    write_linear_slot(ch_idx, fixture, component, &mut write_channel);
+                    continue;
+                }
 
                 let (rw, gw, bw, ww) = if has_white {
                     extract_rgbw(
@@ -524,11 +772,12 @@ where
                     )
                 };
 
-                let component = color_component_for_ofl(*color, rw, gw, bw, ww, perceptual_rgb);
+                let component =
+                    color_component_for_ofl(*color, rw, gw, bw, ww, perceptual_rgb, false);
                 if has_int {
                     write_scalar_slot(ch_idx, fixture, component, false, cal, &mut write_channel);
                 } else {
-                    let scaled = (component * cell_dim * strobe_gate).clamp(0.0, 1.0);
+                    let scaled = (component * virtual_dim).clamp(0.0, 1.0);
                     write_scalar_slot(ch_idx, fixture, scaled, true, cal, &mut write_channel);
                 }
             }
@@ -608,6 +857,10 @@ mod tests {
             has_hardware_shutter: false,
             fixture_has_master_intensity: false,
             has_fixture_white: false,
+            has_pan_tilt: false,
+            has_cmy_mixing: false,
+            has_optical_traits: false,
+            stage_bounds: Default::default(),
             cell_has_dedicated_intensity: Vec::new(),
             cell_has_white: Vec::new(),
         };
@@ -624,6 +877,7 @@ mod tests {
                 any_cell_dimmer_touched: true,
                 shutter: ShutterState::Open,
                 shutter_touched: false,
+                ..FixtureTraitState::default()
             },
             &[
                 CellTraitState {
@@ -680,6 +934,10 @@ mod tests {
             has_hardware_shutter: false,
             fixture_has_master_intensity: false,
             has_fixture_white: false,
+            has_pan_tilt: false,
+            has_cmy_mixing: false,
+            has_optical_traits: false,
+            stage_bounds: Default::default(),
             cell_has_dedicated_intensity: Vec::new(),
             cell_has_white: Vec::new(),
         };
@@ -695,6 +953,7 @@ mod tests {
                 any_cell_dimmer_touched: true,
                 shutter: ShutterState::Open,
                 shutter_touched: false,
+                ..FixtureTraitState::default()
             },
             &[CellTraitState {
                 dimmer: 0.5,
@@ -922,6 +1181,10 @@ mod tests {
             has_hardware_shutter: false,
             fixture_has_master_intensity: false,
             has_fixture_white: false,
+            has_pan_tilt: false,
+            has_cmy_mixing: false,
+            has_optical_traits: false,
+            stage_bounds: Default::default(),
             cell_has_dedicated_intensity: Vec::new(),
             cell_has_white: Vec::new(),
         };
@@ -938,6 +1201,7 @@ mod tests {
                 any_cell_dimmer_touched: true,
                 shutter: ShutterState::Open,
                 shutter_touched: false,
+                ..FixtureTraitState::default()
             },
             &[CellTraitState {
                 dimmer: 0.5,
@@ -976,5 +1240,296 @@ mod tests {
             u8_nan_g,
             "quantize_value_u16 with gamma=NAN should fall back to gamma=1.0 like quantize_value_u8"
         );
+    }
+
+    #[test]
+    fn moving_head_16bit_pan_tilt_stage_bounds_beam_optics_and_cmy_quantize_accurately() {
+        use crate::show::patch::StageBounds;
+
+        let mut fixture = CompiledFixture {
+            id: "mh_1".into(),
+            name: "Pro Spot CMY".into(),
+            profile: "test".into(),
+            mode: "14ch".into(),
+            calibration: FixtureCalibration {
+                gamma: 2.2, // Mechanical pan/tilt/optics must NOT apply dimmer gamma!
+                min_dimmer_dmx: 10,
+                max_dimmer_dmx: 245,
+                white_mode: WhiteMode::Off,
+                white_gain: 1.0,
+            },
+            stage_bounds: StageBounds {
+                pan_invert: true,
+                tilt_invert: false,
+                pan_tilt_swap: false,
+                pan_min: 0.25,
+                pan_max: 0.75,
+                tilt_min: 0.0,
+                tilt_max: 1.0,
+            },
+            role: None,
+            cell_start: 0,
+            cell_count: 1,
+            channels: vec![
+                CompiledChannelSlot {
+                    fine_channel_offset: Some(1),
+                    ..make_slot(0, "Pan", ChannelTarget::Fixture, ChannelRole::Pan)
+                },
+                make_slot(
+                    1,
+                    "Pan fine",
+                    ChannelTarget::Fixture,
+                    ChannelRole::FineAlias {
+                        parent_channel_name: "Pan".into(),
+                        parent_offset: 0,
+                        resolution_byte_index: 1,
+                    },
+                ),
+                CompiledChannelSlot {
+                    fine_channel_offset: Some(3),
+                    ..make_slot(2, "Tilt", ChannelTarget::Fixture, ChannelRole::Tilt)
+                },
+                make_slot(
+                    3,
+                    "Tilt fine",
+                    ChannelTarget::Fixture,
+                    ChannelRole::FineAlias {
+                        parent_channel_name: "Tilt".into(),
+                        parent_offset: 2,
+                        resolution_byte_index: 1,
+                    },
+                ),
+                make_slot(4, "Dimmer", ChannelTarget::Fixture, ChannelRole::Intensity),
+                make_slot(
+                    5,
+                    "Cyan",
+                    ChannelTarget::Cell {
+                        cell_index: 0,
+                        pixel_key: "1".into(),
+                    },
+                    ChannelRole::ColorIntensity {
+                        color: OflColor::Cyan,
+                    },
+                ),
+                make_slot(
+                    6,
+                    "Magenta",
+                    ChannelTarget::Cell {
+                        cell_index: 0,
+                        pixel_key: "1".into(),
+                    },
+                    ChannelRole::ColorIntensity {
+                        color: OflColor::Magenta,
+                    },
+                ),
+                make_slot(
+                    7,
+                    "Yellow",
+                    ChannelTarget::Cell {
+                        cell_index: 0,
+                        pixel_key: "1".into(),
+                    },
+                    ChannelRole::ColorIntensity {
+                        color: OflColor::Yellow,
+                    },
+                ),
+                make_slot(8, "Zoom", ChannelTarget::Fixture, ChannelRole::Zoom),
+                make_slot(9, "Focus", ChannelTarget::Fixture, ChannelRole::Focus),
+                make_slot(10, "Iris", ChannelTarget::Fixture, ChannelRole::Iris),
+                make_slot(
+                    11,
+                    "Gobo",
+                    ChannelTarget::Fixture,
+                    ChannelRole::GoboWheel {
+                        wheel_name: Some("Gobo 1".into()),
+                        slots: vec![
+                            ResolvedWheelSlot {
+                                slot_number: 1,
+                                dmx_range: [0, 84],
+                                name: Some("Open".into()),
+                                colors_hex: Vec::new(),
+                            },
+                            ResolvedWheelSlot {
+                                slot_number: 2,
+                                dmx_range: [85, 169],
+                                name: Some("Star".into()),
+                                colors_hex: Vec::new(),
+                            },
+                        ],
+                    },
+                ),
+                make_slot(
+                    12,
+                    "Prism",
+                    ChannelTarget::Fixture,
+                    ChannelRole::Prism {
+                        ranges: vec![
+                            PrismRange {
+                                dmx_range: [0, 127],
+                                active: false,
+                                name: None,
+                            },
+                            PrismRange {
+                                dmx_range: [128, 255],
+                                active: true,
+                                name: Some("3-Facet".into()),
+                            },
+                        ],
+                    },
+                ),
+                make_slot(13, "Frost", ChannelTarget::Fixture, ChannelRole::Frost),
+            ],
+            has_hardware_shutter: false,
+            fixture_has_master_intensity: false,
+            has_fixture_white: false,
+            has_pan_tilt: false,
+            has_cmy_mixing: false,
+            has_optical_traits: false,
+            cell_has_dedicated_intensity: Vec::new(),
+            cell_has_white: Vec::new(),
+        };
+        fixture.compute_precomputed_flags();
+        assert!(fixture.has_pan_tilt);
+        assert!(fixture.has_cmy_mixing);
+        assert!(fixture.has_optical_traits);
+
+        let mut q = QuantizerState::default();
+        let mut dmx = [0u8; 14];
+        quantize_fixture_to_dmx(
+            0,
+            &fixture,
+            &FixtureTraitState {
+                master_dimmer: 1.0,
+                master_dimmer_touched: true,
+                any_cell_touched: true,
+                any_cell_dimmer_touched: true,
+                pan: 0.0, // inverted -> 1.0 -> mapped into [0.25..0.75] -> 0.75 -> 49151 = 0xBFFF -> [191, 255]
+                pan_touched: true,
+                tilt: 0.5, // linear 0.5 -> 32768 = 0x8000 -> [128, 0]
+                tilt_touched: true,
+                zoom: 0.5,
+                zoom_touched: true,
+                focus: 0.25,
+                focus_touched: true,
+                iris: 1.0,
+                iris_touched: true,
+                gobo_slot: 2,
+                gobo_slot_touched: true,
+                prism: 1.0,
+                prism_touched: true,
+                frost: 0.5,
+                frost_touched: true,
+                ..FixtureTraitState::default()
+            },
+            &[CellTraitState {
+                dimmer: 1.0,
+                dimmer_touched: true,
+                color: [1.0, 0.0, 0.0], // Pure red -> C=0, M=255, Y=255
+                color_touched: true,
+            }],
+            0.0,
+            &mut q,
+            |slot, val| dmx[(slot.dmx_address - 1) as usize] = val,
+        );
+
+        assert_eq!((dmx[0], dmx[1]), (191, 255)); // Pan 16-bit bounded + inverted
+        assert_eq!((dmx[2], dmx[3]), (128, 0)); // Tilt 16-bit exact midpoint (linear, no gamma!)
+        assert_eq!(dmx[4], 245); // Dimmer respects max_dimmer_dmx
+        assert_eq!((dmx[5], dmx[6], dmx[7]), (0, 255, 255)); // Subtractive CMY for pure Red
+        assert_eq!(dmx[8], 128); // Zoom 50%
+        assert_eq!(dmx[9], 64); // Focus 25%
+        assert_eq!(dmx[10], 255); // Iris 100%
+        assert_eq!(dmx[11], 127); // Gobo slot 2 midpoint of [85, 169]
+        assert_eq!(dmx[12], 255); // Prism active at 1.0
+        assert_eq!(dmx[13], 128); // Frost 50%
+    }
+
+    #[test]
+    fn extended_rgbawuvl_and_virtual_dimmer_scale_without_hardware_intensity() {
+        let mut fixture = CompiledFixture {
+            id: "fx_rgbauvl".into(),
+            name: "RGBAUVL Wash (No Dimmer)".into(),
+            profile: "test".into(),
+            mode: "6ch".into(),
+            calibration: FixtureCalibration {
+                gamma: 1.0,
+                min_dimmer_dmx: 10,
+                max_dimmer_dmx: 255,
+                white_mode: WhiteMode::Off,
+                white_gain: 1.0,
+            },
+            stage_bounds: Default::default(),
+            role: None,
+            cell_start: 0,
+            cell_count: 1,
+            channels: vec![
+                make_slot(0, "Red", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Red }),
+                make_slot(1, "Green", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Green }),
+                make_slot(2, "Blue", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Blue }),
+                make_slot(3, "Amber", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Amber }),
+                make_slot(4, "Lime", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Lime }),
+                make_slot(5, "UV", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Uv }),
+            ],
+            has_hardware_shutter: false,
+            fixture_has_master_intensity: false,
+            has_fixture_white: false,
+            has_pan_tilt: false,
+            has_cmy_mixing: false,
+            has_optical_traits: false,
+            cell_has_dedicated_intensity: Vec::new(),
+            cell_has_white: Vec::new(),
+        };
+        fixture.compute_precomputed_flags();
+
+        let mut q = QuantizerState::default();
+        let mut dmx_amber = [0u8; 6];
+        // Warm amber-orange with Virtual Dimmer at 0.5 via master_dimmer
+        quantize_fixture_to_dmx(
+            0,
+            &fixture,
+            &FixtureTraitState {
+                master_dimmer: 0.5,
+                master_dimmer_touched: true,
+                any_cell_touched: true,
+                any_cell_dimmer_touched: false,
+                ..FixtureTraitState::default()
+            },
+            &[CellTraitState {
+                dimmer: 1.0,
+                dimmer_touched: false,
+                color: [1.0, 0.35, 0.0],
+                color_touched: true,
+            }],
+            0.0,
+            &mut q,
+            |slot, val| dmx_amber[(slot.dmx_address - 1) as usize] = val,
+        );
+        assert!(dmx_amber[0] > 110 && dmx_amber[0] < 150, "Red virtual dimmed ~50%: {:?}", dmx_amber);
+        assert!(dmx_amber[3] > 90, "Amber channel extracted for warm orange: {:?}", dmx_amber);
+        assert_eq!(dmx_amber[5], 0, "UV must be 0 for warm orange");
+
+        // Zero dimmer MUST output exact DMX 0 across all channels (bypassing min_dimmer_dmx=10)
+        let mut dmx_zero = [99u8; 6];
+        quantize_fixture_to_dmx(
+            0,
+            &fixture,
+            &FixtureTraitState {
+                master_dimmer: 0.0,
+                master_dimmer_touched: true,
+                any_cell_touched: true,
+                any_cell_dimmer_touched: false,
+                ..FixtureTraitState::default()
+            },
+            &[CellTraitState {
+                dimmer: 0.0,
+                dimmer_touched: true,
+                color: [1.0, 0.5, 1.0],
+                color_touched: true,
+            }],
+            0.0,
+            &mut q,
+            |slot, val| dmx_zero[(slot.dmx_address - 1) as usize] = val,
+        );
+        assert_eq!(dmx_zero, [0, 0, 0, 0, 0, 0]);
     }
 }

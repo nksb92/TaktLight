@@ -1,5 +1,6 @@
 pub mod artnet;
 pub mod nic;
+pub mod rdm;
 pub mod sacn;
 pub mod sink;
 pub mod usb_dmx;

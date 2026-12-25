@@ -525,7 +525,8 @@ fn rewrite_element_palette_refs(el: &mut FxElementDef, pal_map: &HashMap<String,
         FxElementDef::StaticTrait { palette_ref, .. }
         | FxElementDef::Curve1D { palette_ref, .. }
         | FxElementDef::StepChase { palette_ref, .. }
-        | FxElementDef::SpatialShader2D { palette_ref, .. } => remap(palette_ref),
+        | FxElementDef::SpatialShader2D { palette_ref, .. }
+        | FxElementDef::Motion2D { palette_ref, .. } => remap(palette_ref),
         FxElementDef::SceneSequence { .. } => {}
     }
 }
@@ -535,7 +536,8 @@ fn collect_element_palette_refs(el: &FxElementDef, out: &mut Vec<String>) {
         FxElementDef::StaticTrait { palette_ref, .. }
         | FxElementDef::Curve1D { palette_ref, .. }
         | FxElementDef::StepChase { palette_ref, .. }
-        | FxElementDef::SpatialShader2D { palette_ref, .. } => {
+        | FxElementDef::SpatialShader2D { palette_ref, .. }
+        | FxElementDef::Motion2D { palette_ref, .. } => {
             if let Some(id) = palette_ref {
                 out.push(id.clone());
             }
@@ -1649,6 +1651,7 @@ mod tests {
                 grid_pos: GridPos { x: 0.2, y: 0.5, rotation: 0.0, scale_x: 0.3, scale_y: 0.05 },
                 calibration: FixtureCalibration::default(),
                 role: with_roles.then_some(FixtureRole::Wash),
+                stage_bounds: Default::default(),
             },
             FixtureInstance {
                 id: "fx_bar".into(),
@@ -1661,6 +1664,7 @@ mod tests {
                 grid_pos: GridPos { x: 0.5, y: 0.5, rotation: 0.0, scale_x: 0.3, scale_y: 0.05 },
                 calibration: FixtureCalibration::default(),
                 role: with_roles.then_some(FixtureRole::PixelBar),
+                stage_bounds: Default::default(),
             },
             FixtureInstance {
                 id: "fx_strobe".into(),
@@ -1673,6 +1677,7 @@ mod tests {
                 grid_pos: GridPos { x: 0.8, y: 0.5, rotation: 0.0, scale_x: 0.3, scale_y: 0.05 },
                 calibration: FixtureCalibration::default(),
                 role: with_roles.then_some(FixtureRole::Strobe),
+                stage_bounds: Default::default(),
             },
         ];
         show.groups = vec![FixtureGroupDef {

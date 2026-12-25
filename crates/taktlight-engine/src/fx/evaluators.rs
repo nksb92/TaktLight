@@ -368,6 +368,77 @@ pub fn evaluate_spatial_shader_2d(
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionShape2D {
+    #[default]
+    Circle,
+    Figure8,
+    Lissajous,
+}
+
+impl fmt::Display for MotionShape2D {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Circle => write!(f, "circle"),
+            Self::Figure8 => write!(f, "figure8"),
+            Self::Lissajous => write!(f, "lissajous"),
+        }
+    }
+}
+
+impl FromStr for MotionShape2D {
+    type Err = ShowError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "circle" => Ok(Self::Circle),
+            "figure8" | "figure_8" | "figure-8" | "eight" => Ok(Self::Figure8),
+            "lissajous" => Ok(Self::Lissajous),
+            other => Err(ShowError::Xml(format!("invalid 2D motion shape '{other}'"))),
+        }
+    }
+}
+
+/// Evaluates a 2D Pan/Tilt motion oscillator (`Circle`, `Figure8`, `Lissajous`) with `f64`
+/// phase accumulation before modulo `1.0` wrapping and per-fixture `phase_spread_deg` fanout.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_motion_2d_phase(
+    shape: MotionShape2D,
+    base_phase_cycles: f64,
+    u_i: f32,
+    phase_deg: f32,
+    phase_spread_deg: f32,
+    center_pan: f32,
+    center_tilt: f32,
+    pan_amplitude: f32,
+    tilt_amplitude: f32,
+    lissajous_ratio_x: f32,
+    lissajous_ratio_y: f32,
+    lissajous_phase_deg: f32,
+) -> (f32, f32) {
+    let phi = (base_phase_cycles
+        + (phase_deg as f64) / 360.0
+        + (u_i as f64) * ((phase_spread_deg as f64) / 360.0))
+        .rem_euclid(1.0) as f32;
+    let angle = TAU * phi;
+
+    let (dx, dy) = match shape {
+        MotionShape2D::Circle => (angle.cos(), angle.sin()),
+        MotionShape2D::Figure8 => (angle.sin(), (2.0 * angle).sin()),
+        MotionShape2D::Lissajous => {
+            let rx = lissajous_ratio_x.clamp(1.0, 8.0);
+            let ry = lissajous_ratio_y.clamp(1.0, 8.0);
+            let delta = lissajous_phase_deg.to_radians();
+            ((rx * angle + delta).sin(), (ry * angle).sin())
+        }
+    };
+
+    let pan = (center_pan + pan_amplitude.clamp(0.0, 0.5) * dx).clamp(0.0, 1.0);
+    let tilt = (center_tilt + tilt_amplitude.clamp(0.0, 0.5) * dy).clamp(0.0, 1.0);
+    (pan, tilt)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,6 +584,81 @@ mod tests {
                     (0.0..=1.0).contains(&s),
                     "shader {kind} returned out-of-range {s} at {xy:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn motion_2d_evaluates_circle_figure8_lissajous_with_spread_and_24h_precision() {
+        // Circle at phase 0.0 -> (center_pan + amp, center_tilt)
+        let (p0, t0) = evaluate_motion_2d_phase(
+            MotionShape2D::Circle,
+            0.0,
+            0.0,
+            0.0,
+            180.0,
+            0.5,
+            0.5,
+            0.25,
+            0.25,
+            1.0,
+            2.0,
+            90.0,
+        );
+        assert!((p0 - 0.75).abs() < 1e-5 && (t0 - 0.5).abs() < 1e-5);
+
+        // Spread 180deg at u=1.0 -> opposite side of circle (0.25, 0.5)
+        let (p_opp, t_opp) = evaluate_motion_2d_phase(
+            MotionShape2D::Circle,
+            0.0,
+            1.0,
+            0.0,
+            180.0,
+            0.5,
+            0.5,
+            0.25,
+            0.25,
+            1.0,
+            2.0,
+            90.0,
+        );
+        assert!((p_opp - 0.25).abs() < 1e-5 && (t_opp - 0.5).abs() < 1e-5);
+
+        // 24-hour f64 phase precision check
+        let (p_24h, t_24h) = evaluate_motion_2d_phase(
+            MotionShape2D::Circle,
+            86_400.25,
+            0.0,
+            0.0,
+            0.0,
+            0.5,
+            0.5,
+            0.25,
+            0.25,
+            1.0,
+            2.0,
+            90.0,
+        );
+        assert!((p_24h - 0.5).abs() < 1e-4 && (t_24h - 0.75).abs() < 1e-4);
+
+        // Figure-8 and Lissajous stay bounded in [0, 1]
+        for shape in [MotionShape2D::Figure8, MotionShape2D::Lissajous] {
+            for step in 0..16 {
+                let (p, t) = evaluate_motion_2d_phase(
+                    shape,
+                    step as f64 / 16.0,
+                    0.5,
+                    0.0,
+                    90.0,
+                    0.5,
+                    0.5,
+                    0.4,
+                    0.4,
+                    3.0,
+                    2.0,
+                    90.0,
+                );
+                assert!((0.0..=1.0).contains(&p) && (0.0..=1.0).contains(&t));
             }
         }
     }

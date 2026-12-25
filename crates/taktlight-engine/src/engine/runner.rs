@@ -23,6 +23,9 @@ use crate::protocol::artnet::{
 use crate::protocol::nic::{
     enumerate_ipv4_interfaces, resolve_adapter, AdapterSelection, NetworkInterfaceInfo,
 };
+use crate::protocol::rdm::{
+    parse_art_rdm_packet, parse_art_tod_data, RdmDeviceInfo, RdmDiscoveryTracker, RdmUid,
+};
 use crate::protocol::sacn::{
     build_sacn_data_packet, build_sacn_stream_termination_sequence,
     build_sacn_universe_discovery_pages, sacn_multicast_ip, SACN_DISCOVERY_UNIVERSE, SACN_PORT,
@@ -190,6 +193,7 @@ pub struct EngineTelemetrySnapshot {
     pub discovery_available: bool,
     pub active_interface: Option<NetworkInterfaceInfo>,
     pub discovered_nodes: Vec<TrackedArtNetNode>,
+    pub discovered_rdm_devices: Vec<RdmDeviceInfo>,
     pub last_network_error: Option<String>,
     pub last_arttimecode: Option<ArtTimeCodePacket>,
     pub last_arttimecode_sec: Option<f64>,
@@ -222,6 +226,7 @@ pub struct TickTransmitter {
     last_artpoll_sec: Option<f64>,
     last_sacn_discovery_sec: Option<f64>,
     discovery_tracker: NodeDiscoveryTracker,
+    rdm_tracker: RdmDiscoveryTracker,
     last_arttimecode: Option<(ArtTimeCodePacket, f64)>,
     usb_dmx_router: Option<UsbDmxRouterHandle>,
     active_usb_universes: HashSet<u16>,
@@ -258,6 +263,7 @@ impl TickTransmitter {
             last_artpoll_sec: None,
             last_sacn_discovery_sec: None,
             discovery_tracker: NodeDiscoveryTracker::new(),
+            rdm_tracker: RdmDiscoveryTracker::new(),
             last_arttimecode: None,
             usb_dmx_router: None,
             active_usb_universes: HashSet::new(),
@@ -271,6 +277,29 @@ impl TickTransmitter {
 
     pub fn discovered_nodes(&self) -> Vec<TrackedArtNetNode> {
         self.discovery_tracker.nodes()
+    }
+
+    pub fn discovered_rdm_devices(&self) -> Vec<RdmDeviceInfo> {
+        self.rdm_tracker.devices()
+    }
+
+    pub fn rdm_tracker_mut(&mut self) -> &mut RdmDiscoveryTracker {
+        &mut self.rdm_tracker
+    }
+
+    fn flush_rdm_tx_tick(&mut self, sink: &mut dyn PacketSink) -> Result<(), ProtocolError> {
+        if sink.is_offline() {
+            return Ok(());
+        }
+        // Rate-limit to 4 RDM packets per 44 Hz tick so RDM queries never impact DMX frame jitter
+        for _ in 0..4 {
+            let Some(item) = self.rdm_tracker.pop_next_tx() else {
+                break;
+            };
+            let target = SocketAddr::V4(SocketAddrV4::new(item.target_ip, ARTNET_PORT));
+            sink.send_to(SinkChannel::ArtNet, &item.payload, target)?;
+        }
+        Ok(())
     }
 
     pub fn latest_arttimecode(&self) -> Option<(ArtTimeCodePacket, f64)> {
@@ -304,11 +333,20 @@ impl TickTransmitter {
     }
 
     pub fn poll_incoming_artnet(&mut self, t_sec: f64, sink: &mut dyn PacketSink) {
-        for (_addr, buf) in sink.poll_artnet_replies() {
+        for (addr, buf) in sink.poll_artnet_replies() {
+            let sender_ip = match addr {
+                SocketAddr::V4(v4) => *v4.ip(),
+                SocketAddr::V6(_) => Ipv4Addr::UNSPECIFIED,
+            };
             if let Ok(node) = parse_artpoll_reply(&buf) {
                 self.discovery_tracker.record_reply(node, t_sec);
             } else if let Ok(tc) = parse_arttimecode_packet(&buf) {
                 self.last_arttimecode = Some((tc, t_sec));
+            } else if let Ok(tod) = parse_art_tod_data(&buf) {
+                self.rdm_tracker.record_tod_data(sender_ip, &tod, t_sec);
+            } else if let Ok(rdm) = parse_art_rdm_packet(&buf) {
+                self.rdm_tracker
+                    .record_art_rdm_response(sender_ip, &rdm, t_sec);
             }
         }
     }
@@ -323,6 +361,7 @@ impl TickTransmitter {
         self.poll_incoming_artnet(t_sec, sink);
         self.discovery_tracker.refresh_status(t_sec);
         self.flush_one_pending_termination_tick(sink)?;
+        self.flush_rdm_tx_tick(sink)?;
 
         let broadcast_ip = sink
             .active_interface()
@@ -388,16 +427,11 @@ impl TickTransmitter {
         sink: &mut dyn PacketSink,
         termination_gap: Option<Duration>,
     ) -> Result<(), ProtocolError> {
-        // 1. Poll ArtPollReply packets, refresh discovery timeout status, and advance any queued sACN terminations
-        for (_addr, buf) in sink.poll_artnet_replies() {
-            if let Ok(node) = parse_artpoll_reply(&buf) {
-                self.discovery_tracker.record_reply(node, frame.t_sec);
-            } else if let Ok(tc) = parse_arttimecode_packet(&buf) {
-                self.last_arttimecode = Some((tc, frame.t_sec));
-            }
-        }
+        // 1. Poll ArtPollReply / ArtTimeCode / ArtTodData / ArtRdm packets, refresh discovery timeout status, and advance any queued sACN terminations
+        self.poll_incoming_artnet(frame.t_sec, sink);
         self.discovery_tracker.refresh_status(frame.t_sec);
         self.flush_one_pending_termination_tick(sink)?;
+        self.flush_rdm_tx_tick(sink)?;
 
         let broadcast_ip = sink
             .active_interface()
@@ -649,6 +683,23 @@ impl TickTransmitter {
 pub enum EngineCommand {
     SetAdapter(AdapterSelection),
     SetOutputEnabled(bool),
+    RdmDiscover {
+        net: u8,
+        addresses: Vec<u8>,
+        target_ip: Option<Ipv4Addr>,
+    },
+    RdmSetDmxAddress {
+        uid: RdmUid,
+        dmx_address: u16,
+    },
+    RdmSetPersonality {
+        uid: RdmUid,
+        personality: u8,
+    },
+    RdmSetIdentify {
+        uid: RdmUid,
+        identify: bool,
+    },
     Shutdown,
 }
 
@@ -668,6 +719,39 @@ impl EngineRunnerHandle {
         self.cmd_tx
             .send(EngineCommand::SetOutputEnabled(enabled))
             .map_err(|e| format!("failed to send output_enabled command: {e}"))
+    }
+
+    pub fn rdm_discover(
+        &self,
+        net: u8,
+        addresses: Vec<u8>,
+        target_ip: Option<Ipv4Addr>,
+    ) -> Result<(), String> {
+        self.cmd_tx
+            .send(EngineCommand::RdmDiscover {
+                net,
+                addresses,
+                target_ip,
+            })
+            .map_err(|e| format!("failed to send rdm_discover command: {e}"))
+    }
+
+    pub fn rdm_set_dmx_address(&self, uid: RdmUid, dmx_address: u16) -> Result<(), String> {
+        self.cmd_tx
+            .send(EngineCommand::RdmSetDmxAddress { uid, dmx_address })
+            .map_err(|e| format!("failed to send rdm_set_dmx_address command: {e}"))
+    }
+
+    pub fn rdm_set_personality(&self, uid: RdmUid, personality: u8) -> Result<(), String> {
+        self.cmd_tx
+            .send(EngineCommand::RdmSetPersonality { uid, personality })
+            .map_err(|e| format!("failed to send rdm_set_personality command: {e}"))
+    }
+
+    pub fn rdm_set_identify(&self, uid: RdmUid, identify: bool) -> Result<(), String> {
+        self.cmd_tx
+            .send(EngineCommand::RdmSetIdentify { uid, identify })
+            .map_err(|e| format!("failed to send rdm_set_identify command: {e}"))
     }
 
     pub fn shutdown(mut self) -> JitterStats {
@@ -827,6 +911,33 @@ pub fn run_realtime_loop_with_sink(
                     }
                     output_enabled = enabled;
                 }
+                EngineCommand::RdmDiscover {
+                    net,
+                    addresses,
+                    target_ip,
+                } => {
+                    let ip = target_ip.unwrap_or_else(|| {
+                        sink.active_interface()
+                            .map(|i| i.broadcast)
+                            .unwrap_or(Ipv4Addr::BROADCAST)
+                    });
+                    transmitter.rdm_tracker_mut().enqueue_tod_request(ip, net, &addresses);
+                }
+                EngineCommand::RdmSetDmxAddress { uid, dmx_address } => {
+                    let _ = transmitter
+                        .rdm_tracker_mut()
+                        .enqueue_set_dmx_address(uid, dmx_address);
+                }
+                EngineCommand::RdmSetPersonality { uid, personality } => {
+                    let _ = transmitter
+                        .rdm_tracker_mut()
+                        .enqueue_set_personality(uid, personality);
+                }
+                EngineCommand::RdmSetIdentify { uid, identify } => {
+                    let _ = transmitter
+                        .rdm_tracker_mut()
+                        .enqueue_set_identify(uid, identify);
+                }
             }
         }
         if should_shutdown {
@@ -974,6 +1085,7 @@ pub fn run_realtime_loop_with_sink(
             guard.discovery_available = sink.discovery_available();
             guard.active_interface = sink.active_interface().cloned();
             guard.discovered_nodes = transmitter.discovered_nodes();
+            guard.discovered_rdm_devices = transmitter.discovered_rdm_devices();
             if let Some((tc, rx_t)) = transmitter.latest_arttimecode() {
                 guard.last_arttimecode = Some(tc);
                 guard.last_arttimecode_sec = Some(rx_t);
@@ -1607,6 +1719,85 @@ mod tests {
             Some(0),
             "USB-DMX stayed latched at non-zero DMX after channel park cleared: writes={ch1_writes:?}"
         );
+    }
+
+    #[test]
+    fn transmitter_handles_art_tod_request_tod_data_and_art_rdm_nonblockingly() {
+        use crate::protocol::rdm::{
+            build_art_rdm_packet, build_rdm_payload, ARTRDM_VERSION_STANDARD,
+            CC_GET_COMMAND_RESPONSE, OPCODE_ARTRDM, OPCODE_ARTTODDATA, OPCODE_ARTTODREQUEST,
+            PID_DEVICE_INFO, RDM_START_CODE, RESPONSE_TYPE_ACK, TAKTLIGHT_CONTROLLER_UID,
+        };
+
+        let mut tx = TickTransmitter::new([2u8; 16], "TaktLight");
+        let mut sink = MockPacketSink::new();
+        let node_ip = Ipv4Addr::new(192, 168, 1, 77);
+
+        tx.rdm_tracker_mut()
+            .enqueue_tod_request(node_ip, 0, &[0x00, 0x01]);
+        tx.poll_discovery_and_flush(1.0, &mut sink).unwrap();
+
+        assert!(sink.sent.iter().any(|(_, target, pkt)| {
+            target.ip() == std::net::IpAddr::V4(node_ip)
+                && pkt.len() >= 26
+                && u16::from_le_bytes([pkt[8], pkt[9]]) == OPCODE_ARTTODREQUEST
+        }));
+
+        // Inject ArtTodData from the Art-Net node advertising 1 moving head UID
+        let uid = RdmUid::new(0x1234, 0x0000_0009);
+        let mut tod = vec![0u8; 34];
+        tod[0..8].copy_from_slice(b"Art-Net\0");
+        tod[8..10].copy_from_slice(&OPCODE_ARTTODDATA.to_le_bytes());
+        tod[10..12].copy_from_slice(&14u16.to_be_bytes());
+        tod[12] = ARTRDM_VERSION_STANDARD;
+        tod[21] = 0;
+        tod[23] = 0;
+        tod[24..26].copy_from_slice(&1u16.to_be_bytes());
+        tod[27] = 1;
+        tod[28..34].copy_from_slice(&uid.to_bytes());
+        sink.push_artnet_reply(SocketAddr::V4(SocketAddrV4::new(node_ip, ARTNET_PORT)), tod);
+
+        sink.sent.clear();
+        tx.poll_discovery_and_flush(1.1, &mut sink).unwrap();
+        assert_eq!(tx.discovered_rdm_devices().len(), 1);
+        assert!(sink.sent.iter().any(|(_, _, pkt)| {
+            pkt.len() >= 49 && u16::from_le_bytes([pkt[8], pkt[9]]) == OPCODE_ARTRDM
+        }));
+
+        // Inject ArtRdm DEVICE_INFO response
+        let mut info = vec![0u8; 19];
+        info[10..12].copy_from_slice(&16u16.to_be_bytes());
+        info[12] = 2;
+        info[13] = 3;
+        info[14..16].copy_from_slice(&49u16.to_be_bytes());
+        let mut rdm_resp = build_rdm_payload(
+            TAKTLIGHT_CONTROLLER_UID,
+            uid,
+            1,
+            CC_GET_COMMAND_RESPONSE,
+            PID_DEVICE_INFO,
+            &info,
+        );
+        let body_len = rdm_resp.len() - 2;
+        rdm_resp[15] = RESPONSE_TYPE_ACK;
+        let mut csum = RDM_START_CODE as u16;
+        for &b in &rdm_resp[..body_len] {
+            csum = csum.wrapping_add(b as u16);
+        }
+        rdm_resp[body_len..].copy_from_slice(&csum.to_be_bytes());
+        let art_rdm_resp = build_art_rdm_packet(0, 0, 0, &rdm_resp);
+        sink.push_artnet_reply(
+            SocketAddr::V4(SocketAddrV4::new(node_ip, ARTNET_PORT)),
+            art_rdm_resp,
+        );
+        tx.poll_discovery_and_flush(1.2, &mut sink).unwrap();
+
+        let dev = &tx.discovered_rdm_devices()[0];
+        assert_eq!(dev.uid, "1234:00000009");
+        assert_eq!(dev.dmx_start_address, Some(49));
+        assert_eq!(dev.dmx_footprint, Some(16));
+        assert_eq!(dev.current_personality, Some(2));
+        assert_eq!(dev.personality_count, Some(3));
     }
 
     #[cfg(target_os = "linux")]

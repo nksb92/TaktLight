@@ -90,6 +90,9 @@ impl Engine {
         // Stages 1 to 4: Timeline + Scenes + Layer Stack -> Trait-Space Mixer -> Hardware Quantizer
         let has_identified = runtime.identified_fixture_id.is_some();
         let has_live_override = runtime.flash_strobe_active
+            || !runtime.live_position_overrides.is_empty()
+            || !runtime.live_beam_overrides.is_empty()
+            || plan.fixtures.iter().any(|f| f.has_pan_tilt)
             || (runtime.audio_reactive.enabled
                 && runtime.audio_reactive.kick_flash_enabled
                 && runtime.audio_reactive.kick_pulse > 0.01);
@@ -117,6 +120,22 @@ impl Engine {
                         fx_states[fx_idx].master_dimmer_touched = true;
                         fx_states[fx_idx].shutter = ShutterState::Open;
                         fx_states[fx_idx].shutter_touched = true;
+                        fx_states[fx_idx].pan = 0.5;
+                        fx_states[fx_idx].pan_touched = true;
+                        fx_states[fx_idx].tilt = 0.5;
+                        fx_states[fx_idx].tilt_touched = true;
+                        fx_states[fx_idx].zoom = 0.5;
+                        fx_states[fx_idx].zoom_touched = true;
+                        fx_states[fx_idx].focus = 0.5;
+                        fx_states[fx_idx].focus_touched = true;
+                        fx_states[fx_idx].iris = 1.0;
+                        fx_states[fx_idx].iris_touched = true;
+                        fx_states[fx_idx].gobo_slot = 0;
+                        fx_states[fx_idx].gobo_slot_touched = true;
+                        fx_states[fx_idx].prism = 0.0;
+                        fx_states[fx_idx].prism_touched = true;
+                        fx_states[fx_idx].frost = 0.0;
+                        fx_states[fx_idx].frost_touched = true;
                         let start = fixture.cell_start.min(cell_states.len());
                         let end =
                             (fixture.cell_start + fixture.cell_count as usize).min(cell_states.len());
@@ -317,18 +336,37 @@ impl Engine {
                                 g = g.max((val as u16) * 2 / 3);
                             }
                             OflColor::Cyan => {
-                                g = g.max(val as u16);
-                                b = b.max(val as u16);
+                                if fx.has_cmy_mixing {
+                                    r = r.max(255u16.saturating_sub(val as u16));
+                                } else {
+                                    g = g.max(val as u16);
+                                    b = b.max(val as u16);
+                                }
                             }
                             OflColor::Magenta => {
-                                r = r.max(val as u16);
-                                b = b.max(val as u16);
+                                if fx.has_cmy_mixing {
+                                    g = g.max(255u16.saturating_sub(val as u16));
+                                } else {
+                                    r = r.max(val as u16);
+                                    b = b.max(val as u16);
+                                }
                             }
                             OflColor::Yellow => {
-                                r = r.max(val as u16);
+                                if fx.has_cmy_mixing {
+                                    b = b.max(255u16.saturating_sub(val as u16));
+                                } else {
+                                    r = r.max(val as u16);
+                                    g = g.max(val as u16);
+                                }
+                            }
+                            OflColor::Lime => {
+                                r = r.max((val as u16) / 2);
                                 g = g.max(val as u16);
                             }
-                            _ => {}
+                            OflColor::Uv | OflColor::Indigo => {
+                                r = r.max((val as u16) / 3);
+                                b = b.max(val as u16);
+                            }
                         },
                         ChannelRole::WheelSlot { slots, .. } => {
                             if let Some((slot_idx, slot)) = slots
@@ -472,6 +510,7 @@ mod tests {
                 white_gain: 1.0,
             },
             role: None,
+            stage_bounds: Default::default(),
         });
 
         let plan = compile_render_plan(1, &show, &library).unwrap();
@@ -576,6 +615,7 @@ mod tests {
                 white_gain: 0.85,
             },
             role: None,
+            stage_bounds: Default::default(),
         });
         show.groups.push(FixtureGroupDef {
             id: "grp_tubes_cells".into(),
@@ -791,6 +831,7 @@ mod tests {
             },
             calibration: FixtureCalibration::default(),
             role: None,
+            stage_bounds: Default::default(),
         });
         show.fx_library.push(FxBlockDef {
             id: "blk_orange".into(),
@@ -1014,6 +1055,7 @@ mod tests {
                 white_gain: 1.0,
             },
             role: None,
+            stage_bounds: Default::default(),
         });
         show.fx_library.push(FxBlockDef {
             id: "blk_o".into(),
@@ -1113,6 +1155,7 @@ mod tests {
             grid_pos: GridPos::default(),
             calibration: FixtureCalibration::default(),
             role: None,
+            stage_bounds: Default::default(),
         });
         show.fx_library.push(FxBlockDef {
             id: "blk_col_only".into(),
@@ -1241,6 +1284,7 @@ mod tests {
                 ..FixtureCalibration::default()
             },
             role: None,
+            stage_bounds: Default::default(),
         });
         show.fx_library.push(FxBlockDef {
             id: "blk_saw".into(),
@@ -1365,6 +1409,7 @@ mod tests {
                     white_gain: 1.0,
                 },
                 role: None,
+                stage_bounds: Default::default(),
             });
             show.fx_library.push(FxBlockDef {
                 id: "blk_test".into(),
@@ -1899,6 +1944,7 @@ mod tests {
                 white_gain: 1.0,
             },
             role: None,
+            stage_bounds: Default::default(),
         });
         split_show.fx_library.push(FxBlockDef {
             id: "blk_split_fx".into(),
@@ -2020,6 +2066,7 @@ mod tests {
             },
             calibration: FixtureCalibration::default(),
             role: None,
+            stage_bounds: Default::default(),
         });
         let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut q = QuantizerState::default();
@@ -2174,6 +2221,7 @@ mod tests {
             grid_pos: GridPos::default(),
             calibration: FixtureCalibration::default(),
             role: None,
+            stage_bounds: Default::default(),
         });
         let plan = compile_render_plan(1, &show, &library).unwrap();
         let mut rt = RuntimeControl::new();
@@ -2280,6 +2328,10 @@ mod tests {
             has_hardware_shutter: false,
             fixture_has_master_intensity: false,
             has_fixture_white: false,
+            has_pan_tilt: false,
+            has_cmy_mixing: false,
+            has_optical_traits: false,
+            stage_bounds: Default::default(),
             cell_has_dedicated_intensity: Vec::new(),
             cell_has_white: Vec::new(),
         };
@@ -2350,6 +2402,7 @@ mod tests {
                 },
                 calibration: FixtureCalibration::default(),
                 role: None,
+                stage_bounds: Default::default(),
             });
             show.fx_library.push(FxBlockDef {
                 id: "blk_color_map".into(),
@@ -2561,6 +2614,7 @@ mod tests {
                 ..FixtureCalibration::default()
             },
             role,
+            stage_bounds: Default::default(),
         };
 
         // 1) Legacy fallback: all role=None compiles global "__auto_*" scenes targeting "all"
@@ -2723,6 +2777,7 @@ mod tests {
                 grid_pos: GridPos { x: 0.25, y: 0.5, rotation: 0.0, scale_x: 0.4, scale_y: 0.05 },
                 calibration: FixtureCalibration::default(),
                 role: Some(FixtureRole::Wash),
+                stage_bounds: Default::default(),
             },
             FixtureInstance {
                 id: "fx_2".into(),
@@ -2735,6 +2790,7 @@ mod tests {
                 grid_pos: GridPos { x: 0.75, y: 0.5, rotation: 0.0, scale_x: 0.4, scale_y: 0.05 },
                 calibration: FixtureCalibration::default(),
                 role: Some(FixtureRole::PixelBar),
+                stage_bounds: Default::default(),
             },
         ];
         show.groups = vec![
@@ -3506,6 +3562,10 @@ mod tests {
             has_hardware_shutter: false,
             fixture_has_master_intensity: false,
             has_fixture_white: false,
+            has_pan_tilt: false,
+            has_cmy_mixing: false,
+            has_optical_traits: false,
+            stage_bounds: Default::default(),
             cell_has_dedicated_intensity: Vec::new(),
             cell_has_white: Vec::new(),
         };
@@ -3618,5 +3678,193 @@ mod tests {
             &mut qs,
         );
         assert_eq!(f_park.universes[0].dmx[499], 77);
+    }
+
+    #[test]
+    fn moving_head_e2e_motion_fx_palettes_live_xy_override_and_stage_bounds() {
+        use crate::ofl::library::FixtureLibrary;
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::patch::{FixtureCalibration, FixtureInstance, StageBounds, WhiteMode};
+        use crate::show::spatial::GridPos;
+        use crate::show::xml::{
+            BeamPaletteDef, DurationUnit, FxBlockDef, FxElementDef, PositionPaletteDef, SceneDef,
+            ShowState,
+        };
+        use crate::state::runtime::LiveBeamOverride;
+
+        let mh_json = r#"{
+          "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+          "name": "Test Moving Spot",
+          "categories": ["Moving Head"],
+          "meta": { "authors": ["Test"], "createDate": "2026-12-25", "lastModifyDate": "2026-12-25" },
+          "availableChannels": {
+            "Pan": { "defaultValue": 128, "fineChannelAliases": ["Pan fine"], "capability": { "type": "Pan" } },
+            "Tilt": { "defaultValue": 128, "fineChannelAliases": ["Tilt fine"], "capability": { "type": "Tilt" } },
+            "Dimmer": { "defaultValue": 0, "capability": { "type": "Intensity" } },
+            "Cyan": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Cyan" } },
+            "Magenta": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Magenta" } },
+            "Yellow": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Yellow" } },
+            "Zoom": { "defaultValue": 128, "capability": { "type": "Zoom" } },
+            "Frost": { "defaultValue": 0, "capability": { "type": "Frost" } }
+          },
+          "modes": [
+            { "name": "10ch Spot", "channels": ["Pan", "Pan fine", "Tilt", "Tilt fine", "Dimmer", "Cyan", "Magenta", "Yellow", "Zoom", "Frost"] }
+          ]
+        }"#;
+
+        let mut lib = FixtureLibrary::load(None);
+        lib.save_user_fixture("test_moving_spot", mh_json).unwrap();
+
+        let mut show = ShowState::default();
+        show.bpm = 120.0;
+        show.position_palettes.push(PositionPaletteDef {
+            id: "pos_center".into(),
+            name: "Center".into(),
+            pan: 0.5,
+            tilt: 0.5,
+        });
+        show.beam_palettes.push(BeamPaletteDef {
+            id: "beam_wash".into(),
+            name: "Soft Wash".into(),
+            zoom: Some(0.8),
+            frost: Some(0.6),
+            ..BeamPaletteDef::default()
+        });
+        show.patch.push(FixtureInstance {
+            id: "mh_1".into(),
+            profile: "user/test_moving_spot.json".into(),
+            mode: "10ch Spot".into(),
+            name: "Spot 1".into(),
+            universe: 1,
+            address: 1,
+            channel_count: 10,
+            grid_pos: GridPos::default(),
+            calibration: FixtureCalibration {
+                gamma: 1.0,
+                white_mode: WhiteMode::Off,
+                ..FixtureCalibration::default()
+            },
+            role: None,
+            stage_bounds: StageBounds {
+                pan_min: 0.2,
+                pan_max: 0.8,
+                tilt_min: 0.1,
+                tilt_max: 0.9,
+                ..StageBounds::default()
+            },
+        });
+        show.fx_library.push(FxBlockDef {
+            id: "blk_motion".into(),
+            name: "Circle Sweep".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![
+                FxElementDef::StaticTrait {
+                    trait_name: "dimmer".into(),
+                    op: "htp".into(),
+                    palette_ref: None,
+                    value_start: Some(1.0),
+                    value_end: Some(1.0),
+                    hex_start: None,
+                    hex_end: None,
+                    order: None,
+                },
+                FxElementDef::StaticTrait {
+                    trait_name: "beam".into(),
+                    op: "ltp".into(),
+                    palette_ref: Some("beam_wash".into()),
+                    value_start: None,
+                    value_end: None,
+                    hex_start: None,
+                    hex_end: None,
+                    order: None,
+                },
+                FxElementDef::Motion2D {
+                    op: "ltp".into(),
+                    shape: "circle".into(),
+                    center_pan: 0.5,
+                    center_tilt: 0.5,
+                    pan_amplitude: 0.25,
+                    tilt_amplitude: 0.25,
+                    rate_beats: Some(4.0),
+                    speed_hz: None,
+                    rate_cycles: None,
+                    phase_deg: 0.0,
+                    phase_spread_deg: 0.0,
+                    lissajous_ratio_x: 1.0,
+                    lissajous_ratio_y: 2.0,
+                    lissajous_phase_deg: 90.0,
+                    palette_ref: Some("pos_center".into()),
+                    order: None,
+                },
+            ],
+        });
+        show.scenes.push(SceneDef {
+            id: "sc_mh".into(),
+            name: "MH Circle".into(),
+            bank: Some("Motion".into()),
+            target_group: Some("all".into()),
+            priority: 0,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: vec!["blk_motion".into()],
+            timeline_ref: None,
+        });
+
+        let plan = compile_render_plan(1, &show, &lib).unwrap();
+        let mut rt = RuntimeControl::new();
+        rt.trigger_scene(&show.scenes[0], 0.0);
+        let mut qs = QuantizerState::default();
+
+        // At t=0: Circle phase=0 -> logical (pan=0.75, tilt=0.5)
+        // Bounded: pan = 0.2 + 0.75 * 0.6 = 0.65 -> 16-bit 42598 (166, 102)
+        // Bounded: tilt = 0.1 + 0.5 * 0.8 = 0.50 -> 16-bit 32768 (128, 0)
+        let f0 = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 0.0,
+                frame_index: 0,
+            },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(f0.universes[0].dmx[0], 166);
+        assert_eq!(f0.universes[0].dmx[1], 102);
+        assert_eq!(f0.universes[0].dmx[2], 128);
+        assert_eq!(f0.universes[0].dmx[3], 0);
+        assert_eq!(f0.universes[0].dmx[4], 255); // Dimmer 100%
+        assert_eq!(f0.universes[0].dmx[5], 0); // Untouched CMY -> open white (0, 0, 0)
+        assert_eq!(f0.universes[0].dmx[6], 0);
+        assert_eq!(f0.universes[0].dmx[7], 0);
+        assert_eq!(f0.universes[0].dmx[8], 204); // Zoom 0.8 from BeamPalette
+        assert_eq!(f0.universes[0].dmx[9], 153); // Frost 0.6 from BeamPalette
+
+        // Live XY Pad & Beam override take LTP precedence over active Motion2D scene
+        rt.set_live_position_override("all".into(), 0.0, 1.0);
+        rt.set_live_beam_override(
+            "all".into(),
+            LiveBeamOverride {
+                zoom: Some(0.25),
+                ..LiveBeamOverride::default()
+            },
+        );
+        let f1 = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 0.5,
+                frame_index: 1,
+            },
+            &rt,
+            &mut qs,
+        );
+        // Logical pan=0.0 -> bounded 0.2 -> round(0.2*65535)=13107 -> (51, 51)
+        // Logical tilt=1.0 -> bounded 0.9 -> round(0.9*65535)=58982 -> (230, 102)
+        assert_eq!((f1.universes[0].dmx[0], f1.universes[0].dmx[1]), (51, 51));
+        assert_eq!((f1.universes[0].dmx[2], f1.universes[0].dmx[3]), (230, 102));
+        assert_eq!(f1.universes[0].dmx[8], 64); // Zoom overridden to 0.25
     }
 }

@@ -5,9 +5,35 @@ use serde::{Deserialize, Serialize};
 use super::matrix::{expand_canonical_matrix_cells, order_matrix_cells_for_repeat, MatrixCell};
 use super::model::{
     parse_frequency_hz, ChannelOrder, OflCapability, OflChannel, OflColor, OflFixtureDefinition,
-    OflModeChannelEntry, OflShutterEffect,
+    OflModeChannelEntry, OflShutterEffect, OflWheelSlotType,
 };
 use super::OflError;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RotationDirection {
+    Stop,
+    Cw,
+    Ccw,
+    Index,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RotationRange {
+    pub dmx_range: [u8; 2],
+    pub direction: RotationDirection,
+    /// True if speed ramps from fast->slow across dmx_range (e.g., "fast CCW" to "slow CCW").
+    #[serde(default)]
+    pub inverted_speed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrismRange {
+    pub dmx_range: [u8; 2],
+    pub active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StrobeRange {
@@ -39,6 +65,25 @@ pub enum ChannelRole {
     WheelSlot {
         wheel_name: Option<String>,
         slots: Vec<ResolvedWheelSlot>,
+    },
+    Pan,
+    Tilt,
+    Zoom,
+    Focus,
+    Iris,
+    Frost,
+    GoboWheel {
+        wheel_name: Option<String>,
+        slots: Vec<ResolvedWheelSlot>,
+    },
+    GoboRotation {
+        ranges: Vec<RotationRange>,
+    },
+    Prism {
+        ranges: Vec<PrismRange>,
+    },
+    PrismRotation {
+        ranges: Vec<RotationRange>,
     },
     FineAlias {
         parent_channel_name: String,
@@ -86,8 +131,64 @@ struct PendingChannel {
     target: ChannelTarget,
 }
 
+fn infer_rotation_range(c: &OflCapability) -> Option<RotationRange> {
+    let range = c.dmx_range.unwrap_or([0, 255]);
+    match c.cap_type.as_str() {
+        "NoFunction" => Some(RotationRange {
+            dmx_range: range,
+            direction: RotationDirection::Stop,
+            inverted_speed: false,
+        }),
+        "WheelSlotRotation" | "WheelRotation" | "PrismRotation" | "Rotation" => {
+            if c.angle_start.is_some() || c.angle_end.is_some() {
+                return Some(RotationRange {
+                    dmx_range: range,
+                    direction: RotationDirection::Index,
+                    inverted_speed: false,
+                });
+            }
+            let start = c
+                .speed_start
+                .as_deref()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let end = c
+                .speed_end
+                .as_deref()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            if start == "stop" && (end.is_empty() || end == "stop") {
+                return Some(RotationRange {
+                    dmx_range: range,
+                    direction: RotationDirection::Stop,
+                    inverted_speed: false,
+                });
+            }
+            let is_ccw = start.contains("ccw") || end.contains("ccw");
+            let is_cw = !is_ccw && (start.contains("cw") || end.contains("cw"));
+            let direction = if is_ccw {
+                RotationDirection::Ccw
+            } else if is_cw {
+                RotationDirection::Cw
+            } else {
+                RotationDirection::Cw
+            };
+            let inverted_speed = start.contains("fast") && end.contains("slow");
+            Some(RotationRange {
+                dmx_range: range,
+                direction,
+                inverted_speed,
+            })
+        }
+        _ => None,
+    }
+}
+
 fn classify_channel_role(
     fixture: &OflFixtureDefinition,
+    channel_name: &str,
     channel: &OflChannel,
 ) -> ChannelRole {
     let caps = channel.resolved_capabilities();
@@ -97,7 +198,7 @@ fn classify_channel_role(
         };
     }
 
-    // Single-capability Intensity or ColorIntensity
+    // Single-capability continuous scalar traits
     if caps.len() == 1 {
         let c = &caps[0];
         match c.cap_type.as_str() {
@@ -107,8 +208,59 @@ fn classify_channel_role(
                     return ChannelRole::ColorIntensity { color };
                 }
             }
+            "Pan" => return ChannelRole::Pan,
+            "Tilt" => return ChannelRole::Tilt,
+            "Zoom" | "BeamAngle" => return ChannelRole::Zoom,
+            "Focus" => return ChannelRole::Focus,
+            "Iris" => return ChannelRole::Iris,
+            "Frost" => return ChannelRole::Frost,
+            "Prism" => {
+                return ChannelRole::Prism {
+                    ranges: vec![PrismRange {
+                        dmx_range: c.dmx_range.unwrap_or([0, 255]),
+                        active: true,
+                        name: c.effect_name.clone(),
+                    }],
+                };
+            }
+            "PrismRotation" => {
+                return ChannelRole::PrismRotation {
+                    ranges: infer_rotation_range(c).into_iter().collect(),
+                };
+            }
+            "WheelSlotRotation" | "WheelRotation" | "Rotation" => {
+                let lower = channel_name.to_ascii_lowercase();
+                let ranges: Vec<RotationRange> = infer_rotation_range(c).into_iter().collect();
+                if lower.contains("prism") {
+                    return ChannelRole::PrismRotation { ranges };
+                }
+                return ChannelRole::GoboRotation { ranges };
+            }
             _ => {}
         }
+    }
+
+    // Multi-capability Pan / Tilt / Zoom / Focus / Iris / Frost channels
+    if caps.iter().any(|c| c.cap_type == "Pan") {
+        return ChannelRole::Pan;
+    }
+    if caps.iter().any(|c| c.cap_type == "Tilt") {
+        return ChannelRole::Tilt;
+    }
+    if caps
+        .iter()
+        .any(|c| c.cap_type == "Zoom" || c.cap_type == "BeamAngle")
+    {
+        return ChannelRole::Zoom;
+    }
+    if caps.iter().any(|c| c.cap_type == "Focus") {
+        return ChannelRole::Focus;
+    }
+    if caps.iter().any(|c| c.cap_type == "Iris") {
+        return ChannelRole::Iris;
+    }
+    if caps.iter().any(|c| c.cap_type == "Frost") {
+        return ChannelRole::Frost;
     }
 
     // ShutterStrobe capabilities
@@ -135,9 +287,44 @@ fn classify_channel_role(
         };
     }
 
-    // WheelSlot capabilities
-    let wheel_caps: Vec<&OflCapability> =
-        caps.iter().filter(|c| c.cap_type == "WheelSlot").collect();
+    // Prism capabilities (multi-range: Open / NoFunction + Prism facets)
+    if caps.iter().any(|c| c.cap_type == "Prism") {
+        let ranges = caps
+            .iter()
+            .map(|c| PrismRange {
+                dmx_range: c.dmx_range.unwrap_or([0, 255]),
+                active: c.cap_type == "Prism",
+                name: c.effect_name.clone(),
+            })
+            .collect();
+        return ChannelRole::Prism { ranges };
+    }
+
+    // PrismRotation / GoboRotation capabilities
+    if caps.iter().any(|c| c.cap_type == "PrismRotation") {
+        let ranges: Vec<RotationRange> = caps.iter().filter_map(infer_rotation_range).collect();
+        return ChannelRole::PrismRotation { ranges };
+    }
+    if caps.iter().any(|c| {
+        matches!(
+            c.cap_type.as_str(),
+            "WheelSlotRotation" | "WheelRotation" | "Rotation"
+        )
+    }) && !caps.iter().any(|c| c.cap_type == "WheelSlot")
+    {
+        let ranges: Vec<RotationRange> = caps.iter().filter_map(infer_rotation_range).collect();
+        let lower = channel_name.to_ascii_lowercase();
+        if lower.contains("prism") {
+            return ChannelRole::PrismRotation { ranges };
+        }
+        return ChannelRole::GoboRotation { ranges };
+    }
+
+    // WheelSlot / Gobo capabilities (distinguish Color Wheel vs Gobo Wheel vs Prism/Frost/Iris wheel)
+    let wheel_caps: Vec<&OflCapability> = caps
+        .iter()
+        .filter(|c| c.cap_type == "WheelSlot" || c.cap_type == "Gobo")
+        .collect();
     if !wheel_caps.is_empty() {
         let wheel_name = wheel_caps
             .iter()
@@ -147,10 +334,30 @@ fn classify_channel_role(
             .as_deref()
             .and_then(|name| fixture.wheels.get(name));
 
+        let is_gobo_wheel = wheel_caps.iter().any(|c| c.cap_type == "Gobo")
+            || wheel_def.is_some_and(|w| {
+                w.slots.iter().any(|s| {
+                    matches!(
+                        s.slot_type,
+                        OflWheelSlotType::Gobo
+                            | OflWheelSlotType::AnimationGoboStart
+                            | OflWheelSlotType::AnimationGoboEnd
+                    )
+                })
+            })
+            || wheel_name
+                .as_deref()
+                .is_some_and(|n| n.to_ascii_lowercase().contains("gobo"))
+            || channel_name.to_ascii_lowercase().contains("gobo");
+
         let slots = wheel_caps
             .into_iter()
-            .map(|c| {
-                let slot_num = c.slot_number.unwrap_or(1.0).max(1.0).round() as u16;
+            .enumerate()
+            .map(|(idx, c)| {
+                let slot_num = c
+                    .slot_number
+                    .map(|n| n.max(1.0).round() as u16)
+                    .unwrap_or((idx + 1) as u16);
                 let slot_def = wheel_def
                     .and_then(|w| w.slots.get((slot_num as usize).saturating_sub(1)));
                 ResolvedWheelSlot {
@@ -162,6 +369,9 @@ fn classify_channel_role(
             })
             .collect();
 
+        if is_gobo_wheel {
+            return ChannelRole::GoboWheel { wheel_name, slots };
+        }
         return ChannelRole::WheelSlot { wheel_name, slots };
     }
 
@@ -238,7 +448,7 @@ pub fn expand_fixture_mode(
                         .available_channels
                         .get(ch_name)
                         .ok_or_else(|| OflError::ChannelNotFound(ch_name.clone()))?;
-                    let role_preview = classify_channel_role(fixture, def);
+                    let role_preview = classify_channel_role(fixture, ch_name, def);
                     let target = if !is_multi_cell
                         && matches!(
                             role_preview,
@@ -336,7 +546,7 @@ pub fn expand_fixture_mode(
                 fine_channel_offset: None,
             });
         } else if let Some(def) = p.def {
-            let role = classify_channel_role(fixture, &def);
+            let role = classify_channel_role(fixture, &p.name, &def);
             let fine_channel_offset = def
                 .fine_channel_aliases
                 .first()
@@ -633,5 +843,101 @@ mod tests {
         assert!(m4.cells[0].local_uv[0] < m4.cells[3].local_uv[0]);
         assert_eq!(m1.cells.len(), 1);
         assert_eq!(m1.channel_count, 1 + 3);
+    }
+
+    #[test]
+    fn validates_and_expands_full_16bit_moving_head_with_beam_optics_and_cmy() {
+        let mh_json = r#"{
+          "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+          "name": "Pro Spot 300 CMY",
+          "shortName": "ProSpot300",
+          "categories": ["Moving Head"],
+          "meta": { "authors": ["AGE"], "createDate": "2026-12-25", "lastModifyDate": "2026-12-25" },
+          "wheels": {
+            "Gobo Wheel 1": {
+              "slots": [
+                { "type": "Open", "name": "Open" },
+                { "type": "Gobo", "name": "Starburst" },
+                { "type": "Gobo", "name": "Breakup" }
+              ]
+            }
+          },
+          "availableChannels": {
+            "Pan": { "defaultValue": 128, "fineChannelAliases": ["Pan fine"], "capability": { "type": "Pan", "angleStart": "0deg", "angleEnd": "540deg" } },
+            "Tilt": { "defaultValue": 128, "fineChannelAliases": ["Tilt fine"], "capability": { "type": "Tilt", "angleStart": "0deg", "angleEnd": "270deg" } },
+            "Dimmer": { "defaultValue": 0, "capability": { "type": "Intensity" } },
+            "Cyan": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Cyan" } },
+            "Magenta": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Magenta" } },
+            "Yellow": { "defaultValue": 0, "capability": { "type": "ColorIntensity", "color": "Yellow" } },
+            "Zoom": { "defaultValue": 128, "fineChannelAliases": ["Zoom fine"], "capability": { "type": "Zoom" } },
+            "Focus": { "defaultValue": 128, "capability": { "type": "Focus" } },
+            "Iris": { "defaultValue": 255, "capability": { "type": "Iris" } },
+            "Gobo": {
+              "defaultValue": 0,
+              "capabilities": [
+                { "dmxRange": [0, 84], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 1 },
+                { "dmxRange": [85, 169], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 2 },
+                { "dmxRange": [170, 255], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 3 }
+              ]
+            },
+            "Gobo Rotation": {
+              "defaultValue": 0,
+              "capabilities": [
+                { "dmxRange": [0, 9], "type": "NoFunction" },
+                { "dmxRange": [10, 127], "type": "WheelSlotRotation", "speedStart": "slow CW", "speedEnd": "fast CW" },
+                { "dmxRange": [128, 135], "type": "NoFunction" },
+                { "dmxRange": [136, 255], "type": "WheelSlotRotation", "speedStart": "slow CCW", "speedEnd": "fast CCW" }
+              ]
+            },
+            "Prism": {
+              "defaultValue": 0,
+              "capabilities": [
+                { "dmxRange": [0, 127], "type": "NoFunction" },
+                { "dmxRange": [128, 255], "type": "Prism", "effectName": "3-Facet Prism" }
+              ]
+            },
+            "Prism Rotation": {
+              "defaultValue": 0,
+              "capabilities": [
+                { "dmxRange": [0, 9], "type": "NoFunction" },
+                { "dmxRange": [10, 127], "type": "PrismRotation", "speedStart": "slow CW", "speedEnd": "fast CW" },
+                { "dmxRange": [128, 135], "type": "NoFunction" },
+                { "dmxRange": [136, 255], "type": "PrismRotation", "speedStart": "slow CCW", "speedEnd": "fast CCW" }
+              ]
+            },
+            "Frost": { "defaultValue": 0, "capability": { "type": "Frost" } }
+          },
+          "modes": [
+            {
+              "name": "17ch Extended",
+              "shortName": "17ch",
+              "channels": [
+                "Pan", "Pan fine", "Tilt", "Tilt fine",
+                "Dimmer", "Cyan", "Magenta", "Yellow",
+                "Zoom", "Zoom fine", "Focus", "Iris",
+                "Gobo", "Gobo Rotation", "Prism", "Prism Rotation", "Frost"
+              ]
+            }
+          ]
+        }"#;
+
+        crate::ofl::validator::validate_ofl_json_str(mh_json)
+            .expect("moving head OFL must pass embedded schema validation");
+        let def: OflFixtureDefinition = serde_json::from_str(mh_json).unwrap();
+        let mode = expand_fixture_mode(&def, "17ch Extended").unwrap();
+        assert_eq!(mode.channel_count, 17);
+        assert_eq!(mode.channels[0].role, ChannelRole::Pan);
+        assert_eq!(mode.channels[0].fine_channel_offset, Some(1));
+        assert_eq!(mode.channels[2].role, ChannelRole::Tilt);
+        assert_eq!(mode.channels[2].fine_channel_offset, Some(3));
+        assert_eq!(mode.channels[8].role, ChannelRole::Zoom);
+        assert_eq!(mode.channels[8].fine_channel_offset, Some(9));
+        assert_eq!(mode.channels[10].role, ChannelRole::Focus);
+        assert_eq!(mode.channels[11].role, ChannelRole::Iris);
+        assert!(matches!(mode.channels[12].role, ChannelRole::GoboWheel { ref slots, .. } if slots.len() == 3));
+        assert!(matches!(mode.channels[13].role, ChannelRole::GoboRotation { ref ranges } if ranges.len() == 4));
+        assert!(matches!(mode.channels[14].role, ChannelRole::Prism { ref ranges } if ranges.len() == 2));
+        assert!(matches!(mode.channels[15].role, ChannelRole::PrismRotation { ref ranges } if ranges.len() == 4));
+        assert_eq!(mode.channels[16].role, ChannelRole::Frost);
     }
 }

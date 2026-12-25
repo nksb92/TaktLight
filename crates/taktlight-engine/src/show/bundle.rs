@@ -684,6 +684,7 @@ mod tests {
             grid_pos: GridPos::default(),
             calibration: FixtureCalibration::default(),
             role: None,
+            stage_bounds: Default::default(),
         });
         show.timelines.push(TimelineDef {
             id: "tl_main".to_string(),

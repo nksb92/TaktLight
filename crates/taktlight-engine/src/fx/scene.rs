@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::engine::evaluator::ClockInput;
 use crate::mixer::color::{
     linear_rgb_to_oklab, oklab_to_linear_rgb, parse_hex_to_linear_rgb, sample_hex_stops_linear,
-    sample_value_stops, CompiledColorPalette, CompiledDimmerPalette,
+    sample_value_stops, CompiledBeamPalette, CompiledColorPalette, CompiledDimmerPalette,
+    CompiledPositionPalette,
 };
 use crate::mixer::traits::{
     fold_layers_into_states, resolve_target_cells_and_fixtures, CellTraitDelta, CellTraitState,
@@ -22,10 +23,8 @@ use crate::state::runtime::RuntimeControl;
 
 use super::automation::{evaluate_automation_curve, CompiledClipPhaseLut};
 use super::evaluators::{
-    evaluate_curve_1d_phase, evaluate_spatial_shader_2d_phase_with_bounds,
-    evaluate_step_chase_phase,
-    resolve_gizmo_half_extents,
-    Shader2DKind, Waveform1D,
+    evaluate_curve_1d_phase, evaluate_motion_2d_phase, evaluate_spatial_shader_2d_phase_with_bounds,
+    evaluate_step_chase_phase, resolve_gizmo_half_extents, MotionShape2D, Shader2DKind, Waveform1D,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -448,6 +447,26 @@ fn apply_scalar_trait_to_cell(
                 }
             }
         }
+        "pan" | "tilt" | "zoom" | "focus" | "iris" | "frost" | "prism" | "gobo" | "gobo_slot"
+        | "gobo_rotation" | "prism_rotation" => {
+            if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
+                let mut delta = FixtureTraitDelta::default();
+                match t.as_str() {
+                    "pan" => delta.pan = Some((op, val)),
+                    "tilt" => delta.tilt = Some((op, val)),
+                    "zoom" => delta.zoom = Some((op, val)),
+                    "focus" => delta.focus = Some((op, val)),
+                    "iris" => delta.iris = Some((op, val)),
+                    "frost" => delta.frost = Some((op, val)),
+                    "prism" => delta.prism = Some((op, val)),
+                    "gobo" | "gobo_slot" => delta.gobo_slot = Some(val.max(0.0).round() as u16),
+                    "gobo_rotation" => delta.gobo_rotation = Some((op, val)),
+                    "prism_rotation" => delta.prism_rotation = Some((op, val)),
+                    _ => {}
+                }
+                fixture_states[fx_idx].apply_fixture_delta(&delta, alpha);
+            }
+        }
         _ => {
             let delta = CellTraitDelta {
                 dimmer: Some((op, val)),
@@ -538,6 +557,8 @@ fn fold_scene_sequence_into_states(
     cell_to_fixture: &[usize],
     color_map: &HashMap<&str, &CompiledColorPalette>,
     dimmer_map: &HashMap<&str, &CompiledDimmerPalette>,
+    position_map: &HashMap<&str, &CompiledPositionPalette>,
+    beam_map: &HashMap<&str, &CompiledBeamPalette>,
     palette_override: Option<&ResolvedPaletteOverride<'_>>,
     fixture_states: &mut [FixtureTraitState],
     cell_states: &mut [CellTraitState],
@@ -705,6 +726,8 @@ fn fold_scene_sequence_into_states(
                 cell_to_fixture,
                 color_map,
                 dimmer_map,
+                position_map,
+                beam_map,
                 palette_override,
                 fixture_states,
                 cell_states,
@@ -764,6 +787,8 @@ fn fold_fx_block_into_states(
     cell_to_fixture: &[usize],
     color_map: &HashMap<&str, &CompiledColorPalette>,
     dimmer_map: &HashMap<&str, &CompiledDimmerPalette>,
+    position_map: &HashMap<&str, &CompiledPositionPalette>,
+    beam_map: &HashMap<&str, &CompiledBeamPalette>,
     palette_override: Option<&ResolvedPaletteOverride<'_>>,
     fixture_states: &mut [FixtureTraitState],
     cell_states: &mut [CellTraitState],
@@ -829,9 +854,85 @@ fn fold_fx_block_into_states(
                 if trait_name == "master_dimmer" {
                     let delta = FixtureTraitDelta {
                         master_dimmer: Some((parsed_op, value_start.unwrap_or(1.0))),
-                        shutter: None,
+                        ..FixtureTraitDelta::default()
                     };
                     for fx_idx in target_fixtures {
+                        fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
+                    }
+                } else if trait_name == "position" {
+                    let (pan, tilt) = palette_ref
+                        .as_deref()
+                        .and_then(|id| position_map.get(id).copied())
+                        .map(|p| (p.pan, p.tilt))
+                        .unwrap_or((value_start.unwrap_or(0.5), value_end.unwrap_or(0.5)));
+                    let delta = FixtureTraitDelta {
+                        pan: Some((parsed_op, pan)),
+                        tilt: Some((parsed_op, tilt)),
+                        ..FixtureTraitDelta::default()
+                    };
+                    for fx_idx in target_fixtures {
+                        fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
+                    }
+                } else if trait_name == "beam" {
+                    if let Some(bp) = palette_ref
+                        .as_deref()
+                        .and_then(|id| beam_map.get(id).copied())
+                    {
+                        let delta = FixtureTraitDelta {
+                            zoom: bp.zoom.map(|v| (parsed_op, v)),
+                            focus: bp.focus.map(|v| (parsed_op, v)),
+                            iris: bp.iris.map(|v| (parsed_op, v)),
+                            gobo_slot: bp.gobo_slot,
+                            gobo_rotation: bp.gobo_rotation.map(|v| (parsed_op, v)),
+                            prism: bp.prism.map(|v| (parsed_op, v)),
+                            prism_rotation: bp.prism_rotation.map(|v| (parsed_op, v)),
+                            frost: bp.frost.map(|v| (parsed_op, v)),
+                            ..FixtureTraitDelta::default()
+                        };
+                        for fx_idx in target_fixtures {
+                            fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
+                        }
+                    }
+                } else if matches!(
+                    trait_name.as_str(),
+                    "pan"
+                        | "tilt"
+                        | "zoom"
+                        | "focus"
+                        | "iris"
+                        | "frost"
+                        | "prism"
+                        | "gobo"
+                        | "gobo_slot"
+                        | "gobo_rotation"
+                        | "prism_rotation"
+                ) {
+                    let v0 = value_start.unwrap_or(0.5);
+                    let v1 = value_end.unwrap_or(v0);
+                    let total = target_fixtures.len();
+                    for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
+                        let u = if total > 1 {
+                            (pos as f32) / ((total - 1) as f32)
+                        } else {
+                            0.0
+                        };
+                        let val = v0 + u * (v1 - v0);
+                        let mut delta = FixtureTraitDelta::default();
+                        match trait_name.as_str() {
+                            "pan" => delta.pan = Some((parsed_op, val)),
+                            "tilt" => delta.tilt = Some((parsed_op, val)),
+                            "zoom" => delta.zoom = Some((parsed_op, val)),
+                            "focus" => delta.focus = Some((parsed_op, val)),
+                            "iris" => delta.iris = Some((parsed_op, val)),
+                            "frost" => delta.frost = Some((parsed_op, val)),
+                            "prism" => delta.prism = Some((parsed_op, val)),
+                            "gobo" | "gobo_slot" => {
+                                delta.gobo_slot = Some(val.max(0.0).round() as u16)
+                            }
+                            "gobo_rotation" => delta.gobo_rotation = Some((parsed_op, val)),
+                            "prism_rotation" => delta.prism_rotation = Some((parsed_op, val)),
+                            _ => {}
+                        }
                         fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
                     }
                 } else if trait_name == "color" {
@@ -968,9 +1069,56 @@ fn fold_fx_block_into_states(
                     );
                     let delta = FixtureTraitDelta {
                         master_dimmer: Some((parsed_op, val)),
-                        shutter: None,
+                        ..FixtureTraitDelta::default()
                     };
                     for fx_idx in target_fixtures {
+                        fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
+                    }
+                } else if matches!(
+                    trait_name.as_str(),
+                    "pan"
+                        | "tilt"
+                        | "zoom"
+                        | "focus"
+                        | "iris"
+                        | "frost"
+                        | "prism"
+                        | "gobo_rotation"
+                        | "prism_rotation"
+                ) {
+                    let is_bipolar = parsed_op == MergeOp::Add
+                        || matches!(trait_name.as_str(), "gobo_rotation" | "prism_rotation");
+                    let total = target_fixtures.len();
+                    for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
+                        let u = if total > 1 {
+                            (pos as f32) / ((total - 1) as f32)
+                        } else {
+                            0.0
+                        };
+                        let val = evaluate_curve_1d_phase(
+                            parsed_wf,
+                            base_phase,
+                            u,
+                            *phase_deg,
+                            *phase_spread_deg,
+                            *duty,
+                            *amplitude,
+                            *offset,
+                            is_bipolar,
+                        );
+                        let mut delta = FixtureTraitDelta::default();
+                        match trait_name.as_str() {
+                            "pan" => delta.pan = Some((parsed_op, val)),
+                            "tilt" => delta.tilt = Some((parsed_op, val)),
+                            "zoom" => delta.zoom = Some((parsed_op, val)),
+                            "focus" => delta.focus = Some((parsed_op, val)),
+                            "iris" => delta.iris = Some((parsed_op, val)),
+                            "frost" => delta.frost = Some((parsed_op, val)),
+                            "prism" => delta.prism = Some((parsed_op, val)),
+                            "gobo_rotation" => delta.gobo_rotation = Some((parsed_op, val)),
+                            "prism_rotation" => delta.prism_rotation = Some((parsed_op, val)),
+                            _ => {}
+                        }
                         fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
                     }
                 } else if trait_name == "color" {
@@ -1115,7 +1263,7 @@ fn fold_fx_block_into_states(
                     );
                     let delta = FixtureTraitDelta {
                         master_dimmer: Some((parsed_op, val)),
-                        shutter: None,
+                        ..FixtureTraitDelta::default()
                     };
                     for fx_idx in target_fixtures {
                         fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
@@ -1263,7 +1411,7 @@ fn fold_fx_block_into_states(
                             if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
                                 let delta = FixtureTraitDelta {
                                     master_dimmer: Some((parsed_op, val)),
-                                    shutter: None,
+                                    ..FixtureTraitDelta::default()
                                 };
                                 fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
                                 fixture_states[fx_idx].any_cell_touched = true;
@@ -1302,11 +1450,84 @@ fn fold_fx_block_into_states(
                     cell_to_fixture,
                     color_map,
                     dimmer_map,
+                    position_map,
+                    beam_map,
                     palette_override,
                     fixture_states,
                     cell_states,
                     depth,
                 );
+            }
+            FxElementDef::Motion2D {
+                op,
+                shape,
+                center_pan,
+                center_tilt,
+                pan_amplitude,
+                tilt_amplitude,
+                rate_beats,
+                speed_hz,
+                rate_cycles,
+                phase_deg,
+                phase_spread_deg,
+                lissajous_ratio_x,
+                lissajous_ratio_y,
+                lissajous_phase_deg,
+                palette_ref,
+                order,
+            } => {
+                let parsed_op = MergeOp::from_str(op).unwrap_or(MergeOp::Ltp);
+                let parsed_shape = MotionShape2D::from_str(shape).unwrap_or(MotionShape2D::Circle);
+                let base_phase = resolve_element_base_phase(
+                    b_block,
+                    t_local,
+                    cycle_cycles,
+                    *rate_beats,
+                    *speed_hz,
+                    *rate_cycles,
+                );
+                let (_, target_fixtures) = resolve_target_cells_and_fixtures(
+                    effective_target_group,
+                    *order,
+                    &plan.fixtures,
+                    fixture_index_by_id,
+                    cell_to_fixture,
+                    &plan.groups,
+                    cell_count,
+                );
+                let (c_pan, c_tilt) = palette_ref
+                    .as_deref()
+                    .and_then(|id| position_map.get(id).copied())
+                    .map(|p| (p.pan, p.tilt))
+                    .unwrap_or((*center_pan, *center_tilt));
+                let total = target_fixtures.len();
+                for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
+                    let u = if total > 1 {
+                        (pos as f32) / ((total - 1) as f32)
+                    } else {
+                        0.0
+                    };
+                    let (pan, tilt) = evaluate_motion_2d_phase(
+                        parsed_shape,
+                        base_phase,
+                        u,
+                        *phase_deg,
+                        *phase_spread_deg,
+                        c_pan,
+                        c_tilt,
+                        *pan_amplitude,
+                        *tilt_amplitude,
+                        *lissajous_ratio_x,
+                        *lissajous_ratio_y,
+                        *lissajous_phase_deg,
+                    );
+                    let delta = FixtureTraitDelta {
+                        pan: Some((parsed_op, pan)),
+                        tilt: Some((parsed_op, tilt)),
+                        ..FixtureTraitDelta::default()
+                    };
+                    fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
+                }
             }
         }
     }
@@ -1451,10 +1672,32 @@ fn blend_trait_states(
         if w < 0.5 {
             out_fx[i].shutter = a.shutter;
             out_fx[i].shutter_touched = a.shutter_touched;
+            out_fx[i].gobo_slot = a.gobo_slot;
+            out_fx[i].gobo_slot_touched = a.gobo_slot_touched;
         } else {
             out_fx[i].shutter = b.shutter;
             out_fx[i].shutter_touched = b.shutter_touched;
+            out_fx[i].gobo_slot = b.gobo_slot;
+            out_fx[i].gobo_slot_touched = b.gobo_slot_touched;
         }
+        out_fx[i].pan = (a.pan * inv + b.pan * w).clamp(0.0, 1.0);
+        out_fx[i].pan_touched = a.pan_touched || b.pan_touched;
+        out_fx[i].tilt = (a.tilt * inv + b.tilt * w).clamp(0.0, 1.0);
+        out_fx[i].tilt_touched = a.tilt_touched || b.tilt_touched;
+        out_fx[i].zoom = (a.zoom * inv + b.zoom * w).clamp(0.0, 1.0);
+        out_fx[i].zoom_touched = a.zoom_touched || b.zoom_touched;
+        out_fx[i].focus = (a.focus * inv + b.focus * w).clamp(0.0, 1.0);
+        out_fx[i].focus_touched = a.focus_touched || b.focus_touched;
+        out_fx[i].iris = (a.iris * inv + b.iris * w).clamp(0.0, 1.0);
+        out_fx[i].iris_touched = a.iris_touched || b.iris_touched;
+        out_fx[i].gobo_rotation = (a.gobo_rotation * inv + b.gobo_rotation * w).clamp(-1.0, 1.0);
+        out_fx[i].gobo_rotation_touched = a.gobo_rotation_touched || b.gobo_rotation_touched;
+        out_fx[i].prism = (a.prism * inv + b.prism * w).clamp(0.0, 1.0);
+        out_fx[i].prism_touched = a.prism_touched || b.prism_touched;
+        out_fx[i].prism_rotation = (a.prism_rotation * inv + b.prism_rotation * w).clamp(-1.0, 1.0);
+        out_fx[i].prism_rotation_touched = a.prism_rotation_touched || b.prism_rotation_touched;
+        out_fx[i].frost = (a.frost * inv + b.frost * w).clamp(0.0, 1.0);
+        out_fx[i].frost_touched = a.frost_touched || b.frost_touched;
     }
     for j in 0..out_cell.len() {
         let a = &cell_a[j];
@@ -1533,6 +1776,16 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
         .collect();
     let dimmer_map: HashMap<&str, &CompiledDimmerPalette> = plan
         .dimmer_palettes
+        .iter()
+        .map(|p| (p.id.as_str(), p))
+        .collect();
+    let position_map: HashMap<&str, &CompiledPositionPalette> = plan
+        .position_palettes
+        .iter()
+        .map(|p| (p.id.as_str(), p))
+        .collect();
+    let beam_map: HashMap<&str, &CompiledBeamPalette> = plan
+        .beam_palettes
         .iter()
         .map(|p| (p.id.as_str(), p))
         .collect();
@@ -1761,6 +2014,8 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                                 &cell_to_fixture,
                                 &color_map,
                                 &dimmer_map,
+                                &position_map,
+                                &beam_map,
                                 clip_palette_ov.as_ref(),
                                 fixture_states,
                                 cell_states,
@@ -1803,6 +2058,8 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                             &cell_to_fixture,
                             &color_map,
                             &dimmer_map,
+                            &position_map,
+                            &beam_map,
                             clip_palette_ov.as_ref(),
                             fixture_states,
                             cell_states,
@@ -1841,6 +2098,8 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                             &cell_to_fixture,
                             &color_map,
                             &dimmer_map,
+                            &position_map,
+                            &beam_map,
                             clip_palette_ov.as_ref(),
                             fixture_states,
                             cell_states,
@@ -2215,6 +2474,8 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
                 &cell_to_fixture,
                 &color_map,
                 &dimmer_map,
+                &position_map,
+                &beam_map,
                 resolved_palette_ov.as_ref(),
                 &mut fixture_states,
                 &mut cell_states,
@@ -2311,6 +2572,62 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
         &mut fixture_states,
         &mut cell_states,
     );
+
+    // Live XY Pad Position Overrides (ephemeral RuntimeControl, LTP over scenes/motion FX)
+    if !runtime.live_position_overrides.is_empty() {
+        for (target, ov) in &runtime.live_position_overrides {
+            let (_, fixtures) = resolve_target_cells_and_fixtures(
+                target,
+                None,
+                &plan.fixtures,
+                &fixture_index_by_id,
+                &cell_to_fixture,
+                &plan.groups,
+                cell_count,
+            );
+            let delta = FixtureTraitDelta {
+                pan: Some((MergeOp::Ltp, ov.pan.clamp(0.0, 1.0))),
+                tilt: Some((MergeOp::Ltp, ov.tilt.clamp(0.0, 1.0))),
+                ..FixtureTraitDelta::default()
+            };
+            for fx_idx in fixtures {
+                if let Some(fs) = fixture_states.get_mut(fx_idx) {
+                    fs.apply_fixture_delta(&delta, 1.0);
+                }
+            }
+        }
+    }
+
+    // Live Beam/Optical Overrides (ephemeral RuntimeControl, LTP over scenes)
+    if !runtime.live_beam_overrides.is_empty() {
+        for (target, ov) in &runtime.live_beam_overrides {
+            let (_, fixtures) = resolve_target_cells_and_fixtures(
+                target,
+                None,
+                &plan.fixtures,
+                &fixture_index_by_id,
+                &cell_to_fixture,
+                &plan.groups,
+                cell_count,
+            );
+            let delta = FixtureTraitDelta {
+                zoom: ov.zoom.map(|v| (MergeOp::Ltp, v.clamp(0.0, 1.0))),
+                focus: ov.focus.map(|v| (MergeOp::Ltp, v.clamp(0.0, 1.0))),
+                iris: ov.iris.map(|v| (MergeOp::Ltp, v.clamp(0.0, 1.0))),
+                gobo_slot: ov.gobo_slot,
+                gobo_rotation: ov.gobo_rotation.map(|v| (MergeOp::Ltp, v.clamp(-1.0, 1.0))),
+                prism: ov.prism.map(|v| (MergeOp::Ltp, v.clamp(0.0, 1.0))),
+                prism_rotation: ov.prism_rotation.map(|v| (MergeOp::Ltp, v.clamp(-1.0, 1.0))),
+                frost: ov.frost.map(|v| (MergeOp::Ltp, v.clamp(0.0, 1.0))),
+                ..FixtureTraitDelta::default()
+            };
+            for fx_idx in fixtures {
+                if let Some(fs) = fixture_states.get_mut(fx_idx) {
+                    fs.apply_fixture_delta(&delta, 1.0);
+                }
+            }
+        }
+    }
 
     // Live Group Dimmer Overrides (MIDI / Busking faders): scale group fixtures/cells in-place
     if !runtime.group_dimmer_overrides.is_empty() {
@@ -2635,6 +2952,7 @@ mod tests {
                 },
                 calibration: FixtureCalibration::default(),
                 role: None,
+                stage_bounds: Default::default(),
             });
         }
 
@@ -2924,6 +3242,7 @@ mod tests {
             grid_pos: crate::show::spatial::GridPos::default(),
             calibration: crate::show::patch::FixtureCalibration::default(),
             role: None,
+            stage_bounds: Default::default(),
         });
         show.groups.push(FixtureGroupDef {
             id: "grp_all".into(),
@@ -3053,6 +3372,7 @@ mod tests {
             grid_pos: GridPos { x: 0.2, y: 0.5, ..GridPos::default() },
             calibration: FixtureCalibration::default(),
             role: None,
+            stage_bounds: Default::default(),
         });
         show.patch.push(FixtureInstance {
             id: "fx_2".into(),
@@ -3065,6 +3385,7 @@ mod tests {
             grid_pos: GridPos { x: 0.8, y: 0.5, ..GridPos::default() },
             calibration: FixtureCalibration::default(),
             role: None,
+            stage_bounds: Default::default(),
         });
         show.groups.push(FixtureGroupDef {
             id: "grp_all".into(),
@@ -3355,6 +3676,7 @@ mod tests {
             },
             calibration: FixtureCalibration::default(),
             role: None,
+            stage_bounds: Default::default(),
         });
         show.fx_library.push(FxBlockDef {
             id: "blk_red".into(),
@@ -3526,6 +3848,10 @@ mod tests {
             has_hardware_shutter: false,
             fixture_has_master_intensity: false,
             has_fixture_white: false,
+            has_pan_tilt: false,
+            has_cmy_mixing: false,
+            has_optical_traits: false,
+            stage_bounds: Default::default(),
             cell_has_dedicated_intensity: Vec::new(),
             cell_has_white: Vec::new(),
         });

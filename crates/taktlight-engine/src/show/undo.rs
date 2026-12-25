@@ -8,12 +8,12 @@ use crate::audio::energy::EnergyTier;
 use crate::state::plan::UniverseConfig;
 
 use super::patch::{
-    validate_patch_no_collisions, FixtureCalibration, FixtureInstance, FixtureRole,
+    validate_patch_no_collisions, FixtureCalibration, FixtureInstance, FixtureRole, StageBounds,
 };
 use super::spatial::GridPos;
 use super::xml::{
-    serialize_show_xml, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef,
-    HazerLaneDef, SceneDef, ShowState, TimelineDef,
+    serialize_show_xml, BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef,
+    FxBlockDef, HazerLaneDef, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
 use super::ShowError;
 
@@ -50,6 +50,12 @@ pub enum ShowCommand {
         after: FixtureCalibration,
         coalesce_key: Option<String>,
     },
+    UpdateFixtureStageBounds {
+        fixture_id: String,
+        before: StageBounds,
+        after: StageBounds,
+        coalesce_key: Option<String>,
+    },
     UpdateFixtureRoles {
         changes: Vec<(String, Option<FixtureRole>, Option<FixtureRole>)>,
     },
@@ -77,6 +83,20 @@ pub enum ShowCommand {
     },
     DeleteDimmerPalette {
         removed: DimmerPaletteDef,
+    },
+    UpsertPositionPalette {
+        before: Option<PositionPaletteDef>,
+        after: PositionPaletteDef,
+    },
+    DeletePositionPalette {
+        removed: PositionPaletteDef,
+    },
+    UpsertBeamPalette {
+        before: Option<BeamPaletteDef>,
+        after: BeamPaletteDef,
+    },
+    DeleteBeamPalette {
+        removed: BeamPaletteDef,
     },
     UpsertFxBlock {
         before: Option<FxBlockDef>,
@@ -152,6 +172,7 @@ impl ShowCommand {
         match self {
             Self::UpdateFixtureGridPos { coalesce_key, .. }
             | Self::UpdateFixtureCalibration { coalesce_key, .. }
+            | Self::UpdateFixtureStageBounds { coalesce_key, .. }
             | Self::UpsertFxBlock { coalesce_key, .. }
             | Self::UpsertTimeline { coalesce_key, .. } => coalesce_key.as_deref(),
             _ => None,
@@ -217,6 +238,21 @@ impl ShowCommand {
                     ..
                 },
                 Self::UpdateFixtureCalibration {
+                    fixture_id: id2,
+                    after: a2,
+                    ..
+                },
+            ) if *id1 == id2 => {
+                *a1 = a2;
+                true
+            }
+            (
+                Self::UpdateFixtureStageBounds {
+                    fixture_id: id1,
+                    after: a1,
+                    ..
+                },
+                Self::UpdateFixtureStageBounds {
                     fixture_id: id2,
                     after: a2,
                     ..
@@ -319,6 +355,17 @@ impl ShowCommand {
                 fx.calibration = *after;
                 Ok(())
             }
+            Self::UpdateFixtureStageBounds {
+                fixture_id, after, ..
+            } => {
+                let fx = state
+                    .patch
+                    .iter_mut()
+                    .find(|f| f.id == *fixture_id)
+                    .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
+                fx.stage_bounds = after.sanitized();
+                Ok(())
+            }
             Self::UpdateFixtureRoles { changes } => {
                 for (fixture_id, _, after) in changes {
                     let fx = state
@@ -378,6 +425,34 @@ impl ShowCommand {
             }
             Self::DeleteDimmerPalette { removed } => {
                 state.dimmer_palettes.retain(|p| p.id != removed.id);
+                Ok(())
+            }
+            Self::UpsertPositionPalette { after, .. } => {
+                if let Some(existing) = state
+                    .position_palettes
+                    .iter_mut()
+                    .find(|p| p.id == after.id)
+                {
+                    *existing = after.clone();
+                } else {
+                    state.position_palettes.push(after.clone());
+                }
+                Ok(())
+            }
+            Self::DeletePositionPalette { removed } => {
+                state.position_palettes.retain(|p| p.id != removed.id);
+                Ok(())
+            }
+            Self::UpsertBeamPalette { after, .. } => {
+                if let Some(existing) = state.beam_palettes.iter_mut().find(|p| p.id == after.id) {
+                    *existing = after.clone();
+                } else {
+                    state.beam_palettes.push(after.clone());
+                }
+                Ok(())
+            }
+            Self::DeleteBeamPalette { removed } => {
+                state.beam_palettes.retain(|p| p.id != removed.id);
                 Ok(())
             }
             Self::UpsertFxBlock { after, .. } => {
@@ -587,6 +662,17 @@ impl ShowCommand {
                 fx.calibration = *before;
                 Ok(())
             }
+            Self::UpdateFixtureStageBounds {
+                fixture_id, before, ..
+            } => {
+                let fx = state
+                    .patch
+                    .iter_mut()
+                    .find(|f| f.id == *fixture_id)
+                    .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
+                fx.stage_bounds = before.sanitized();
+                Ok(())
+            }
             Self::UpdateFixtureRoles { changes } => {
                 for (fixture_id, before, _) in changes.iter().rev() {
                     let fx = state
@@ -656,6 +742,39 @@ impl ShowCommand {
             }
             Self::DeleteDimmerPalette { removed } => {
                 state.dimmer_palettes.push(removed.clone());
+                Ok(())
+            }
+            Self::UpsertPositionPalette { before, after } => {
+                if let Some(prev) = before {
+                    if let Some(existing) = state
+                        .position_palettes
+                        .iter_mut()
+                        .find(|p| p.id == prev.id)
+                    {
+                        *existing = prev.clone();
+                    }
+                } else {
+                    state.position_palettes.retain(|p| p.id != after.id);
+                }
+                Ok(())
+            }
+            Self::DeletePositionPalette { removed } => {
+                state.position_palettes.push(removed.clone());
+                Ok(())
+            }
+            Self::UpsertBeamPalette { before, after } => {
+                if let Some(prev) = before {
+                    if let Some(existing) = state.beam_palettes.iter_mut().find(|p| p.id == prev.id)
+                    {
+                        *existing = prev.clone();
+                    }
+                } else {
+                    state.beam_palettes.retain(|p| p.id != after.id);
+                }
+                Ok(())
+            }
+            Self::DeleteBeamPalette { removed } => {
+                state.beam_palettes.push(removed.clone());
                 Ok(())
             }
             Self::UpsertFxBlock { before, after, .. } => {
@@ -1057,6 +1176,7 @@ mod tests {
             grid_pos: GridPos::default(),
             calibration: FixtureCalibration::default(),
             role: None,
+            stage_bounds: StageBounds::default(),
         }
     }
 
@@ -1902,5 +2022,104 @@ mod tests {
         assert!(show.hazer_lanes.is_empty());
         history.undo(&mut show).unwrap();
         assert_eq!(show.hazer_lanes, vec![lane]);
+    }
+
+    #[test]
+    fn position_beam_palettes_and_stage_bounds_undo_redo_and_coalesce() {
+        let mut show = ShowState::default();
+        show.patch.push(sample_fixture("mh_1", 1));
+        let mut history = UndoHistory::default();
+
+        // Position palette upsert & delete
+        let pos = PositionPaletteDef {
+            id: "pos_center".into(),
+            name: "Center Stage".into(),
+            pan: 0.5,
+            tilt: 0.4,
+        };
+        history
+            .execute(
+                &mut show,
+                ShowCommand::UpsertPositionPalette {
+                    before: None,
+                    after: pos.clone(),
+                },
+            )
+            .unwrap();
+        assert_eq!(show.position_palettes, vec![pos.clone()]);
+        history.undo(&mut show).unwrap();
+        assert!(show.position_palettes.is_empty());
+        history.redo(&mut show).unwrap();
+        assert_eq!(show.position_palettes, vec![pos.clone()]);
+
+        // Beam palette upsert & delete
+        let beam = BeamPaletteDef {
+            id: "beam_wide".into(),
+            name: "Wide Wash".into(),
+            zoom: Some(0.9),
+            frost: Some(0.75),
+            ..BeamPaletteDef::default()
+        };
+        history
+            .execute(
+                &mut show,
+                ShowCommand::UpsertBeamPalette {
+                    before: None,
+                    after: beam.clone(),
+                },
+            )
+            .unwrap();
+        assert_eq!(show.beam_palettes, vec![beam.clone()]);
+        history
+            .execute(
+                &mut show,
+                ShowCommand::DeleteBeamPalette {
+                    removed: beam.clone(),
+                },
+            )
+            .unwrap();
+        assert!(show.beam_palettes.is_empty());
+        history.undo(&mut show).unwrap();
+        assert_eq!(show.beam_palettes, vec![beam]);
+
+        // StageBounds coalesced drag
+        let sb1 = StageBounds {
+            pan_min: 0.1,
+            pan_max: 0.9,
+            ..StageBounds::default()
+        };
+        let sb2 = StageBounds {
+            pan_min: 0.2,
+            pan_max: 0.8,
+            pan_invert: true,
+            ..StageBounds::default()
+        };
+        history
+            .execute(
+                &mut show,
+                ShowCommand::UpdateFixtureStageBounds {
+                    fixture_id: "mh_1".into(),
+                    before: StageBounds::default(),
+                    after: sb1,
+                    coalesce_key: Some("sb_mh_1".into()),
+                },
+            )
+            .unwrap();
+        let depth_after_first = history.undo_len();
+        history
+            .execute(
+                &mut show,
+                ShowCommand::UpdateFixtureStageBounds {
+                    fixture_id: "mh_1".into(),
+                    before: sb1,
+                    after: sb2,
+                    coalesce_key: Some("sb_mh_1".into()),
+                },
+            )
+            .unwrap();
+        assert_eq!(history.undo_len(), depth_after_first);
+        assert_eq!(show.patch[0].stage_bounds, sb2);
+        history.undo(&mut show).unwrap();
+        assert!(show.patch[0].stage_bounds.is_default());
     }
 }
