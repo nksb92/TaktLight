@@ -3,12 +3,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Move,
+  Pencil,
   RefreshCw,
   Sparkles,
   Sun,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FIXTURE_ROLES,
   type FixtureCalibration,
@@ -71,6 +72,11 @@ export function PatchView() {
   const setIdentifiedFixture = useTaktStore((s) => s.setIdentifiedFixture);
   const moveFixturePatch = useTaktStore((s) => s.moveFixturePatch);
   const unpatchFixture = useTaktStore((s) => s.unpatchFixture);
+  const renameFixture = useTaktStore((s) => s.renameFixture);
+  const momentaryLocateRef = useRef<string | null>(null);
+  const momentaryLocateConsumedRef = useRef<boolean>(false);
+  const [renamingFixtureId, setRenamingFixtureId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string>("");
   const updateFixtureCalibration = useTaktStore(
     (s) => s.updateFixtureCalibration,
   );
@@ -1315,9 +1321,49 @@ export function PatchView() {
                         }`}
                       >
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-sans font-medium text-frost">
-                            {fx.name}
-                          </span>
+                          {renamingFixtureId === fx.id ? (
+                            <input
+                              type="text"
+                              autoFocus
+                              aria-label={`Rename ${fx.name}`}
+                              data-testid={`rename-fixture-input-${fx.id}`}
+                              value={renameDraft}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                e.stopPropagation();
+                                if (e.key === "Enter") {
+                                  const next = renameDraft.trim();
+                                  setRenamingFixtureId(null);
+                                  if (next && next !== fx.name) {
+                                    void renameFixture(fx.id, next);
+                                  }
+                                } else if (e.key === "Escape") {
+                                  setRenamingFixtureId(null);
+                                }
+                              }}
+                              onBlur={() => {
+                                const next = renameDraft.trim();
+                                setRenamingFixtureId(null);
+                                if (next && next !== fx.name) {
+                                  void renameFixture(fx.id, next);
+                                }
+                              }}
+                              className="bg-pitch border border-ember rounded px-1.5 py-0.5 text-xs font-sans text-frost focus:outline-none"
+                            />
+                          ) : (
+                            <span
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                setRenamingFixtureId(fx.id);
+                                setRenameDraft(fx.name);
+                              }}
+                              title="Double-click to rename fixture"
+                              className="font-sans font-medium text-frost"
+                            >
+                              {fx.name}
+                            </span>
+                          )}
                           <span className="font-mono text-[11px] text-fog">
                             {formatFootprintLabel(fx)}
                           </span>
@@ -1345,16 +1391,61 @@ export function PatchView() {
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
+                            data-testid={`rename-fixture-btn-${fx.id}`}
+                            aria-label={`Rename ${fx.name}`}
+                            title="Rename Fixture / Set Nickname"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRenamingFixtureId(fx.id);
+                              setRenameDraft(fx.name);
+                            }}
+                            className="p-1 rounded border bg-slate-dark border-steel text-mist hover:border-ember"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
                             data-testid={`locate-fixture-${fx.id}`}
                             aria-label={`Locate ${fx.name}`}
                             aria-pressed={identifiedFixtureId === fx.id}
                             title={
                               identifiedFixtureId === fx.id
                                 ? "Stop Locating Fixture"
-                                : "Locate / Identify Fixture (100% Open White)"
+                                : "Hold to Locate (Shift+Click to latch 100% Open White)"
                             }
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              if (e.shiftKey) return;
+                              momentaryLocateRef.current = fx.id;
+                              momentaryLocateConsumedRef.current = true;
+                              void setIdentifiedFixture(fx.id);
+                            }}
+                            onPointerUp={(e) => {
+                              e.stopPropagation();
+                              if (momentaryLocateRef.current === fx.id) {
+                                momentaryLocateRef.current = null;
+                                void setIdentifiedFixture(null);
+                              }
+                            }}
+                            onPointerLeave={() => {
+                              if (momentaryLocateRef.current === fx.id) {
+                                momentaryLocateRef.current = null;
+                                void setIdentifiedFixture(null);
+                              }
+                            }}
+                            onPointerCancel={() => {
+                              if (momentaryLocateRef.current === fx.id) {
+                                momentaryLocateRef.current = null;
+                                void setIdentifiedFixture(null);
+                              }
+                            }}
                             onClick={(e) => {
                               e.stopPropagation();
+                              if (momentaryLocateConsumedRef.current && !e.shiftKey) {
+                                momentaryLocateConsumedRef.current = false;
+                                return;
+                              }
+                              momentaryLocateConsumedRef.current = false;
                               void setIdentifiedFixture(
                                 identifiedFixtureId === fx.id ? null : fx.id,
                               );

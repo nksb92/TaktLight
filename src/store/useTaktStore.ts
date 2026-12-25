@@ -898,6 +898,7 @@ function createInitialState() {
     settingsModalTab: "appearance" as SettingsTabId,
     uiScalePct: loadUiScaleFromStorage(),
     showHelpTooltips: loadShowHelpTooltipsFromStorage(),
+    studioBlindMode: false,
     autoCheckReleasesOnStartup: loadReleaseCheckEnabledFromStorage(),
     releaseCheckStatus: createInitialReleaseCheckState(pkg.version) as ReleaseCheckState,
     lastBundleActivity: null as LastBundleActivity | null,
@@ -1554,13 +1555,16 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           const px = el.pixels_on != null ? ` pixels_on="${el.pixels_on}"` : "";
           const ar = el.active_ratio !== null ? ` active_ratio="${el.active_ratio}"` : "";
           const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
+          const cc = el.chase_color_hex ? ` chase_color="${escFn(el.chase_color_hex)}"` : "";
+          const bc = el.bg_color_hex ? ` bg_color="${escFn(el.bg_color_hex)}"` : "";
           const ord = el.order ? ` order="${escFn(el.order)}"` : "";
-          return `${indent}<StepChase trait="${escFn(el.trait)}" op="${escFn(el.op)}"${sb}${sh}${rc}${ow}${px}${ar} fade="${el.fade}" amplitude="${el.amplitude}"${pr}${ord} />`;
+          return `${indent}<StepChase trait="${escFn(el.trait)}" op="${escFn(el.op)}"${sb}${sh}${rc}${ow}${px}${ar} fade="${el.fade}" amplitude="${el.amplitude}"${pr}${cc}${bc}${ord} />`;
         }
         if (el.kind === "scene_sequence") {
           const pm = el.playback_mode ? ` playback_mode="${escFn(el.playback_mode)}"` : "";
+          const rn = el.random_next_scene ? ` random_next_scene="true"` : "";
           if (el.steps.length === 0) {
-            return `${indent}<SceneSequence${pm} />`;
+            return `${indent}<SceneSequence${pm}${rn} />`;
           }
           const stepLines = el.steps
             .map(
@@ -1568,7 +1572,7 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
                 `${indent}  <Step scene_id="${escFn(st.scene_id)}" duration_value="${st.duration_value}" duration_unit="${escFn(st.duration_unit)}" fade_sec="${st.fade_sec}" />`,
             )
             .join("\n");
-          return `${indent}<SceneSequence${pm}>\n${stepLines}\n${indent}</SceneSequence>`;
+          return `${indent}<SceneSequence${pm}${rn}>\n${stepLines}\n${indent}</SceneSequence>`;
         }
         const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
         const sh = el.speed_hz !== null ? ` speed_hz="${el.speed_hz}"` : "";
@@ -2260,6 +2264,8 @@ function parseShowXmlLocally(
           fade: Number(child.getAttribute("fade") ?? 0),
           amplitude: Number(child.getAttribute("amplitude") ?? 1),
           palette_ref,
+          chase_color_hex: child.getAttribute("chase_color") || null,
+          bg_color_hex: child.getAttribute("bg_color") || null,
           order: (child.getAttribute("order") as OrderRuleStr) ?? null,
         });
       } else if (tag === "SpatialShader2D") {
@@ -2322,7 +2328,11 @@ function parseShowXmlLocally(
             ? "one_shot"
             : pmRaw === "bounce"
               ? "bounce"
-              : "loop";
+              : pmRaw === "random"
+                ? "random"
+                : "loop";
+        const random_next_scene =
+          child.getAttribute("random_next_scene") === "true";
         const steps: Array<{
           scene_id: string;
           duration_value: number;
@@ -2354,6 +2364,7 @@ function parseShowXmlLocally(
           kind: "scene_sequence",
           playback_mode,
           steps,
+          ...(random_next_scene ? { random_next_scene: true } : {}),
         });
       }
     });
@@ -3253,6 +3264,7 @@ export interface TaktStoreState {
   settingsModalTab: SettingsTabId;
   uiScalePct: number;
   showHelpTooltips: boolean;
+  studioBlindMode: boolean;
   autoCheckReleasesOnStartup: boolean;
   releaseCheckStatus: ReleaseCheckState;
   lastBundleActivity: LastBundleActivity | null;
@@ -3364,6 +3376,7 @@ export interface TaktStoreState {
   setUiScalePct: (pct: number) => void;
   stepUiScalePct: (delta: number) => void;
   setShowHelpTooltips: (enabled: boolean) => void;
+  setStudioBlindMode: (enabled: boolean) => void;
   setAutoCheckReleasesOnStartup: (enabled: boolean) => void;
   checkForNewRelease: (options?: { silent?: boolean }) => Promise<ReleaseCheckState>;
   openReleasesPage: (url?: string) => Promise<boolean>;
@@ -3424,6 +3437,7 @@ export interface TaktStoreState {
     address: number,
   ) => Promise<void>;
   unpatchFixture: (fixtureId: string) => Promise<void>;
+  renameFixture: (fixtureId: string, name: string) => Promise<void>;
   updateFixtureGridPos: (
     fixtureId: string,
     gridPos: GridPos,
@@ -4597,6 +4611,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     set({ showHelpTooltips: enabled });
   },
 
+  setStudioBlindMode: (enabled) => {
+    set({ studioBlindMode: enabled });
+  },
+
   setAutoCheckReleasesOnStartup: (enabled) => {
     saveReleaseCheckEnabledToStorage(enabled);
     set({ autoCheckReleasesOnStartup: enabled });
@@ -5693,6 +5711,42 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       canRedo: false,
     });
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  renameFixture: async (fixtureId, name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "rename_fixture_command",
+        { fixtureId, name: trimmed },
+        "Rename fixture failed",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    if (!prevShow.patch.some((f) => f.id === fixtureId)) return;
+    const nextShow: ShowStateDto = {
+      ...prevShow,
+      patch: prevShow.patch.map((f) =>
+        f.id === fixtureId ? { ...f, name: trimmed } : f,
+      ),
+    };
+    const nextRev = state.showRevision + 1;
+    set({
+      showRevision: nextRev,
+      showState: nextShow,
+      compiledCells: compileCellsLocally(nextShow.patch, state.fixtureDetailsCache),
+      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }].slice(-200),
+      _simRedo: [],
+      canUndo: true,
+      canRedo: false,
+      isDirty: true,
+      patchToast: `Renamed fixture to ${trimmed}`,
+    });
   },
 
   unpatchFixture: async (fixtureId) => {

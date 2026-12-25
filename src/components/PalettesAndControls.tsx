@@ -165,6 +165,26 @@ export function PalettesAndControls({
     return false;
   }, [fixtureDetailsCache, showState.patch]);
 
+  const hasMultiCellTarget = useMemo(() => {
+    for (const fx of showState.patch) {
+      const detail = fixtureDetailsCache[fx.profile];
+      const mode = detail?.expanded_modes.find((m) => m.name === fx.mode);
+      if ((mode?.cells.length ?? 1) > 1) return true;
+    }
+    return false;
+  }, [fixtureDetailsCache, showState.patch]);
+
+  const fxModulatedTraits = useMemo(() => {
+    const traits = new Set<string>();
+    if (!selectedSceneBlock) return traits;
+    for (const el of selectedSceneBlock.elements) {
+      if (el.kind === "curve_1d" || el.kind === "step_chase" || el.kind === "spatial_shader_2d") {
+        traits.add(el.trait);
+      }
+    }
+    return traits;
+  }, [selectedSceneBlock]);
+
   const sceneDimmerEl = selectedSceneBlock?.elements.find(
     (e) => e.kind === "static_trait" && e.trait === "dimmer",
   );
@@ -699,6 +719,14 @@ export function PalettesAndControls({
                           }`}
                         />
                         <span>MASTER</span>
+                        {fxModulatedTraits.has("master_dimmer") && (
+                          <span
+                            data-testid="fx-modulated-badge-master-dimmer"
+                            className="px-1 py-0.2 rounded bg-ember/25 border border-ember font-mono text-[8px] font-bold text-frost"
+                          >
+                            FX
+                          </span>
+                        )}
                       </button>
 
                       <NumericSlider
@@ -743,6 +771,7 @@ export function PalettesAndControls({
                   </div>
                 )}
 
+                {(!hasFixtureMasterDimmer || hasMultiCellTarget) && (
                 <div
                   data-testid="scene-segment-dimmer-strip"
                   className={`flex flex-col border rounded bg-slate-dark overflow-hidden shrink-0 ${
@@ -769,7 +798,11 @@ export function PalettesAndControls({
                           const saved =
                             savedSceneTraitsRef.current[selectedScene.id]
                               ?.dimmer;
-                          if (saved) {
+                          if (
+                            saved &&
+                            saved.kind === "static_trait" &&
+                            (saved.value_start ?? 0) > 0
+                          ) {
                             void upsertSceneTraitElement("dimmer", saved);
                           } else {
                             setSceneDimmerValue(
@@ -789,6 +822,14 @@ export function PalettesAndControls({
                         }`}
                       />
                       <span>{hasFixtureMasterDimmer ? "SEGMENT" : "DIMMER"}</span>
+                      {fxModulatedTraits.has("dimmer") && (
+                        <span
+                          data-testid="fx-modulated-badge-dimmer"
+                          className="px-1 py-0.2 rounded bg-ember/25 border border-ember font-mono text-[8px] font-bold text-frost"
+                        >
+                          FX
+                        </span>
+                      )}
                     </button>
 
                     <NumericSlider
@@ -831,6 +872,7 @@ export function PalettesAndControls({
                     </div>
                   </div>
                 </div>
+                )}
               </>
             )}
 
@@ -862,6 +904,14 @@ export function PalettesAndControls({
                         }`}
                       />
                       <span>COLOR</span>
+                      {fxModulatedTraits.has("color") && (
+                        <span
+                          data-testid="fx-modulated-badge-color"
+                          className="px-1 py-0.2 rounded bg-ember/25 border border-ember font-mono text-[8px] font-bold text-frost"
+                        >
+                          FX
+                        </span>
+                      )}
                     </button>
                     <span className="text-mist">{currentColorHex}</span>
                   </div>

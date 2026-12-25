@@ -177,6 +177,8 @@ export function FixtureGrid2D({
   const lastAutoFittedNonceRef = useRef<number | null>(null);
   const canvasSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const spacePressedRef = useRef<boolean>(false);
+  const momentaryLocateRef = useRef<string | null>(null);
+  const momentaryLocateConsumedRef = useRef<boolean>(false);
 
   const fitAllFixtures = useCallback(
     (options?: { onlyIfOutOfView?: boolean }) => {
@@ -489,6 +491,24 @@ export function FixtureGrid2D({
     showState.patch,
   ]);
 
+  const activeGroupObj = useMemo(
+    () =>
+      activeGroupFilterId !== "all"
+        ? (showState.groups.find((g) => g.id === activeGroupFilterId) ?? null)
+        : null,
+    [activeGroupFilterId, showState.groups],
+  );
+
+  const activeGroupFixtureIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!activeGroupObj) return ids;
+    for (const key of activeGroupCellKeys) {
+      const fxId = key.split(":")[0];
+      if (fxId) ids.add(fxId);
+    }
+    return ids;
+  }, [activeGroupObj, activeGroupCellKeys]);
+
   const selectedScene = useMemo(
     () =>
       showState.scenes.find((s) => s.id === selectedSceneId) ??
@@ -632,12 +652,15 @@ export function FixtureGrid2D({
           selectedFixtureSet.has(cell.fixture_id),
         isPatternSelected: selectedCellSet.has(idx),
         isGroupHighlighted: activeGroupCellKeys.has(cellKey),
+        isGroupDimmed:
+          activeGroupFilterId !== "all" && !activeGroupCellKeys.has(cellKey),
         isSceneTargeted: sceneAffected.isSubset && sceneAffected.cellKeys.has(cellKey),
         badgeText: cellSize >= 14 ? String(cellBadgeNumbers[idx] ?? idx + 1) : "",
       };
     });
   }, [
     activeGroupCellKeys,
+    activeGroupFilterId,
     cellBadgeNumbers,
     compiledCells,
     dragRenderTick,
@@ -867,6 +890,8 @@ export function FixtureGrid2D({
         ? litR + litG + litB > 0
         : !c.isColorCapable && d > 0;
 
+      ctx.globalAlpha = c.isGroupDimmed ? 0.25 : 1.0;
+
       if (c.isGroupHighlighted || c.isSceneTargeted) {
         ctx.lineWidth = 2;
         ctx.strokeStyle = c.isGroupHighlighted ? "#8833AA" : "#10B981";
@@ -901,17 +926,30 @@ export function FixtureGrid2D({
         ctx.fillStyle = hasOutput && luminance > 140 ? "#0A0F18" : "#F2F6FB";
         ctx.fillText(c.badgeText, c.cx, c.cy);
       }
+      ctx.globalAlpha = 1.0;
     }
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
 
-    // Draw fixture anchors & selection rings
+    // Draw fixture anchors & selection rings (+ 1..N order badges in 1D FX mode)
+    const show1DOrderBadges = Boolean(
+      selectedScene &&
+        !activeShaderBlock &&
+        showState.fx_library.some(
+          (b) =>
+            selectedScene.block_refs.includes(b.id) &&
+            b.elements.some((el) => el.kind === "curve_1d" || el.kind === "step_chase"),
+        ),
+    );
     ctx.font = "11px monospace";
-    for (const fx of showState.patch) {
+    showState.patch.forEach((fx, fxIdx) => {
       const effPos = overrides[fx.id] ?? fx.grid_pos;
       const { sx: fxX, sy: fxY } = toScreenPx(effPos.x, effPos.y, w, h);
       const isPrimary = selectedFixture?.id === fx.id;
       const isMulti = selectedFixtureSet.has(fx.id);
+      const isDimmedByGroup =
+        activeGroupFilterId !== "all" && !activeGroupFixtureIds.has(fx.id);
+      ctx.globalAlpha = isDimmedByGroup ? 0.25 : 1.0;
 
       if (isMulti || isPrimary) {
         ctx.strokeStyle = "#FF6B2B";
@@ -953,9 +991,15 @@ export function FixtureGrid2D({
         ctx.stroke();
       }
 
+      const labelPrefix = show1DOrderBadges ? `#${fxIdx + 1} ` : "";
       ctx.fillStyle = isPrimary || isMulti ? "#FF6B2B" : "#94A3B8";
-      ctx.fillText(fx.name, Math.min(w - 90, fxX + 10), Math.max(14, fxY - 8));
-    }
+      ctx.fillText(
+        `${labelPrefix}${fx.name}`,
+        Math.min(w - 90, fxX + 10),
+        Math.max(14, fxY - 8),
+      );
+      ctx.globalAlpha = 1.0;
+    });
 
     // Marquee Rubber-Band Selection Box
     if (marqueeRect) {
@@ -1843,6 +1887,15 @@ export function FixtureGrid2D({
                 <span>Fit All</span>
               </button>
             </HelpTooltip>
+            {activeGroupObj && (
+              <span
+                data-testid="grid-active-group-badge"
+                className="px-2 py-0.5 rounded border border-plum bg-plum/20 font-mono text-[10px] font-semibold text-frost whitespace-nowrap"
+              >
+                GROUP: {activeGroupObj.name} ({activeGroupFixtureIds.size} /{" "}
+                {showState.patch.length})
+              </span>
+            )}
             <HelpTooltip text="Show or hide fixture selection list and pixel pattern tools.">
               <button
                 type="button"
@@ -2074,6 +2127,33 @@ export function FixtureGrid2D({
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1">
+                {showState.groups.length > 0 && (
+                  <div className="flex flex-col gap-0.5 pb-1 mb-1 border-b border-steel/60">
+                    <span className="font-mono text-[9px] uppercase text-fog px-0.5">
+                      Groups
+                    </span>
+                    {showState.groups.map((grp) => (
+                      <button
+                        key={grp.id}
+                        type="button"
+                        data-testid={`grid-select-group-${grp.id}`}
+                        onClick={() => {
+                          const fxIds = Array.from(
+                            new Set(
+                              grp.targets
+                                .map((t) => t.split(":")[0])
+                                .filter(Boolean),
+                            ),
+                          );
+                          setSelectedFixtureIds(fxIds);
+                        }}
+                        className="px-1.5 py-0.5 rounded border border-plum/50 bg-plum/10 hover:bg-plum/25 text-left font-mono text-[10px] text-frost truncate"
+                      >
+                        {grp.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {showState.patch.length === 0 ? (
                   <span className="font-mono text-[10px] text-fog py-4 text-center">
                     No fixtures patched
@@ -2268,7 +2348,7 @@ export function FixtureGrid2D({
             )}
 
             {(selectedFixture || identifiedFixtureId) && (
-              <HelpTooltip text="Locate / Identify: forces the selected fixture to 100% open white for physical verification.">
+              <HelpTooltip text="Hold to Locate (100% open white). Shift+Click to latch Locate ON.">
                 <button
                   type="button"
                   data-testid="grid-locate-fixture-btn"
@@ -2276,8 +2356,38 @@ export function FixtureGrid2D({
                     selectedFixture &&
                       identifiedFixtureId === selectedFixture.id,
                   )}
-                  onClick={() => {
+                  onPointerDown={(e) => {
                     const targetId = selectedFixture?.id ?? null;
+                    if (!targetId || e.shiftKey) return;
+                    momentaryLocateRef.current = targetId;
+                    momentaryLocateConsumedRef.current = true;
+                    void setIdentifiedFixture(targetId);
+                  }}
+                  onPointerUp={() => {
+                    if (momentaryLocateRef.current) {
+                      momentaryLocateRef.current = null;
+                      void setIdentifiedFixture(null);
+                    }
+                  }}
+                  onPointerLeave={() => {
+                    if (momentaryLocateRef.current) {
+                      momentaryLocateRef.current = null;
+                      void setIdentifiedFixture(null);
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    if (momentaryLocateRef.current) {
+                      momentaryLocateRef.current = null;
+                      void setIdentifiedFixture(null);
+                    }
+                  }}
+                  onClick={(e) => {
+                    const targetId = selectedFixture?.id ?? null;
+                    if (momentaryLocateConsumedRef.current && !e.shiftKey) {
+                      momentaryLocateConsumedRef.current = false;
+                      return;
+                    }
+                    momentaryLocateConsumedRef.current = false;
                     if (
                       identifiedFixtureId &&
                       (!targetId || identifiedFixtureId === targetId)

@@ -22,6 +22,7 @@ import {
   Save,
   Settings,
   Sparkles,
+  Sun,
   Undo2,
   Usb,
   XCircle,
@@ -112,6 +113,9 @@ const EngineTelemetryPill = memo(function EngineTelemetryPill({
 
 export function TopStatusBar() {
   const parkedChannels = useTaktStore((s) => s.parkedChannels);
+  const identifiedFixtureId = useTaktStore((s) => s.identifiedFixtureId);
+  const setIdentifiedFixture = useTaktStore((s) => s.setIdentifiedFixture);
+  const showState = useTaktStore((s) => s.showState);
   const blackout = useTaktStore((s) => s.blackout);
   const grandMaster = useTaktStore((s) => s.grandMaster);
   const interfaces = useTaktStore((s) => s.interfaces);
@@ -1075,6 +1079,22 @@ export function TopStatusBar() {
         </div>
 
         {/* Active Warning Badges */}
+        {identifiedFixtureId && (
+          <button
+            type="button"
+            data-testid="topbar-locate-badge"
+            onClick={() => void setIdentifiedFixture(null)}
+            title="Click to cancel latched Locate / Identify override"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-ember/25 border border-ember text-frost font-mono text-xs font-semibold hover:bg-ember/40 transition-colors"
+          >
+            <Sun className="w-3.5 h-3.5 text-ember" />
+            <span>
+              LOCATE:{" "}
+              {showState.patch.find((f) => f.id === identifiedFixtureId)?.name ??
+                identifiedFixtureId}
+            </span>
+          </button>
+        )}
         {parkedCount > 0 && (
           <div
             data-testid="topbar-park-override-badge"
