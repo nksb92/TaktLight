@@ -24,14 +24,17 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
 
 * **Offline-First Ethernet DMX Engine (Rust):**
   * Runs completely offline with zero cloud dependencies, automatic `OfflineSink` fallback when a network adapter drops, and periodic NIC reconnection.
-  * **Art-Net v4 (`UDP 6454`):** Unicast and Broadcast `ArtDmx` (`0x5000`), unicast-aware multi-universe frame sync via `ArtSync` (`0x5200`), and continuous multi-port node discovery via `ArtPoll` / `ArtPollReply` (keyed by IP and `BindIndex`).
+  * **Art-Net v4 (`UDP 6454`):** Unicast and Broadcast `ArtDmx` (`0x5000`), unicast-aware multi-universe frame sync via `ArtSync` (`0x5200`), continuous multi-port node discovery via `ArtPoll` / `ArtPollReply`, and **Art-Net 4 RDM** (`ArtTodRequest`/`ArtTodData`/`ArtRdm`) for remote fixture discovery, DMX addressing, operating personality selection, and Identify.
   * **sACN / ANSI E1.31 (`UDP 5568`):** Multicast (`239.255.x.x`) and Unicast streaming with configurable universe priorities and non-blocking 3-packet `Stream_Terminated` pacing.
   * **Optional Native USB-DMX (`ENTTEC Pro / Mk2` & `Open DMX / FTDI`):** Per-universe USB-DMX output running concurrently with Art-Net/sACN on isolated background worker threads (zero `44 Hz` jitter impact), with USB serial-number matching and `2 s` hot-plug auto-reconnect.
   * **DMX Monitor, Channel Park, Locate & Telemetry:** Real-time 512-channel byte inspector per universe (`DEC` / `HEX` / `PCT`) with patched fixture/channel ownership, channel parking/override, one-click fixture Locate/Identify, microsecond frame-time jitter histogram, and live `NET ERR` socket diagnostics.
 * **Open Fixture Library (OFL) `.json` & In-App Fixture Builder:**
   * Uses the open-source **Open Fixture Library (OFL) JSON schema** natively with offline JSON Schema validation, visual builder mode, and raw JSON editing.
   * Ships with **RLCV3** (`fixtures/user/rlcv3.json`, a 24-segment RGB LED tube with 1–24 segment modes up to 73ch) as the single built-in **standard fixture profile**, plus local user profiles stored under `%APPDATA%\TaktLight\fixtures\user\`.
-  * Supports `Intensity` (8-bit and 16-bit fine), `ColorIntensity` (`Red`, `Green`, `Blue`, `White`, `Warm White`, `Cold White`), `ShutterStrobe`, and `WheelSlot` capabilities, including multi-cell pixel bars (`matrix.pixelCount`, `pixelGroups`, and `templateChannels`).
+  * Supports `Intensity` (8-bit and 16-bit fine), `Pan` / `Tilt` (8-bit and 16-bit fine), `ColorIntensity` (`Red`, `Green`, `Blue`, `White`, `Warm White`, `Cold White`, `Amber`, `Lime`, `UV`, subtractive `CMY`), Beam & Optical traits (`Zoom`, `Focus`, `Iris`, `Frost`, `Gobo Wheel` + rotation, `Prism` + rotation), `ShutterStrobe`, and `WheelSlot` capabilities, plus automatic **Virtual Dimmer** scaling and multi-cell pixel bars (`matrix.pixelCount`, `pixelGroups`, and `templateChannels`).
+* **Moving Heads, 16-Bit XY Pad, Beam Palettes & Stage Bounds:**
+  * Dedicated **Live → Moving Heads** console with a 2D Pan/Tilt XY Pad, reusable `<PositionPalette>` and `<BeamPalette>` presets, and procedural `<Motion2D>` oscillators (`Circle`, `Figure-8`, `Lissajous`) with group phase spread.
+  * Per-fixture `<StageBounds>` (`Pan Invert`, `Tilt Invert`, `Pan/Tilt Swap`, and `Min/Max` physical travel limits) in **Patch**, alongside **Art-Net RDM** remote addressing and Identify.
 * **Interactive 2D Fixture Grid & Referenceable Palettes:**
   * Pan/zoom 2D stage canvas with negative-coordinate support, optional grid snapping, auto-fit framing, multi-fixture selection, and live per-cell color/dimmer preview.
   * 1D selection ordering (`Left to Right`, `Symmetrical Center Out`, `Mirror`, `Odd/Even`) and 2D $(X, Y)$ spatial mapping with interactive 2D shader gizmos.
@@ -61,14 +64,14 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
   * Rolling production log file (`%APPDATA%\TaktLight\logs\taktlight.log`, 2 MiB rotation), Rust panic hook, React `ErrorBoundary`, and global frontend error reporting.
 * **Automation, Local API, MCP & Portable Show Bundles:**
   * **Opt-In Localhost HTTP / WebSocket API (`127.0.0.1`):** Disabled by default for venue safety, with optional Bearer token auth, Live Runtime endpoints, undoable Show Authoring endpoints, bidirectional WebSocket events, OpenAPI 3.1 (`/openapi.json`), versioned JSON Schemas, and an offline interactive API explorer (`/docs`).
-  * **MCP Server for AI-Assisted Show Authoring:** Built-in Streamable HTTP (`POST /mcp`) plus standalone `taktlight-mcp` stdio wrapper binary exposing 18 validated tools (fixture grid patching, color harmony palettes, BPM/transient-snapped timeline clips, custom OFL validation/saving, live runtime control) and 8 read-only `taktlight://` resources with copy-paste configs for Claude Desktop, Cursor, Antigravity, and generic MCP hosts.
+  * **MCP Server for AI-Assisted Show Authoring:** Built-in Streamable HTTP (`POST /mcp`) plus standalone `taktlight-mcp` stdio wrapper binary exposing 25 validated tools (fixture grid patching, color/position/beam palettes, Stage Bounds, live XY/beam overrides, Art-Net RDM management, BPM/transient-snapped timeline clips, custom OFL validation/saving, live runtime control) and 8 read-only `taktlight://` resources with copy-paste configs for Claude Desktop, Cursor, Antigravity, and generic MCP hosts.
   * **Portable `.takt.zip` Show Bundles:** Self-contained export/import bundling `show.takt.xml`, custom user OFL `.json` fixture profiles, and linked audio tracks with SHA-256 verification.
 * **Cross-Platform Desktop Support (Windows & Linux):**
   * Native Windows (NSIS installer + portable EXE) and Linux (`.deb` + `AppImage`) releases with automated `windows-latest` and `ubuntu-24.04` CI/CD pipelines, PipeWire/PulseAudio monitor source loopback discovery, and optional Linux `SCHED_FIFO` / nice priority guard for the 44 Hz DMX loop.
 * **Documentation, Starter Shows & In-App Help:**
   * Structured user manual, workspace reference, task-oriented How-To guides (Hardware & Network, Show Programming, API & MCP, Troubleshooting & FAQ), curated `.takt.xml` starter shows in `examples/`, searchable GitHub Pages documentation site (`https://nksb92.github.io/TaktLight/`), contextual in-app Help links, read-only offline-safe GitHub Release check (**Help → Check for New Releases...**, enabled by default and silent when offline), and modernized segmented **"T."** brand identity & desktop icons.
 * **Future Roadmap:**
-  * Optional ENTTEC USB-DMX output (Drop 9), moving-light expansion with 16-bit `Pan/Tilt`, beam/optical traits, `<StageBounds>`, and Art-Net RDM (Drop 10), and DJ Link / Hybrid Sync (Drop 11). See [docs/ROADMAP.md](./docs/ROADMAP.md) for Drops 9–16.
+  * Post-Drop-10 stabilization (Drop 10.1), offline fixture database redesign (Drop 10.5), DJ Link & Hybrid Sync (Drop 11), Touch Remote / Stream Deck / OSC (Drop 12), and Setlists / Cue Lists (Drop 13). See [docs/ROADMAP.md](./docs/ROADMAP.md) for Drops 10.1–16.
 
 ---
 
@@ -80,7 +83,7 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
 * [Starter Show Examples](./examples/README.md) — Ready-to-run `.takt.xml` demo projects (`starter_wash_rig`, `pixel_bar_fx_showcase`, `autopilot_club_rig`, `timeline_automation_demo`).
 * [Hardware & Network Recipes](./docs/howto/hardware-and-network.md) — Art-Net/sACN setup, static IPs (Windows/Linux), Ethernet DMX nodes, USB-MIDI, and WASAPI/PipeWire audio loopback.
 * [Show Programming Workflows](./docs/howto/show-programming.md) — OKLAB palettes, 1D/2D procedural FX, Energy Auto-Pilot tuning, Auto Timeline refinement, and custom OFL fixture authoring.
-* [API, MCP & Automation Guides](./docs/howto/api-and-mcp.md) — Localhost HTTP/WebSocket API, `curl`/Python/Companion examples, 18 MCP tools, client configs, and localhost security.
+* [API, MCP & Automation Guides](./docs/howto/api-and-mcp.md) — Localhost HTTP/WebSocket API, `curl`/Python/Companion examples, 25 MCP tools, client configs, and localhost security.
 * [Troubleshooting & FAQ](./docs/howto/troubleshooting.md) — No DMX output checklist, OS firewalls (`UDP 6454`/`5568`), 0-based vs. 1-based universes, beat grids, and audio loopback diagnostics.
 * [GEMINI.md](./GEMINI.md) — Engineering ground rules, real-time invariants, schema compatibility, AGE Design System constraints, doc-sync policy, and mandatory test commands.
 * [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — System architecture, OFL `.json` and `.takt.xml` schemas, and the 4-stage 44 Hz Rust pipeline.

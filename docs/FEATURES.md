@@ -12,6 +12,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Supports both Unicast and Broadcast `ArtDmx` output per universe.
   * Supports unicast-aware multi-universe synchronization via `ArtSync`.
   * Performs continuous multi-port node discovery via `ArtPoll` and `ArtPollReply`, tracking nodes by IP address and `BindIndex`.
+  * Supports **Art-Net 4 RDM** (`ArtTodRequest` `0x8000`, `ArtTodData` `0x8100`, `ArtRdm` `0x8300` carrying ANSI E1.20 RDM payloads) for discovering RDM responders behind Art-Net nodes and remotely configuring DMX start address, operating personality, and Identify mode (rate-limited inside the 44 Hz loop).
 * **sACN / ANSI E1.31 (`UDP 5568`):**
   * Supports Multicast (`239.255.x.x`) and Unicast streaming.
   * Supports configurable universe priority and non-blocking 3-packet `Stream_Terminated` pacing when stopping output.
@@ -30,16 +31,17 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 * **Built-In Standard Profile & User Library:** Ships with the `RLCV3` 24-segment RGB LED tube profile (supporting 1 to 24 segment modes up to 73 channels) and persists user-authored or imported profiles locally.
 * **In-App Fixture Builder:**
   * Visual editor and raw JSON editor for creating, modifying, validating, importing, and exporting custom OFL profiles.
-  * Supports 8-bit and 16-bit (`fine`) `Intensity`, `ColorIntensity` (`Red`, `Green`, `Blue`, `White`, `Warm White`, `Cold White`, `Amber`, `Cyan`, `Magenta`, `Yellow`), `ShutterStrobe` (open, closed, variable Hz strobe, random strobe), `WheelSlot` (color wheels with Oklab color matching), and custom control channels.
+  * Supports 8-bit and 16-bit (`fine`) `Intensity`, `Pan`, `Tilt`, `ColorIntensity` (`Red`, `Green`, `Blue`, `White`, `Warm White`, `Cold White`, `Amber`, `Lime`, `UV`, and subtractive `Cyan`, `Magenta`, `Yellow`), `ShutterStrobe` (open, closed, variable Hz strobe, random strobe), `WheelSlot` (color wheels with Oklab color matching), Beam & Optical traits (`Zoom`, `Focus`, `Iris`, `Frost`, `Gobo Wheel` + `Gobo Rotation`, `Prism` + `Prism Rotation`), and custom control channels.
   * Supports multi-cell pixel bars and LED matrices via `matrix.pixelCount`, `pixelGroups`, and `templateChannels`.
 * **Dual-Universe Patch View:**
   * Visual 512-channel address grid with drag-and-drop placement, click-to-move, ghost footprint previews, batch auto-patching, and collision detection.
   * Configurable cross-universe rollover (split a fixture across universe boundaries or move it whole to the next fitting block, with cross-protocol warnings).
   * One-click fixture `Locate / Identify` override (forces a target fixture to open white for benchtop verification).
-* **Per-Fixture Calibration:**
+* **Per-Fixture Calibration & Stage Bounds:**
   * Configurable perceptual gamma curve (default `2.2`).
   * Dimmer deadzone clamping (`min_dimmer_dmx`, `max_dimmer_dmx`) with exact zero preservation.
-  * Configurable RGBW white-channel extraction (`Off`, `Replace`, `Add`) with luminance compensation and `white_gain`.
+  * Configurable RGBW white-channel extraction (`Off`, `Replace`, `Add`) with luminance compensation and `white_gain`, extended `Amber`/`Lime`/`UV` emitter extraction, subtractive `CMY` mixing, and automatic **Virtual Dimmer** scaling on fixtures lacking a hardware master dimmer channel.
+  * Per-fixture `<StageBounds>` (`pan_invert`, `tilt_invert`, `pan_tilt_swap`, `pan_min`/`pan_max`, `tilt_min`/`tilt_max`) evaluated in `f64` precision prior to 16-bit Pan/Tilt quantization.
 * **Missing-Fixture Recovery & Embedded Profiles:** Embeds used custom fixture profiles inside `.takt.xml` show files and surfaces a recovery dialog if a show references a missing profile.
 
 ---
@@ -65,13 +67,14 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Uses Oklab perceptual color space for smooth multi-stop gradients and nearest-slot color wheel matching with hysteresis.
   * Automatically applies a software strobe fallback (capped safely at `11 Hz` for 44 Hz DMX) on fixtures lacking a hardware shutter channel.
 * **Referenceable Palettes:**
-  * Named multi-stop `<ColorPalette>` and `<DimmerPalette>` presets with a dedicated visual palette builder.
+  * Named multi-stop `<ColorPalette>`, `<DimmerPalette>`, `<PositionPalette>` (16-bit Pan/Tilt), and `<BeamPalette>` (Zoom, Focus, Iris, Gobo, Gobo Rotation, Prism, Prism Rotation, Frost) presets with visual palette controls.
   * Editing a palette propagates automatically across all referencing scenes, FX blocks, and timeline clips.
 * **Procedural 1D & 2D Effect Generators:**
   * **Static & Fanning:** Solid colors, dimmer levels, and spatial gradients across fixture groups.
   * **1D Curve Oscillators:** `Sine`, `Triangle`, `Saw`, `Square`, and `Pulse` (configurable duty cycle) with phase offset and `0° to 360°` phase spread across cells.
   * **Step Chases:** One-way or bounce pixel chases with configurable active pixel count/ratio and soft fade tails.
   * **2D Spatial Matrix Shaders (Color Mappings & Value Mappings):** `Linear Sweep`, `Radial Pulse`, `Angular Pinwheel`, and `Plasma Noise` evaluated at each cell's 2D `(X, Y)` canvas coordinate.
+  * **2D Moving Head Motion Oscillators (`<Motion2D>`):** Procedural `Circle`, `Figure-8`, and `Lissajous` (`ratio_x`, `ratio_y`, `phase_deg`) Pan/Tilt motion generators with `0° to 360°` group phase spread, paired with the live **2D XY Pad** in **Live → Moving Heads**.
   * **Dual Timing Modes:** Driven by absolute time (`Hz` / `Seconds`) or musical tempo (`BPM` / `Beats`).
 
 ---
@@ -135,9 +138,9 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Live 512-channel byte table per universe displaying values in `DEC`, `HEX`, or `PCT` along with fixture/channel ownership.
   * Session-only `Channel Park` overrides that take precedence over all scenes, timelines, and blackout.
   * Real-time microsecond frame-time jitter histogram (mean, p99, max, dropped frames) and network error diagnostics.
-* **Versioned `.takt.xml` Project Format (v1.3):**
-  * Human-readable XML show format storing network outputs, palettes, patch, groups, FX library, scenes, timelines, automation curves, loop regions, markers, Auto Timeline zones/settings, bank colors, key bindings, group mixer strips, MIDI mappings (`<MidiMappings>`), Energy Auto-Pilot profiles (`<EnergyProfiles>`), and embedded custom fixtures.
-  * Backward-compatible migration of older show versions (`v0.9` through `v1.2` to `v1.3`) and read-only protection when opening files from newer schema versions.
+* **Versioned `.takt.xml` Project Format (v1.5):**
+  * Human-readable XML show format storing network outputs (Art-Net, sACN, USB-DMX), palettes (`<ColorPalette>`, `<DimmerPalette>`, `<PositionPalette>`, `<BeamPalette>`), patch (including `<StageBounds>`), groups, FX library (including `<Motion2D>`), scenes, timelines, automation curves, loop regions, markers, Auto Timeline zones/settings, bank colors, key bindings, group mixer strips, MIDI mappings (`<MidiMappings>`), Energy Auto-Pilot profiles (`<EnergyProfiles>`), hazer safety lanes (`<HazerLanes>`), and embedded custom fixtures.
+  * Backward-compatible migration of older show versions (`v0.9` through `v1.4` to `v1.5`) and read-only protection when opening files from newer schema versions.
 * **Undo/Redo, Autosave & Crash Recovery:**
   * Full command-based Undo/Redo history with gesture coalescing for continuous slider and drag edits.
   * Automatic `.autosave` snapshots every 20 revisions or 60 seconds with startup crash recovery, unsaved-changes close guard, and recent projects list.
@@ -154,7 +157,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * **Bidirectional WebSocket Stream (`/api/v1/ws`):** Broadcasts versioned `hello`, `show_updated`, `runtime_updated`, and `fixtures_updated` events and accepts low-latency live runtime JSON commands.
   * **Self-Documenting OpenAPI 3.1 & Offline Explorer:** Serves an OpenAPI 3.1.0 specification (`/openapi.json`), Draft 2020-12 JSON Schemas for WebSocket events (`/api/v1/schemas/ws-events.json`) and error envelopes (`/api/v1/schemas/error.json`), and a zero-CDN interactive local API explorer (`/docs`).
 * **MCP Server for AI-Assisted Show Authoring:**
-  * Exposes 20 validated JSON-Schema tools (`patch_fixture_grid`, `configure_universe`, `create_color_palette` with color harmony generation, `create_dimmer_palette`, `upsert_fx_block`, `upsert_scene`, `analyze_timeline_audio`, `place_timeline_clips` with beat/bar/transient snapping, `validate_ofl_fixture`, `save_ofl_fixture`, `control_runtime`, `upsert_hazer_lane`, `apply_midi_preset`, `undo_show`/`redo_show`, `export_show_bundle`) and 8 read-only `taktlight://` inspection resources.
+  * Exposes 25 validated JSON-Schema tools (`patch_fixture_grid`, `configure_universe`, `create_color_palette`, `create_dimmer_palette`, `upsert_position_palette`, `upsert_beam_palette`, `update_fixture_stage_bounds`, `set_live_position_and_beam`, `rdm_manage`, `upsert_fx_block`, `upsert_scene`, `analyze_timeline_audio`, `place_timeline_clips`, `validate_ofl_fixture`, `save_ofl_fixture`, `control_runtime`, `upsert_hazer_lane`, `apply_midi_preset`, `undo_show`/`redo_show`, `export_show_bundle`, and USB-DMX tools) and 8 read-only `taktlight://` inspection resources.
   * Supports both built-in **Streamable HTTP** (`POST /mcp`) and a standalone zero-bloat **stdio wrapper binary** (`taktlight-mcp`) restricted strictly to loopback connections.
   * Generates copy-paste client configurations inside `View -> Automation & API...` and `GET /api/v1/mcp/configs` for Claude Desktop, Cursor, Antigravity, and generic stdio/HTTP MCP hosts.
 * **Portable Show Bundles (`.takt.zip`):**
