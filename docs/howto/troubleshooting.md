@@ -169,6 +169,13 @@ If timeline clips or Auto Timeline zones drift off the beat:
 ### Why does TaktLight run at 44 Hz?
 DMX512-A physically transmits a full 512-channel frame in ~22.7 ms (`~44.0 frames/second`). Running the Rust evaluation loop at an exact `44.0 Hz` (`22,727 µs`) cadence minimizes frame aliasing and guarantees deterministic strobe and fade timing without saturating Ethernet DMX nodes.
 
+### Moving Head Pan/Tilt moves backwards, hits the wall, or shows zero RDM responders
+* **Reversed or Asymmetric Motion:** Open **Patch**, select the fixture, and toggle **Pan Invert** (commonly enabled on right-side stage fixtures for symmetrical fan sweeps), **Tilt Invert**, or **Pan/Tilt Swap** under **Stage Bounds**.
+* **Motor Travel Exceeding Stage Area:** Clamp **Pan Min / Max** and **Tilt Min / Max** in **Patch → Stage Bounds**. Bounds are applied in `f64` before 16-bit quantization so neither live XY Pad drags nor `<Motion2D>` oscillators can drive motors past your safe limits.
+* **No Art-Net RDM Responders Found:** Verify that (1) your Art-Net node firmware supports Art-Net 4 RDM and has RDM enabled on the DMX port, (2) every inline DMX splitter/booster is **bidirectional RDM-compliant** (standard opto-splitters block RDM return packets), and (3) your OS firewall permits bidirectional `UDP 6454`.
+
+---
+
 ### Can I use TaktLight without physical DMX hardware?
 Yes. TaktLight automatically falls back to an internal `OfflineSink` when no Ethernet interface is active. You can design full shows, preview every pixel live on the **2D Stage Grid**, inspect all 512 channels in **Monitor**, and test all curated shows in `examples/`.
 

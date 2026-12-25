@@ -22,7 +22,9 @@ export type HelpTopicId =
   | "starterShows"
   | "midiPresets"
   | "hazerSafety"
-  | "usbDmx";
+  | "usbDmx"
+  | "movingHeads"
+  | "artnetRdm";
 
 export interface HelpTopicDef {
   id: HelpTopicId;
@@ -159,6 +161,20 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopicDef> = {
     summary: "Configure ENTTEC DMX USB Pro / Mk2 and Open DMX / FTDI interfaces alongside Art-Net and sACN.",
     docFile: "howto/hardware-and-network.md",
     anchor: "usb-dmx-output-enttec-pro-and-open-dmx",
+  },
+  movingHeads: {
+    id: "movingHeads",
+    title: "Moving Heads (Pan/Tilt, Beam & Motion FX)",
+    summary: "Control 16-bit Pan/Tilt via the XY Pad, recall Position & Beam Palettes, build Motion FX, and set StageBounds.",
+    docFile: "howto/show-programming.md",
+    anchor: "moving-heads",
+  },
+  artnetRdm: {
+    id: "artnetRdm",
+    title: "Art-Net RDM Discovery & Remote Setup",
+    summary: "Discover RDM fixtures via ArtTodRequest and remotely change DMX addresses, modes, and Identify via ArtRdm.",
+    docFile: "howto/hardware-and-network.md",
+    anchor: "art-net-rdm",
   },
 };
 

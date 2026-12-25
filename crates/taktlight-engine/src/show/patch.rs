@@ -158,6 +158,119 @@ pub struct FixtureFootprint {
     pub tail: Option<UniverseSegment>,
 }
 
+fn default_one_f32() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StageBounds {
+    #[serde(default)]
+    pub pan_invert: bool,
+    #[serde(default)]
+    pub tilt_invert: bool,
+    #[serde(default)]
+    pub pan_tilt_swap: bool,
+    #[serde(default)]
+    pub pan_min: f32,
+    #[serde(default = "default_one_f32")]
+    pub pan_max: f32,
+    #[serde(default)]
+    pub tilt_min: f32,
+    #[serde(default = "default_one_f32")]
+    pub tilt_max: f32,
+}
+
+impl Default for StageBounds {
+    fn default() -> Self {
+        Self {
+            pan_invert: false,
+            tilt_invert: false,
+            pan_tilt_swap: false,
+            pan_min: 0.0,
+            pan_max: 1.0,
+            tilt_min: 0.0,
+            tilt_max: 1.0,
+        }
+    }
+}
+
+impl StageBounds {
+    pub fn is_default(&self) -> bool {
+        !self.pan_invert
+            && !self.tilt_invert
+            && !self.pan_tilt_swap
+            && self.pan_min.abs() <= 1e-6
+            && (self.pan_max - 1.0).abs() <= 1e-6
+            && self.tilt_min.abs() <= 1e-6
+            && (self.tilt_max - 1.0).abs() <= 1e-6
+    }
+
+    pub fn sanitized(self) -> Self {
+        let p_a = if self.pan_min.is_finite() {
+            self.pan_min.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let p_b = if self.pan_max.is_finite() {
+            self.pan_max.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let t_a = if self.tilt_min.is_finite() {
+            self.tilt_min.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let t_b = if self.tilt_max.is_finite() {
+            self.tilt_max.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        Self {
+            pan_invert: self.pan_invert,
+            tilt_invert: self.tilt_invert,
+            pan_tilt_swap: self.pan_tilt_swap,
+            pan_min: p_a.min(p_b),
+            pan_max: p_a.max(p_b),
+            tilt_min: t_a.min(t_b),
+            tilt_max: t_a.max(t_b),
+        }
+    }
+
+    /// Maps logical `(pan, tilt)` in `[0.0, 1.0]` through axis swap, invert, and safe physical
+    /// motor bounds `[pan_min..pan_max]` x `[tilt_min..tilt_max]`.
+    pub fn apply(&self, pan: f32, tilt: f32) -> (f32, f32) {
+        let b = self.sanitized();
+        let p_in = if pan.is_finite() {
+            pan.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let t_in = if tilt.is_finite() {
+            tilt.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let (mut u_pan, mut u_tilt) = if b.pan_tilt_swap {
+            (t_in, p_in)
+        } else {
+            (p_in, t_in)
+        };
+        if b.pan_invert {
+            u_pan = 1.0 - u_pan;
+        }
+        if b.tilt_invert {
+            u_tilt = 1.0 - u_tilt;
+        }
+        let phys_pan = ((b.pan_min as f64) + (u_pan as f64) * ((b.pan_max as f64) - (b.pan_min as f64)))
+            .clamp(0.0, 1.0) as f32;
+        let phys_tilt = ((b.tilt_min as f64)
+            + (u_tilt as f64) * ((b.tilt_max as f64) - (b.tilt_min as f64)))
+            .clamp(0.0, 1.0) as f32;
+        (phys_pan, phys_tilt)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FixtureInstance {
     pub id: String,
@@ -171,6 +284,8 @@ pub struct FixtureInstance {
     pub calibration: FixtureCalibration,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<FixtureRole>,
+    #[serde(default, skip_serializing_if = "StageBounds::is_default")]
+    pub stage_bounds: StageBounds,
 }
 
 impl FixtureInstance {
@@ -437,6 +552,7 @@ pub fn check_direct_placement_collision(
         grid_pos: GridPos::default(),
         calibration: FixtureCalibration::default(),
         role: None,
+        stage_bounds: StageBounds::default(),
     };
     let fp = temp.footprint();
     let occ_head = universe_occupied_mask(instances, fp.head.universe, exclude_fixture_id);
@@ -665,6 +781,7 @@ pub fn auto_patch_batch(
             grid_pos,
             calibration,
             role: None,
+            stage_bounds: StageBounds::default(),
         };
         let (end_u, end_addr) = inst.end_cursor();
         if end_addr >= 512 {
@@ -706,6 +823,7 @@ mod tests {
             grid_pos: GridPos::default(),
             calibration: FixtureCalibration::default(),
             role: None,
+            stage_bounds: StageBounds::default(),
         }
     }
 
@@ -943,5 +1061,44 @@ mod tests {
         // 504..=512 is only 9 channels -> Rollover OFF moves Tube 2 to U2.001
         assert_eq!(added[1].universe, 2);
         assert_eq!(added[1].address, 1);
+    }
+
+    #[test]
+    fn stage_bounds_applies_swap_invert_and_enforces_physical_limits() {
+        let def = StageBounds::default();
+        assert!(def.is_default());
+        assert_eq!(def.apply(0.25, 0.75), (0.25, 0.75));
+
+        let bounds = StageBounds {
+            pan_invert: true,
+            tilt_invert: false,
+            pan_tilt_swap: true,
+            pan_min: 0.2,
+            pan_max: 0.8,
+            tilt_min: 0.1,
+            tilt_max: 0.5,
+        };
+        assert!(!bounds.is_default());
+        // Logical (pan=0.0, tilt=1.0) -> swap -> (u_pan=1.0, u_tilt=0.0) -> pan_invert -> (0.0, 0.0) -> (0.2, 0.1)
+        let (p0, t0) = bounds.apply(0.0, 1.0);
+        assert!((p0 - 0.2).abs() < 1e-6);
+        assert!((t0 - 0.1).abs() < 1e-6);
+
+        // Logical (pan=1.0, tilt=0.0) -> swap -> (u_pan=0.0, u_tilt=1.0) -> pan_invert -> (1.0, 1.0) -> (0.8, 0.5)
+        let (p1, t1) = bounds.apply(1.0, 0.0);
+        assert!((p1 - 0.8).abs() < 1e-6);
+        assert!((t1 - 0.5).abs() < 1e-6);
+
+        // Reversed min/max and NaN are safely sanitized
+        let weird = StageBounds {
+            pan_min: 0.9,
+            pan_max: 0.3,
+            tilt_min: f32::NAN,
+            tilt_max: 2.0,
+            ..StageBounds::default()
+        };
+        let s = weird.sanitized();
+        assert!((s.pan_min - 0.3).abs() < 1e-6 && (s.pan_max - 0.9).abs() < 1e-6);
+        assert!((s.tilt_min - 0.0).abs() < 1e-6 && (s.tilt_max - 1.0).abs() < 1e-6);
     }
 }

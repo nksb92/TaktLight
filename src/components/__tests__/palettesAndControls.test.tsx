@@ -100,6 +100,6 @@ describe("Palettes, Static Dock Controls & Live Mixer Normal Usage", () => {
     const blk = useTaktStore
       .getState()
       .showState.fx_library.find((b) => b.id === "blk_scene_sc_new_1");
-    expect(blk?.elements.some((e) => e.kind !== "scene_sequence" && e.trait === "color")).toBe(true);
+    expect(blk?.elements.some((e) => e.kind !== "scene_sequence" && e.kind !== "motion_2d" && e.trait === "color")).toBe(true);
   });
 });

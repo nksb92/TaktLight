@@ -12,7 +12,7 @@
 | **M4** | **Trait-Space Mixer, Layer Stack & Referenceable Palettes** | **15 to 20 hrs** | Linear-light `f32` trait pipeline (HTP/LTP/Add/Scale), priority Layer Stack, Referenceable Color & Dimmer Palettes, RGBW/Color-Wheel quantization, Gamma |
 | **M5** | **1D & 2D Procedural FX Engine (Phase 1)** | **20 to 30 hrs** | Static fanning, Step Chases, 1D Waveforms (`Sine`, `Triangle`, `Saw`, `Square`, `Pulse`), 2D Spatial Matrix Shaders, Hz & BPM timing, Scene priorities & fades |
 | **M6** | **Multi-Track Timelines, Audio Clock & Transient Detection (Phase 2)** | **40 to 50 hrs** | Offline Rust audio playback (`symphonia`/`cpal`) as master clock, offline spectral-flux transient/kick/snare snap markers, tempo estimation & beat grid, multi-track FX Clip Timeline |
-| **M7** | **Moving-Light Expansion & Stage Calibration (Phase 3 Future)** | **+20 to 25 hrs** | 16-bit `Pan/Tilt` traits, XY Pad, Lissajous motion oscillators, and Per-Fixture Stage Calibration (`invert`, `swap`, `min/max` bounding box) |
+| **M7** | **Moving-Light Expansion & Art-Net RDM (Drop 10 — Implemented)** | **Implemented** | 16-bit `Pan/Tilt` & beam/optical traits (`Zoom`, `Focus`, `Iris`, `Frost`, `Gobo` + rotation, `Prism` + rotation), extended color (`Amber`/`Lime`/`UV`/`CMY`) + Virtual Dimmer, `<PositionPalette>` / `<BeamPalette>`, XY Pad, `Circle`/`Figure-8`/`Lissajous` `<Motion2D>` oscillators, per-fixture `<StageBounds>`, and Art-Net 4 RDM discovery/management (`protocol/rdm.rs`) |
 | **Total** | **Phase 1 (M1 to M5) + Phase 2 (M6)** | **~81 to 115 hrs (v1) / +45 hrs (v2)** | Complete offline-first studio show designer |
 
 ---

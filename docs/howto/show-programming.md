@@ -304,6 +304,29 @@ TaktLight natively loads **Open Fixture Library (OFL) `.json`** profiles and val
 
 ---
 
+## Moving Heads
+
+TaktLight supports automated moving heads with **16-bit Pan/Tilt**, **Beam & Optical traits** (`Zoom`, `Focus`, `Iris`, `Frost`, `Gobo Wheel` + `Gobo Rotation`, `Prism` + `Prism Rotation`), **Extended Color Mixing** (`Amber`, `Lime`, `UV`, and subtractive `CMY`), **Virtual Dimmer**, per-fixture **Stage Bounds**, and procedural **2D Motion FX**.
+
+### 1. Authoring or Importing a Moving Head OFL Profile
+1. Open **Fixtures → New** and switch to **2. Channels**.
+2. Choose **RGB Mixing** (with optional `+ Amber (A)`, `+ Lime (L)`, `+ UV` channels) or **CMY Subtractive** (for discharge moving heads).
+3. Under **Moving Head Pan/Tilt & Beam Optics**, enable **Pan & Tilt**, **16-Bit Fine Pan/Tilt**, and any optical channels (`Zoom`, `Focus`, `Iris`, `Gobo Wheel + Rot`, `Prism + Rot`, `Frost`).
+4. Save to your local user library and patch the fixtures in **Patch**. Fixtures without a hardware master dimmer channel automatically use TaktLight's **Virtual Dimmer** in Stage 4.
+
+### 2. Calibrating Per-Fixture Stage Bounds (`<StageBounds>`)
+1. Select any patched moving head in **Patch** to expand the **Stage Bounds (Pan / Tilt Limits)** inspector.
+2. Enable **Pan Invert** on one side of a symmetrical rig for mirrored sweeps, **Tilt Invert** for inverted truss hangs, or **Pan/Tilt Swap** if mounted sideways.
+3. Clamp **Pan Min / Max (`0–100%`)** and **Tilt Min / Max (`0–100%`)** so physical motor travel stays safely on stage and away from walls, ceilings, or audience blind spots. TaktLight applies `Swap → Invert → Min/Max Clamp` in `f64` precision before 16-bit coarse/fine quantization.
+
+### 3. Live 2D XY Pad, Position/Beam Palettes & Motion FX
+1. Open **Live → Moving Heads** and select a target (`All Fixtures`, a Group, or a single moving head).
+2. Drag the **2D Pan / Tilt XY Pad** (or focus it and nudge with Arrow keys; hold `Shift` for 5% steps) and click **Save** under Position Palettes to store reusable `<PositionPalette>` presets. Click **Release** to hand control back to scenes.
+3. Dial **Zoom**, **Focus**, **Iris**, **Frost**, **Prism**, **Prism Rot**, **Gobo Rot**, and **Gobo Wheel Slot** (`Open`, `G1..G6`) and save reusable `<BeamPalette>` presets.
+4. Use **Motion FX Oscillator** to pick **Circle**, **Figure-8**, or **Lissajous** (`Ratio X` / `Ratio Y`), set beat rate, pan/tilt amplitude, and `0°–360°` phase spread across the group, and click **Create & Trigger Motion Scene** to save an undoable `<Motion2D>` scene directly into the `Motion` bank.
+
+---
+
 ## Show Transfer, Backup and Venue Handoff
 
 Choose the right persistence format depending on whether you are iterating locally or moving a show to a dedicated venue laptop:

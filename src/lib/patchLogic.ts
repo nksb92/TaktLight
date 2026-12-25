@@ -6,6 +6,11 @@ import type {
   MidiBindingDef,
 } from "./liveControlLogic";
 import type {
+  BeamPaletteDef,
+  PositionPaletteDef,
+  StageBounds,
+} from "./movingHeadLogic";
+import type {
   ColorPaletteDef,
   DimmerPaletteDef,
   FxBlockDef,
@@ -136,6 +141,7 @@ export interface FixtureInstance {
   grid_pos: GridPos;
   calibration: FixtureCalibration;
   role?: FixtureRole | null;
+  stage_bounds?: StageBounds;
 }
 
 export interface CompiledCell {
@@ -177,6 +183,8 @@ export interface ShowStateDto {
   };
   color_palettes: ColorPaletteDef[];
   dimmer_palettes: DimmerPaletteDef[];
+  position_palettes?: PositionPaletteDef[];
+  beam_palettes?: BeamPaletteDef[];
   patch: FixtureInstance[];
   groups: FixtureGroupDef[];
   fx_library: FxBlockDef[];

@@ -69,6 +69,10 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `POST` | `/api/v1/runtime/hazers/:id/stop-burst` | Stop an active atmospheric burst immediately. |
 | `POST` | `/api/v1/runtime/hazers/disarm-all` | Emergency E-Stop disarming all hazer/fogger safety lanes. |
 | `GET` / `POST` | `/api/v1/runtime/usb-dmx` | List discovered USB-DMX adapters & bindings (`GET`), or trigger a scan / set preferred Auto device (`POST`: `{ "scan": true, "preferred_serial": "EN123456" }`). |
+| `POST` / `DELETE` | `/api/v1/runtime/position` | Set (`{ "target": "all", "pan": 0.5, "tilt": 0.5 }`) or release (`{ "target": "all" }`) live 16-bit Pan/Tilt override. |
+| `POST` / `DELETE` | `/api/v1/runtime/beam` | Set (`{ "target": "all", "zoom": 0.2, "gobo_slot": 2, "prism": 1.0 }`) or release live Beam & Optics override. |
+| `POST` / `GET` | `/api/v1/runtime/rdm/discover` & `/devices` | Trigger Art-Net `ArtTodRequest` RDM discovery or list discovered RDM responders (`RdmDeviceInfo[]`). |
+| `POST` | `/api/v1/runtime/rdm/devices/:uid/{address,personality,identify}` | Remotely set RDM DMX start address (`1..512`), operating personality (`1..255`), or Identify mode (`true`/`false`). |
 
 ### Show Authoring Surface (Validated & Undoable)
 | Method | Endpoint | Purpose |
@@ -78,10 +82,13 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `GET` | `/api/v1/show/xml` | Export current show as `.takt.xml`. |
 | `GET` / `PUT` | `/api/v1/show/universes` | List or configure Art-Net, sACN, or USB-DMX (`{ "id": 1, "protocol": { "protocol": "usb_dmx", "profile": "enttec_pro", "device_serial": "EN123456", "port_index": 1 } }`) universes. |
 | `GET` / `POST` | `/api/v1/show/patch` | List patched fixtures or batch-patch with 2D layout (`row`, `grid`, `arc`, `auto`). |
-| `PATCH` / `DELETE` | `/api/v1/show/patch/:fixture_id` | Re-address, rename (`name`), update calibration/role/grid position, or unpatch a fixture. |
+| `PATCH` / `DELETE` | `/api/v1/show/patch/:fixture_id` | Re-address, rename (`name`), update calibration/role/grid position/stage bounds, or unpatch a fixture. |
+| `PUT` | `/api/v1/show/patch/:fixture_id/stage-bounds` | Update per-fixture `<StageBounds>` (`pan_invert`, `tilt_invert`, `pan_tilt_swap`, `pan_min`, `pan_max`, `tilt_min`, `tilt_max`). |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/groups` & `/:id` | Manage fixture/cell groups and spatial ordering. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/color` & `/:id` | Manage OKLAB multi-stop `<ColorPalette>` presets. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/dimmer` & `/:id` | Manage `<DimmerPalette>` presets. |
+| `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/position` & `/:id` | Manage 16-bit Pan/Tilt `<PositionPalette>` presets. |
+| `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/beam` & `/:id` | Manage optical `<BeamPalette>` presets (`zoom`, `focus`, `iris`, `gobo_slot`, `gobo_rotation`, `prism`, `prism_rotation`, `frost`). |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/fx` & `/:id` | Manage procedural `<FxBlock>` definitions. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/scenes` & `/:id` | Manage `<Scene>` definitions. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/timelines` & `/:id` | Manage `<Timeline>` definitions. |
@@ -283,14 +290,14 @@ You can copy pre-filled configs anytime from **Settings (`Ctrl+,`) → Automatio
 Always let your AI agent inspect live state before authoring:
 * `taktlight://show/summary` — Show metadata, revision, BPM, counts, and entity IDs.
 * `taktlight://show/patch` — All patched fixtures, universes, 2D coordinates, calibration, and roles.
-* `taktlight://show/palettes` — Named Color & Dimmer palettes.
+* `taktlight://show/palettes` — Named Color, Dimmer, Position & Beam palettes.
 * `taktlight://show/groups` — Named fixture/cell groups and spatial order rules.
 * `taktlight://show/scenes` — Scenes, bank colors, and reusable FX library blocks.
 * `taktlight://show/timelines` — Timelines, tempo maps, tracks, clips, markers, and loops.
 * `taktlight://runtime/state` — Live `EngineSnapshotDto` (BPM, active scenes, Grand Master, Blackout).
 * `taktlight://fixtures/library` — Available OFL fixture summaries, profile IDs, mode names, and pixel counts.
 
-### 23 Validated MCP Tools
+### 28 Validated MCP Tools
 | Category | Tool Name | Purpose |
 | :--- | :--- | :--- |
 | **Network & Patch** | `configure_universe` | Create/update an Art-Net v4, sACN, or USB-DMX (`enttec_pro` / `open_dmx`) universe (`1..64`). |
@@ -299,11 +306,14 @@ Always let your AI agent inspect live state before authoring:
 | | `patch_fixture_grid` | Batch-patch 1–64 fixtures with collision checks and `row`/`grid`/`arc`/`auto` 2D stage placement. |
 | | `move_fixture_patch` | Re-address an existing fixture to a new universe/channel. |
 | | `rename_fixture` | Rename a patched fixture to a friendly stage nickname (reversible `ShowCommand::RenameFixture`). |
+| | `update_fixture_stage_bounds` | Configure per-fixture `<StageBounds>` (`pan_invert`, `tilt_invert`, `pan_tilt_swap`, `pan_min`/`max`, `tilt_min`/`max`). |
 | | `unpatch_fixture` | Remove a fixture by ID. |
 | | `upsert_fixture_group` | Create/update a fixture or cell-range group (`fx_001:0..7`) with 1D spatial ordering. |
 | **Palettes & FX** | `create_color_palette` | Create explicit multi-stop palettes or auto-generate `analogous`, `complementary`, `triadic`, or `monochrome` harmonies from `base_hex`. |
 | | `create_dimmer_palette` | Create/update a normalized `0.0..1.0` dimmer palette. |
-| | `upsert_fx_block` | Create/update a `static_trait`, `curve_1d`, `step_chase`, `spatial_shader_2d`, or `scene_sequence` block. |
+| | `upsert_position_palette` | Create/update a normalized 16-bit Pan/Tilt `<PositionPalette>` preset. |
+| | `upsert_beam_palette` | Create/update a `<BeamPalette>` preset (`zoom`, `focus`, `iris`, `gobo_slot`, `gobo_rotation`, `prism`, `prism_rotation`, `frost`). |
+| | `upsert_fx_block` | Create/update a `static_trait`, `curve_1d`, `step_chase`, `spatial_shader_2d`, `motion_2d`, or `scene_sequence` block. |
 | | `upsert_scene` | Create/update a bank-organized scene referencing FX blocks or a timeline. |
 | **Timeline** | `analyze_timeline_audio` | Run offline dual-band FFT analysis on a WAV file (or synthetic beat track) to get BPM & kick/snare transients. |
 | | `upsert_timeline` | Create/update a timeline with tempo map, markers, loop brackets, `auto_zones` (11 `SectionKind` values: `intro`, `verse`, `pre_chorus`, `chorus`, `build`, `fill`, `drop`, `breakdown`, `bridge`, `solo`, `outro`), `auto_settings.vocabulary` (`electronic` \| `song`), and tracks (optional `height_px` `56..196`). |
@@ -311,6 +321,8 @@ Always let your AI agent inspect live state before authoring:
 | **OFL Fixtures** | `validate_ofl_fixture` | Validate custom OFL `.json` offline against embedded schemas. |
 | | `save_ofl_fixture` | Validate and persist a custom OFL profile under `user/<slug>.json`. |
 | **Live, MIDI & Safety** | `control_runtime` | Live Grand Master, Blackout, scene trigger/release, BPM, Tap/Sync Tap, speed multiplier/freeze, Auto-Pilot promote/step (`prev_scene`), `live_fade_override_sec`, `quick_color_override_hex`, and timeline transport. |
+| | `set_live_position_and_beam` | Apply or clear live 16-bit Pan/Tilt and Beam/Optics overrides lock-free via `RuntimeControl`. |
+| | `rdm_manage` | Trigger Art-Net RDM discovery (`discover`), list responders (`list`), or set DMX address, personality, or Identify mode. |
 | | `apply_midi_preset` | Apply a built-in USB-MIDI controller template (`akai_apc_mini_mk2`, `novation_launchpad`, `behringer_xtouch_mini`) mapped to the current show's scenes, groups, transport, Auto-Pilot, and Hazer lanes. |
 | | `upsert_hazer_lane` | Create or update an atmospheric `<HazerLane>` safety lane (`max_output_dmx`, `max_burst_sec`, output/fan channels) via undoable `ShowCommand`. |
 | | `undo_show` / `redo_show` | Undo or redo the latest show mutation. |

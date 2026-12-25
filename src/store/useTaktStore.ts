@@ -95,6 +95,19 @@ import {
   type Waveform1D,
 } from "../lib/mixerLogic";
 import {
+  type BeamPaletteDef,
+  createSimulatedRdmDevices,
+  isDefaultStageBounds,
+  type LiveBeamOverride,
+  type LivePositionOverride,
+  type MotionShape2D,
+  type PositionPaletteDef,
+  type RdmDeviceInfo,
+  sanitizeStageBounds,
+  type StageBounds,
+  validateRdmUid,
+} from "../lib/movingHeadLogic";
+import {
   type AudioInputDeviceInfo,
   type AutoPilotNextKind,
   type BankAutoPilotRole,
@@ -581,6 +594,7 @@ export interface EngineSnapshotDto {
   discovery_available: boolean;
   active_interface: NetworkInterfaceInfo | null;
   discovered_nodes: TrackedArtNetNode[];
+  discovered_rdm_devices?: RdmDeviceInfo[];
   jitter_stats: JitterStatsDto;
   jitter_samples_us: number[];
   identified_fixture_id?: string | null;
@@ -599,6 +613,8 @@ export interface EngineSnapshotDto {
   fixture_library_revision?: number;
   local_api?: LocalApiStatusDto;
   hazer_runtime?: Record<string, HazerLaneRuntimeDto>;
+  live_position_overrides?: Record<string, LivePositionOverride>;
+  live_beam_overrides?: Record<string, LiveBeamOverride>;
 }
 
 export interface MissingFixtureItem {
@@ -898,8 +914,11 @@ function createInitialState() {
     audioInputDevices: [] as AudioInputDeviceInfo[],
     externalSync: { ...DEFAULT_EXTERNAL_SYNC_STATUS } as ExternalSyncStatus,
     autopilotStatus: { ...DEFAULT_AUTOPILOT_STATUS } as EnergyAutoPilotStatus,
-    liveIoSubTab: "midi" as "midi" | "audio" | "autopilot" | "sync" | "hazer",
+    liveIoSubTab: "midi" as "midi" | "audio" | "autopilot" | "sync" | "hazer" | "moving_heads",
     hazerRuntime: {} as Record<string, HazerLaneRuntimeDto>,
+    discoveredRdmDevices: [] as RdmDeviceInfo[],
+    livePositionOverrides: {} as Record<string, LivePositionOverride>,
+    liveBeamOverrides: {} as Record<string, LiveBeamOverride>,
     waveformRenderMode: "three_band" as WaveformRenderMode,
     shortcutsModalOpen: false,
     localApiStatus: { ...DEFAULT_LOCAL_API_STATUS } as LocalApiStatusDto,
@@ -1285,6 +1304,8 @@ function synthesizeSimulationBuffer(state: {
   compiledCells: CompiledCell[];
   fixtureDetailsCache: Record<string, FixtureDetail>;
   identifiedFixtureId?: string | null;
+  livePositionOverrides?: Record<string, LivePositionOverride>;
+  liveBeamOverrides?: Record<string, LiveBeamOverride>;
   quickColorOverrideHex?: string | null;
 }): ArrayBuffer {
   const hasBase =
@@ -1384,6 +1405,8 @@ function synthesizeSimulationBuffer(state: {
     blackout: state.blackout,
     quickColorOverrideHex: state.quickColorOverrideHex,
     tSec: state.telemetry.tSec,
+    livePositionOverrides: state.livePositionOverrides,
+    liveBeamOverrides: state.liveBeamOverrides,
   });
 
   const universeBuffers = state.universes.map((uni, idx) => {
@@ -1514,15 +1537,38 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
       (d) =>
         `    <DimmerPalette id="${esc(d.id)}" name="${esc(d.name)}" value_start="${d.value_start}" value_end="${d.value_end}" />`,
     ),
+    ...(show.position_palettes ?? []).map(
+      (p) =>
+        `    <PositionPalette id="${esc(p.id)}" name="${esc(p.name)}" pan="${p.pan}" tilt="${p.tilt}" />`,
+    ),
+    ...(show.beam_palettes ?? []).map((b) => {
+      const attrs = [
+        `id="${esc(b.id)}"`,
+        `name="${esc(b.name)}"`,
+        b.zoom != null ? `zoom="${b.zoom}"` : "",
+        b.focus != null ? `focus="${b.focus}"` : "",
+        b.iris != null ? `iris="${b.iris}"` : "",
+        b.gobo_slot != null ? `gobo_slot="${b.gobo_slot}"` : "",
+        b.gobo_rotation != null ? `gobo_rotation="${b.gobo_rotation}"` : "",
+        b.prism != null ? `prism="${b.prism}"` : "",
+        b.prism_rotation != null ? `prism_rotation="${b.prism_rotation}"` : "",
+        b.frost != null ? `frost="${b.frost}"` : "",
+      ].filter(Boolean);
+      return `    <BeamPalette ${attrs.join(" ")} />`;
+    }),
   ].join("\n");
 
   const patchLines = show.patch
-    .map(
-      (fx) => `    <FixtureInstance id="${esc(fx.id)}" profile="${esc(fx.profile)}" mode="${esc(fx.mode)}" name="${esc(fx.name)}" universe="${fx.universe}" address="${fx.address}" channel_count="${fx.channel_count}"${fx.role ? ` role="${esc(fx.role)}"` : ""}>
+    .map((fx) => {
+      const boundsLine =
+        fx.stage_bounds && !isDefaultStageBounds(fx.stage_bounds)
+          ? `\n      <StageBounds pan_invert="${fx.stage_bounds.pan_invert}" tilt_invert="${fx.stage_bounds.tilt_invert}" pan_tilt_swap="${fx.stage_bounds.pan_tilt_swap}" pan_min="${fx.stage_bounds.pan_min}" pan_max="${fx.stage_bounds.pan_max}" tilt_min="${fx.stage_bounds.tilt_min}" tilt_max="${fx.stage_bounds.tilt_max}" />`
+          : "";
+      return `    <FixtureInstance id="${esc(fx.id)}" profile="${esc(fx.profile)}" mode="${esc(fx.mode)}" name="${esc(fx.name)}" universe="${fx.universe}" address="${fx.address}" channel_count="${fx.channel_count}"${fx.role ? ` role="${esc(fx.role)}"` : ""}>
       <GridPos x="${fx.grid_pos.x}" y="${fx.grid_pos.y}" rotation="${fx.grid_pos.rotation}" scale_x="${fx.grid_pos.scale_x}" scale_y="${fx.grid_pos.scale_y}" />
-      <Calibration gamma="${fx.calibration.gamma}" min_dimmer_dmx="${fx.calibration.min_dimmer_dmx}" max_dimmer_dmx="${fx.calibration.max_dimmer_dmx}" white_mode="${fx.calibration.white_mode}" white_gain="${fx.calibration.white_gain}" />
-    </FixtureInstance>`,
-    )
+      <Calibration gamma="${fx.calibration.gamma}" min_dimmer_dmx="${fx.calibration.min_dimmer_dmx}" max_dimmer_dmx="${fx.calibration.max_dimmer_dmx}" white_mode="${fx.calibration.white_mode}" white_gain="${fx.calibration.white_gain}" />${boundsLine}
+    </FixtureInstance>`;
+    })
     .join("\n");
 
   const groupLines = show.groups
@@ -1591,6 +1637,15 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
             )
             .join("\n");
           return `${indent}<SceneSequence${pm}${rn}>\n${stepLines}\n${indent}</SceneSequence>`;
+        }
+        if (el.kind === "motion_2d") {
+          const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
+          const sh = el.speed_hz !== null ? ` speed_hz="${el.speed_hz}"` : "";
+          const rc = el.rate_cycles != null ? ` rate_cycles="${el.rate_cycles}"` : "";
+          const pd = el.phase_deg ? ` phase_deg="${el.phase_deg}"` : "";
+          const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
+          const ord = el.order ? ` order="${escFn(el.order)}"` : "";
+          return `${indent}<Motion2D op="${escFn(el.op)}" shape="${escFn(el.shape)}" center_pan="${el.center_pan}" center_tilt="${el.center_tilt}" pan_amplitude="${el.pan_amplitude}" tilt_amplitude="${el.tilt_amplitude}"${rb}${sh}${rc}${pd} phase_spread_deg="${el.phase_spread_deg}" lissajous_ratio_x="${el.lissajous_ratio_x ?? 2}" lissajous_ratio_y="${el.lissajous_ratio_y ?? 3}" lissajous_phase_deg="${el.lissajous_phase_deg ?? 90}"${pr}${ord} />`;
         }
         const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
         const sh = el.speed_hz !== null ? ` speed_hz="${el.speed_hz}"` : "";
@@ -1971,6 +2026,15 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           .join("\n")}\n  </HazerLanes>`
       : "";
 
+  const hasV15Features =
+    (show.position_palettes?.length ?? 0) > 0 ||
+    (show.beam_palettes?.length ?? 0) > 0 ||
+    show.patch.some(
+      (fx) => fx.stage_bounds != null && !isDefaultStageBounds(fx.stage_bounds),
+    ) ||
+    show.fx_library.some((b) =>
+      b.elements.some((el) => el.kind === "motion_2d"),
+    );
   const hasV14Features = show.network_outputs.universes.some(
     (u) => u.protocol.protocol === "usb_dmx",
   );
@@ -1984,16 +2048,18 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           trk.clips.some((c) => Boolean(c.ref_scene) || Boolean(c.palette_override)),
       ),
   );
-  const outVersion = hasV14Features
-    ? "1.4"
-    : hasV13Features
-      ? "1.3"
-      : energyProfiles.length > 0 ||
-          bankEnergyEntries.length > 0 ||
-          colorBankEntries.length > 0 ||
-          midiMappings.length > 0
-        ? "1.2"
-        : "1.1";
+  const outVersion = hasV15Features
+    ? "1.5"
+    : hasV14Features
+      ? "1.4"
+      : hasV13Features
+        ? "1.3"
+        : energyProfiles.length > 0 ||
+            bankEnergyEntries.length > 0 ||
+            colorBankEntries.length > 0 ||
+            midiMappings.length > 0
+          ? "1.2"
+          : "1.1";
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <TaktLightShow version="${outVersion}" name="${esc(show.name)}" bpm="${show.bpm}">
@@ -2123,7 +2189,19 @@ function parseShowXmlLocally(
       Number(el.getAttribute("channel_count")) || modeInfo?.channel_count || 1;
     const gpEl = el.querySelector("GridPos");
     const calEl = el.querySelector("Calibration");
+    const sbEl = el.querySelector("StageBounds");
     const parsedRole = parseFixtureRole(el.getAttribute("role"));
+    const stage_bounds = sbEl
+      ? sanitizeStageBounds({
+          pan_invert: sbEl.getAttribute("pan_invert") === "true",
+          tilt_invert: sbEl.getAttribute("tilt_invert") === "true",
+          pan_tilt_swap: sbEl.getAttribute("pan_tilt_swap") === "true",
+          pan_min: Number(sbEl.getAttribute("pan_min") ?? 0),
+          pan_max: Number(sbEl.getAttribute("pan_max") ?? 1),
+          tilt_min: Number(sbEl.getAttribute("tilt_min") ?? 0),
+          tilt_max: Number(sbEl.getAttribute("tilt_max") ?? 1),
+        })
+      : undefined;
     patch.push({
       id: el.getAttribute("id") ?? `fx_${patch.length + 1}`,
       profile,
@@ -2149,6 +2227,7 @@ function parseShowXmlLocally(
           "replace",
         white_gain: Number(calEl?.getAttribute("white_gain") ?? 1.0),
       },
+      ...(stage_bounds ? { stage_bounds } : {}),
     });
   });
 
@@ -2177,6 +2256,38 @@ function parseShowXmlLocally(
       name: el.getAttribute("name") ?? "Dimmer Palette",
       value_start: Number(el.getAttribute("value_start") ?? 1),
       value_end: Number(el.getAttribute("value_end") ?? 1),
+    });
+  });
+
+  const position_palettes: PositionPaletteDef[] = [];
+  root.querySelectorAll("Palettes > PositionPalette").forEach((el) => {
+    position_palettes.push({
+      id: el.getAttribute("id") ?? `pos_${position_palettes.length + 1}`,
+      name: el.getAttribute("name") ?? "Position Palette",
+      pan: Number(el.getAttribute("pan") ?? 0.5),
+      tilt: Number(el.getAttribute("tilt") ?? 0.5),
+    });
+  });
+
+  const beam_palettes: BeamPaletteDef[] = [];
+  root.querySelectorAll("Palettes > BeamPalette").forEach((el) => {
+    const numOpt = (attr: string): number | null => {
+      const raw = el.getAttribute(attr);
+      if (raw === null || raw === "") return null;
+      const v = Number(raw);
+      return Number.isFinite(v) ? v : null;
+    };
+    beam_palettes.push({
+      id: el.getAttribute("id") ?? `beam_${beam_palettes.length + 1}`,
+      name: el.getAttribute("name") ?? "Beam Palette",
+      zoom: numOpt("zoom"),
+      focus: numOpt("focus"),
+      iris: numOpt("iris"),
+      gobo_slot: numOpt("gobo_slot"),
+      gobo_rotation: numOpt("gobo_rotation"),
+      prism: numOpt("prism"),
+      prism_rotation: numOpt("prism_rotation"),
+      frost: numOpt("frost"),
     });
   });
 
@@ -2383,6 +2494,47 @@ function parseShowXmlLocally(
           playback_mode,
           steps,
           ...(random_next_scene ? { random_next_scene: true } : {}),
+        });
+      } else if (tag === "Motion2D") {
+        const shapeRaw = (child.getAttribute("shape") ?? "circle")
+          .trim()
+          .toLowerCase();
+        const shape: MotionShape2D =
+          shapeRaw === "figure8" || shapeRaw === "figure_8"
+            ? "figure8"
+            : shapeRaw === "lissajous"
+              ? "lissajous"
+              : "circle";
+        elements.push({
+          kind: "motion_2d",
+          op,
+          shape,
+          center_pan: Number(child.getAttribute("center_pan") ?? 0.5),
+          center_tilt: Number(child.getAttribute("center_tilt") ?? 0.5),
+          pan_amplitude: Number(child.getAttribute("pan_amplitude") ?? 0.25),
+          tilt_amplitude: Number(child.getAttribute("tilt_amplitude") ?? 0.2),
+          rate_beats: child.getAttribute("rate_beats")
+            ? Number(child.getAttribute("rate_beats"))
+            : null,
+          speed_hz: child.getAttribute("speed_hz")
+            ? Number(child.getAttribute("speed_hz"))
+            : null,
+          rate_cycles: child.getAttribute("rate_cycles")
+            ? Number(child.getAttribute("rate_cycles"))
+            : null,
+          phase_deg: Number(child.getAttribute("phase_deg") ?? 0),
+          phase_spread_deg: Number(child.getAttribute("phase_spread_deg") ?? 0),
+          lissajous_ratio_x: Number(
+            child.getAttribute("lissajous_ratio_x") ?? 2,
+          ),
+          lissajous_ratio_y: Number(
+            child.getAttribute("lissajous_ratio_y") ?? 3,
+          ),
+          lissajous_phase_deg: Number(
+            child.getAttribute("lissajous_phase_deg") ?? 90,
+          ),
+          palette_ref: child.getAttribute("palette_ref") ?? null,
+          order: (child.getAttribute("order") as OrderRuleStr) ?? null,
         });
       }
     });
@@ -2989,6 +3141,8 @@ function parseShowXmlLocally(
     },
     color_palettes,
     dimmer_palettes,
+    position_palettes,
+    beam_palettes,
     patch,
     groups,
     fx_library,
@@ -3273,7 +3427,10 @@ export interface TaktStoreState {
   audioInputDevices: AudioInputDeviceInfo[];
   externalSync: ExternalSyncStatus;
   autopilotStatus: EnergyAutoPilotStatus;
-  liveIoSubTab: "midi" | "audio" | "autopilot" | "sync" | "hazer";
+  liveIoSubTab: "midi" | "audio" | "autopilot" | "sync" | "hazer" | "moving_heads";
+  discoveredRdmDevices: RdmDeviceInfo[];
+  livePositionOverrides: Record<string, LivePositionOverride>;
+  liveBeamOverrides: Record<string, LiveBeamOverride>;
   hazerRuntime: Record<string, HazerLaneRuntimeDto>;
   waveformRenderMode: WaveformRenderMode;
   shortcutsModalOpen: boolean;
@@ -3472,6 +3629,11 @@ export interface TaktStoreState {
     calibration: FixtureCalibration,
     coalesceKey?: string,
   ) => Promise<void>;
+  updateFixtureStageBounds: (
+    fixtureId: string,
+    stageBounds: StageBounds,
+    coalesceKey?: string,
+  ) => Promise<void>;
   updateFixtureRole: (
     fixtureId: string,
     role: FixtureRole | null,
@@ -3530,6 +3692,18 @@ export interface TaktStoreState {
   deleteColorPalette: (id: string) => Promise<void>;
   upsertDimmerPalette: (palette: DimmerPaletteDef) => Promise<void>;
   deleteDimmerPalette: (id: string) => Promise<void>;
+  upsertPositionPalette: (palette: PositionPaletteDef) => Promise<void>;
+  deletePositionPalette: (id: string) => Promise<void>;
+  upsertBeamPalette: (palette: BeamPaletteDef) => Promise<void>;
+  deleteBeamPalette: (id: string) => Promise<void>;
+  setLivePositionOverride: (target: string, pan: number, tilt: number) => Promise<void>;
+  clearLivePositionOverride: (target?: string | null) => Promise<void>;
+  setLiveBeamOverride: (target: string, beam: LiveBeamOverride) => Promise<void>;
+  clearLiveBeamOverride: (target?: string | null) => Promise<void>;
+  rdmDiscover: (options?: { net?: number; addresses?: number[]; targetIp?: string }) => Promise<void>;
+  rdmSetDmxAddress: (uid: string, dmxAddress: number) => Promise<void>;
+  rdmSetPersonality: (uid: string, personality: number) => Promise<void>;
+  rdmSetIdentify: (uid: string, identify: boolean) => Promise<void>;
   upsertGroup: (group: FixtureGroupDef) => Promise<void>;
   deleteGroup: (id: string) => Promise<void>;
   setLiveLayers: (layers: SmartControlLayer[]) => Promise<void>;
@@ -3568,7 +3742,7 @@ export interface TaktStoreState {
   setQuickColorOverride: (hex: string | null) => Promise<void>;
   setFohShowLock: (locked: boolean) => void;
   setExternalSyncSource: (source: ExternalSyncSource) => Promise<void>;
-  setLiveIoSubTab: (tab: "midi" | "audio" | "autopilot" | "sync" | "hazer") => void;
+  setLiveIoSubTab: (tab: "midi" | "audio" | "autopilot" | "sync" | "hazer" | "moving_heads") => void;
   applyMidiPreset: (presetId: MidiControllerPresetId, replaceExisting?: boolean) => Promise<void>;
   setMidiBank: (bank: number) => Promise<void>;
   setMidiSoftTakeover: (enabled: boolean) => Promise<void>;
@@ -3998,6 +4172,12 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         autopilotStatus: snapshot.autopilot_status ?? state.autopilotStatus,
         localApiStatus: snapshot.local_api ?? state.localApiStatus,
         hazerRuntime: snapshot.hazer_runtime ?? state.hazerRuntime,
+        discoveredRdmDevices:
+          snapshot.discovered_rdm_devices ?? state.discoveredRdmDevices,
+        livePositionOverrides:
+          snapshot.live_position_overrides ?? state.livePositionOverrides,
+        liveBeamOverrides:
+          snapshot.live_beam_overrides ?? state.liveBeamOverrides,
         fixtureLibraryRevision:
           snapshot.fixture_library_revision ?? state.fixtureLibraryRevision,
         activeTimelineId:
@@ -5928,6 +6108,43 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     });
   },
 
+  updateFixtureStageBounds: async (fixtureId, stageBounds, coalesceKey) => {
+    const sanitized = sanitizeStageBounds(stageBounds);
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "update_fixture_stage_bounds_command",
+        { fixtureId, stageBounds: sanitized, coalesceKey: coalesceKey ?? null },
+        "Failed to update fixture stage bounds",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    const nextPatch = prevShow.patch.map((f) =>
+      f.id === fixtureId ? { ...f, stage_bounds: sanitized } : f,
+    );
+    const nextShow: ShowStateDto = { ...prevShow, patch: nextPatch };
+    const top = state._simUndo[state._simUndo.length - 1];
+    const nextUndo =
+      coalesceKey && top && top.coalesceKey === coalesceKey
+        ? state._simUndo
+        : [...state._simUndo, { show: prevShow, coalesceKey: coalesceKey ?? null }];
+
+    set({
+      showState: nextShow,
+      _simUndo: nextUndo,
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: nextUndo.length > 0,
+      canRedo: false,
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
   updateFixtureRole: async (fixtureId, role) => {
     if (isTauriEnvironment()) {
       const snapshot = await invokeSafe<ShowSnapshotDto>(
@@ -6868,6 +7085,316 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       canRedo: false,
     });
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  upsertPositionPalette: async (palette) => {
+    const clean: PositionPaletteDef = {
+      id: palette.id.trim(),
+      name: palette.name.trim(),
+      pan: Math.max(0, Math.min(1, palette.pan)),
+      tilt: Math.max(0, Math.min(1, palette.tilt)),
+    };
+    if (!clean.id || !clean.name) return;
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "upsert_position_palette_command",
+        { palette: clean },
+        "Failed to save position palette",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    const cur = prevShow.position_palettes ?? [];
+    const exists = cur.some((p) => p.id === clean.id);
+    const next = exists ? cur.map((p) => (p.id === clean.id ? clean : p)) : [...cur, clean];
+    set({
+      showState: { ...prevShow, position_palettes: next },
+      patchToast: `Saved position palette ${clean.name}`,
+      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: true,
+      canRedo: false,
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  deletePositionPalette: async (id) => {
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "delete_position_palette_command",
+        { id },
+        "Failed to delete position palette",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    set({
+      showState: {
+        ...prevShow,
+        position_palettes: (prevShow.position_palettes ?? []).filter((p) => p.id !== id),
+      },
+      patchToast: `Deleted position palette ${id}`,
+      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: true,
+      canRedo: false,
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  upsertBeamPalette: async (palette) => {
+    const clean: BeamPaletteDef = {
+      ...palette,
+      id: palette.id.trim(),
+      name: palette.name.trim(),
+    };
+    if (!clean.id || !clean.name) return;
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "upsert_beam_palette_command",
+        { palette: clean },
+        "Failed to save beam palette",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    const cur = prevShow.beam_palettes ?? [];
+    const exists = cur.some((p) => p.id === clean.id);
+    const next = exists ? cur.map((p) => (p.id === clean.id ? clean : p)) : [...cur, clean];
+    set({
+      showState: { ...prevShow, beam_palettes: next },
+      patchToast: `Saved beam palette ${clean.name}`,
+      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: true,
+      canRedo: false,
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  deleteBeamPalette: async (id) => {
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "delete_beam_palette_command",
+        { id },
+        "Failed to delete beam palette",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    set({
+      showState: {
+        ...prevShow,
+        beam_palettes: (prevShow.beam_palettes ?? []).filter((p) => p.id !== id),
+      },
+      patchToast: `Deleted beam palette ${id}`,
+      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: true,
+      canRedo: false,
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  setLivePositionOverride: async (target, pan, tilt) => {
+    const t = target.trim() || "all";
+    const p = Math.max(0, Math.min(1, pan));
+    const ti = Math.max(0, Math.min(1, tilt));
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_live_position_override_command",
+        { target: t, pan: p, tilt: ti },
+        "Failed to set live XY position",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((s) => ({
+      livePositionOverrides: { ...s.livePositionOverrides, [t]: { pan: p, tilt: ti } },
+    }));
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  clearLivePositionOverride: async (target) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "clear_live_position_override_command",
+        { target: target ?? null },
+        "Failed to clear live XY position",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((s) => {
+      if (!target) return { livePositionOverrides: {} };
+      const next = { ...s.livePositionOverrides };
+      delete next[target];
+      return { livePositionOverrides: next };
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  setLiveBeamOverride: async (target, beam) => {
+    const t = target.trim() || "all";
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_live_beam_override_command",
+        { target: t, beam },
+        "Failed to set live beam override",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((s) => ({
+      liveBeamOverrides: {
+        ...s.liveBeamOverrides,
+        [t]: { ...(s.liveBeamOverrides[t] ?? {}), ...beam },
+      },
+    }));
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  clearLiveBeamOverride: async (target) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "clear_live_beam_override_command",
+        { target: target ?? null },
+        "Failed to clear live beam override",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((s) => {
+      if (!target) return { liveBeamOverrides: {} };
+      const next = { ...s.liveBeamOverrides };
+      delete next[target];
+      return { liveBeamOverrides: next };
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  rdmDiscover: async (options) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "rdm_discover_command",
+        {
+          net: options?.net ?? null,
+          addresses: options?.addresses ?? null,
+          targetIp: options?.targetIp ?? null,
+        },
+        "Failed to send Art-Net RDM discovery",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      set({ patchToast: "Art-Net RDM discovery requested (ArtTodRequest)" });
+      return;
+    }
+    const existing = get().discoveredRdmDevices;
+    set({
+      discoveredRdmDevices:
+        existing.length > 0 ? existing : createSimulatedRdmDevices(),
+      patchToast: "Discovered 2 simulated RDM responders",
+    });
+  },
+
+  rdmSetDmxAddress: async (uid, dmxAddress) => {
+    const addr = Math.max(1, Math.min(512, Math.round(dmxAddress)));
+    if (!validateRdmUid(uid)) {
+      set({ patchToast: `Invalid RDM UID: ${uid}` });
+      return;
+    }
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "rdm_set_dmx_address_command",
+        { uid, dmxAddress: addr },
+        "Failed to set RDM DMX address",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((s) => ({
+      discoveredRdmDevices: s.discoveredRdmDevices.map((d) =>
+        d.uid === uid ? { ...d, dmx_start_address: addr } : d,
+      ),
+      patchToast: `RDM ${uid} DMX address set to ${addr}`,
+    }));
+  },
+
+  rdmSetPersonality: async (uid, personality) => {
+    const pers = Math.max(1, Math.round(personality));
+    if (!validateRdmUid(uid)) {
+      set({ patchToast: `Invalid RDM UID: ${uid}` });
+      return;
+    }
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "rdm_set_personality_command",
+        { uid, personality: pers },
+        "Failed to set RDM personality",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((s) => ({
+      discoveredRdmDevices: s.discoveredRdmDevices.map((d) => {
+        if (d.uid !== uid) return d;
+        const pInfo = d.personalities.find((p) => p.index === pers);
+        return {
+          ...d,
+          current_personality: pers,
+          dmx_footprint: pInfo?.footprint ?? d.dmx_footprint,
+        };
+      }),
+      patchToast: `RDM ${uid} personality set to #${pers}`,
+    }));
+  },
+
+  rdmSetIdentify: async (uid, identify) => {
+    if (!validateRdmUid(uid)) {
+      set({ patchToast: `Invalid RDM UID: ${uid}` });
+      return;
+    }
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "rdm_set_identify_command",
+        { uid, identify },
+        "Failed to toggle RDM identify",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((s) => ({
+      discoveredRdmDevices: s.discoveredRdmDevices.map((d) =>
+        d.uid === uid ? { ...d, identify_active: identify } : d,
+      ),
+    }));
   },
 
   upsertGroup: async (group) => {

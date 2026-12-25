@@ -3,12 +3,14 @@ use std::net::Ipv4Addr;
 use serde::{Deserialize, Serialize};
 
 use crate::fx::automation::CompiledClipPhaseLut;
-use crate::mixer::color::{CompiledColorPalette, CompiledDimmerPalette};
+use crate::mixer::color::{
+    CompiledBeamPalette, CompiledColorPalette, CompiledDimmerPalette, CompiledPositionPalette,
+};
 use crate::mixer::traits::SmartControlLayer;
 use crate::ofl::expander::{ChannelRole, ChannelTarget};
 use crate::ofl::model::OflColor;
 use crate::protocol::usb_dmx::{UsbDmxProfile, UsbDmxUniverseRoute};
-use crate::show::patch::{FixtureCalibration, FixtureRole};
+use crate::show::patch::{FixtureCalibration, FixtureRole, StageBounds};
 use crate::show::spatial::OrderRule;
 use crate::show::xml::{FxBlockDef, SceneDef, TimelineDef};
 
@@ -105,6 +107,8 @@ pub struct CompiledFixture {
     pub mode: String,
     pub calibration: FixtureCalibration,
     #[serde(default)]
+    pub stage_bounds: StageBounds,
+    #[serde(default)]
     pub role: Option<FixtureRole>,
     pub cell_start: usize,
     pub cell_count: u16,
@@ -115,6 +119,12 @@ pub struct CompiledFixture {
     pub fixture_has_master_intensity: bool,
     #[serde(default)]
     pub has_fixture_white: bool,
+    #[serde(default)]
+    pub has_pan_tilt: bool,
+    #[serde(default)]
+    pub has_cmy_mixing: bool,
+    #[serde(default)]
+    pub has_optical_traits: bool,
     #[serde(default)]
     pub cell_has_dedicated_intensity: Vec<bool>,
     #[serde(default)]
@@ -137,6 +147,56 @@ impl CompiledFixture {
                 ChannelRole::ColorIntensity {
                     color: OflColor::White | OflColor::WarmWhite | OflColor::ColdWhite
                 }
+            )
+        });
+        self.has_pan_tilt = self
+            .channels
+            .iter()
+            .any(|c| matches!(c.role, ChannelRole::Pan | ChannelRole::Tilt));
+        let has_cyan = self.channels.iter().any(|c| {
+            matches!(
+                c.role,
+                ChannelRole::ColorIntensity {
+                    color: OflColor::Cyan
+                }
+            )
+        });
+        let has_magenta = self.channels.iter().any(|c| {
+            matches!(
+                c.role,
+                ChannelRole::ColorIntensity {
+                    color: OflColor::Magenta
+                }
+            )
+        });
+        let has_yellow = self.channels.iter().any(|c| {
+            matches!(
+                c.role,
+                ChannelRole::ColorIntensity {
+                    color: OflColor::Yellow
+                }
+            )
+        });
+        let has_rgb = self.channels.iter().any(|c| {
+            matches!(
+                c.role,
+                ChannelRole::ColorIntensity {
+                    color: OflColor::Red | OflColor::Green | OflColor::Blue
+                }
+            )
+        });
+        self.has_cmy_mixing = has_cyan && has_magenta && has_yellow && !has_rgb;
+        self.has_optical_traits = self.channels.iter().any(|c| {
+            matches!(
+                c.role,
+                ChannelRole::Zoom
+                    | ChannelRole::Focus
+                    | ChannelRole::Iris
+                    | ChannelRole::Frost
+                    | ChannelRole::GoboWheel { .. }
+                    | ChannelRole::GoboRotation { .. }
+                    | ChannelRole::Prism { .. }
+                    | ChannelRole::PrismRotation { .. }
             )
         });
         let n = self.cell_count as usize;
@@ -196,6 +256,8 @@ pub struct RenderPlan {
     pub groups: Vec<CompiledGroup>,
     pub color_palettes: Vec<CompiledColorPalette>,
     pub dimmer_palettes: Vec<CompiledDimmerPalette>,
+    pub position_palettes: Vec<CompiledPositionPalette>,
+    pub beam_palettes: Vec<CompiledBeamPalette>,
     pub static_layers: Vec<SmartControlLayer>,
     pub show_bpm: f32,
     pub fx_blocks: Vec<FxBlockDef>,
@@ -244,6 +306,8 @@ impl RenderPlan {
             groups: Vec::new(),
             color_palettes: Vec::new(),
             dimmer_palettes: Vec::new(),
+            position_palettes: Vec::new(),
+            beam_palettes: Vec::new(),
             static_layers: Vec::new(),
             show_bpm: 120.0,
             fx_blocks: Vec::new(),

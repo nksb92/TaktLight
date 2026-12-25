@@ -1,4 +1,4 @@
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 pub mod api;
 mod live_io;
@@ -57,6 +57,7 @@ use taktlight_engine::protocol::artnet::TrackedArtNetNode;
 use taktlight_engine::protocol::nic::{
     enumerate_ipv4_interfaces, AdapterSelection, NetworkInterfaceInfo,
 };
+use taktlight_engine::protocol::rdm::{RdmDeviceInfo, RdmUid};
 use taktlight_engine::protocol::usb_dmx::{
     OsSerialPortBackend, SerialPortBackend, UsbDmxBindingStatus, UsbDmxDeviceInfo, UsbDmxManager,
     UsbDmxPreference, UsbDmxRouterHandle,
@@ -68,18 +69,19 @@ use taktlight_engine::show::bundle::{
 use taktlight_engine::show::compiler::compile_render_plan;
 use taktlight_engine::show::patch::{
     auto_patch_batch, find_placement, suggest_fixture_role, validate_patch_no_collisions,
-    FixtureCalibration, FixtureRole,
+    FixtureCalibration, FixtureRole, StageBounds,
 };
 use taktlight_engine::show::spatial::GridPos;
 use taktlight_engine::show::undo::{AutosaveManager, ShowCommand, UndoHistory};
 use taktlight_engine::show::xml::{
-    deserialize_show_xml, serialize_show_xml, ColorPaletteDef, DimmerPaletteDef, DurationUnit,
-    FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef, SceneDef, ShowState,
-    TimelineDef,
+    deserialize_show_xml, serialize_show_xml, BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef,
+    DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef,
+    PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
-    AudioReactiveRuntime, PaletteOverrideRuntime, RuntimeControl,
+    AudioReactiveRuntime, LiveBeamOverride, LivePositionOverride, PaletteOverrideRuntime,
+    RuntimeControl,
 };
 use taktlight_engine::sync::link::AbletonLinkService;
 use taktlight_engine::sync::{ExternalSyncSource, ExternalSyncStatus, MidiClockTracker};
@@ -132,6 +134,7 @@ pub struct EngineSnapshotDto {
     pub discovery_available: bool,
     pub active_interface: Option<NetworkInterfaceInfo>,
     pub discovered_nodes: Vec<TrackedArtNetNode>,
+    pub discovered_rdm_devices: Vec<RdmDeviceInfo>,
     pub jitter_stats: JitterStats,
     pub jitter_samples_us: Vec<f32>,
     pub identified_fixture_id: Option<String>,
@@ -150,6 +153,8 @@ pub struct EngineSnapshotDto {
     pub fixture_library_revision: u64,
     pub local_api: LocalApiStatusDto,
     pub hazer_runtime: BTreeMap<String, HazerLaneRuntimeDto>,
+    pub live_position_overrides: BTreeMap<String, LivePositionOverride>,
+    pub live_beam_overrides: BTreeMap<String, LiveBeamOverride>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -956,6 +961,8 @@ impl AppState {
             rt.autopilot_managed_bank = None;
             rt.autopilot_role_banks.clear();
             rt.autopilot_dimmer_ceiling = None;
+            rt.live_position_overrides.clear();
+            rt.live_beam_overrides.clear();
         });
         self.audio_clock.publish(None);
         self.autosave_manager.lock().reset_clean(Instant::now());
@@ -1337,6 +1344,33 @@ impl AppState {
         )
     }
 
+    pub fn update_fixture_stage_bounds(
+        &self,
+        fixture_id: &str,
+        stage_bounds: StageBounds,
+        coalesce_key: Option<String>,
+    ) -> Result<ShowSnapshotDto, String> {
+        let before = {
+            let show = self.show_state.read();
+            show.patch
+                .iter()
+                .find(|f| f.id == fixture_id)
+                .map(|f| f.stage_bounds)
+                .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?
+        };
+        let sanitized = stage_bounds.sanitized();
+        self.execute_show_command(
+            ShowCommand::UpdateFixtureStageBounds {
+                fixture_id: fixture_id.to_string(),
+                before,
+                after: sanitized,
+                coalesce_key,
+            },
+            None,
+            false,
+        )
+    }
+
     pub fn update_fixture_role(
         &self,
         fixture_id: &str,
@@ -1633,6 +1667,7 @@ impl AppState {
             discovery_available: tel.discovery_available,
             active_interface: tel.active_interface.clone(),
             discovered_nodes: tel.discovered_nodes.clone(),
+            discovered_rdm_devices: tel.discovered_rdm_devices.clone(),
             jitter_stats: tel.jitter_stats,
             jitter_samples_us: tel.jitter_samples_us.clone(),
             identified_fixture_id: rt.identified_fixture_id.clone(),
@@ -1671,6 +1706,8 @@ impl AppState {
                     )
                 })
                 .collect(),
+            live_position_overrides: rt.live_position_overrides.clone(),
+            live_beam_overrides: rt.live_beam_overrides.clone(),
         }
     }
 
@@ -2260,6 +2297,8 @@ impl AppState {
             rt.autopilot_managed_bank = None;
             rt.autopilot_role_banks.clear();
             rt.autopilot_dimmer_ceiling = None;
+            rt.live_position_overrides.clear();
+            rt.live_beam_overrides.clear();
         });
         *self.current_project_path.lock() = None;
 
@@ -2317,6 +2356,8 @@ impl AppState {
             rt.autopilot_managed_bank = None;
             rt.autopilot_role_banks.clear();
             rt.autopilot_dimmer_ceiling = None;
+            rt.live_position_overrides.clear();
+            rt.live_beam_overrides.clear();
         });
         Ok(res)
     }
@@ -2467,6 +2508,256 @@ impl AppState {
             Some(format!("Deleted dimmer palette {label}")),
             false,
         )
+    }
+
+    pub fn upsert_position_palette(
+        &self,
+        mut palette: PositionPaletteDef,
+    ) -> Result<ShowSnapshotDto, String> {
+        palette.id = palette.id.trim().to_string();
+        palette.name = palette.name.trim().to_string();
+        if palette.id.is_empty() || palette.name.is_empty() {
+            return Err("position palette id and name must be non-empty".to_string());
+        }
+        palette.pan = if palette.pan.is_finite() {
+            palette.pan.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        palette.tilt = if palette.tilt.is_finite() {
+            palette.tilt.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let before = self
+            .show_state
+            .read()
+            .position_palettes
+            .iter()
+            .find(|p| p.id == palette.id)
+            .cloned();
+        let label = palette.name.clone();
+        self.execute_show_command(
+            ShowCommand::UpsertPositionPalette {
+                before,
+                after: palette,
+            },
+            Some(format!("Saved position palette {label}")),
+            false,
+        )
+    }
+
+    pub fn delete_position_palette(&self, id: &str) -> Result<ShowSnapshotDto, String> {
+        let removed = self
+            .show_state
+            .read()
+            .position_palettes
+            .iter()
+            .find(|p| p.id == id)
+            .cloned()
+            .ok_or_else(|| format!("position palette '{id}' not found"))?;
+        let label = removed.name.clone();
+        self.execute_show_command(
+            ShowCommand::DeletePositionPalette { removed },
+            Some(format!("Deleted position palette {label}")),
+            false,
+        )
+    }
+
+    pub fn upsert_beam_palette(
+        &self,
+        mut palette: BeamPaletteDef,
+    ) -> Result<ShowSnapshotDto, String> {
+        palette.id = palette.id.trim().to_string();
+        palette.name = palette.name.trim().to_string();
+        if palette.id.is_empty() || palette.name.is_empty() {
+            return Err("beam palette id and name must be non-empty".to_string());
+        }
+        palette.zoom = palette.zoom.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        palette.focus = palette.focus.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        palette.iris = palette.iris.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        palette.gobo_rotation = palette
+            .gobo_rotation
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(-1.0, 1.0));
+        palette.prism = palette.prism.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        palette.prism_rotation = palette
+            .prism_rotation
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(-1.0, 1.0));
+        palette.frost = palette.frost.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        let before = self
+            .show_state
+            .read()
+            .beam_palettes
+            .iter()
+            .find(|p| p.id == palette.id)
+            .cloned();
+        let label = palette.name.clone();
+        self.execute_show_command(
+            ShowCommand::UpsertBeamPalette {
+                before,
+                after: palette,
+            },
+            Some(format!("Saved beam palette {label}")),
+            false,
+        )
+    }
+
+    pub fn delete_beam_palette(&self, id: &str) -> Result<ShowSnapshotDto, String> {
+        let removed = self
+            .show_state
+            .read()
+            .beam_palettes
+            .iter()
+            .find(|p| p.id == id)
+            .cloned()
+            .ok_or_else(|| format!("beam palette '{id}' not found"))?;
+        let label = removed.name.clone();
+        self.execute_show_command(
+            ShowCommand::DeleteBeamPalette { removed },
+            Some(format!("Deleted beam palette {label}")),
+            false,
+        )
+    }
+
+    pub fn set_live_position_override(
+        &self,
+        target: String,
+        pan: f32,
+        tilt: f32,
+    ) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_live_position_override(target, pan, tilt));
+        self.snapshot()
+    }
+
+    pub fn clear_live_position_override(&self, target: Option<String>) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.clear_live_position_override(target.as_deref()));
+        self.snapshot()
+    }
+
+    pub fn set_live_beam_override(
+        &self,
+        target: String,
+        beam: LiveBeamOverride,
+    ) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_live_beam_override(target, beam));
+        self.snapshot()
+    }
+
+    pub fn clear_live_beam_override(&self, target: Option<String>) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.clear_live_beam_override(target.as_deref()));
+        self.snapshot()
+    }
+
+    pub fn rdm_discover(
+        &self,
+        net: Option<u8>,
+        addresses: Option<Vec<u8>>,
+        target_ip: Option<String>,
+    ) -> Result<EngineSnapshotDto, String> {
+        let parsed_ip = match target_ip.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => Some(
+                s.parse::<std::net::Ipv4Addr>()
+                    .map_err(|_| format!("invalid target_ip '{s}'"))?,
+            ),
+            None => None,
+        };
+        let addrs = addresses.unwrap_or_else(|| {
+            let plan = self.plan.load();
+            let mut list: Vec<u8> = plan
+                .universes
+                .iter()
+                .filter_map(|u| match u.protocol {
+                    taktlight_engine::state::plan::ProtocolKind::ArtNet { subnet, uni, .. } => {
+                        Some(((subnet & 0x0F) << 4) | (uni & 0x0F))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if list.is_empty() {
+                list.push(0);
+            }
+            list.sort_unstable();
+            list.dedup();
+            list
+        });
+        if let Some(handle) = self.engine_handle.lock().as_ref() {
+            handle.rdm_discover(net.unwrap_or(0) & 0x7F, addrs, parsed_ip)?;
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn rdm_set_dmx_address(
+        &self,
+        uid_str: &str,
+        dmx_address: u16,
+    ) -> Result<EngineSnapshotDto, String> {
+        let uid: RdmUid = uid_str.parse()?;
+        if !(1..=512).contains(&dmx_address) {
+            return Err(format!("invalid DMX address {dmx_address}: expected 1..=512"));
+        }
+        if let Some(handle) = self.engine_handle.lock().as_ref() {
+            handle.rdm_set_dmx_address(uid, dmx_address)?;
+        }
+        {
+            let mut tel = self.telemetry.write();
+            if let Some(dev) = tel
+                .discovered_rdm_devices
+                .iter_mut()
+                .find(|d| d.uid == uid.to_string())
+            {
+                dev.dmx_start_address = Some(dmx_address);
+            }
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn rdm_set_personality(
+        &self,
+        uid_str: &str,
+        personality: u8,
+    ) -> Result<EngineSnapshotDto, String> {
+        let uid: RdmUid = uid_str.parse()?;
+        if personality == 0 {
+            return Err("invalid RDM personality 0: expected >= 1".to_string());
+        }
+        if let Some(handle) = self.engine_handle.lock().as_ref() {
+            handle.rdm_set_personality(uid, personality)?;
+        }
+        {
+            let mut tel = self.telemetry.write();
+            if let Some(dev) = tel
+                .discovered_rdm_devices
+                .iter_mut()
+                .find(|d| d.uid == uid.to_string())
+            {
+                dev.current_personality = Some(personality);
+            }
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn rdm_set_identify(
+        &self,
+        uid_str: &str,
+        identify: bool,
+    ) -> Result<EngineSnapshotDto, String> {
+        let uid: RdmUid = uid_str.parse()?;
+        if let Some(handle) = self.engine_handle.lock().as_ref() {
+            handle.rdm_set_identify(uid, identify)?;
+        }
+        {
+            let mut tel = self.telemetry.write();
+            if let Some(dev) = tel
+                .discovered_rdm_devices
+                .iter_mut()
+                .find(|d| d.uid == uid.to_string())
+            {
+                dev.identify_active = identify;
+            }
+        }
+        Ok(self.snapshot())
     }
 
     pub fn upsert_group(&self, group: FixtureGroupDef) -> Result<ShowSnapshotDto, String> {
@@ -5349,6 +5640,120 @@ fn delete_dimmer_palette_command(
 }
 
 #[tauri::command]
+fn upsert_position_palette_command(
+    state: State<'_, AppState>,
+    palette: PositionPaletteDef,
+) -> Result<ShowSnapshotDto, String> {
+    state.upsert_position_palette(palette)
+}
+
+#[tauri::command]
+fn delete_position_palette_command(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<ShowSnapshotDto, String> {
+    state.delete_position_palette(&id)
+}
+
+#[tauri::command]
+fn upsert_beam_palette_command(
+    state: State<'_, AppState>,
+    palette: BeamPaletteDef,
+) -> Result<ShowSnapshotDto, String> {
+    state.upsert_beam_palette(palette)
+}
+
+#[tauri::command]
+fn delete_beam_palette_command(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<ShowSnapshotDto, String> {
+    state.delete_beam_palette(&id)
+}
+
+#[tauri::command]
+fn update_fixture_stage_bounds_command(
+    state: State<'_, AppState>,
+    fixture_id: String,
+    stage_bounds: StageBounds,
+    coalesce_key: Option<String>,
+) -> Result<ShowSnapshotDto, String> {
+    state.update_fixture_stage_bounds(&fixture_id, stage_bounds, coalesce_key)
+}
+
+#[tauri::command]
+fn set_live_position_override_command(
+    state: State<'_, AppState>,
+    target: String,
+    pan: f32,
+    tilt: f32,
+) -> EngineSnapshotDto {
+    state.set_live_position_override(target, pan, tilt)
+}
+
+#[tauri::command]
+fn clear_live_position_override_command(
+    state: State<'_, AppState>,
+    target: Option<String>,
+) -> EngineSnapshotDto {
+    state.clear_live_position_override(target)
+}
+
+#[tauri::command]
+fn set_live_beam_override_command(
+    state: State<'_, AppState>,
+    target: String,
+    beam: LiveBeamOverride,
+) -> EngineSnapshotDto {
+    state.set_live_beam_override(target, beam)
+}
+
+#[tauri::command]
+fn clear_live_beam_override_command(
+    state: State<'_, AppState>,
+    target: Option<String>,
+) -> EngineSnapshotDto {
+    state.clear_live_beam_override(target)
+}
+
+#[tauri::command]
+fn rdm_discover_command(
+    state: State<'_, AppState>,
+    net: Option<u8>,
+    addresses: Option<Vec<u8>>,
+    target_ip: Option<String>,
+) -> Result<EngineSnapshotDto, String> {
+    state.rdm_discover(net, addresses, target_ip)
+}
+
+#[tauri::command]
+fn rdm_set_dmx_address_command(
+    state: State<'_, AppState>,
+    uid: String,
+    dmx_address: u16,
+) -> Result<EngineSnapshotDto, String> {
+    state.rdm_set_dmx_address(&uid, dmx_address)
+}
+
+#[tauri::command]
+fn rdm_set_personality_command(
+    state: State<'_, AppState>,
+    uid: String,
+    personality: u8,
+) -> Result<EngineSnapshotDto, String> {
+    state.rdm_set_personality(&uid, personality)
+}
+
+#[tauri::command]
+fn rdm_set_identify_command(
+    state: State<'_, AppState>,
+    uid: String,
+    identify: bool,
+) -> Result<EngineSnapshotDto, String> {
+    state.rdm_set_identify(&uid, identify)
+}
+
+#[tauri::command]
 fn upsert_group_command(
     state: State<'_, AppState>,
     group: FixtureGroupDef,
@@ -6349,6 +6754,7 @@ pub fn run() {
             batch_update_fixture_grid_pos_command,
             update_fixture_grid_pos_command,
             update_fixture_calibration_command,
+            update_fixture_stage_bounds_command,
             update_fixture_role_command,
             auto_detect_fixture_roles_command,
             set_rollover_enabled_command,
@@ -6376,6 +6782,18 @@ pub fn run() {
             delete_color_palette_command,
             upsert_dimmer_palette_command,
             delete_dimmer_palette_command,
+            upsert_position_palette_command,
+            delete_position_palette_command,
+            upsert_beam_palette_command,
+            delete_beam_palette_command,
+            set_live_position_override_command,
+            clear_live_position_override_command,
+            set_live_beam_override_command,
+            clear_live_beam_override_command,
+            rdm_discover_command,
+            rdm_set_dmx_address_command,
+            rdm_set_personality_command,
+            rdm_set_identify_command,
             upsert_group_command,
             delete_group_command,
             set_live_layers_command,

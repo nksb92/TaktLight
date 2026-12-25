@@ -40,6 +40,7 @@ import {
 } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
+import { ArtNetRdmPanel, StageBoundsInspector } from "./RdmAndStageBoundsPanel";
 import { RigCheckModal } from "./RigCheckModal";
 
 interface CellOwnership {
@@ -1939,10 +1940,14 @@ export function PatchView() {
                 />
               </div>
               </div>
+              <StageBoundsInspector fixture={selectedFixture} />
             </div>
           )}
         </div>
       </section>
+
+      {/* Art-Net RDM Discovery & Remote Management */}
+      <ArtNetRdmPanel />
 
       {patchContextMenu && (
         <div

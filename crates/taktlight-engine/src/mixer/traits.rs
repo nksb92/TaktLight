@@ -61,6 +61,24 @@ impl MergeOp {
         out.clamp(0.0, 1.0)
     }
 
+    pub fn apply_signed_scalar(self, current: f32, layer_val: f32, alpha: f32) -> f32 {
+        let a = alpha.clamp(0.0, 1.0);
+        let out = match self {
+            Self::Htp => {
+                let scaled = a * layer_val;
+                if scaled.abs() > current.abs() {
+                    scaled
+                } else {
+                    current
+                }
+            }
+            Self::Ltp => (1.0 - a) * current + a * layer_val,
+            Self::Add => current + a * layer_val,
+            Self::Scale => current * (1.0 - a + a * layer_val),
+        };
+        out.clamp(-1.0, 1.0)
+    }
+
     pub fn apply_color(self, current: [f32; 3], layer_rgb: [f32; 3], alpha: f32) -> [f32; 3] {
         [
             self.apply_scalar(current[0], layer_rgb[0], alpha),
@@ -84,6 +102,16 @@ pub enum ShutterState {
 pub struct FixtureTraitDelta {
     pub master_dimmer: Option<(MergeOp, f32)>,
     pub shutter: Option<ShutterState>,
+    pub pan: Option<(MergeOp, f32)>,
+    pub tilt: Option<(MergeOp, f32)>,
+    pub zoom: Option<(MergeOp, f32)>,
+    pub focus: Option<(MergeOp, f32)>,
+    pub iris: Option<(MergeOp, f32)>,
+    pub gobo_slot: Option<u16>,
+    pub gobo_rotation: Option<(MergeOp, f32)>,
+    pub prism: Option<(MergeOp, f32)>,
+    pub prism_rotation: Option<(MergeOp, f32)>,
+    pub frost: Option<(MergeOp, f32)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -100,6 +128,26 @@ pub struct FixtureTraitState {
     pub any_cell_dimmer_touched: bool,
     pub shutter: ShutterState,
     pub shutter_touched: bool,
+    pub pan: f32,
+    pub pan_touched: bool,
+    pub tilt: f32,
+    pub tilt_touched: bool,
+    pub zoom: f32,
+    pub zoom_touched: bool,
+    pub focus: f32,
+    pub focus_touched: bool,
+    pub iris: f32,
+    pub iris_touched: bool,
+    pub gobo_slot: u16,
+    pub gobo_slot_touched: bool,
+    pub gobo_rotation: f32,
+    pub gobo_rotation_touched: bool,
+    pub prism: f32,
+    pub prism_touched: bool,
+    pub prism_rotation: f32,
+    pub prism_rotation_touched: bool,
+    pub frost: f32,
+    pub frost_touched: bool,
 }
 
 impl Default for FixtureTraitState {
@@ -111,6 +159,26 @@ impl Default for FixtureTraitState {
             any_cell_dimmer_touched: false,
             shutter: ShutterState::Open,
             shutter_touched: false,
+            pan: 0.5,
+            pan_touched: false,
+            tilt: 0.5,
+            tilt_touched: false,
+            zoom: 0.5,
+            zoom_touched: false,
+            focus: 0.5,
+            focus_touched: false,
+            iris: 1.0,
+            iris_touched: false,
+            gobo_slot: 0,
+            gobo_slot_touched: false,
+            gobo_rotation: 0.0,
+            gobo_rotation_touched: false,
+            prism: 0.0,
+            prism_touched: false,
+            prism_rotation: 0.0,
+            prism_rotation_touched: false,
+            frost: 0.0,
+            frost_touched: false,
         }
     }
 }
@@ -126,6 +194,48 @@ impl FixtureTraitState {
                 self.shutter = shutter_state;
                 self.shutter_touched = true;
             }
+        }
+        if let Some((op, val)) = delta.pan {
+            self.pan = op.apply_scalar(self.pan, val, alpha);
+            self.pan_touched = true;
+        }
+        if let Some((op, val)) = delta.tilt {
+            self.tilt = op.apply_scalar(self.tilt, val, alpha);
+            self.tilt_touched = true;
+        }
+        if let Some((op, val)) = delta.zoom {
+            self.zoom = op.apply_scalar(self.zoom, val, alpha);
+            self.zoom_touched = true;
+        }
+        if let Some((op, val)) = delta.focus {
+            self.focus = op.apply_scalar(self.focus, val, alpha);
+            self.focus_touched = true;
+        }
+        if let Some((op, val)) = delta.iris {
+            self.iris = op.apply_scalar(self.iris, val, alpha);
+            self.iris_touched = true;
+        }
+        if let Some(slot) = delta.gobo_slot {
+            if alpha > 0.5 {
+                self.gobo_slot = slot;
+                self.gobo_slot_touched = true;
+            }
+        }
+        if let Some((op, val)) = delta.gobo_rotation {
+            self.gobo_rotation = op.apply_signed_scalar(self.gobo_rotation, val, alpha);
+            self.gobo_rotation_touched = true;
+        }
+        if let Some((op, val)) = delta.prism {
+            self.prism = op.apply_scalar(self.prism, val, alpha);
+            self.prism_touched = true;
+        }
+        if let Some((op, val)) = delta.prism_rotation {
+            self.prism_rotation = op.apply_signed_scalar(self.prism_rotation, val, alpha);
+            self.prism_rotation_touched = true;
+        }
+        if let Some((op, val)) = delta.frost {
+            self.frost = op.apply_scalar(self.frost, val, alpha);
+            self.frost_touched = true;
         }
     }
 
@@ -225,6 +335,32 @@ pub enum SmartLayerTrait {
     },
     Shutter {
         state: ShutterState,
+    },
+    Position {
+        op: MergeOp,
+        palette_ref: Option<String>,
+        pan: f32,
+        tilt: f32,
+    },
+    Beam {
+        op: MergeOp,
+        palette_ref: Option<String>,
+        #[serde(default)]
+        zoom: Option<f32>,
+        #[serde(default)]
+        focus: Option<f32>,
+        #[serde(default)]
+        iris: Option<f32>,
+        #[serde(default)]
+        gobo_slot: Option<u16>,
+        #[serde(default)]
+        gobo_rotation: Option<f32>,
+        #[serde(default)]
+        prism: Option<f32>,
+        #[serde(default)]
+        prism_rotation: Option<f32>,
+        #[serde(default)]
+        frost: Option<f32>,
     },
 }
 
@@ -415,7 +551,7 @@ pub fn fold_layers_into_states(
             SmartLayerTrait::MasterDimmer { op, value } => {
                 let delta = FixtureTraitDelta {
                     master_dimmer: Some((*op, *value)),
-                    shutter: None,
+                    ..FixtureTraitDelta::default()
                 };
                 for fx_idx in target_fixtures {
                     fixture_states[fx_idx].apply_fixture_delta(&delta, alpha);
@@ -423,8 +559,45 @@ pub fn fold_layers_into_states(
             }
             SmartLayerTrait::Shutter { state } => {
                 let delta = FixtureTraitDelta {
-                    master_dimmer: None,
                     shutter: Some(*state),
+                    ..FixtureTraitDelta::default()
+                };
+                for fx_idx in target_fixtures {
+                    fixture_states[fx_idx].apply_fixture_delta(&delta, alpha);
+                }
+            }
+            SmartLayerTrait::Position { op, pan, tilt, .. } => {
+                let delta = FixtureTraitDelta {
+                    pan: Some((*op, *pan)),
+                    tilt: Some((*op, *tilt)),
+                    ..FixtureTraitDelta::default()
+                };
+                for fx_idx in target_fixtures {
+                    fixture_states[fx_idx].apply_fixture_delta(&delta, alpha);
+                }
+            }
+            SmartLayerTrait::Beam {
+                op,
+                zoom,
+                focus,
+                iris,
+                gobo_slot,
+                gobo_rotation,
+                prism,
+                prism_rotation,
+                frost,
+                ..
+            } => {
+                let delta = FixtureTraitDelta {
+                    zoom: zoom.map(|v| (*op, v)),
+                    focus: focus.map(|v| (*op, v)),
+                    iris: iris.map(|v| (*op, v)),
+                    gobo_slot: *gobo_slot,
+                    gobo_rotation: gobo_rotation.map(|v| (*op, v)),
+                    prism: prism.map(|v| (*op, v)),
+                    prism_rotation: prism_rotation.map(|v| (*op, v)),
+                    frost: frost.map(|v| (*op, v)),
+                    ..FixtureTraitDelta::default()
                 };
                 for fx_idx in target_fixtures {
                     fixture_states[fx_idx].apply_fixture_delta(&delta, alpha);
@@ -512,6 +685,7 @@ mod tests {
             profile: "test".to_string(),
             mode: "test".to_string(),
             calibration: FixtureCalibration::default(),
+            stage_bounds: Default::default(),
             role: None,
             cell_start,
             cell_count,
@@ -519,6 +693,9 @@ mod tests {
             has_hardware_shutter: false,
             fixture_has_master_intensity: false,
             has_fixture_white: false,
+            has_pan_tilt: false,
+            has_cmy_mixing: false,
+            has_optical_traits: false,
             cell_has_dedicated_intensity: vec![false; cell_count as usize],
             cell_has_white: vec![false; cell_count as usize],
         }
@@ -555,7 +732,7 @@ mod tests {
         targeted.apply_fixture_delta(
             &FixtureTraitDelta {
                 master_dimmer: Some((MergeOp::Ltp, 0.4)),
-                shutter: None,
+                ..FixtureTraitDelta::default()
             },
             1.0,
         );
@@ -566,7 +743,7 @@ mod tests {
         master_only.apply_fixture_delta(
             &FixtureTraitDelta {
                 master_dimmer: Some((MergeOp::Htp, 0.8)),
-                shutter: None,
+                ..FixtureTraitDelta::default()
             },
             1.0,
         );
@@ -615,8 +792,8 @@ mod tests {
         let mut st = FixtureTraitState::default();
         st.apply_fixture_delta(
             &FixtureTraitDelta {
-                master_dimmer: None,
                 shutter: Some(ShutterState::StrobeHz(5.0)),
+                ..FixtureTraitDelta::default()
             },
             1.0,
         );
@@ -624,7 +801,7 @@ mod tests {
         st.apply_fixture_delta(
             &FixtureTraitDelta {
                 master_dimmer: Some((MergeOp::Htp, 1.0)),
-                shutter: None,
+                ..FixtureTraitDelta::default()
             },
             1.0,
         );
@@ -633,8 +810,8 @@ mod tests {
         // Shutter fade with alpha <= 0.5 ignored; > 0.5 wins
         st.apply_fixture_delta(
             &FixtureTraitDelta {
-                master_dimmer: None,
                 shutter: Some(ShutterState::Closed),
+                ..FixtureTraitDelta::default()
             },
             0.5,
         );
@@ -642,8 +819,8 @@ mod tests {
 
         st.apply_fixture_delta(
             &FixtureTraitDelta {
-                master_dimmer: None,
                 shutter: Some(ShutterState::StrobeHz(10.0)),
+                ..FixtureTraitDelta::default()
             },
             0.6,
         );

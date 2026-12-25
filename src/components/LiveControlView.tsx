@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Crosshair,
   HelpCircle,
   Keyboard,
   Link2,
@@ -52,6 +53,7 @@ import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { LiveSpectrumDisplay } from "./LiveSpectrumDisplay";
 import { LiveStagePreview2D } from "./LiveStagePreview2D";
+import { MovingHeadControlPanel } from "./MovingHeadControlPanel";
 import { NumericSlider } from "./NumericSlider";
 import { SplitHandle } from "./SplitHandle";
 
@@ -1353,6 +1355,21 @@ export function LiveControlView() {
                 <span className="w-1.5 h-1.5 rounded-full bg-ember animate-pulse" />
               )}
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={ioTab === "moving_heads"}
+              data-testid="live-subtab-moving-heads"
+              onClick={() => setIoTab("moving_heads")}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+                ioTab === "moving_heads"
+                  ? "bg-ember/25 border border-ember text-frost font-semibold"
+                  : "text-fog hover:text-mist border border-transparent"
+              }`}
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              <span>Moving Heads</span>
+            </button>
           </div>
 
           <div className="font-mono text-[11px] text-fog">
@@ -2250,6 +2267,9 @@ export function LiveControlView() {
 
         {/* Sub-Tab 5: Atmospheric Hazer / Fogger Safety Lanes */}
         {ioTab === "hazer" && <HazerSafetyPanel />}
+
+        {/* Sub-Tab 6: Moving Heads (XY Pad, Position/Beam Palettes & Motion FX) */}
+        {ioTab === "moving_heads" && <MovingHeadControlPanel />}
       </section>
             </div>
           </>

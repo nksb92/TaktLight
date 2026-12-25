@@ -43,6 +43,8 @@ Open **Patch** from the bottom dock to configure DMX universes, address fixtures
   * **Min / Max Dimmer DMX:** Deadzone clamp for fixtures whose LEDs flicker near the bottom or saturate near the top.
   * **RGBW White Extraction:** `Off`, `Replace`, or `Add` with `White Gain` for 4-color RGBW/RGBWW fixtures.
 * **Fixture Roles (Auto-Pilot & Auto Timeline):** Assign `Wash`, `Pixel Bar`, `Blinder`, or `Strobe` (or run one-click **Auto-Detect Categories** from OFL metadata) to enable concurrent role-aware lanes in Energy Auto-Pilot and Auto Timeline.
+* **Stage Bounds (Pan / Tilt Limits):** For any selected fixture, configure `Pan Invert`, `Tilt Invert`, `Pan/Tilt Swap`, and `Pan/Tilt Min & Max (%)` physical limits persisted as `<StageBounds>` in `.takt.xml`.
+* **Art-Net RDM Discovery & Remote Management:** Discover RDM responders behind Art-Net nodes (`ArtTodRequest` / `ArtTodData` / `ArtRdm`) and remotely edit DMX start address, operating personality, and Identify mode directly from Patch View.
 
 ---
 
@@ -90,6 +92,7 @@ Open **Live** from the bottom dock for hands-on busking, tempo synchronization, 
   * **Auto-Pilot:** Tune 4-tier Music Energy Auto-Pilot (`Silence`, `Low`, `Medium`, `High`), named Mood Profiles, Auto/Hold/Fixed rotation rules, lock/override tiers, and per-tier modifiers (transport & upcoming queue live canonically in the bottom **Auto-Pilot Player Dock**).
   * **Sync:** Lock BPM, beat phase, or timeline playhead to **Ableton Link**, **MIDI Clock (`24 PPQN`)**, or **Art-Net Timecode (`ArtTimeCode`)**.
   * **Atmo (Hazer / Fogger Safety Lanes):** Configure atmospheric DMX lanes with explicit `SAFE` / `ARMED` interlocks, bounded `max_burst_sec` auto-cutoff timers, `Max DMX` caps, `E-STOP ALL`, and strict immunity from global Blackout, Grand Master, Flash/Strobe, and Energy Auto-Pilot.
+  * **Moving Heads:** Live 16-bit **2D Pan/Tilt XY Pad** (pointer + keyboard arrows), **Position & Beam Palettes**, **Beam & Optics** sliders (`Zoom`, `Focus`, `Iris`, `Frost`, `Prism`, `Prism Rot`, `Gobo Rot`, and `Gobo Wheel` slots), and a **Motion FX Oscillator** generator (`Circle`, `Figure-8`, `Lissajous` with group phase spread).
 
 ---
 
@@ -127,7 +130,7 @@ Open **Fixtures** from the bottom dock to browse, inspect, import, export, and a
 
 ![Fixture Builder — Visual OFL Editor and Schema Validation](../assets/screenshots/fixture-builder.png)
 
-* **Visual Builder & Raw JSON Editor:** Edit fixture metadata, physical dimensions, channels, capabilities (`Intensity`, `ColorIntensity`, `ShutterStrobe`, `WheelSlot`, `Fine` 16-bit), multi-cell `matrix` / `pixelGroups` / `templateChannels`, and operating modes side by side.
+* **Visual Builder & Raw JSON Editor:** Edit fixture metadata, physical dimensions, channels, capabilities (`Intensity`, 8/16-bit `Pan`/`Tilt`, `ColorIntensity` including `Amber`/`Lime`/`UV` and subtractive `CMY`, Beam & Optics `Zoom`/`Focus`/`Iris`/`Frost`/`Gobo`/`Prism`, `ShutterStrobe`, `WheelSlot`, `Fine` 16-bit), multi-cell `matrix` / `pixelGroups` / `templateChannels`, and operating modes side by side.
 * **Offline Schema Validation:** Validates every change against TaktLight's compile-time embedded OFL JSON schemas with exact field diagnostics.
 * **User Library Persistence:** Saved profiles are written to the local user fixtures directory (`fixtures/user/`) and embedded automatically inside saved `.takt.xml` shows and `.takt.zip` bundles for portability.
 

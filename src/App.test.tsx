@@ -772,7 +772,7 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     const updatedBlk = useTaktStore
       .getState()
       .showState.fx_library.find((b) => b.id === "blk_scene_sc_new_1");
-    const dimEl = updatedBlk?.elements.find((e) => e.kind !== "scene_sequence" && e.trait === "dimmer");
+    const dimEl = updatedBlk?.elements.find((e) => e.kind !== "scene_sequence" && e.kind !== "motion_2d" && e.trait === "dimmer");
     expect(dimEl?.kind === "static_trait" ? dimEl.value_start : null).toBeCloseTo(0.6);
 
     // 2. Bank Management: instant Bank creation + double-click rename + blank scene landing on Choice Matrix
@@ -824,7 +824,7 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
             .getState()
             .showState.scenes.find((s) => s.id === colorScene.id)?.block_refs[0],
       )!;
-    expect(colorBlk.elements[0].kind !== "scene_sequence" ? colorBlk.elements[0].trait : null).toBe("color");
+    expect(colorBlk.elements[0].kind !== "scene_sequence" && colorBlk.elements[0].kind !== "motion_2d" ? colorBlk.elements[0].trait : null).toBe("color");
     expect(colorBlk.elements[0].kind).toBe("curve_1d");
 
     // Add an Effect Scene in Effects bank -> lands on Choice Matrix -> pick CHASER FX

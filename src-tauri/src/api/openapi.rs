@@ -635,6 +635,73 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                     "responses": ok_json("Updated ShowSnapshotDto")
                 }
             },
+            "/api/v1/show/palettes/position": {
+                "get": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "listPositionPalettes",
+                    "summary": "List moving-head position palettes",
+                    "responses": ok_json("PositionPaletteDef array")
+                },
+                "put": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "upsertPositionPalette",
+                    "summary": "Create or update a position palette (normalized pan/tilt)",
+                    "requestBody": json_body(
+                        json!({ "type": "object", "required": ["id", "name", "pan", "tilt"] }),
+                        json!({ "id": "pos_dj", "name": "DJ Booth", "pan": 0.5, "tilt": 0.4 })
+                    ),
+                    "responses": ok_json("Updated ShowSnapshotDto")
+                }
+            },
+            "/api/v1/show/palettes/position/{id}": {
+                "delete": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "deletePositionPalette",
+                    "summary": "Delete a position palette",
+                    "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "responses": ok_json("Updated ShowSnapshotDto")
+                }
+            },
+            "/api/v1/show/palettes/beam": {
+                "get": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "listBeamPalettes",
+                    "summary": "List moving-head beam/optical palettes",
+                    "responses": ok_json("BeamPaletteDef array")
+                },
+                "put": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "upsertBeamPalette",
+                    "summary": "Create or update a beam palette (zoom, focus, iris, gobo, prism, frost)",
+                    "requestBody": json_body(
+                        json!({ "type": "object", "required": ["id", "name"] }),
+                        json!({ "id": "beam_narrow", "name": "Narrow Star", "zoom": 0.15, "focus": 0.6, "gobo_slot": 2, "prism": 1.0, "frost": 0.0 })
+                    ),
+                    "responses": ok_json("Updated ShowSnapshotDto")
+                }
+            },
+            "/api/v1/show/palettes/beam/{id}": {
+                "delete": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "deleteBeamPalette",
+                    "summary": "Delete a beam palette",
+                    "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "responses": ok_json("Updated ShowSnapshotDto")
+                }
+            },
+            "/api/v1/show/patch/{fixture_id}/stage-bounds": {
+                "put": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "updateFixtureStageBounds",
+                    "summary": "Update per-fixture Pan/Tilt invert, swap, and min/max StageBounds",
+                    "parameters": [{ "name": "fixture_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "requestBody": json_body(
+                        json!({ "type": "object" }),
+                        json!({ "pan_invert": false, "tilt_invert": false, "pan_tilt_swap": false, "pan_min": 0.15, "pan_max": 0.85, "tilt_min": 0.1, "tilt_max": 0.8 })
+                    ),
+                    "responses": ok_json("Updated ShowSnapshotDto")
+                }
+            },
             "/api/v1/show/fx": {
                 "get": {
                     "tags": ["Show Authoring"],
@@ -934,6 +1001,97 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                     "tags": ["Live Runtime"],
                     "operationId": "disarmAllHazers",
                     "summary": "Emergency E-Stop disarming all hazer / fogger safety lanes",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/position": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "setLivePositionOverride",
+                    "summary": "Set live XY Pad Pan/Tilt override for a fixture, group, or 'all'",
+                    "requestBody": json_body(
+                        json!({ "type": "object", "required": ["pan", "tilt"] }),
+                        json!({ "target": "all", "pan": 0.5, "tilt": 0.4 })
+                    ),
+                    "responses": ok_json("EngineSnapshotDto")
+                },
+                "delete": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "clearLivePositionOverride",
+                    "summary": "Clear live XY Pad position override",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/beam": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "setLiveBeamOverride",
+                    "summary": "Set live optical beam override (zoom, focus, iris, gobo, prism, frost)",
+                    "requestBody": json_body(
+                        json!({ "type": "object" }),
+                        json!({ "target": "all", "zoom": 0.3, "prism": 1.0, "frost": 0.0 })
+                    ),
+                    "responses": ok_json("EngineSnapshotDto")
+                },
+                "delete": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "clearLiveBeamOverride",
+                    "summary": "Clear live beam override",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/rdm/discover": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "rdmDiscover",
+                    "summary": "Trigger Art-Net RDM ArtTodRequest discovery across configured universes",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/rdm/devices": {
+                "get": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "rdmListDevices",
+                    "summary": "List discovered Art-Net RDM responder devices",
+                    "responses": ok_json("RdmDeviceInfo list")
+                }
+            },
+            "/api/v1/runtime/rdm/devices/{uid}/address": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "rdmSetDmxAddress",
+                    "summary": "Set remote DMX start address (1..=512) via ArtRdm",
+                    "parameters": [{ "name": "uid", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "requestBody": json_body(
+                        json!({ "type": "object", "required": ["dmx_address"] }),
+                        json!({ "dmx_address": 17 })
+                    ),
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/rdm/devices/{uid}/personality": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "rdmSetPersonality",
+                    "summary": "Set remote DMX operating personality (1-based) via ArtRdm",
+                    "parameters": [{ "name": "uid", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "requestBody": json_body(
+                        json!({ "type": "object", "required": ["personality"] }),
+                        json!({ "personality": 2 })
+                    ),
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/rdm/devices/{uid}/identify": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "rdmSetIdentify",
+                    "summary": "Toggle RDM Identify indicator on a remote fixture",
+                    "parameters": [{ "name": "uid", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "requestBody": json_body(
+                        json!({ "type": "object", "required": ["identify"] }),
+                        json!({ "identify": true })
+                    ),
                     "responses": ok_json("EngineSnapshotDto")
                 }
             }

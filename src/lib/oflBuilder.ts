@@ -30,6 +30,18 @@ export interface ResolvedWheelSlot {
   colors_hex: string[];
 }
 
+export interface RotationRange {
+  dmx_range: [number, number];
+  direction: "stop" | "cw" | "ccw" | "index";
+  inverted_speed?: boolean;
+}
+
+export interface PrismRange {
+  dmx_range: [number, number];
+  active: boolean;
+  name?: string | null;
+}
+
 export type ChannelRole =
   | { kind: "intensity" }
   | { kind: "color_intensity"; color: string }
@@ -39,6 +51,20 @@ export type ChannelRole =
       wheel_name: string | null;
       slots: ResolvedWheelSlot[];
     }
+  | { kind: "pan" }
+  | { kind: "tilt" }
+  | { kind: "zoom" }
+  | { kind: "focus" }
+  | { kind: "iris" }
+  | { kind: "frost" }
+  | {
+      kind: "gobo_wheel";
+      wheel_name: string | null;
+      slots: ResolvedWheelSlot[];
+    }
+  | { kind: "gobo_rotation"; ranges: RotationRange[] }
+  | { kind: "prism"; ranges: PrismRange[] }
+  | { kind: "prism_rotation"; ranges: RotationRange[] }
   | {
       kind: "fine_alias";
       parent_channel_name: string;
@@ -136,10 +162,21 @@ export interface FixtureBuilderDraft {
   strobeRandom: boolean;
   strobeMinHz: number;
   strobeMaxHz: number;
-  colorMode: "rgb" | "wheel";
+  colorMode: "rgb" | "cmy" | "wheel";
   rgbOrder: RgbChannelOrder;
   whiteMode: WhiteChannelMode;
   whitePosition: WhiteChannelPosition;
+  includeAmber?: boolean;
+  includeLime?: boolean;
+  includeUv?: boolean;
+  includePanTilt?: boolean;
+  panTilt16Bit?: boolean;
+  includeZoom?: boolean;
+  includeFocus?: boolean;
+  includeIris?: boolean;
+  includeGoboWheel?: boolean;
+  includePrism?: boolean;
+  includeFrost?: boolean;
   wheelSlots: WheelSlotDraft[];
   isMatrix: boolean;
   pixelCountX: number;
@@ -219,10 +256,17 @@ const RGB_LETTER_TO_OFL: Record<"R" | "G" | "B", string> = {
 export function resolveDraftColorNames(
   draft: Pick<
     FixtureBuilderDraft,
-    "colorMode" | "rgbOrder" | "whiteMode" | "whitePosition"
+    | "colorMode"
+    | "rgbOrder"
+    | "whiteMode"
+    | "whitePosition"
+    | "includeAmber"
+    | "includeLime"
+    | "includeUv"
   >,
 ): string[] {
   if (draft.colorMode === "wheel") return [];
+  if (draft.colorMode === "cmy") return ["Cyan", "Magenta", "Yellow"];
   const rgbNames = draft.rgbOrder
     .split("")
     .map((letter) => RGB_LETTER_TO_OFL[letter as "R" | "G" | "B"])
@@ -233,9 +277,13 @@ export function resolveDraftColorNames(
       : draft.whiteMode === "ww_cw"
         ? ["Warm White", "Cold White"]
         : [];
+  const extendedNames: string[] = [];
+  if (draft.includeAmber) extendedNames.push("Amber");
+  if (draft.includeLime) extendedNames.push("Lime");
+  if (draft.includeUv) extendedNames.push("UV");
   return draft.whitePosition === "before"
-    ? [...whiteNames, ...rgbNames]
-    : [...rgbNames, ...whiteNames];
+    ? [...whiteNames, ...rgbNames, ...extendedNames]
+    : [...rgbNames, ...whiteNames, ...extendedNames];
 }
 
 export function sanitizeSlug(raw: string): string {
@@ -648,6 +696,95 @@ export function buildOflFixtureJson(
     modeChannels.push(chName);
   }
 
+  if (draft.includePanTilt) {
+    const panDef: Record<string, unknown> = {
+      defaultValue: 128,
+      capability: { type: "Pan", angleStart: "0deg", angleEnd: "540deg" },
+    };
+    const tiltDef: Record<string, unknown> = {
+      defaultValue: 128,
+      capability: { type: "Tilt", angleStart: "0deg", angleEnd: "270deg" },
+    };
+    if (draft.panTilt16Bit) {
+      panDef.fineChannelAliases = ["Pan fine"];
+      tiltDef.fineChannelAliases = ["Tilt fine"];
+    }
+    availableChannels.Pan = panDef;
+    availableChannels.Tilt = tiltDef;
+    const ptPrefix: string[] = draft.panTilt16Bit
+      ? ["Pan", "Pan fine", "Tilt", "Tilt fine"]
+      : ["Pan", "Tilt"];
+    modeChannels.unshift(...ptPrefix);
+  }
+
+  if (draft.includeZoom) {
+    availableChannels.Zoom = { defaultValue: 128, capability: { type: "Zoom" } };
+    modeChannels.push("Zoom");
+  }
+  if (draft.includeFocus) {
+    availableChannels.Focus = {
+      defaultValue: 128,
+      capability: { type: "Focus" },
+    };
+    modeChannels.push("Focus");
+  }
+  if (draft.includeIris) {
+    availableChannels.Iris = { defaultValue: 255, capability: { type: "Iris" } };
+    modeChannels.push("Iris");
+  }
+  if (draft.includeGoboWheel) {
+    wheels["Gobo Wheel 1"] = {
+      slots: [
+        { type: "Open", name: "Open" },
+        { type: "Gobo", name: "Starburst" },
+        { type: "Gobo", name: "Breakup" },
+        { type: "Gobo", name: "Tunnel" },
+      ],
+    };
+    availableChannels["Gobo Wheel"] = {
+      defaultValue: 0,
+      capabilities: [
+        { dmxRange: [0, 63], type: "WheelSlot", wheel: "Gobo Wheel 1", slotNumber: 1 },
+        { dmxRange: [64, 127], type: "WheelSlot", wheel: "Gobo Wheel 1", slotNumber: 2 },
+        { dmxRange: [128, 191], type: "WheelSlot", wheel: "Gobo Wheel 1", slotNumber: 3 },
+        { dmxRange: [192, 255], type: "WheelSlot", wheel: "Gobo Wheel 1", slotNumber: 4 },
+      ],
+    };
+    availableChannels["Gobo Rotation"] = {
+      defaultValue: 0,
+      capabilities: [
+        { dmxRange: [0, 9], type: "NoFunction" },
+        { dmxRange: [10, 127], type: "WheelSlotRotation", speedStart: "slow CW", speedEnd: "fast CW" },
+        { dmxRange: [128, 135], type: "NoFunction" },
+        { dmxRange: [136, 255], type: "WheelSlotRotation", speedStart: "slow CCW", speedEnd: "fast CCW" },
+      ],
+    };
+    modeChannels.push("Gobo Wheel", "Gobo Rotation");
+  }
+  if (draft.includePrism) {
+    availableChannels.Prism = {
+      defaultValue: 0,
+      capabilities: [
+        { dmxRange: [0, 127], type: "NoFunction" },
+        { dmxRange: [128, 255], type: "Prism", effectName: "3-Facet Prism" },
+      ],
+    };
+    availableChannels["Prism Rotation"] = {
+      defaultValue: 0,
+      capabilities: [
+        { dmxRange: [0, 9], type: "NoFunction" },
+        { dmxRange: [10, 127], type: "PrismRotation", speedStart: "slow CW", speedEnd: "fast CW" },
+        { dmxRange: [128, 135], type: "NoFunction" },
+        { dmxRange: [136, 255], type: "PrismRotation", speedStart: "slow CCW", speedEnd: "fast CCW" },
+      ],
+    };
+    modeChannels.push("Prism", "Prism Rotation");
+  }
+  if (draft.includeFrost) {
+    availableChannels.Frost = { defaultValue: 0, capability: { type: "Frost" } };
+    modeChannels.push("Frost");
+  }
+
   if (draft.includeMasterDimmer && dimmerAtEnd) {
     modeChannels.push("Master Dimmer");
     if (draft.dimmer16Bit) {
@@ -706,6 +843,7 @@ export function buildOflFixtureJson(
 
 function computeDraftChannelCount(draft: FixtureBuilderDraft): number {
   let count = 0;
+  if (draft.includePanTilt) count += draft.panTilt16Bit ? 4 : 2;
   if (draft.includeMasterDimmer) count += draft.dimmer16Bit ? 2 : 1;
   if (draft.includeStrobe) count += 1;
   if (draft.colorMode === "wheel") {
@@ -719,6 +857,12 @@ function computeDraftChannelCount(draft: FixtureBuilderDraft): number {
       : 1;
     count += colorCh * pixels;
   }
+  if (draft.includeZoom) count += 1;
+  if (draft.includeFocus) count += 1;
+  if (draft.includeIris) count += 1;
+  if (draft.includeGoboWheel) count += 2;
+  if (draft.includePrism) count += 2;
+  if (draft.includeFrost) count += 1;
   count += draft.customChannels.filter((c) => c.name.trim().length > 0).length;
   return Math.max(1, count);
 }
@@ -978,7 +1122,10 @@ export function validateAndExpandOflLocally(
     }
   }
 
-  const classify = (ch: Record<string, unknown>): ChannelRole => {
+  const classify = (
+    ch: Record<string, unknown>,
+    chName = "",
+  ): ChannelRole => {
     const single = ch.capability as Record<string, unknown> | undefined;
     const multi = ch.capabilities as Record<string, unknown>[] | undefined;
     const caps = single ? [single] : (multi ?? []);
@@ -990,7 +1137,23 @@ export function validateAndExpandOflLocally(
       if (caps[0].type === "ColorIntensity" && typeof caps[0].color === "string") {
         return { kind: "color_intensity", color: caps[0].color };
       }
+      if (caps[0].type === "Pan") return { kind: "pan" };
+      if (caps[0].type === "Tilt") return { kind: "tilt" };
+      if (caps[0].type === "Zoom" || caps[0].type === "BeamAngle") {
+        return { kind: "zoom" };
+      }
+      if (caps[0].type === "Focus") return { kind: "focus" };
+      if (caps[0].type === "Iris") return { kind: "iris" };
+      if (caps[0].type === "Frost") return { kind: "frost" };
     }
+    if (caps.some((c) => c.type === "Pan")) return { kind: "pan" };
+    if (caps.some((c) => c.type === "Tilt")) return { kind: "tilt" };
+    if (caps.some((c) => c.type === "Zoom" || c.type === "BeamAngle")) {
+      return { kind: "zoom" };
+    }
+    if (caps.some((c) => c.type === "Focus")) return { kind: "focus" };
+    if (caps.some((c) => c.type === "Iris")) return { kind: "iris" };
+    if (caps.some((c) => c.type === "Frost")) return { kind: "frost" };
     const strobes = caps.filter((c) => c.type === "ShutterStrobe");
     if (strobes.length > 0) {
       return {
@@ -1004,25 +1167,74 @@ export function validateAndExpandOflLocally(
         })),
       };
     }
-    const wheelCaps = caps.filter((c) => c.type === "WheelSlot");
+    if (caps.some((c) => c.type === "Prism")) {
+      return {
+        kind: "prism",
+        ranges: caps.map((c) => ({
+          dmx_range: (c.dmxRange as [number, number]) ?? [0, 255],
+          active: c.type === "Prism",
+          name: typeof c.effectName === "string" ? c.effectName : null,
+        })),
+      };
+    }
+    if (
+      caps.some(
+        (c) =>
+          c.type === "PrismRotation" ||
+          c.type === "WheelSlotRotation" ||
+          c.type === "WheelRotation" ||
+          c.type === "Rotation",
+      ) &&
+      !caps.some((c) => c.type === "WheelSlot")
+    ) {
+      const ranges: RotationRange[] = caps.map((c) => {
+        const sStart = String(c.speedStart ?? "").toLowerCase();
+        const sEnd = String(c.speedEnd ?? "").toLowerCase();
+        const dir: RotationRange["direction"] =
+          c.type === "NoFunction" || sStart === "stop"
+            ? "stop"
+            : sStart.includes("ccw") || sEnd.includes("ccw")
+              ? "ccw"
+              : "cw";
+        return {
+          dmx_range: (c.dmxRange as [number, number]) ?? [0, 255],
+          direction: dir,
+          inverted_speed: sStart.includes("fast") && sEnd.includes("slow"),
+        };
+      });
+      if (
+        caps.some((c) => c.type === "PrismRotation") ||
+        chName.toLowerCase().includes("prism")
+      ) {
+        return { kind: "prism_rotation", ranges };
+      }
+      return { kind: "gobo_rotation", ranges };
+    }
+    const wheelCaps = caps.filter(
+      (c) => c.type === "WheelSlot" || c.type === "Gobo",
+    );
     if (wheelCaps.length > 0) {
       const wheelName =
         typeof wheelCaps[0].wheel === "string" ? wheelCaps[0].wheel : null;
       const wheelSlots = wheelName ? (wheels[wheelName]?.slots ?? []) : [];
-      return {
-        kind: "wheel_slot",
-        wheel_name: wheelName,
-        slots: wheelCaps.map((c) => {
-          const slotNum = Math.max(1, Math.round(Number(c.slotNumber ?? 1)));
-          const defSlot = wheelSlots[slotNum - 1];
-          return {
-            slot_number: slotNum,
-            dmx_range: (c.dmxRange as [number, number]) ?? [0, 255],
-            name: defSlot?.name ?? null,
-            colors_hex: defSlot?.colors ?? [],
-          };
-        }),
-      };
+      const isGobo =
+        wheelCaps.some((c) => c.type === "Gobo") ||
+        wheelSlots.some((s) => s.type === "Gobo") ||
+        (wheelName ?? "").toLowerCase().includes("gobo") ||
+        chName.toLowerCase().includes("gobo");
+      const slots = wheelCaps.map((c, idx) => {
+        const slotNum = Math.max(1, Math.round(Number(c.slotNumber ?? idx + 1)));
+        const defSlot = wheelSlots[slotNum - 1];
+        return {
+          slot_number: slotNum,
+          dmx_range: (c.dmxRange as [number, number]) ?? [0, 255],
+          name: defSlot?.name ?? null,
+          colors_hex: defSlot?.colors ?? [],
+        };
+      });
+      return isGobo
+        ? { kind: "gobo_wheel", wheel_name: wheelName, slots }
+        : { kind: "wheel_slot", wheel_name: wheelName, slots };
     }
     return {
       kind: "unmapped",
@@ -1080,7 +1292,7 @@ export function validateAndExpandOflLocally(
             });
             continue;
           }
-          const rolePreview = classify(def);
+          const rolePreview = classify(def, entry);
           const target: ChannelTarget =
             !isMultiCell &&
             (rolePreview.kind === "color_intensity" ||
@@ -1223,7 +1435,7 @@ export function validateAndExpandOflLocally(
           name: p.name,
           default_value: Number(p.def.defaultValue ?? 0),
           target: p.target,
-          role: classify(p.def),
+          role: classify(p.def, p.name),
           fine_channel_offset: fineOffset,
         };
       }

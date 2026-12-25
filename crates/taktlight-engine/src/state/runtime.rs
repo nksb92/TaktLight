@@ -95,6 +95,32 @@ impl HazerLaneRuntime {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LivePositionOverride {
+    pub pan: f32,
+    pub tilt: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct LiveBeamOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iris: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gobo_slot: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gobo_rotation: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prism: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prism_rotation: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frost: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuntimeControl {
     pub grand_master: f32,
     pub blackout: bool,
@@ -140,6 +166,10 @@ pub struct RuntimeControl {
     #[serde(default)]
     pub hazer_lanes: BTreeMap<String, HazerLaneRuntime>,
     #[serde(default)]
+    pub live_position_overrides: BTreeMap<String, LivePositionOverride>,
+    #[serde(default)]
+    pub live_beam_overrides: BTreeMap<String, LiveBeamOverride>,
+    #[serde(default)]
     pub live_fade_override_sec: Option<f32>,
     #[serde(default)]
     pub quick_color_override_hex: Option<String>,
@@ -171,6 +201,8 @@ impl Default for RuntimeControl {
             autopilot_role_banks: Vec::new(),
             autopilot_dimmer_ceiling: None,
             hazer_lanes: BTreeMap::new(),
+            live_position_overrides: BTreeMap::new(),
+            live_beam_overrides: BTreeMap::new(),
             live_fade_override_sec: None,
             quick_color_override_hex: None,
         }
@@ -452,6 +484,62 @@ impl RuntimeControl {
                 self.group_dimmer_overrides.remove(trimmed);
             }
             _ => {}
+        }
+    }
+
+    pub fn set_live_position_override(&mut self, target: String, pan: f32, tilt: f32) {
+        let trimmed = target.trim();
+        if trimmed.is_empty() || !pan.is_finite() || !tilt.is_finite() {
+            return;
+        }
+        self.live_position_overrides.insert(
+            trimmed.to_string(),
+            LivePositionOverride {
+                pan: pan.clamp(0.0, 1.0),
+                tilt: tilt.clamp(0.0, 1.0),
+            },
+        );
+    }
+
+    pub fn clear_live_position_override(&mut self, target: Option<&str>) {
+        match target.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(t) => {
+                self.live_position_overrides.remove(t);
+            }
+            None => self.live_position_overrides.clear(),
+        }
+    }
+
+    pub fn set_live_beam_override(&mut self, target: String, mut beam: LiveBeamOverride) {
+        let trimmed = target.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        beam.zoom = beam.zoom.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        beam.focus = beam.focus.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        beam.iris = beam.iris.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        beam.gobo_rotation = beam
+            .gobo_rotation
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(-1.0, 1.0));
+        beam.prism = beam
+            .prism
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0));
+        beam.prism_rotation = beam
+            .prism_rotation
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(-1.0, 1.0));
+        beam.frost = beam.frost.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        self.live_beam_overrides.insert(trimmed.to_string(), beam);
+    }
+
+    pub fn clear_live_beam_override(&mut self, target: Option<&str>) {
+        match target.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(t) => {
+                self.live_beam_overrides.remove(t);
+            }
+            None => self.live_beam_overrides.clear(),
         }
     }
 

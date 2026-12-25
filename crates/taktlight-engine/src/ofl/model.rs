@@ -127,6 +127,12 @@ pub struct OflCapability {
     pub speed_start: Option<String>,
     #[serde(rename = "speedEnd", skip_serializing_if = "Option::is_none")]
     pub speed_end: Option<String>,
+    #[serde(rename = "angleStart", skip_serializing_if = "Option::is_none")]
+    pub angle_start: Option<String>,
+    #[serde(rename = "angleEnd", skip_serializing_if = "Option::is_none")]
+    pub angle_end: Option<String>,
+    #[serde(rename = "effectName", skip_serializing_if = "Option::is_none")]
+    pub effect_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wheel: Option<OflWheelRef>,
     #[serde(rename = "slotNumber", skip_serializing_if = "Option::is_none")]

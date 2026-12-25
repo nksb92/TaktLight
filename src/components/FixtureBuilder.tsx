@@ -37,6 +37,7 @@ import { HelpLink } from "./HelpLink";
 const CATEGORIES = [
   "Pixel Bar",
   "Color Changer",
+  "Moving Head",
   "LED Tube",
   "Strobe",
   "Dimmer",
@@ -54,6 +55,26 @@ function describeRole(role: ChannelRole): string {
       return `ShutterStrobe (${role.capabilities.length} ranges)`;
     case "wheel_slot":
       return `WheelSlot (${role.slots.length} slots)`;
+    case "pan":
+      return "Pan";
+    case "tilt":
+      return "Tilt";
+    case "zoom":
+      return "Zoom";
+    case "focus":
+      return "Focus";
+    case "iris":
+      return "Iris";
+    case "frost":
+      return "Frost";
+    case "gobo_wheel":
+      return `GoboWheel (${role.slots.length} slots)`;
+    case "gobo_rotation":
+      return `GoboRotation (${role.ranges.length} ranges)`;
+    case "prism":
+      return `Prism (${role.ranges.length} ranges)`;
+    case "prism_rotation":
+      return `PrismRotation (${role.ranges.length} ranges)`;
     case "fine_alias":
       return `16 Bit Fine (${role.parent_channel_name})`;
     case "unmapped":
@@ -1175,6 +1196,7 @@ export function FixtureBuilder() {
                     {(
                       [
                         { id: "rgb", label: "RGB Mixing" },
+                        { id: "cmy", label: "CMY Subtractive" },
                         { id: "wheel", label: "Color Wheel" },
                       ] as const
                     ).map((cm) => (
@@ -1201,6 +1223,7 @@ export function FixtureBuilder() {
                 </div>
 
                 {draft.colorMode === "rgb" ? (
+                  <div className="flex flex-col gap-3">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <label className="flex flex-col gap-1">
                       <span className="font-mono text-[10px] uppercase text-fog">
@@ -1276,6 +1299,46 @@ export function FixtureBuilder() {
                       </label>
                     )}
                   </div>
+                  <div className="flex flex-wrap items-center gap-4 text-xs font-mono text-mist">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(draft.includeAmber)}
+                        onChange={(e) =>
+                          updateDraft((d) => ({ ...d, includeAmber: e.target.checked }))
+                        }
+                        className="accent-ember"
+                      />
+                      <span>+ Amber (A)</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(draft.includeLime)}
+                        onChange={(e) =>
+                          updateDraft((d) => ({ ...d, includeLime: e.target.checked }))
+                        }
+                        className="accent-ember"
+                      />
+                      <span>+ Lime (L)</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(draft.includeUv)}
+                        onChange={(e) =>
+                          updateDraft((d) => ({ ...d, includeUv: e.target.checked }))
+                        }
+                        className="accent-ember"
+                      />
+                      <span>+ UV</span>
+                    </label>
+                  </div>
+                  </div>
+                ) : draft.colorMode === "cmy" ? (
+                  <p className="font-mono text-xs text-fog">
+                    Subtractive Cyan, Magenta, and Yellow optical filter channels (for discharge moving heads).
+                  </p>
                 ) : (
                   <div className="flex flex-col gap-2">
                     {draft.wheelSlots.map((slot, idx) => (
@@ -1365,6 +1428,111 @@ export function FixtureBuilder() {
                     </button>
                   </div>
                 )}
+              </div>
+
+              {/* Moving Head Pan/Tilt & Beam Optics */}
+              <div className="bg-pitch border border-steel rounded-lg p-4 flex flex-col gap-2.5">
+                <h3 className="font-mono text-xs uppercase tracking-wider text-fog">
+                  Moving Head Pan/Tilt &amp; Beam Optics
+                </h3>
+                <div className="flex flex-wrap items-center gap-4 text-xs font-mono text-mist">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      aria-label="Include Pan Tilt"
+                      checked={Boolean(draft.includePanTilt)}
+                      onChange={(e) =>
+                        updateDraft((d) => ({
+                          ...d,
+                          includePanTilt: e.target.checked,
+                          category: e.target.checked ? "Moving Head" : d.category,
+                        }))
+                      }
+                      className="accent-ember"
+                    />
+                    <span>Pan &amp; Tilt</span>
+                  </label>
+                  {draft.includePanTilt && (
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        aria-label="16 Bit Pan Tilt"
+                        checked={Boolean(draft.panTilt16Bit)}
+                        onChange={(e) =>
+                          updateDraft((d) => ({ ...d, panTilt16Bit: e.target.checked }))
+                        }
+                        className="accent-ember"
+                      />
+                      <span>16-Bit Fine Pan/Tilt</span>
+                    </label>
+                  )}
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.includeZoom)}
+                      onChange={(e) =>
+                        updateDraft((d) => ({ ...d, includeZoom: e.target.checked }))
+                      }
+                      className="accent-ember"
+                    />
+                    <span>Zoom</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.includeFocus)}
+                      onChange={(e) =>
+                        updateDraft((d) => ({ ...d, includeFocus: e.target.checked }))
+                      }
+                      className="accent-ember"
+                    />
+                    <span>Focus</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.includeIris)}
+                      onChange={(e) =>
+                        updateDraft((d) => ({ ...d, includeIris: e.target.checked }))
+                      }
+                      className="accent-ember"
+                    />
+                    <span>Iris</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.includeGoboWheel)}
+                      onChange={(e) =>
+                        updateDraft((d) => ({ ...d, includeGoboWheel: e.target.checked }))
+                      }
+                      className="accent-ember"
+                    />
+                    <span>Gobo Wheel + Rot</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.includePrism)}
+                      onChange={(e) =>
+                        updateDraft((d) => ({ ...d, includePrism: e.target.checked }))
+                      }
+                      className="accent-ember"
+                    />
+                    <span>Prism + Rot</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.includeFrost)}
+                      onChange={(e) =>
+                        updateDraft((d) => ({ ...d, includeFrost: e.target.checked }))
+                      }
+                      className="accent-ember"
+                    />
+                    <span>Frost</span>
+                  </label>
+                </div>
               </div>
 
               {/* Extra Control / Macro Channels */}

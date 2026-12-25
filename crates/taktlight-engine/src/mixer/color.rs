@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::show::xml::{ColorPaletteDef, DimmerPaletteDef};
+use crate::show::xml::{BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef, PositionPaletteDef};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompiledColorPalette {
@@ -24,6 +24,82 @@ pub struct CompiledDimmerPalette {
     pub name: String,
     pub value_start: f32,
     pub value_end: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompiledPositionPalette {
+    pub id: String,
+    pub name: String,
+    pub pan: f32,
+    pub tilt: f32,
+}
+
+impl CompiledPositionPalette {
+    pub fn from_def(def: &PositionPaletteDef) -> Self {
+        Self {
+            id: def.id.clone(),
+            name: def.name.clone(),
+            pan: def.pan.clamp(0.0, 1.0),
+            tilt: def.tilt.clamp(0.0, 1.0),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompiledBeamPalette {
+    pub id: String,
+    pub name: String,
+    pub zoom: Option<f32>,
+    pub focus: Option<f32>,
+    pub iris: Option<f32>,
+    pub gobo_slot: Option<u16>,
+    pub gobo_rotation: Option<f32>,
+    pub prism: Option<f32>,
+    pub prism_rotation: Option<f32>,
+    pub frost: Option<f32>,
+}
+
+impl CompiledBeamPalette {
+    pub fn from_def(def: &BeamPaletteDef) -> Self {
+        Self {
+            id: def.id.clone(),
+            name: def.name.clone(),
+            zoom: def.zoom.map(|v| v.clamp(0.0, 1.0)),
+            focus: def.focus.map(|v| v.clamp(0.0, 1.0)),
+            iris: def.iris.map(|v| v.clamp(0.0, 1.0)),
+            gobo_slot: def.gobo_slot,
+            gobo_rotation: def.gobo_rotation.map(|v| v.clamp(-1.0, 1.0)),
+            prism: def.prism.map(|v| v.clamp(0.0, 1.0)),
+            prism_rotation: def.prism_rotation.map(|v| v.clamp(-1.0, 1.0)),
+            frost: def.frost.map(|v| v.clamp(0.0, 1.0)),
+        }
+    }
+}
+
+/// Converts normalized linear/perceptual RGB `[0..1]` into subtractive CMY filter densities `[0..1]`.
+/// `C = 1 - R`, `M = 1 - G`, `Y = 1 - B` so pure white `[1,1,1]` yields `(0,0,0)` (open filters).
+#[inline]
+pub fn rgb_to_cmy(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    (
+        (1.0 - r.clamp(0.0, 1.0)).clamp(0.0, 1.0),
+        (1.0 - g.clamp(0.0, 1.0)).clamp(0.0, 1.0),
+        (1.0 - b.clamp(0.0, 1.0)).clamp(0.0, 1.0),
+    )
+}
+
+/// Extracts extended additive emitter channels (`Amber`, `Lime`, `UV`) from normalized RGB `[0..1]`.
+#[inline]
+pub fn extract_extended_emitters(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let r = r.clamp(0.0, 1.0);
+    let g = g.clamp(0.0, 1.0);
+    let b = b.clamp(0.0, 1.0);
+    // Amber (~590nm): strong on warm orange/amber (R high, G moderate, B low)
+    let amber = (r.min(g * 1.45) * (1.0 - b * 0.85)).clamp(0.0, 1.0);
+    // Lime (~550nm): strong on yellow-green / lime (G high, R moderate, B low)
+    let lime = (g.min(r * 1.25 + g * 0.35) * (1.0 - b * 0.85)).clamp(0.0, 1.0);
+    // UV (~385-405nm): strong on deep blue/violet/purple (B high, R present, G low)
+    let uv = (b * (0.35 + 0.65 * r) * (1.0 - g * 0.90)).clamp(0.0, 1.0);
+    (amber, lime, uv)
 }
 
 pub fn parse_hex_srgb(hex: &str) -> Option<[u8; 3]> {

@@ -70,7 +70,10 @@ async function main() {
   if (!viteAlreadyRunning) {
     console.log(`[launch-tauri-cdp] Starting Vite dev server on ${viteUrl}...`);
     const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
-    const viteChild = spawn(npmCmd, ["run", "dev", "--", "--port", String(vitePort)], {
+    const viteChild = spawn(
+      npmCmd,
+      ["run", "dev", "--", "--host", "127.0.0.1", "--port", String(vitePort)],
+      {
       cwd: projectRoot,
       stdio: "inherit",
       shell: process.platform === "win32",

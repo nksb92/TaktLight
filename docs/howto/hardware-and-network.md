@@ -214,3 +214,20 @@ TaktLight supports optional native USB-DMX output alongside concurrent Art-Net v
   ```
   Log out and back in for the new group membership to take effect.
 * **Hot-Plug & Offline Independence:** TaktLight scans for USB-DMX adapters every `2 s` in the background. Unplugging a cable immediately drops the OS handle and switches the badge to `USB WAIT` (`Reconnecting`), then automatically resumes DMX transmission when plugged back in. Toggling the top-bar **Power** button (`TX OFF`) pauses both Ethernet and USB-DMX output cleanly.
+
+---
+
+## Art-Net RDM
+
+TaktLight supports **Art-Net 4 RDM** (`ArtTodRequest` `0x8000`, `ArtTodData` `0x8100`, and `ArtRdm` `0x8300` carrying ANSI E1.20 RDM payloads) directly on `UDP 6454`, allowing you to discover and remotely configure RDM-capable moving heads and fixtures behind compatible Art-Net Ethernet nodes without climbing trusses.
+
+### Discovering RDM Fixtures
+1. Ensure your Ethernet adapter is selected in the Top Status Bar and your Art-Net node has **RDM enabled** on its DMX output ports.
+2. Open **Patch** in the bottom navigation dock and scroll to the **Art-Net RDM Discovery & Remote Management** panel.
+3. Click **Discover RDM**. TaktLight broadcasts `ArtTodRequest` to online Art-Net nodes and automatically polls discovered responder UIDs (`MMMM:DDDDDDDD`) for `DEVICE_INFO`, `DMX_PERSONALITY_DESCRIPTION`, `DEVICE_MODEL_DESCRIPTION`, `MANUFACTURER_LABEL`, and `DEVICE_LABEL` (rate-limited to 4 RDM packets per 44 Hz tick so DMX output timing is never disturbed).
+
+### Remote Addressing, Personality & Identify
+* **DMX Start Address (`1–512`):** Edit the address box for any responder row and click **Set** to transmit an RDM `SET_COMMAND` (`PID 0x00F0`).
+* **Operating Mode / Personality:** Select a personality from the **Operating Mode** dropdown to send `SET_COMMAND` (`PID 0x00E0`) and switch channel footprint remotely.
+* **Identify Device:** Click **Identify** to toggle the fixture's physical beacon/locate mode (`PID 0x1000`) while verifying truss positions.
+* **RDM Hardware Requirements:** Every splitter/optocoupler between your Art-Net node and fixtures must be **RDM-bidirectional**; standard unidirectional DMX splitters drop RDM responses.

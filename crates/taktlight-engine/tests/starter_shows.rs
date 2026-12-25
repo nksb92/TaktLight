@@ -20,6 +20,7 @@ fn all_curated_starter_shows_parse_compile_and_evaluate_dmx() {
         "pixel_bar_fx_showcase.takt.xml",
         "autopilot_club_rig.takt.xml",
         "timeline_automation_demo.takt.xml",
+        "moving_head_club_rig.takt.xml",
     ];
     let library = FixtureLibrary::load(None);
 
