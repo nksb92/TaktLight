@@ -1449,6 +1449,12 @@ async fn analyze_timeline_audio_handler(
                 t.audio_track
                     .as_ref()
                     .and_then(|a| a.abs_fallback.clone().or_else(|| Some(a.file.clone())))
+                    .or_else(|| {
+                        t.tracks
+                            .iter()
+                            .flat_map(|tr| tr.clips.iter())
+                            .find_map(|c| c.audio_file.clone())
+                    })
             })
     });
     ctx.app

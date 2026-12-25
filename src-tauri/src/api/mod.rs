@@ -1150,4 +1150,80 @@ mod tests {
             "EN777888"
         );
     }
+
+    #[tokio::test]
+    async fn analyze_timeline_endpoint_falls_back_to_clip_audio_file_via_symphonia() {
+        let (app, router) = build_test_router(None);
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let wav_path = std::env::temp_dir().join(format!("taktlight_api_sym_{unique}.wav"));
+        let chunks =
+            taktlight_engine::audio::generate_synthetic_drum_track_chunks(44_100, 120.0, 3.0, 0.05);
+        let samples: Vec<i16> = chunks.iter().flatten().map(|s| (s * 32767.0) as i16).collect();
+        let data_len = (samples.len() * 2) as u32;
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&44_100u32.to_le_bytes());
+        wav.extend_from_slice(&(44_100u32 * 2).to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_len.to_le_bytes());
+        for s in &samples {
+            wav.extend_from_slice(&s.to_le_bytes());
+        }
+        std::fs::write(&wav_path, &wav).unwrap();
+
+        {
+            let mut show = app.show_state.write();
+            show.timelines.push(taktlight_engine::show::xml::TimelineDef {
+                id: "tl_sym".into(),
+                name: "Symphonia Clip TL".into(),
+                duration_sec: 3.0,
+                tracks: vec![taktlight_engine::show::xml::TrackDef {
+                    id: "trk_music".into(),
+                    name: "Music".into(),
+                    target_group: None,
+                    track_type: taktlight_engine::show::xml::TrackType::Music,
+                    height_px: None,
+                    clips: vec![taktlight_engine::show::xml::ClipDef {
+                        ref_scene: None,
+                        ref_block: None,
+                        palette_override: None,
+                        start_sec: 0.0,
+                        duration_sec: 3.0,
+                        fade_in_sec: 0.0,
+                        fade_out_sec: 0.0,
+                        transition_in_sec: 0.0,
+                        inline_fx: vec![],
+                        audio_file: Some(wav_path.to_string_lossy().to_string()),
+                        time_stretch: false,
+                        source_duration_sec: Some(3.0),
+                        automation_curves: vec![],
+                    }],
+                }],
+                ..Default::default()
+            });
+        }
+
+        let (status, body) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/show/timelines/tl_sym/analyze",
+            Some(json!({})),
+            None,
+        )
+        .await;
+        let _ = std::fs::remove_file(&wav_path);
+        assert_eq!(status, StatusCode::OK, "unexpected response: {body}");
+        assert_eq!(body["sample_rate"], 44_100);
+        assert!(body["duration_sec"].as_f64().unwrap() > 2.8);
+    }
 }
