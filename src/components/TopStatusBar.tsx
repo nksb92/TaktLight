@@ -20,6 +20,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Settings,
   Sparkles,
   Undo2,
   Usb,
@@ -148,6 +149,9 @@ export function TopStatusBar() {
   const setReleaseCheckModalOpen = useTaktStore(
     (s) => s.setReleaseCheckModalOpen,
   );
+  const openSettingsModal = useTaktStore((s) => s.openSettingsModal);
+  const stepUiScalePct = useTaktStore((s) => s.stepUiScalePct);
+  const setUiScalePct = useTaktStore((s) => s.setUiScalePct);
   const setShortcutsModalOpen = useTaktStore((s) => s.setShortcutsModalOpen);
   const exportShowBundle = useTaktStore((s) => s.exportShowBundle);
   const importShowBundle = useTaktStore((s) => s.importShowBundle);
@@ -288,6 +292,33 @@ export function TopStatusBar() {
         e.stopPropagation();
         setOpenMenu(null);
         void requestProjectAction({ type: "new_project" });
+      } else if (key === ",") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpenMenu(null);
+        openSettingsModal();
+      } else if (key === "=" || key === "+") {
+        e.preventDefault();
+        e.stopPropagation();
+        stepUiScalePct(5);
+      } else if (key === "-") {
+        e.preventDefault();
+        e.stopPropagation();
+        stepUiScalePct(-5);
+      } else if (key === "0") {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName ?? "";
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        setUiScalePct(100);
       } else if (key === "z" || key === "y") {
         const target = e.target as HTMLElement | null;
         const tag = target?.tagName ?? "";
@@ -308,7 +339,16 @@ export function TopStatusBar() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [redoShow, requestProjectAction, saveProjectAsFile, saveProjectToFile, undoShow]);
+  }, [
+    openSettingsModal,
+    redoShow,
+    requestProjectAction,
+    saveProjectAsFile,
+    saveProjectToFile,
+    setUiScalePct,
+    stepUiScalePct,
+    undoShow,
+  ]);
 
   const parkedCount = Object.keys(parkedChannels).length;
   const onlineNodeCount = discoveredNodes.filter((n) => n.online).length;
@@ -688,7 +728,7 @@ export function TopStatusBar() {
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
                 >
                   <span className="flex items-center gap-2">
-                    <Plug className="w-3.5 h-3.5 text-ember" />
+                    <Plug className="w-3.5 h-3.5 text-fog" />
                     <span>Automation &amp; API...</span>
                   </span>
                   <span
@@ -698,6 +738,23 @@ export function TopStatusBar() {
                   >
                     {localApiStatus.running ? `:${localApiStatus.port}` : "OFF"}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-view-settings"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    openSettingsModal("appearance");
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
+                >
+                  <span className="flex items-center gap-2">
+                    <Settings className="w-3.5 h-3.5 text-fog" />
+                    <span>Settings...</span>
+                  </span>
+                  <span className="text-[10px] text-fog">Ctrl+,</span>
                 </button>
 
                 <div className="my-1 border-t border-steel/70" />
@@ -712,7 +769,7 @@ export function TopStatusBar() {
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
-                  <RotateCcw className="w-3.5 h-3.5 text-ember" />
+                  <RotateCcw className="w-3.5 h-3.5 text-fog" />
                   <span>Reset Layout</span>
                 </button>
               </div>
@@ -753,7 +810,7 @@ export function TopStatusBar() {
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
-                  <BookOpen className="w-3.5 h-3.5 text-ember" />
+                  <BookOpen className="w-3.5 h-3.5 text-fog" />
                   <span>Quickstart Guide</span>
                 </button>
                 <button
@@ -766,7 +823,7 @@ export function TopStatusBar() {
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
-                  <LayoutGrid className="w-3.5 h-3.5 text-cobalt" />
+                  <LayoutGrid className="w-3.5 h-3.5 text-fog" />
                   <span>Workspace Reference</span>
                 </button>
                 <button
@@ -779,7 +836,7 @@ export function TopStatusBar() {
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
-                  <Network className="w-3.5 h-3.5 text-pine" />
+                  <Network className="w-3.5 h-3.5 text-fog" />
                   <span>Hardware &amp; Network</span>
                 </button>
                 <button
@@ -792,7 +849,7 @@ export function TopStatusBar() {
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-plum" />
+                  <Sparkles className="w-3.5 h-3.5 text-fog" />
                   <span>Show Programming</span>
                 </button>
                 <button
@@ -912,6 +969,17 @@ export function TopStatusBar() {
               )}
             </button>
           </HelpTooltip>
+          <HelpTooltip text="Open Settings (Appearance, UI Scale, Tooltips, Autosave, API & Updates) [Ctrl+,]">
+            <button
+              type="button"
+              data-testid="topbar-settings-btn"
+              aria-label="Open Settings"
+              onClick={() => openSettingsModal()}
+              className="p-1.5 rounded-md bg-ink border border-steel text-mist hover:border-fog hover:text-frost transition-colors"
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+          </HelpTooltip>
         </div>
 
         {/* Compact 44 Hz Telemetry & Nodes Pill (click opens DMX Monitor) */}
@@ -922,7 +990,7 @@ export function TopStatusBar() {
             <button
               type="button"
               data-testid="topbar-local-api-pill"
-              onClick={() => setAutomationModalOpen(true)}
+              onClick={() => openSettingsModal("automation")}
               className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-pine/70 bg-pitch text-frost font-mono text-[11px] hover:border-ember transition-colors"
             >
               <Plug className="w-3 h-3 text-pine" />
@@ -968,7 +1036,7 @@ export function TopStatusBar() {
               >
                 <Sparkles
                   className={`w-3 h-3 ${
-                    autopilotStatus.enabled ? "text-frost" : "text-ember"
+                    autopilotStatus.enabled ? "text-frost" : "text-fog"
                   }`}
                 />
                 <span>

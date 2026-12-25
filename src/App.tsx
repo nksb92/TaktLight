@@ -12,6 +12,7 @@ import { MissingAudioModal } from "./components/MissingAudioModal";
 import { MissingFixtureModal } from "./components/MissingFixtureModal";
 import { PatchView } from "./components/PatchView";
 import { ReleaseCheckModal } from "./components/ReleaseCheckModal";
+import { SettingsModal } from "./components/SettingsModal";
 import { StudioWorkspace } from "./components/StudioWorkspace";
 import { TopStatusBar } from "./components/TopStatusBar";
 import { useModalA11y } from "./lib/useModalA11y";
@@ -32,6 +33,15 @@ export function App() {
   const discardAutosave = useTaktStore((s) => s.discardAutosave);
   const patchToast = useTaktStore((s) => s.patchToast);
   const dismissToast = useTaktStore((s) => s.dismissToast);
+  const uiScalePct = useTaktStore((s) => s.uiScalePct);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.style.fontSize = `${(uiScalePct / 100) * 16}px`;
+    return () => {
+      document.documentElement.style.fontSize = "";
+    };
+  }, [uiScalePct]);
   const isErrorToast =
     patchToast !== null &&
     /fail|error|not found|invalid|collision|missing|warning|cannot/i.test(
@@ -262,6 +272,7 @@ export function App() {
         {activeTab === "fixtures" && <FixtureBuilder />}
       </main>
       <BottomNavBar />
+      <SettingsModal />
       <AutomationSettingsModal />
       <ReleaseCheckModal />
       <KeyboardShortcutsModal />

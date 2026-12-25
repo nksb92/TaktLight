@@ -799,10 +799,10 @@ export function LiveControlView() {
               aria-selected={ioTab === "midi"}
               data-testid="live-subtab-midi"
               onClick={() => setIoTab("midi")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "midi"
-                  ? "bg-plum/30 border border-plum text-frost font-semibold"
-                  : "text-fog hover:text-mist border border-transparent"
+                  ? "bg-plum/25 border border-plum text-frost font-semibold"
+                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
               }`}
             >
               <Sliders className="w-3.5 h-3.5" />
@@ -820,10 +820,10 @@ export function LiveControlView() {
               aria-selected={ioTab === "audio"}
               data-testid="live-subtab-audio"
               onClick={() => setIoTab("audio")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "audio"
-                  ? "bg-pine/30 border border-pine text-frost font-semibold"
-                  : "text-fog hover:text-mist border border-transparent"
+                  ? "bg-pine/25 border border-pine text-frost font-semibold"
+                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
               }`}
             >
               <AudioLines className="w-3.5 h-3.5" />
@@ -839,10 +839,10 @@ export function LiveControlView() {
               aria-selected={ioTab === "autopilot"}
               data-testid="live-subtab-autopilot"
               onClick={() => setIoTab("autopilot")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "autopilot"
-                  ? "bg-ember/30 border border-ember text-frost font-semibold"
-                  : "text-fog hover:text-mist border border-transparent"
+                  ? "bg-ember/25 border border-ember text-frost font-semibold"
+                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -862,10 +862,10 @@ export function LiveControlView() {
               aria-selected={ioTab === "sync"}
               data-testid="live-subtab-sync"
               onClick={() => setIoTab("sync")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "sync"
-                  ? "bg-cobalt/30 border border-cobalt text-frost font-semibold"
-                  : "text-fog hover:text-mist border border-transparent"
+                  ? "bg-cobalt/25 border border-cobalt text-frost font-semibold"
+                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
               }`}
             >
               <Link2 className="w-3.5 h-3.5" />
@@ -885,10 +885,10 @@ export function LiveControlView() {
               aria-selected={ioTab === "hazer"}
               data-testid="live-subtab-hazer"
               onClick={() => setIoTab("hazer")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "hazer"
                   ? "bg-ember/25 border border-ember text-frost font-semibold"
-                  : "text-fog hover:text-mist border border-transparent"
+                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
               }`}
             >
               <Wind className="w-3.5 h-3.5" />

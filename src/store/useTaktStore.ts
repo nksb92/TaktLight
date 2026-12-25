@@ -221,6 +221,68 @@ export const DEFAULT_STUDIO_LAYOUT: StudioLayoutState = {
 const STUDIO_LAYOUT_STORAGE_KEY = "taktlight.studioLayout";
 const RECENT_PROJECTS_STORAGE_KEY = "taktlight.recentProjects";
 const AUTOSAVE_ENABLED_STORAGE_KEY = "taktlight.autosaveEnabled";
+const UI_SCALE_STORAGE_KEY = "taktlight.uiScalePct";
+const SHOW_HELP_TOOLTIPS_STORAGE_KEY = "taktlight.showHelpTooltips";
+
+export type SettingsTabId =
+  | "appearance"
+  | "project"
+  | "io"
+  | "automation"
+  | "updates";
+
+export function clampUiScalePct(pct: number): number {
+  if (!Number.isFinite(pct)) return 100;
+  return Math.max(90, Math.min(130, Math.round(pct / 5) * 5));
+}
+
+function loadUiScaleFromStorage(): number {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return 100;
+    }
+    const raw = window.localStorage.getItem(UI_SCALE_STORAGE_KEY);
+    if (raw === null) return 100;
+    return clampUiScalePct(Number(raw));
+  } catch {
+    return 100;
+  }
+}
+
+function saveUiScaleToStorage(pct: number): void {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return;
+    }
+    window.localStorage.setItem(UI_SCALE_STORAGE_KEY, String(pct));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadShowHelpTooltipsFromStorage(): boolean {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return true;
+    }
+    const raw = window.localStorage.getItem(SHOW_HELP_TOOLTIPS_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function saveShowHelpTooltipsToStorage(enabled: boolean): void {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return;
+    }
+    window.localStorage.setItem(SHOW_HELP_TOOLTIPS_STORAGE_KEY, String(enabled));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function loadAutosaveEnabledFromStorage(): boolean {
   try {
@@ -832,6 +894,10 @@ function createInitialState() {
     ) as McpClientConfigsBundleDto | null,
     automationModalOpen: false,
     releaseCheckModalOpen: false,
+    settingsModalOpen: false,
+    settingsModalTab: "appearance" as SettingsTabId,
+    uiScalePct: loadUiScaleFromStorage(),
+    showHelpTooltips: loadShowHelpTooltipsFromStorage(),
     autoCheckReleasesOnStartup: loadReleaseCheckEnabledFromStorage(),
     releaseCheckStatus: createInitialReleaseCheckState(pkg.version) as ReleaseCheckState,
     lastBundleActivity: null as LastBundleActivity | null,
@@ -3183,6 +3249,10 @@ export interface TaktStoreState {
   mcpClientConfigs: McpClientConfigsBundleDto | null;
   automationModalOpen: boolean;
   releaseCheckModalOpen: boolean;
+  settingsModalOpen: boolean;
+  settingsModalTab: SettingsTabId;
+  uiScalePct: number;
+  showHelpTooltips: boolean;
   autoCheckReleasesOnStartup: boolean;
   releaseCheckStatus: ReleaseCheckState;
   lastBundleActivity: LastBundleActivity | null;
@@ -3288,6 +3358,12 @@ export interface TaktStoreState {
   saveProjectAsFile: () => Promise<boolean>;
   setAutomationModalOpen: (open: boolean) => void;
   setReleaseCheckModalOpen: (open: boolean) => void;
+  openSettingsModal: (tab?: SettingsTabId) => void;
+  closeSettingsModal: () => void;
+  setSettingsModalTab: (tab: SettingsTabId) => void;
+  setUiScalePct: (pct: number) => void;
+  stepUiScalePct: (delta: number) => void;
+  setShowHelpTooltips: (enabled: boolean) => void;
   setAutoCheckReleasesOnStartup: (enabled: boolean) => void;
   checkForNewRelease: (options?: { silent?: boolean }) => Promise<ReleaseCheckState>;
   openReleasesPage: (url?: string) => Promise<boolean>;
@@ -4483,6 +4559,42 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
 
   setReleaseCheckModalOpen: (open) => {
     set({ releaseCheckModalOpen: open });
+  },
+
+  openSettingsModal: (tab) => {
+    const nextTab = tab ?? get().settingsModalTab ?? "appearance";
+    set({ settingsModalOpen: true, settingsModalTab: nextTab });
+    if (nextTab === "automation") {
+      void get().refreshLocalApiStatus();
+    }
+  },
+
+  closeSettingsModal: () => {
+    set({ settingsModalOpen: false });
+  },
+
+  setSettingsModalTab: (tab) => {
+    set({ settingsModalTab: tab });
+    if (tab === "automation") {
+      void get().refreshLocalApiStatus();
+    }
+  },
+
+  setUiScalePct: (pct) => {
+    const clamped = clampUiScalePct(pct);
+    saveUiScaleToStorage(clamped);
+    set({ uiScalePct: clamped });
+  },
+
+  stepUiScalePct: (delta) => {
+    const next = clampUiScalePct(get().uiScalePct + delta);
+    saveUiScaleToStorage(next);
+    set({ uiScalePct: next });
+  },
+
+  setShowHelpTooltips: (enabled) => {
+    saveShowHelpTooltipsToStorage(enabled);
+    set({ showHelpTooltips: enabled });
   },
 
   setAutoCheckReleasesOnStartup: (enabled) => {

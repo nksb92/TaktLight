@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useTaktStore } from "../store/useTaktStore";
 
 interface HelpTooltipProps {
   text: string;
@@ -28,6 +29,7 @@ export function HelpTooltip({
   testId,
   delayMs = 160,
 }: HelpTooltipProps) {
+  const showHelpTooltips = useTaktStore((s) => s.showHelpTooltips);
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<{
     left: number;
@@ -60,6 +62,7 @@ export function HelpTooltip({
   }, []);
 
   const scheduleOpen = useCallback(() => {
+    if (!showHelpTooltips) return;
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
     }
@@ -127,6 +130,7 @@ export function HelpTooltip({
       onMouseEnter={scheduleOpen}
       onMouseLeave={closeNow}
       onFocus={() => {
+        if (!showHelpTooltips) return;
         updatePosition();
         setOpen(true);
       }}
@@ -134,7 +138,7 @@ export function HelpTooltip({
       className={`inline-flex items-center gap-1 ${className}`}
     >
       {children}
-      {(showIcon || !children) && (
+      {showHelpTooltips && (showIcon || !children) && (
         <span
           tabIndex={!children ? 0 : undefined}
           aria-label={!children ? text : undefined}
@@ -144,6 +148,7 @@ export function HelpTooltip({
         </span>
       )}
       {open &&
+        showHelpTooltips &&
         typeof document !== "undefined" &&
         createPortal(
           <div
