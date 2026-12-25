@@ -110,7 +110,13 @@ impl Engine {
                 );
 
             // Benchtop Locate / Identify override: force target fixture to 100% open white
+            // (or quick_color_override_hex when stepping White/Red/Green/Blue in Rig Check).
             if let Some(ref ident_id) = runtime.identified_fixture_id {
+                let ident_color = runtime
+                    .quick_color_override_hex
+                    .as_deref()
+                    .and_then(crate::mixer::color::parse_hex_to_linear_rgb)
+                    .unwrap_or([1.0, 1.0, 1.0]);
                 for (fx_idx, fixture) in plan.fixtures.iter().enumerate() {
                     if fixture.id == *ident_id {
                         fx_states[fx_idx].master_dimmer = 1.0;
@@ -123,7 +129,7 @@ impl Engine {
                         for cell in &mut cell_states[start..end] {
                             cell.dimmer = 1.0;
                             cell.dimmer_touched = true;
-                            cell.color = [1.0, 1.0, 1.0];
+                            cell.color = ident_color;
                             cell.color_touched = true;
                         }
                     }
@@ -3628,5 +3634,66 @@ mod tests {
             &mut qs,
         );
         assert_eq!(f_park.universes[0].dmx[499], 77);
+    }
+
+    #[test]
+    fn locate_identify_respects_quick_color_override_for_rig_check_rgb_stepping() {
+        let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
+        let mut show = crate::show::xml::ShowState::default();
+        show.patch.push(crate::show::patch::FixtureInstance {
+            id: "fx_rgb_1".into(),
+            name: "RGB Par 1".into(),
+            profile: "standard/generic_rgb_3ch.json".into(),
+            mode: "3ch RGB".into(),
+            universe: 1,
+            address: 1,
+            channel_count: 3,
+            grid_pos: Default::default(),
+            calibration: Default::default(),
+            role: None,
+        });
+        let plan = crate::show::compiler::compile_render_plan(1, &show, &lib).unwrap();
+        let mut qs = QuantizerState::default();
+        let mut rt = RuntimeControl::new();
+        rt.set_identified_fixture(Some("fx_rgb_1".into()));
+
+        // Default Locate -> 100% White (255, 255, 255)
+        let f_white = Engine::evaluate_frame(
+            &plan,
+            &ClockInput { t_sec: 1.0, frame_index: 1 },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(&f_white.universes[0].dmx[0..3], &[255, 255, 255]);
+
+        // Rig Check Red -> (255, 0, 0)
+        rt.set_quick_color_override(Some("#FF0000".into()));
+        let f_red = Engine::evaluate_frame(
+            &plan,
+            &ClockInput { t_sec: 1.05, frame_index: 2 },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(&f_red.universes[0].dmx[0..3], &[255, 0, 0]);
+
+        // Rig Check Green -> (0, 255, 0)
+        rt.set_quick_color_override(Some("#00FF00".into()));
+        let f_green = Engine::evaluate_frame(
+            &plan,
+            &ClockInput { t_sec: 1.1, frame_index: 3 },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(&f_green.universes[0].dmx[0..3], &[0, 255, 0]);
+
+        // Rig Check Blue -> (0, 0, 255)
+        rt.set_quick_color_override(Some("#0000FF".into()));
+        let f_blue = Engine::evaluate_frame(
+            &plan,
+            &ClockInput { t_sec: 1.15, frame_index: 4 },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(&f_blue.universes[0].dmx[0..3], &[0, 0, 255]);
     }
 }

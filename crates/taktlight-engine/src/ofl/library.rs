@@ -11,6 +11,173 @@ use super::validator::{validate_ofl_json_str, SchemaValidationIssue};
 
 const STANDARD_RLCV3_JSON: &str = include_str!("../../../../fixtures/user/rlcv3.json");
 
+const STANDARD_GENERIC_PROFILES: &[(&str, &str)] = &[
+    (
+        "standard/generic_dimmer_1ch.json",
+        r#"{
+  "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+  "name": "Generic Dimmer 1ch",
+  "shortName": "GenDim1",
+  "categories": ["Dimmer"],
+  "meta": { "authors": ["TaktLight"], "createDate": "2026-12-25", "lastModifyDate": "2026-12-25" },
+  "availableChannels": {
+    "Dimmer": {
+      "defaultValue": 0,
+      "capability": { "type": "Intensity" }
+    }
+  },
+  "modes": [
+    {
+      "name": "1ch Dimmer",
+      "shortName": "1ch",
+      "channels": ["Dimmer"]
+    }
+  ]
+}"#,
+    ),
+    (
+        "standard/generic_rgb_3ch.json",
+        r#"{
+  "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+  "name": "Generic RGB 3ch",
+  "shortName": "GenRGB3",
+  "categories": ["Color Changer"],
+  "meta": { "authors": ["TaktLight"], "createDate": "2026-12-25", "lastModifyDate": "2026-12-25" },
+  "availableChannels": {
+    "Red": {
+      "defaultValue": 0,
+      "capability": { "type": "ColorIntensity", "color": "Red" }
+    },
+    "Green": {
+      "defaultValue": 0,
+      "capability": { "type": "ColorIntensity", "color": "Green" }
+    },
+    "Blue": {
+      "defaultValue": 0,
+      "capability": { "type": "ColorIntensity", "color": "Blue" }
+    }
+  },
+  "modes": [
+    {
+      "name": "3ch RGB",
+      "shortName": "3ch",
+      "channels": ["Red", "Green", "Blue"]
+    }
+  ]
+}"#,
+    ),
+    (
+        "standard/generic_rgbw_4ch.json",
+        r#"{
+  "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+  "name": "Generic RGBW 4ch",
+  "shortName": "GenRGBW4",
+  "categories": ["Color Changer"],
+  "meta": { "authors": ["TaktLight"], "createDate": "2026-12-25", "lastModifyDate": "2026-12-25" },
+  "availableChannels": {
+    "Red": {
+      "defaultValue": 0,
+      "capability": { "type": "ColorIntensity", "color": "Red" }
+    },
+    "Green": {
+      "defaultValue": 0,
+      "capability": { "type": "ColorIntensity", "color": "Green" }
+    },
+    "Blue": {
+      "defaultValue": 0,
+      "capability": { "type": "ColorIntensity", "color": "Blue" }
+    },
+    "White": {
+      "defaultValue": 0,
+      "capability": { "type": "ColorIntensity", "color": "White" }
+    }
+  },
+  "modes": [
+    {
+      "name": "4ch RGBW",
+      "shortName": "4ch",
+      "channels": ["Red", "Green", "Blue", "White"]
+    }
+  ]
+}"#,
+    ),
+    (
+        "standard/generic_dimmer_rgb_4ch.json",
+        r#"{
+  "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+  "name": "Generic Dimmer+RGB 4ch",
+  "shortName": "GenDRGB4",
+  "categories": ["Color Changer"],
+  "meta": { "authors": ["TaktLight"], "createDate": "2026-12-25", "lastModifyDate": "2026-12-25" },
+  "availableChannels": {
+    "Dimmer": {
+      "defaultValue": 0,
+      "capability": { "type": "Intensity" }
+    },
+    "Red": {
+      "defaultValue": 0,
+      "capability": { "type": "ColorIntensity", "color": "Red" }
+    },
+    "Green": {
+      "defaultValue": 0,
+      "capability": { "type": "ColorIntensity", "color": "Green" }
+    },
+    "Blue": {
+      "defaultValue": 0,
+      "capability": { "type": "ColorIntensity", "color": "Blue" }
+    }
+  },
+  "modes": [
+    {
+      "name": "4ch Dimmer+RGB",
+      "shortName": "4ch",
+      "channels": ["Dimmer", "Red", "Green", "Blue"]
+    }
+  ]
+}"#,
+    ),
+    (
+        "standard/generic_strobe_2ch.json",
+        r#"{
+  "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+  "name": "Generic Strobe 2ch",
+  "shortName": "GenStr2",
+  "categories": ["Strobe"],
+  "meta": { "authors": ["TaktLight"], "createDate": "2026-12-25", "lastModifyDate": "2026-12-25" },
+  "availableChannels": {
+    "Dimmer": {
+      "defaultValue": 0,
+      "capability": { "type": "Intensity" }
+    },
+    "Strobe": {
+      "defaultValue": 0,
+      "capabilities": [
+        {
+          "dmxRange": [0, 9],
+          "type": "ShutterStrobe",
+          "shutterEffect": "Open"
+        },
+        {
+          "dmxRange": [10, 255],
+          "type": "ShutterStrobe",
+          "shutterEffect": "Strobe",
+          "speedStart": "1Hz",
+          "speedEnd": "20Hz"
+        }
+      ]
+    }
+  },
+  "modes": [
+    {
+      "name": "2ch Strobe",
+      "shortName": "2ch",
+      "channels": ["Dimmer", "Strobe"]
+    }
+  ]
+}"#,
+    ),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FixtureOrigin {
@@ -164,7 +331,7 @@ impl FixtureLibrary {
             entries: BTreeMap::new(),
         };
 
-        // Always load the single standard RLCV3 profile from compile-time embed
+        // Load built-in standard RLCV3 + 5 first-party Generic static profiles from compile-time embeds
         if let Ok((def, modes)) = validate_and_parse_ofl(STANDARD_RLCV3_JSON) {
             lib.entries.insert(
                 "standard/rlcv3.json".to_string(),
@@ -176,6 +343,20 @@ impl FixtureLibrary {
                     modes,
                 ),
             );
+        }
+        for &(id, raw_json) in STANDARD_GENERIC_PROFILES {
+            if let Ok((def, modes)) = validate_and_parse_ofl(raw_json) {
+                lib.entries.insert(
+                    id.to_string(),
+                    build_detail(
+                        id.to_string(),
+                        FixtureOrigin::Standard,
+                        raw_json.to_string(),
+                        def,
+                        modes,
+                    ),
+                );
+            }
         }
 
         if let Some(root) = root_dir {
@@ -212,7 +393,16 @@ impl FixtureLibrary {
     }
 
     pub fn list_summaries(&self) -> Vec<FixtureSummary> {
-        self.entries.values().map(|d| d.summary.clone()).collect()
+        let mut out: Vec<FixtureSummary> = self.entries.values().map(|d| d.summary.clone()).collect();
+        out.sort_by(|a, b| {
+            let rank = |s: &FixtureSummary| match s.id.as_str() {
+                "standard/rlcv3.json" => 0u8,
+                id if id.starts_with("standard/") => 1u8,
+                _ => 2u8,
+            };
+            rank(a).cmp(&rank(b)).then_with(|| a.id.cmp(&b.id))
+        });
+        out
     }
 
     pub fn get_entry(&self, id: &str) -> Option<&FixtureDetail> {
@@ -450,10 +640,10 @@ mod tests {
 }"#;
 
     #[test]
-    fn loads_standard_rlcv3_profile_only_by_default() {
+    fn loads_standard_rlcv3_and_generic_profiles_by_default() {
         let lib = FixtureLibrary::load(None);
         let summaries = lib.list_summaries();
-        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries.len(), 6);
 
         let rlcv3 = lib.get_entry("standard/rlcv3.json").unwrap();
         assert_eq!(rlcv3.summary.name, "RLCV3");
@@ -466,7 +656,7 @@ mod tests {
     fn test_helper_loads_8_and_16_segment_profiles() {
         let lib = FixtureLibrary::load_with_test_fixtures();
         let summaries = lib.list_summaries();
-        assert_eq!(summaries.len(), 3);
+        assert_eq!(summaries.len(), 8);
 
         let tube8 = lib.get_entry("user/test_tube_8seg.json").unwrap();
         assert_eq!(tube8.summary.pixel_count, 8);
@@ -503,7 +693,7 @@ mod tests {
         }"#;
 
         let mut lib = FixtureLibrary::load(Some(&temp_dir));
-        assert_eq!(lib.list_summaries().len(), 1);
+        assert_eq!(lib.list_summaries().len(), 6);
         let saved = lib.save_user_fixture("Custom Studio Par", custom_json).unwrap();
         assert_eq!(saved.summary.id, "user/custom_studio_par.json");
         assert!(temp_dir.join("user/custom_studio_par.json").exists());
@@ -572,5 +762,25 @@ mod tests {
         }"#;
         let err = validate_and_parse_ofl(broken_ref).unwrap_err();
         assert_eq!(err[0].instance_path, "/modes");
+    }
+
+    #[test]
+    fn embeds_all_five_standard_generic_ofl_profiles_with_rlcv3_first() {
+        let lib = FixtureLibrary::load(None);
+        let list = lib.list_summaries();
+        assert_eq!(list[0].id, "standard/rlcv3.json");
+        for expected in [
+            "standard/generic_dimmer_1ch.json",
+            "standard/generic_rgb_3ch.json",
+            "standard/generic_rgbw_4ch.json",
+            "standard/generic_dimmer_rgb_4ch.json",
+            "standard/generic_strobe_2ch.json",
+        ] {
+            let entry = lib
+                .get_entry(expected)
+                .unwrap_or_else(|| panic!("expected built-in generic fixture {expected}"));
+            assert_eq!(entry.summary.origin, FixtureOrigin::Standard);
+            assert!(!entry.expanded_modes.is_empty());
+        }
     }
 }

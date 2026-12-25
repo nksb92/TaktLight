@@ -1250,6 +1250,41 @@ impl AppState {
         Ok(res)
     }
 
+    pub fn batch_update_fixture_grid_pos(
+        &self,
+        updates: Vec<(String, GridPos)>,
+    ) -> Result<ShowSnapshotDto, String> {
+        if updates.is_empty() {
+            return Ok(self.show_snapshot());
+        }
+        let cmds: Vec<ShowCommand> = {
+            let show = self.show_state.read();
+            let mut out = Vec::with_capacity(updates.len());
+            for (fixture_id, after) in updates {
+                if let Some(fx) = show.patch.iter().find(|f| f.id == fixture_id) {
+                    out.push(ShowCommand::UpdateFixtureGridPos {
+                        fixture_id,
+                        before: fx.grid_pos,
+                        after,
+                        coalesce_key: None,
+                    });
+                }
+            }
+            out
+        };
+        if cmds.is_empty() {
+            return Ok(self.show_snapshot());
+        }
+        self.execute_show_command(
+            ShowCommand::Batch {
+                label: "Quick Arrange 2D".to_string(),
+                commands: cmds,
+            },
+            Some("Arranged fixtures on 2D stage".to_string()),
+            false,
+        )
+    }
+
     pub fn update_fixture_grid_pos(
         &self,
         fixture_id: &str,
@@ -4764,6 +4799,14 @@ fn rename_fixture_command(
 }
 
 #[tauri::command]
+fn batch_update_fixture_grid_pos_command(
+    state: State<'_, AppState>,
+    updates: Vec<(String, GridPos)>,
+) -> Result<ShowSnapshotDto, String> {
+    state.batch_update_fixture_grid_pos(updates)
+}
+
+#[tauri::command]
 fn update_fixture_grid_pos_command(
     state: State<'_, AppState>,
     fixture_id: String,
@@ -6303,6 +6346,7 @@ pub fn run() {
             move_fixture_patch_command,
             unpatch_fixture_command,
             rename_fixture_command,
+            batch_update_fixture_grid_pos_command,
             update_fixture_grid_pos_command,
             update_fixture_calibration_command,
             update_fixture_role_command,
@@ -6578,7 +6622,7 @@ mod tests {
         let state = AppState::new_with_fixtures_dir(false, Some(temp_dir.clone()));
         assert!(temp_dir.join("user").exists());
         let summaries = state.fixture_library.read().list_summaries();
-        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries.len(), 6);
         assert_eq!(summaries[0].id, "standard/rlcv3.json");
 
         let validation = AppState::validate_fixture(TEST_TUBE_8SEG_JSON);
@@ -6595,15 +6639,51 @@ mod tests {
             .expect("valid user fixture saved");
         assert_eq!(saved.summary.id, "user/my_custom_tube.json");
 
-        assert_eq!(state.fixture_library.read().list_summaries().len(), 2);
+        assert_eq!(state.fixture_library.read().list_summaries().len(), 7);
         state
             .fixture_library
             .write()
             .delete_user_fixture("user/my_custom_tube.json")
             .unwrap();
-        assert_eq!(state.fixture_library.read().list_summaries().len(), 1);
+        assert_eq!(state.fixture_library.read().list_summaries().len(), 6);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn batch_update_fixture_grid_pos_moves_multiple_fixtures_in_single_undo_step() {
+        let state = new_test_state_with_tube();
+        let snap = state
+            .patch_fixtures(
+                "standard/generic_rgb_3ch.json",
+                "3ch RGB",
+                "RGB",
+                2,
+                1,
+                1,
+                false,
+            )
+            .expect("patch 2 RGB fixtures");
+        assert_eq!(snap.show.patch.len(), 2);
+        let id1 = snap.show.patch[0].id.clone();
+        let id2 = snap.show.patch[1].id.clone();
+        let orig_x1 = snap.show.patch[0].grid_pos.x;
+        let orig_x2 = snap.show.patch[1].grid_pos.x;
+
+        let moved = state
+            .batch_update_fixture_grid_pos(vec![
+                (id1.clone(), GridPos { x: 0.3, y: 0.5, rotation: 45.0, scale_x: 1.0, scale_y: 1.0 }),
+                (id2.clone(), GridPos { x: 0.7, y: 0.5, rotation: 90.0, scale_x: 1.0, scale_y: 1.0 }),
+            ])
+            .expect("batch move");
+        assert!((moved.show.patch[0].grid_pos.x - 0.3).abs() < 1e-5);
+        assert!((moved.show.patch[1].grid_pos.x - 0.7).abs() < 1e-5);
+        assert!((moved.show.patch[1].grid_pos.rotation - 90.0).abs() < 1e-5);
+
+        // Single undo restores both fixtures atomically
+        let undone = state.undo().expect("undo batch move");
+        assert!((undone.show.patch[0].grid_pos.x - orig_x1).abs() < 1e-5);
+        assert!((undone.show.patch[1].grid_pos.x - orig_x2).abs() < 1e-5);
     }
 
     #[test]
