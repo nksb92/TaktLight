@@ -762,6 +762,8 @@ pub fn build_procedural_autopilot_assets_for_roles(
                                 fade: 0.7,
                                 amplitude: 0.9,
                                 palette_ref: None,
+                                chase_color_hex: None,
+                                bg_color_hex: None,
                                 order: None,
                             }
                         } else {
@@ -803,6 +805,8 @@ pub fn build_procedural_autopilot_assets_for_roles(
                                 fade: 0.35,
                                 amplitude: 1.0,
                                 palette_ref: None,
+                                chase_color_hex: None,
+                                bg_color_hex: None,
                                 order: None,
                             }
                         } else {
@@ -1071,6 +1075,8 @@ fn build_generic_procedural_autopilot_assets(
                         fade: 0.7,
                         amplitude: 0.9,
                         palette_ref: None,
+                        chase_color_hex: None,
+                        bg_color_hex: None,
                         order: None,
                     }
                 } else {
@@ -1104,6 +1110,8 @@ fn build_generic_procedural_autopilot_assets(
                         fade: 0.35,
                         amplitude: 1.0,
                         palette_ref: None,
+                        chase_color_hex: None,
+                        bg_color_hex: None,
                         order: None,
                     }
                 } else {
@@ -4946,6 +4954,8 @@ mod tests {
                     fade: 0.0,
                     amplitude: 1.0,
                     palette_ref: None,
+                    chase_color_hex: None,
+                    bg_color_hex: None,
                     order: None,
                 }],
             },

@@ -1329,6 +1329,33 @@ impl AppState {
         )
     }
 
+    pub fn rename_fixture(&self, fixture_id: &str, name: &str) -> Result<ShowSnapshotDto, String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("fixture name must not be empty".to_string());
+        }
+        let before = {
+            let show = self.show_state.read();
+            show.patch
+                .iter()
+                .find(|f| f.id == fixture_id)
+                .map(|f| f.name.clone())
+                .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?
+        };
+        if before == trimmed {
+            return Ok(self.show_snapshot());
+        }
+        self.execute_show_command(
+            ShowCommand::RenameFixture {
+                fixture_id: fixture_id.to_string(),
+                before,
+                after: trimmed.to_string(),
+            },
+            Some(format!("Renamed fixture to {trimmed}")),
+            false,
+        )
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn update_fixture_patch_atomic(
         &self,
@@ -1339,6 +1366,7 @@ impl AppState {
         grid_pos: Option<GridPos>,
         calibration: Option<FixtureCalibration>,
         role: Option<Option<FixtureRole>>,
+        name: Option<String>,
     ) -> Result<ShowSnapshotDto, String> {
         let (commands, toast) = {
             let show = self.show_state.read();
@@ -1399,6 +1427,16 @@ impl AppState {
                 if fx.role != role_opt {
                     cmds.push(ShowCommand::UpdateFixtureRoles {
                         changes: vec![(fixture_id.to_string(), fx.role, role_opt)],
+                    });
+                }
+            }
+
+            if let Some(next_name) = name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if fx.name != next_name {
+                    cmds.push(ShowCommand::RenameFixture {
+                        fixture_id: fixture_id.to_string(),
+                        before: fx.name.clone(),
+                        after: next_name.to_string(),
                     });
                 }
             }
@@ -4675,6 +4713,15 @@ fn unpatch_fixture_command(
 }
 
 #[tauri::command]
+fn rename_fixture_command(
+    state: State<'_, AppState>,
+    fixture_id: String,
+    name: String,
+) -> Result<ShowSnapshotDto, String> {
+    state.rename_fixture(&fixture_id, &name)
+}
+
+#[tauri::command]
 fn update_fixture_grid_pos_command(
     state: State<'_, AppState>,
     fixture_id: String,
@@ -6188,6 +6235,7 @@ pub fn run() {
             patch_fixtures_command,
             move_fixture_patch_command,
             unpatch_fixture_command,
+            rename_fixture_command,
             update_fixture_grid_pos_command,
             update_fixture_calibration_command,
             update_fixture_role_command,

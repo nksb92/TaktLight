@@ -498,13 +498,13 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                 "patch": {
                     "tags": ["Show Authoring"],
                     "operationId": "updatePatchedFixture",
-                    "summary": "Update patched fixture address, 2D grid position, calibration, or role",
+                    "summary": "Update patched fixture name, address, 2D grid position, calibration, or role",
                     "parameters": [
                         { "name": "fixture_id", "in": "path", "required": true, "schema": { "type": "string" } }
                     ],
                     "requestBody": json_body(
                         json!({ "type": "object" }),
-                        json!({ "universe": 1, "address": 100, "grid_pos": { "x": 0.5, "y": 0.4, "rotation": 0.0, "scale_x": 0.3, "scale_y": 0.05 }, "role": "pixel_bar" })
+                        json!({ "name": "SL Uplight 1", "universe": 1, "address": 100, "grid_pos": { "x": 0.5, "y": 0.4, "rotation": 0.0, "scale_x": 0.3, "scale_y": 0.05 }, "role": "pixel_bar" })
                     ),
                     "responses": ok_json("Updated ShowSnapshotDto")
                 },

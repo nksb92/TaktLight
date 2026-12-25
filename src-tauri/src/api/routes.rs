@@ -966,6 +966,8 @@ struct UpdateFixturePatchReq {
     grid_pos: Option<GridPos>,
     calibration: Option<FixtureCalibration>,
     role: Option<Option<FixtureRole>>,
+    #[serde(default)]
+    name: Option<String>,
 }
 
 async fn update_fixture_handler(
@@ -992,6 +994,7 @@ async fn update_fixture_handler(
             req.grid_pos,
             req.calibration,
             req.role,
+            req.name,
         )
         .map_err(ApiError::from_engine_err)?;
     Ok(Json(snap))

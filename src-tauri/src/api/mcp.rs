@@ -549,6 +549,18 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "rename_fixture",
+            "description": "Rename an existing patched fixture instance with a custom stage nickname (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["fixture_id", "name"],
+                "properties": {
+                    "fixture_id": { "type": "string" },
+                    "name": { "type": "string", "minLength": 1 }
+                }
+            }
+        }),
+        json!({
             "name": "unpatch_fixture",
             "description": "Remove a patched fixture from ShowState by ID (undoable).",
             "inputSchema": {
@@ -1181,6 +1193,18 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                 Err(e) => return tool_err(format!("Invalid move_fixture_patch arguments: {e}"), None),
             };
             match app.move_fixture_patch(&a.fixture_id, a.universe, a.address, a.rollover_split) {
+                Ok(snap) => tool_ok(json!({ "revision": snap.revision, "toast": snap.toast })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "rename_fixture" => {
+            let Some(fixture_id) = args.get("fixture_id").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'fixture_id'", None);
+            };
+            let Some(name) = args.get("name").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'name'", None);
+            };
+            match app.rename_fixture(fixture_id, name) {
                 Ok(snap) => tool_ok(json!({ "revision": snap.revision, "toast": snap.toast })),
                 Err(e) => tool_err(e, None),
             }

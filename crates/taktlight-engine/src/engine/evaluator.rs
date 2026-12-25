@@ -645,6 +645,8 @@ mod tests {
                     fade: 0.20,
                     amplitude: 1.0,
                     palette_ref: None,
+                    chase_color_hex: None,
+                    bg_color_hex: None,
                     order: None,
                 },
             ],
@@ -1570,6 +1572,8 @@ mod tests {
                 fade,
                 amplitude: 1.0,
                 palette_ref: None,
+                chase_color_hex: None,
+                bg_color_hex: None,
                 order: Some(order),
             }
         };
@@ -1781,6 +1785,8 @@ mod tests {
             fade: 0.0,
             amplitude: 1.0,
             palette_ref: None,
+            chase_color_hex: None,
+            bg_color_hex: None,
             order: Some(OrderRule::Linear),
         };
         let f_blue = eval_elements(vec![static_master, blue_chase], 0.0);
@@ -1798,6 +1804,8 @@ mod tests {
             fade: 0.0,
             amplitude: 1.0,
             palette_ref: None,
+            chase_color_hex: None,
+            bg_color_hex: None,
             order: Some(OrderRule::Linear),
         };
         let f_mchase = eval_elements(vec![master_chase], 0.0);
@@ -1942,6 +1950,8 @@ mod tests {
                     fade: 0.25,
                     amplitude: 1.0,
                     palette_ref: None,
+                    chase_color_hex: None,
+                    bg_color_hex: None,
                     order: Some(OrderRule::Linear),
                 },
             ],
