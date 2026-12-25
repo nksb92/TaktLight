@@ -78,6 +78,7 @@ import {
   computeTimelineViewportDurationSec,
   computeZoomAdaptiveRulerTicks,
   ensureTrailingEmptyTrack,
+  extractDroppedAudioPaths,
   formatWaveformRenderModeLabel,
   getEffectiveTransitionSec,
   isAbuttingClipPair,
@@ -4194,7 +4195,8 @@ export function TimelineEditor({
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
       <section
         onDragOver={(e: DragEvent<HTMLElement>) => {
-          if (e.dataTransfer?.types?.includes("Files")) {
+          const types = e.dataTransfer?.types;
+          if (types?.includes("Files") || types?.includes("text/uri-list")) {
             e.preventDefault();
             setIsFileDragOver(true);
           }
@@ -4982,6 +4984,28 @@ export function TimelineEditor({
                     if (droppedFile) {
                       setDraggingSceneId(null);
                       void dropAudioFileToTrack(droppedFile, track.id, dropSec);
+                      return;
+                    }
+
+                    const droppedAudioPaths = extractDroppedAudioPaths(e.dataTransfer);
+                    if (droppedAudioPaths.length > 0) {
+                      setDraggingSceneId(null);
+                      void (async () => {
+                        try {
+                          setTimelineNotice(null);
+                          const { asset, analysis } = await loadAudioFileFromPath(
+                            droppedAudioPaths[0],
+                            sensitivity,
+                          );
+                          await insertDecodedAudioClip(asset, analysis, track.id, dropSec);
+                        } catch (err) {
+                          setTimelineNotice(
+                            err instanceof Error
+                              ? `Failed to load dropped audio file: ${err.message}`
+                              : "Failed to load dropped audio file.",
+                          );
+                        }
+                      })();
                       return;
                     }
 

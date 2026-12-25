@@ -34,6 +34,10 @@ export function JitterHistogram() {
   const [resizeTick, setResizeTick] = useState(0);
   const telemetry = useTaktStore((s) => s.telemetry);
   const jitterSamplesUs = useTaktStore((s) => s.jitterSamplesUs);
+  const [droppedBaseline, setDroppedBaseline] = useState(0);
+  // Samples are 44 Hz frame intervals in microseconds (~22,727 us nominal); >= 2x nominal indicates a dropped frame in the rolling 256-frame window.
+  const windowDropped = jitterSamplesUs.filter((s) => s >= TARGET_US * 2).length;
+  const lifetimeDropped = Math.max(0, telemetry.droppedFrames - droppedBaseline);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -188,18 +192,30 @@ export function JitterHistogram() {
 
           <div
             className={`bg-pitch border rounded-md px-3 py-1.5 ${
-              telemetry.droppedFrames > 0 ? "border-signal" : "border-steel"
+              lifetimeDropped > 0 ? "border-signal" : "border-steel"
             }`}
           >
-            <div className="font-mono text-[10px] uppercase text-fog">
-              DROPPED FRAMES
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-mono text-[10px] uppercase text-fog">
+                DROPPED FRAMES
+              </div>
+              <button
+                type="button"
+                data-testid="jitter-stats-reset-btn"
+                onClick={() => setDroppedBaseline(telemetry.droppedFrames)}
+                title="Reset lifetime dropped-frame counter baseline"
+                className="font-mono text-[9px] uppercase text-fog hover:text-frost border border-steel/70 rounded px-1 leading-tight"
+              >
+                Reset
+              </button>
             </div>
             <div
+              data-testid="jitter-dropped-readout"
               className={`font-mono text-sm font-medium ${
-                telemetry.droppedFrames > 0 ? "text-signal" : "text-pine"
+                lifetimeDropped > 0 ? "text-signal" : "text-pine"
               }`}
             >
-              {telemetry.droppedFrames} ({jitterSamplesUs.length}/256)
+              {windowDropped} win / {lifetimeDropped} life ({jitterSamplesUs.length}/256)
             </div>
           </div>
         </div>

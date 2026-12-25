@@ -124,7 +124,7 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopicDef> = {
   apiMcp: {
     id: "apiMcp",
     title: "API, MCP & Automation Guides",
-    summary: "Localhost HTTP/WebSocket API, Python/curl/Companion examples, 18 MCP tools, and localhost security.",
+    summary: "Localhost HTTP/WebSocket API, Python/curl/Companion examples, 22 MCP tools, and localhost security.",
     docFile: "howto/api-and-mcp.md",
   },
   troubleshooting: {

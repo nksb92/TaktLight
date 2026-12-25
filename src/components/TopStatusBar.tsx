@@ -288,11 +288,27 @@ export function TopStatusBar() {
         e.stopPropagation();
         setOpenMenu(null);
         void requestProjectAction({ type: "new_project" });
+      } else if (key === "z" || key === "y") {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName ?? "";
+        const isEditingText =
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target?.isContentEditable;
+        if (isEditingText) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (key === "y" || e.shiftKey) {
+          void redoShow();
+        } else {
+          void undoShow();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [requestProjectAction, saveProjectAsFile, saveProjectToFile]);
+  }, [redoShow, requestProjectAction, saveProjectAsFile, saveProjectToFile, undoShow]);
 
   const parkedCount = Object.keys(parkedChannels).length;
   const onlineNodeCount = discoveredNodes.filter((n) => n.online).length;

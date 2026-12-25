@@ -6,7 +6,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 
 export function ReleaseCheckModal() {
@@ -18,14 +18,7 @@ export function ReleaseCheckModal() {
   const checkForNewRelease = useTaktStore((s) => s.checkForNewRelease);
   const openReleasesPage = useTaktStore((s) => s.openReleasesPage);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, setOpen]);
+  const dialogRef = useModalA11y(open, () => setOpen(false));
 
   if (!open) return null;
 
@@ -34,6 +27,7 @@ export function ReleaseCheckModal() {
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Check for New Releases"

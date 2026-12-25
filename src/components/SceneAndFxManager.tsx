@@ -18,7 +18,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { startScenePointerDrag } from "../lib/sceneDrag";
 import {
   amplitudeOffsetToRangePct,
@@ -49,6 +49,7 @@ import {
   ENERGY_TIERS,
   type EnergyTier,
   formatEnergyTierShortLabel,
+  formatMidiBindingSummary,
 } from "../lib/liveControlLogic";
 import { DEFAULT_STUDIO_LAYOUT, useTaktStore } from "../store/useTaktStore";
 
@@ -361,6 +362,18 @@ export function SceneAndFxManager({
   const draggingSceneId = useTaktStore((s) => s.draggingSceneId);
   const keyBindings = useTaktStore((s) => s.keyBindings);
   const midiBindings = useTaktStore((s) => s.midiBindings);
+  const derivedMidiBindings = useMemo(() => {
+    const map: Record<string, string> = { ...midiBindings };
+    for (const m of showState.midi_mappings ?? []) {
+      if (m.target.type === "scene_trigger") {
+        map[m.target.scene_id] = formatMidiBindingSummary(m);
+      }
+    }
+    return map;
+  }, [midiBindings, showState.midi_mappings]);
+  const inspectorScrollRef = useRef<HTMLDivElement | null>(null);
+  const inspectorScrollTopRef = useRef<number>(0);
+  const lastInspectorContextRef = useRef<string>("");
 
   const upsertFxBlock = useTaktStore((s) => s.upsertFxBlock);
   const upsertScene = useTaktStore((s) => s.upsertScene);
@@ -425,6 +438,22 @@ export function SceneAndFxManager({
   // Right Inspector state (lands on Choice Matrix matching Daslight 5)
   const [inspectorRailTab, setInspectorRailTab] =
     useState<InspectorRailTab>("fx");
+
+  useLayoutEffect(() => {
+    const el = inspectorScrollRef.current;
+    if (!el) return;
+    const ctxKey = `${selectedSceneId ?? ""}:${inspectorRailTab}`;
+    if (lastInspectorContextRef.current !== ctxKey) {
+      lastInspectorContextRef.current = ctxKey;
+      inspectorScrollTopRef.current = 0;
+      el.scrollTop = 0;
+    } else if (
+      inspectorScrollTopRef.current > 0 &&
+      el.scrollTop !== inspectorScrollTopRef.current
+    ) {
+      el.scrollTop = inspectorScrollTopRef.current;
+    }
+  }, [showState, selectedSceneId, inspectorRailTab]);
   const [fxPickerMode, setFxPickerMode] = useState<boolean>(true);
   const [fxAppendMode, setFxAppendMode] = useState<boolean>(false);
   const [activeElementIdx, setActiveElementIdx] = useState<number>(0);
@@ -1607,7 +1636,7 @@ export function SceneAndFxManager({
         : undefined);
     const typeLabel = describeElementShort(primaryEl);
     const keyBind = keyBindings[scene.id];
-    const midiBind = midiBindings[scene.id];
+    const midiBind = derivedMidiBindings[scene.id];
 
     const borderClass = isSelected
       ? "border-ember/90 bg-slate"
@@ -2483,7 +2512,14 @@ export function SceneAndFxManager({
               )}
 
               {/* Scrollable Inspector Content */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-2.5 flex flex-col gap-2">
+              <div
+                ref={inspectorScrollRef}
+                data-testid="scene-inspector-scroll"
+                onScroll={(e) => {
+                  inspectorScrollTopRef.current = e.currentTarget.scrollTop;
+                }}
+                className="flex-1 min-h-0 overflow-y-auto p-2.5 flex flex-col gap-2"
+              >
                 {selectedScene?.timeline_ref && inspectorRailTab === "fx" ? (
                   <TimelineRightInspector timelineId={selectedScene.timeline_ref} />
                 ) : !selectedScene?.timeline_ref && (selectedScene || fxPickerMode) && inspectorRailTab === "fx" && (
@@ -3134,53 +3170,55 @@ export function SceneAndFxManager({
                               }}
                             />
 
-                            <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-steel/40">
-                              <button
-                                type="button"
-                                data-testid="inspector-gizmo-fit-btn"
-                                onClick={() => {
-                                  if (!selectedScenePrimaryBlock) return;
-                                  const st = useTaktStore.getState();
-                                  const b = computeTargetGizmoBounds({
-                                    compiledCells: st.compiledCells,
-                                    patch: st.showState.patch,
-                                    groups: st.showState.groups,
-                                    targetGroup:
-                                      selectedScene?.target_group ??
-                                      selectedScenePrimaryBlock.target_group ??
-                                      fxTargetGroup,
-                                    fallbackFixtureIds: st.selectedFixtureIds,
-                                  });
-                                  setFxCenterX(b.centerX);
-                                  setFxCenterY(b.centerY);
-                                  setFxSpatialFreq(b.spatialFreq);
-                                  void syncSelectedSceneBlock({
-                                    centerX: b.centerX,
-                                    centerY: b.centerY,
-                                    boxHalfX: b.boxHalfX,
-                                    boxHalfY: b.boxHalfY,
-                                    spatialFreq: b.spatialFreq,
-                                  });
-                                }}
-                                title="Resize and center the 2D shader gizmo around the targeted fixtures"
-                                className="flex-1 py-1 rounded border border-cobalt bg-cobalt/15 hover:bg-cobalt/30 text-frost font-semibold"
-                              >
-                                Fit Gizmo to Targets
-                              </button>
-                              <button
-                                type="button"
-                                aria-pressed={gizmoAutoFit}
-                                onClick={() => setGizmoAutoFit(!gizmoAutoFit)}
-                                title="Automatically refit the 2D gizmo whenever targeted fixtures move"
-                                className={`px-2 py-1 rounded border ${
-                                  gizmoAutoFit
-                                    ? "border-plum bg-plum/25 text-frost font-semibold"
-                                    : "border-steel bg-ink text-fog hover:text-mist"
-                                }`}
-                              >
-                                Auto
-                              </button>
-                            </div>
+                            {activeSubmenu === "color_mappings" && (
+                              <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-steel/40">
+                                <button
+                                  type="button"
+                                  data-testid="inspector-gizmo-fit-btn"
+                                  onClick={() => {
+                                    if (!selectedScenePrimaryBlock) return;
+                                    const st = useTaktStore.getState();
+                                    const b = computeTargetGizmoBounds({
+                                      compiledCells: st.compiledCells,
+                                      patch: st.showState.patch,
+                                      groups: st.showState.groups,
+                                      targetGroup:
+                                        selectedScene?.target_group ??
+                                        selectedScenePrimaryBlock.target_group ??
+                                        fxTargetGroup,
+                                      fallbackFixtureIds: st.selectedFixtureIds,
+                                    });
+                                    setFxCenterX(b.centerX);
+                                    setFxCenterY(b.centerY);
+                                    setFxSpatialFreq(b.spatialFreq);
+                                    void syncSelectedSceneBlock({
+                                      centerX: b.centerX,
+                                      centerY: b.centerY,
+                                      boxHalfX: b.boxHalfX,
+                                      boxHalfY: b.boxHalfY,
+                                      spatialFreq: b.spatialFreq,
+                                    });
+                                  }}
+                                  title="Resize and center the 2D shader gizmo around the targeted fixtures"
+                                  className="flex-1 py-1 rounded border border-cobalt bg-cobalt/15 hover:bg-cobalt/30 text-frost font-semibold"
+                                >
+                                  Fit Gizmo to Targets
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-pressed={gizmoAutoFit}
+                                  onClick={() => setGizmoAutoFit(!gizmoAutoFit)}
+                                  title="Automatically refit the 2D gizmo whenever targeted fixtures move"
+                                  className={`px-2 py-1 rounded border ${
+                                    gizmoAutoFit
+                                      ? "border-plum bg-plum/25 text-frost font-semibold"
+                                      : "border-steel bg-ink text-fog hover:text-mist"
+                                  }`}
+                                >
+                                  Auto
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
 
@@ -4757,7 +4795,7 @@ export function SceneAndFxManager({
                     <div className="flex items-center justify-between text-fog">
                       <span>MIDI Trigger</span>
                       <span className="text-frost">
-                        {midiBindings[selectedScene.id] ?? "None"}
+                        {derivedMidiBindings[selectedScene.id] ?? "None"}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 pt-2 border-t border-steel/60">

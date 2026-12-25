@@ -1031,3 +1031,45 @@ export function sampleBandPeaksForColumn(
   }
   return { low, mid, high };
 }
+
+const AUDIO_FILE_EXT_RE = /\.(wav|mp3|flac|ogg|m4a|aac|opus|aif|aiff)$/i;
+
+/**
+ * Extracts local audio file paths from `text/uri-list` or `file://` drag payloads
+ * (used by Linux WebKitGTK where `dataTransfer.files` is often empty on OS file drops).
+ */
+export function extractDroppedAudioPaths(
+  dataTransfer: Pick<DataTransfer, "getData"> | null | undefined,
+): string[] {
+  if (!dataTransfer) return [];
+  const rawUriList = dataTransfer.getData("text/uri-list") || "";
+  const rawPlain = dataTransfer.getData("text/plain") || "";
+  const candidates = `${rawUriList}\n${rawPlain}`
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
+
+  const paths: string[] = [];
+  for (const entry of candidates) {
+    let localPath: string | null = null;
+    if (/^file:\/\//i.test(entry)) {
+      let stripped = entry.replace(/^file:\/\/localhost/i, "").replace(/^file:\/\//i, "");
+      try {
+        stripped = decodeURIComponent(stripped);
+      } catch {
+        // Keep raw if percent-encoding is malformed
+      }
+      // Windows file URI: /C:/Users/... -> C:/Users/...
+      if (/^\/[A-Za-z]:\//.test(stripped)) {
+        stripped = stripped.slice(1);
+      }
+      localPath = stripped;
+    } else if (/^(\/|~\/|[A-Za-z]:[\\/])/.test(entry) && AUDIO_FILE_EXT_RE.test(entry)) {
+      localPath = entry;
+    }
+    if (localPath && AUDIO_FILE_EXT_RE.test(localPath) && !paths.includes(localPath)) {
+      paths.push(localPath);
+    }
+  }
+  return paths;
+}

@@ -13,6 +13,7 @@ import {
   generateRandomBearerToken,
   validateApiPort,
 } from "../lib/automationEcosystemLogic";
+import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 
@@ -39,14 +40,7 @@ export function AutomationSettingsModal() {
     setPortDraft(String(apiStatus.port));
   }, [open, apiStatus.enabled, apiStatus.port]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, setOpen]);
+  const dialogRef = useModalA11y(open, () => setOpen(false));
 
   if (!open) return null;
 
@@ -87,6 +81,7 @@ export function AutomationSettingsModal() {
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Automation, Local API, MCP & Bundles"

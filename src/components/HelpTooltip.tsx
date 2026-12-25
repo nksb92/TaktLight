@@ -105,6 +105,20 @@ export function HelpTooltip({
     };
   }, []);
 
+  useEffect(() => {
+    // Suppress duplicate native `title` tooltips on wrapped children; this widget's
+    // custom tooltip is authoritative (#33).
+    const root = triggerRef.current;
+    if (!root) return;
+    root.querySelectorAll<HTMLElement>("[title]").forEach((el) => {
+      const t = el.getAttribute("title");
+      if (t && !el.hasAttribute("aria-label") && !el.textContent?.trim()) {
+        el.setAttribute("aria-label", t);
+      }
+      el.removeAttribute("title");
+    });
+  });
+
   return (
     <span
       ref={triggerRef}

@@ -159,6 +159,21 @@ export function LiveControlView() {
       } else if (ioTab === "midi" && e.key >= "1" && e.key <= "8") {
         e.preventDefault();
         void setMidiBank(Number(e.key) - 1);
+      } else {
+        const st = useTaktStore.getState();
+        if (st.mappingOverlayMode !== "off") return;
+        const pressed = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+        const match = Object.entries(st.keyBindings).find(
+          ([, k]) => k.toUpperCase() === pressed,
+        );
+        if (match) {
+          e.preventDefault();
+          const running = st.activeScenes.some(
+            (s) => s.scene_id === match[0] && s.release_t_sec === null,
+          );
+          if (running) void st.releaseScene(match[0]);
+          else void st.triggerScene(match[0]);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1100,6 +1115,27 @@ export function LiveControlView() {
                         {showState.scenes.map((s) => (
                           <option key={s.id} value={s.id}>
                             {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                  {(selectedLearnType === "hazer_arm" ||
+                    selectedLearnType === "hazer_burst" ||
+                    selectedLearnType === "hazer_level") &&
+                    (showState.hazer_lanes ?? []).length > 0 && (
+                      <select
+                        aria-label="MIDI Learn Hazer Lane"
+                        data-testid="midi-learn-hazer-select"
+                        value={
+                          selectedLearnRef || (showState.hazer_lanes ?? [])[0].id
+                        }
+                        onChange={(e) => setSelectedLearnRef(e.target.value)}
+                        className="bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
+                      >
+                        {(showState.hazer_lanes ?? []).map((h) => (
+                          <option key={h.id} value={h.id}>
+                            {h.name}
                           </option>
                         ))}
                       </select>

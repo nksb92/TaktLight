@@ -1,5 +1,5 @@
 import { Keyboard, X } from "lucide-react";
-import { useEffect } from "react";
+import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 
 const SHORTCUT_GROUPS: ReadonlyArray<{
@@ -40,19 +40,13 @@ export function KeyboardShortcutsModal() {
   const open = useTaktStore((s) => s.shortcutsModalOpen);
   const setOpen = useTaktStore((s) => s.setShortcutsModalOpen);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, setOpen]);
+  const dialogRef = useModalA11y(open, () => setOpen(false));
 
   if (!open) return null;
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Keyboard Shortcuts"

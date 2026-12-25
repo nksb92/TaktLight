@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import pkg from "../../package.json";
 import { formatErrorMessage, reportError } from "../lib/errorReporting";
@@ -4072,6 +4073,14 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         projectLoadNonce: options?.replaceBanks
           ? state.projectLoadNonce + 1
           : state.projectLoadNonce,
+        ...(options?.replaceBanks
+          ? {
+              activeScenes: [],
+              selectedFixtureIds: [],
+              selectedFixtureInstanceId: null,
+              selectedCellIndices: [],
+            }
+          : {}),
         selectedSceneId: nextSelectedSceneId,
         sceneBanks: nextBanks.length > 0 ? nextBanks : ["Bank 1"],
         bankColors: nextBankColors,
@@ -5032,11 +5041,41 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         }
       }, 1000);
 
+      let unlistenApiEvent: (() => void) | null = null;
+      let runtimeSyncTimer: ReturnType<typeof setTimeout> | null = null;
+      void Promise.resolve()
+        .then(() =>
+          listen<{ event?: string }>("taktlight:api-event", (ev) => {
+            if (!active) return;
+            const kind = ev.payload?.event;
+            if (kind === "show_updated") {
+              void get().loadShowSnapshot();
+              void get().refreshSnapshot();
+            } else if (kind === "fixtures_updated") {
+              void get().loadFixtures();
+            } else if (runtimeSyncTimer === null) {
+              runtimeSyncTimer = setTimeout(() => {
+                runtimeSyncTimer = null;
+                if (active) void get().refreshSnapshot();
+              }, 30);
+            }
+          }),
+        )
+        .then((fn) => {
+          if (!active) fn();
+          else unlistenApiEvent = fn;
+        })
+        .catch(() => undefined);
+
       return () => {
         active = false;
         if (startupReleaseTimer !== null) {
           clearTimeout(startupReleaseTimer);
         }
+        if (runtimeSyncTimer !== null) {
+          clearTimeout(runtimeSyncTimer);
+        }
+        unlistenApiEvent?.();
         timelineAudioPlayer.setClockPublisher(null);
         clearInterval(pollTimer);
         if (rafId !== null && typeof cancelAnimationFrame === "function") {
@@ -5398,6 +5437,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       if (i === 0) toast = outcome.toastMessage;
 
       const idx = workingPatch.length;
+      const summary = state.fixtureSummaries.find((s) => s.id === profileId);
+      const isMultiCell = (summary?.pixel_count ?? 1) > 1;
       const inst: FixtureInstance = {
         id: `fx_${String(seq++).padStart(3, "0")}`,
         profile: profileId,
@@ -5406,13 +5447,21 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         universe: outcome.universe,
         address: outcome.address,
         channel_count: channelCount,
-        grid_pos: {
-          x: Math.min(0.85, 0.25 + Math.floor(idx / 6) * 0.25),
-          y: Math.min(0.88, 0.15 + (idx % 6) * 0.14),
-          rotation: 0,
-          scale_x: 0.3,
-          scale_y: 0.05,
-        },
+        grid_pos: isMultiCell
+          ? {
+              x: Math.min(0.82, 0.24 + (Math.floor(idx / 6) % 2) * 0.5),
+              y: Math.min(0.88, 0.14 + (idx % 6) * 0.14),
+              rotation: 0,
+              scale_x: 0.28,
+              scale_y: 0.05,
+            }
+          : {
+              x: Math.min(0.86, 0.22 + (Math.floor(idx / 6) % 3) * 0.28),
+              y: Math.min(0.88, 0.15 + (idx % 6) * 0.14),
+              rotation: 0,
+              scale_x: 0.3,
+              scale_y: 0.05,
+            },
         calibration: defaultCalibration(),
       };
       lastAddedId = inst.id;
@@ -8521,24 +8570,32 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       let result: TrackEnergyAnalysis;
       if (isTauriEnvironment()) {
         const asset = getDecodedAudioAsset(resolvedKey);
-        if (!asset) {
-          throw new Error("Audio buffer not in memory. Re-drop or reload the music file.");
-        }
-        const rawBytes = new Uint8Array(
-          asset.monoPcm.buffer,
-          asset.monoPcm.byteOffset,
-          asset.monoPcm.byteLength,
-        );
-        result = await invoke<TrackEnergyAnalysis>(
-          "analyze_track_energy_command",
-          rawBytes,
-          {
-            headers: {
-              "x-sample-rate": String(asset.sampleRate),
-              "x-transient-sensitivity": String(sens),
+        if (asset) {
+          const rawBytes = new Uint8Array(
+            asset.monoPcm.buffer,
+            asset.monoPcm.byteOffset,
+            asset.monoPcm.byteLength,
+          );
+          result = await invoke<TrackEnergyAnalysis>(
+            "analyze_track_energy_command",
+            rawBytes,
+            {
+              headers: {
+                "x-sample-rate": String(asset.sampleRate),
+                "x-transient-sensitivity": String(sens),
+              },
             },
-          },
-        );
+          );
+        } else {
+          // Persisted `audio_file` path on disk: decode directly via Rust symphonia (#26)
+          result = await invoke<TrackEnergyAnalysis>(
+            "analyze_track_energy_file_command",
+            {
+              path: resolvedKey,
+              transientSensitivity: sens,
+            },
+          );
+        }
       } else {
         const existing =
           state.audioAnalysisByClipKey[resolvedKey] ??

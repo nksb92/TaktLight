@@ -724,7 +724,9 @@ export function computeTargetGizmoBounds(params: {
   const cellKeyFilter = new Set<string>();
   const fixtureIdFilter = new Set<string>();
 
-  if (rawTarget && rawTarget !== "all" && rawTarget !== "*") {
+  if (rawTarget === "all" || rawTarget === "*") {
+    for (const fx of patch) fixtureIdFilter.add(fx.id);
+  } else if (rawTarget) {
     const grp = groups.find((g) => g.id === rawTarget);
     const refs = grp ? grp.targets : [rawTarget];
     for (const ref of refs) {

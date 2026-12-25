@@ -1,5 +1,6 @@
 import { type ChangeEvent, useState } from "react";
 import { AlertTriangle, FileJson, RefreshCw, Trash2 } from "lucide-react";
+import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 
 export function MissingFixtureModal() {
@@ -24,6 +25,11 @@ export function MissingFixtureModal() {
   >({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const dialogRef = useModalA11y(
+    missingFixtureModalOpen && missingFixtures.length > 0,
+    () => dismissMissingFixtureModal(),
+  );
 
   if (!missingFixtureModalOpen || missingFixtures.length === 0) {
     return null;
@@ -90,6 +96,7 @@ export function MissingFixtureModal() {
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Missing Fixture Profiles"

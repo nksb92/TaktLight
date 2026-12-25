@@ -18,6 +18,7 @@ import {
   DEFAULT_TRACK_HEIGHT_PX,
   durationBeatsToSec,
   ensureTrailingEmptyTrack,
+  extractDroppedAudioPaths,
   getDefaultTrackHeightPx,
   gridBeatsToSec,
   MAX_TRACK_HEIGHT_PX,
@@ -464,5 +465,27 @@ describe("timelineLogic", () => {
     expect(interp.low).toBeCloseTo(0.5, 5);
     expect(interp.mid).toBeCloseTo(0.5, 5);
     expect(interp.high).toBeCloseTo(0.5, 5);
+  });
+
+  it("extractDroppedAudioPaths parses Linux/Windows file:// text/uri-list payloads and filters non-audio", () => {
+    const mockTransfer = (uriList: string, plain = "") => ({
+      getData: (type: string) =>
+        type === "text/uri-list" ? uriList : type === "text/plain" ? plain : "",
+    });
+    expect(
+      extractDroppedAudioPaths(
+        mockTransfer(
+          "# comment\r\nfile:///home/dj/My%20Set%20Track.mp3\r\nfile://localhost/tmp/beat.wav\r\nfile:///home/dj/notes.txt",
+        ),
+      ),
+    ).toEqual(["/home/dj/My Set Track.mp3", "/tmp/beat.wav"]);
+
+    expect(
+      extractDroppedAudioPaths(
+        mockTransfer("file:///C:/Users/dj/Track%201.flac"),
+      ),
+    ).toEqual(["C:/Users/dj/Track 1.flac"]);
+
+    expect(extractDroppedAudioPaths(null)).toEqual([]);
   });
 });

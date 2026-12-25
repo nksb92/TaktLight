@@ -104,8 +104,11 @@ export function PatchView() {
   );
   const [namePrefix, setNamePrefix] = useState<string>("Tube");
   const [fixtureCount, setFixtureCount] = useState<number>(1);
+  const [fixtureCountDraft, setFixtureCountDraft] = useState<string>("1");
   const [startUniverse, setStartUniverse] = useState<number>(1);
+  const [startUniverseDraft, setStartUniverseDraft] = useState<string>("1");
   const [startAddress, setStartAddress] = useState<number>(1);
+  const [startAddressDraft, setStartAddressDraft] = useState<string>("1");
 
   const [movingFixtureId, setMovingFixtureId] = useState<string | null>(null);
   const [pointerDragging, setPointerDragging] = useState<boolean>(false);
@@ -616,10 +619,24 @@ export function PatchView() {
                 type="number"
                 min={1}
                 max={32}
-                value={fixtureCount}
-                onChange={(e) =>
-                  setFixtureCount(Math.max(1, Number(e.target.value) || 1))
-                }
+                value={fixtureCountDraft}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setFixtureCountDraft(raw);
+                  const n = Number(raw);
+                  if (raw.trim() !== "" && Number.isFinite(n)) {
+                    setFixtureCount(Math.max(1, Math.min(32, Math.trunc(n))));
+                  }
+                }}
+                onBlur={() => {
+                  const n = Number(fixtureCountDraft);
+                  const clamped =
+                    fixtureCountDraft.trim() !== "" && Number.isFinite(n)
+                      ? Math.max(1, Math.min(32, Math.trunc(n)))
+                      : 1;
+                  setFixtureCount(clamped);
+                  setFixtureCountDraft(String(clamped));
+                }}
                 className="bg-ink border border-steel rounded px-2 py-1.5 text-xs text-frost font-mono focus:outline-none focus:border-ember"
               />
             </div>
@@ -637,10 +654,24 @@ export function PatchView() {
                 type="number"
                 min={1}
                 max={256}
-                value={startUniverse}
-                onChange={(e) =>
-                  setStartUniverse(Math.max(1, Number(e.target.value) || 1))
-                }
+                value={startUniverseDraft}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setStartUniverseDraft(raw);
+                  const n = Number(raw);
+                  if (raw.trim() !== "" && Number.isFinite(n)) {
+                    setStartUniverse(Math.max(1, Math.min(256, Math.trunc(n))));
+                  }
+                }}
+                onBlur={() => {
+                  const n = Number(startUniverseDraft);
+                  const clamped =
+                    startUniverseDraft.trim() !== "" && Number.isFinite(n)
+                      ? Math.max(1, Math.min(256, Math.trunc(n)))
+                      : 1;
+                  setStartUniverse(clamped);
+                  setStartUniverseDraft(String(clamped));
+                }}
                 className="bg-ink border border-steel rounded px-2 py-1.5 text-xs text-frost font-mono focus:outline-none focus:border-ember"
               />
             </div>
@@ -658,12 +689,24 @@ export function PatchView() {
                 type="number"
                 min={1}
                 max={512}
-                value={startAddress}
-                onChange={(e) =>
-                  setStartAddress(
-                    Math.max(1, Math.min(512, Number(e.target.value) || 1)),
-                  )
-                }
+                value={startAddressDraft}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setStartAddressDraft(raw);
+                  const n = Number(raw);
+                  if (raw.trim() !== "" && Number.isFinite(n)) {
+                    setStartAddress(Math.max(1, Math.min(512, Math.trunc(n))));
+                  }
+                }}
+                onBlur={() => {
+                  const n = Number(startAddressDraft);
+                  const clamped =
+                    startAddressDraft.trim() !== "" && Number.isFinite(n)
+                      ? Math.max(1, Math.min(512, Math.trunc(n)))
+                      : 1;
+                  setStartAddress(clamped);
+                  setStartAddressDraft(String(clamped));
+                }}
                 className="bg-ink border border-steel rounded px-2 py-1.5 text-xs text-frost font-mono focus:outline-none focus:border-ember"
               />
             </div>
@@ -1225,7 +1268,9 @@ export function PatchView() {
                           selectFixtureInstance(owner.fixture.id);
                         } else {
                           setStartUniverse(uniId);
+                          setStartUniverseDraft(String(uniId));
                           setStartAddress(ch);
+                          setStartAddressDraft(String(ch));
                         }
                       }}
                       className={`h-4 text-[8px] font-mono rounded-[2px] flex items-center justify-center select-none transition-colors ${
