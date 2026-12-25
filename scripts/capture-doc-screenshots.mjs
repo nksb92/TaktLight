@@ -263,6 +263,20 @@ async function main() {
         await curvesToggle.click();
         await page.waitForTimeout(250);
       }
+      // Give the expanded timeline dock a bit more vertical room so Pixel Bar FX, Wash FX, and the 1.5x Music waveform all render unclipped
+      const splitHandle = page.locator('[data-testid="split-studio-vertical"]');
+      if (await splitHandle.count()) {
+        const box = await splitHandle.boundingBox();
+        if (box) {
+          const cx = box.x + box.width / 2;
+          const cy = box.y + box.height / 2;
+          await page.mouse.move(cx, cy);
+          await page.mouse.down();
+          await page.mouse.move(cx, Math.max(220, cy - 110), { steps: 6 });
+          await page.mouse.up();
+          await page.waitForTimeout(200);
+        }
+      }
       // Scroll tracks viewport slightly so Pixel Bar FX, Wash FX, and the DJ 3-Band Music waveform are all visible
       await page.evaluate(() => {
         const wf = document.querySelector('[data-testid^="clip-waveform-"]');

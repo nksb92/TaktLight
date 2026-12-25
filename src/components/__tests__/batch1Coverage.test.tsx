@@ -46,7 +46,9 @@ describe("Batch 1 Component Coverage (>= 95%)", () => {
     });
 
     const { rerender } = render(<JitterHistogram />);
-    expect(screen.getByText(/2 \(6\/256\)/)).toBeInTheDocument();
+    expect(screen.getByTestId("jitter-dropped-readout")).toHaveTextContent(
+      "0 win / 2 life (6/256)",
+    );
 
     // Also render with 0 dropped frames
     act(() => {
@@ -58,7 +60,9 @@ describe("Batch 1 Component Coverage (>= 95%)", () => {
       });
     });
     rerender(<JitterHistogram />);
-    expect(screen.getByText(/0 \(6\/256\)/)).toBeInTheDocument();
+    expect(screen.getByTestId("jitter-dropped-readout")).toHaveTextContent(
+      "0 win / 0 life (6/256)",
+    );
   });
 
   it("DmxMonitor covers Park, Unpark, Quick Presets, and Clear All Parks", async () => {
@@ -376,7 +380,8 @@ describe("Batch 1 Component Coverage (>= 95%)", () => {
       useTaktStore.getState().showState.groups.some((g) => g.id === "grp_ctx"),
     ).toBe(false);
 
-    // Create a group with custom target string
+    // Create a group with custom target string (open controlled GROUPS + popover first)
+    fireEvent.click(screen.getByTestId("groups-add-popover-trigger"));
     fireEvent.change(screen.getByLabelText("Group Name"), {
       target: { value: "Custom Grp" },
     });

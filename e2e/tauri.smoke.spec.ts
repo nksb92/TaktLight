@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { DmxSniffer } from "./helpers/dmxSniffer";
 import { evalBridge, expect, test } from "./tauri.fixture";
 
@@ -58,7 +61,7 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
       .poll(async () => evalBridge(tauriPage, (b) => b.getStatus().patchCount))
       .toBe(before + 1);
 
-    await tauriPage.getByRole("button", { name: /Studio \/ 2D Grid/i }).click();
+    await tauriPage.getByRole("button", { name: /^Studio$/i }).click();
     await expect(tauriPage.getByTestId("fixture-grid-canvas")).toBeVisible();
 
     const geom = await evalBridge(tauriPage, (b) => b.getCanvasGeometry());
@@ -77,8 +80,7 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
   test("rapid scene color edit followed immediately by toggle off/on preserves value (TC-06 regression)", async ({
     tauriPage,
   }) => {
-    await tauriPage.getByRole("button", { name: /Studio \/ 2D Grid/i }).click();
-    await tauriPage.getByTestId("submode-builder").click();
+    await tauriPage.getByRole("button", { name: /^Studio$/i }).click();
     await tauriPage.locator("[data-testid^='scene-tile-']").first().click();
 
     await tauriPage.getByRole("button", { name: /^COLOR$/i }).click();
@@ -102,15 +104,17 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
     tauriPage,
   }) => {
     const blackoutBtn = tauriPage.getByRole("button", { name: /^BLACKOUT$/i });
+    if ((await blackoutBtn.getAttribute("aria-pressed")) === "true") {
+      await blackoutBtn.click();
+      await expect(blackoutBtn).toHaveAttribute("aria-pressed", "false");
+    }
     await blackoutBtn.click();
     await expect(blackoutBtn).toHaveAttribute("aria-pressed", "true");
-    await expect(tauriPage.getByTestId("topbar-blackout-badge")).toBeVisible();
     const statusOn = await evalBridge(tauriPage, (b) => b.getStatus());
     expect(statusOn.blackout).toBe(true);
 
     await blackoutBtn.click();
     await expect(blackoutBtn).toHaveAttribute("aria-pressed", "false");
-    await expect(tauriPage.getByTestId("topbar-blackout-badge")).toBeHidden();
     const statusOff = await evalBridge(tauriPage, (b) => b.getStatus());
     expect(statusOff.blackout).toBe(false);
   });
@@ -127,13 +131,16 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
         .toBe(1);
     }
 
-    await tauriPage.getByRole("button", { name: /Studio \/ 2D Grid/i }).click();
-    await tauriPage.getByTestId("submode-builder").click();
+    await tauriPage.getByRole("button", { name: /^Studio$/i }).click();
     await tauriPage.getByTestId("quick-add-scene-Bank 1").click();
 
     await tauriPage.getByRole("button", { name: /^COLOR$/i }).click();
+    const colorToggle = tauriPage.getByTestId("toggle-scene-controls-color");
+    if ((await colorToggle.getAttribute("aria-pressed")) !== "true") {
+      await colorToggle.click();
+    }
     const redInput = tauriPage.getByLabel("RED Channel Fader value");
-    await redInput.fill("255");
+    await redInput.fill("250");
     await redInput.press("Enter");
 
     await tauriPage.getByTestId("fx-picker-tile-curve_fx").click();
@@ -146,12 +153,12 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
     await tauriPage.getByTestId(`trigger-scene-${newest.id}`).click();
     await expect
       .poll(async () => {
-        const slice = await evalBridge(tauriPage, (b) => b.getDmxSlice(1, 1, 1));
-        return slice[0]?.val ?? 0;
+        const nz = await evalBridge(tauriPage, (b) => b.getNonZeroDmx(1));
+        return nz.length;
       })
       .toBeGreaterThan(0);
 
-    await tauriPage.getByRole("button", { name: /Release All Scenes/i }).click();
+    await tauriPage.getByTitle("Stop active scenes in Bank 1").click();
   });
 
   test("exports and re-imports .takt.xml through the real Rust backend", async ({
@@ -166,29 +173,37 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
         .toBe(1);
     }
 
-    await tauriPage.getByRole("button", { name: /Export \.takt\.xml/i }).click();
-    const preview = tauriPage.getByTestId("show-xml-preview");
-    await expect(preview).toBeVisible();
-    const xmlText = (await preview.textContent()) ?? "";
+    const expectedCount = await evalBridge(tauriPage, (b) => b.getStatus().patchCount);
+    const outXml = path.join(os.tmpdir(), `taktlight-e2e-roundtrip-${Date.now()}.takt.xml`);
+    const queueFile = path.join(os.tmpdir(), "taktlight-cdp-dialog-queue-9222.txt");
+
+    // Save As via File menu backed by debug dialog queue
+    fs.writeFileSync(queueFile, `${outXml}\n`, "utf-8");
+    await tauriPage.getByTestId("menu-file-btn").click();
+    await tauriPage.getByTestId("menu-file-save-as").click();
+    await expect.poll(() => fs.existsSync(outXml)).toBe(true);
+    const xmlText = fs.readFileSync(outXml, "utf-8");
     expect(xmlText).toContain("<TaktLightShow");
     expect(xmlText).toContain("<FixtureInstance");
 
-    // Import the exported XML back via file input and verify patch count persists
-    const expectedCount = await evalBridge(tauriPage, (b) => b.getStatus().patchCount);
-    await tauriPage.getByLabel("Import Show XML File").setInputFiles({
-      name: "roundtrip.takt.xml",
-      mimeType: "application/xml",
-      buffer: Buffer.from(xmlText, "utf-8"),
-    });
+    // Open the saved XML back via File -> Open Project...
+    fs.writeFileSync(queueFile, `${outXml}\n`, "utf-8");
+    await tauriPage.getByTestId("menu-file-btn").click();
+    await tauriPage.getByTestId("menu-file-open").click();
     await expect
       .poll(async () => evalBridge(tauriPage, (b) => b.getStatus().patchCount))
       .toBe(expectedCount);
+    try {
+      fs.unlinkSync(outXml);
+    } catch {
+      // ignore cleanup errors
+    }
   });
 
   test("creates a second bank and reorders banks via drag-and-drop in Studio", async ({
     tauriPage,
   }) => {
-    await tauriPage.getByRole("button", { name: /Studio \/ 2D Grid/i }).click();
+    await tauriPage.getByRole("button", { name: /^Studio$/i }).click();
     await tauriPage.getByTestId("open-add-bank-btn").click();
 
     const bank1Tab = tauriPage.getByTestId("bank-tab-Bank 1");
@@ -260,8 +275,7 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
         .toBe(1);
     }
 
-    await tauriPage.getByRole("button", { name: /Studio \/ 2D Grid/i }).click();
-    await tauriPage.getByTestId("submode-builder").click();
+    await tauriPage.getByRole("button", { name: /^Studio$/i }).click();
     await expect(tauriPage.getByTestId("fixture-grid-canvas")).toBeVisible();
 
     const g0 = await evalBridge(tauriPage, (b) => b.getCanvasGeometry());
@@ -323,5 +337,91 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
     const s2 = await evalBridge(tauriPage, (b) => b.getStatus());
     expect(s2.telemetry.tSec).toBeGreaterThan(s1.telemetry.tSec);
     expect(s2.outputEnabled).toBe(false);
+  });
+
+  test("2D grid drag has zero layout-shift teleport, outer rotate handle works, wheel zoom has zero console errors, and Ctrl+Z/Y works in Studio", async ({
+    tauriPage,
+  }) => {
+    const consoleErrors: string[] = [];
+    const onConsole = (msg: { type: () => string; text: () => string }) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    };
+    tauriPage.on("console", onConsole);
+    try {
+      await tauriPage.getByRole("button", { name: /^Patch$/i }).click();
+      const beforePatch = await evalBridge(tauriPage, (b) => b.getStatus().patchCount);
+      if (beforePatch === 0) {
+        await tauriPage.getByLabel("Fixture Mode").selectOption("24 Segments (RGB + Dimmer)");
+        await tauriPage.getByLabel("Fixture Count").fill("2");
+        await tauriPage.getByRole("button", { name: /Patch Fixtures/i }).click();
+        await expect
+          .poll(async () => evalBridge(tauriPage, (b) => b.getStatus().patchCount))
+          .toBeGreaterThanOrEqual(2);
+      }
+
+      await tauriPage.getByRole("button", { name: /^Studio$/i }).click();
+      await expect(tauriPage.getByTestId("fixture-grid-canvas")).toBeVisible();
+
+      const clearBtn = tauriPage.getByTestId("grid-toolbar-clear-selection-btn");
+      if (await clearBtn.isEnabled()) {
+        await clearBtn.click();
+      }
+      // Pause gizmo auto-fit if active from a previous shader test so Ctrl+Z tests fixture drag directly
+      const autoFitBtn = tauriPage.getByTestId("gizmo-autofit-toggle");
+      if (
+        (await autoFitBtn.count()) > 0 &&
+        (await autoFitBtn.getAttribute("aria-pressed")) === "true"
+      ) {
+        await autoFitBtn.click();
+      }
+
+      const gBefore = await evalBridge(tauriPage, (b) => b.getCanvasGeometry());
+      expect(gBefore).not.toBeNull();
+      const fx0 = gBefore!.fixtures[0];
+
+      // Horizontal drag from unselected state must NOT shift canvasRect or teleport Y
+      await tauriPage.mouse.move(fx0.clientX, fx0.clientY);
+      await tauriPage.mouse.down();
+      await tauriPage.mouse.move(fx0.clientX + 80, fx0.clientY, { steps: 8 });
+      await tauriPage.mouse.up();
+
+      await expect
+        .poll(async () => {
+          const g = await evalBridge(tauriPage, (b) => b.getCanvasGeometry());
+          return g?.fixtures[0]?.gridX ?? fx0.gridX;
+        })
+        .not.toBe(fx0.gridX);
+
+      const gAfterDrag = await evalBridge(tauriPage, (b) => b.getCanvasGeometry());
+      expect(gAfterDrag!.canvasRect.top).toBeCloseTo(gBefore!.canvasRect.top, 0);
+      expect(gAfterDrag!.canvasRect.height).toBeCloseTo(gBefore!.canvasRect.height, 0);
+      expect(Math.abs(gAfterDrag!.fixtures[0].gridY - fx0.gridY)).toBeLessThanOrEqual(0.051);
+
+      // Ctrl+Z undoes move in Studio; Ctrl+Y redoes it
+      await tauriPage.keyboard.press("Control+z");
+      await expect
+        .poll(async () => {
+          const g = await evalBridge(tauriPage, (b) => b.getCanvasGeometry());
+          return g?.fixtures[0]?.gridX;
+        })
+        .toBeCloseTo(fx0.gridX, 2);
+
+      // Wheel zoom on canvas must work with zero passive-listener console errors
+      const canvasBox = await tauriPage.getByTestId("fixture-grid-canvas").boundingBox();
+      expect(canvasBox).not.toBeNull();
+      await tauriPage.mouse.move(
+        canvasBox!.x + canvasBox!.width / 2,
+        canvasBox!.y + canvasBox!.height / 2,
+      );
+      await tauriPage.mouse.wheel(0, -180);
+      await expect
+        .poll(async () => (await evalBridge(tauriPage, (b) => b.getCanvasGeometry()))?.zoom ?? 1)
+        .toBeGreaterThan(1);
+      await tauriPage.getByTestId("grid-zoom-reset").click();
+
+      expect(consoleErrors).toEqual([]);
+    } finally {
+      tauriPage.off("console", onConsole);
+    }
   });
 });

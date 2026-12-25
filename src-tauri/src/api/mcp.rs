@@ -552,6 +552,18 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "rename_fixture",
+            "description": "Rename an existing patched fixture instance with a custom stage nickname (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["fixture_id", "name"],
+                "properties": {
+                    "fixture_id": { "type": "string" },
+                    "name": { "type": "string", "minLength": 1 }
+                }
+            }
+        }),
+        json!({
             "name": "unpatch_fixture",
             "description": "Remove a patched fixture from ShowState by ID (undoable).",
             "inputSchema": {
@@ -726,6 +738,10 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                     "sync_tap": { "type": "boolean" },
                     "speed_multiplier": { "type": "number", "minimum": 0.05, "maximum": 8.0 },
                     "speed_frozen": { "type": "boolean" },
+                    "live_fade_override_sec": { "type": ["number", "null"], "minimum": 0.0, "maximum": 30.0 },
+                    "quick_color_override_hex": { "type": ["string", "null"] },
+                    "autopilot_next": { "type": "string", "enum": ["scene", "prev_scene", "color", "both"] },
+                    "autopilot_promote_scene_id": { "type": "string" },
                     "timeline_id": { "type": ["string", "null"] },
                     "timeline_playing": { "type": "boolean" },
                     "timeline_playhead_sec": { "type": "number", "minimum": 0.0 }
@@ -1279,6 +1295,18 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                 Err(e) => tool_err(e, None),
             }
         }
+        "rename_fixture" => {
+            let Some(fixture_id) = args.get("fixture_id").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'fixture_id'", None);
+            };
+            let Some(name) = args.get("name").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'name'", None);
+            };
+            match app.rename_fixture(fixture_id, name) {
+                Ok(snap) => tool_ok(json!({ "revision": snap.revision, "toast": snap.toast })),
+                Err(e) => tool_err(e, None),
+            }
+        }
         "unpatch_fixture" => {
             let Some(fixture_id) = args.get("fixture_id").and_then(Value::as_str) else {
                 return tool_err("Missing required string parameter 'fixture_id'", None);
@@ -1566,10 +1594,22 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                 sync_tap: Option<bool>,
                 speed_multiplier: Option<f32>,
                 speed_frozen: Option<bool>,
+                autopilot_next: Option<taktlight_engine::audio::autopilot::AutoPilotNextKind>,
+                autopilot_promote_scene_id: Option<String>,
                 timeline_id: Option<Option<String>>,
                 timeline_playing: Option<bool>,
                 timeline_playhead_sec: Option<f64>,
             }
+            let has_live_fade = args.get("live_fade_override_sec").is_some();
+            let live_fade_val = args
+                .get("live_fade_override_sec")
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32);
+            let has_quick_color = args.get("quick_color_override_hex").is_some();
+            let quick_color_val = args
+                .get("quick_color_override_hex")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
             let a: Args = match serde_json::from_value(args) {
                 Ok(v) => v,
                 Err(e) => return tool_err(format!("Invalid control_runtime arguments: {e}"), None),
@@ -1614,6 +1654,22 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
             }
             if let Some(frz) = a.speed_frozen {
                 app.set_speed_frozen(frz, None);
+            }
+            if has_live_fade {
+                app.set_live_fade_override(live_fade_val);
+            }
+            if has_quick_color {
+                app.set_quick_color_override(quick_color_val);
+            }
+            if let Some(kind) = a.autopilot_next {
+                if let Err(e) = app.trigger_autopilot_next(kind, None) {
+                    return tool_err(e, None);
+                }
+            }
+            if let Some(ref sid) = a.autopilot_promote_scene_id {
+                if let Err(e) = app.promote_autopilot_scene(sid, None) {
+                    return tool_err(e, None);
+                }
             }
             if let Some(playing) = a.timeline_playing {
                 let tl_id = a

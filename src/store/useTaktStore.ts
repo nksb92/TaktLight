@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import pkg from "../../package.json";
 import { formatErrorMessage, reportError } from "../lib/errorReporting";
@@ -233,6 +234,68 @@ export const DEFAULT_STUDIO_LAYOUT: StudioLayoutState = {
 const STUDIO_LAYOUT_STORAGE_KEY = "taktlight.studioLayout";
 const RECENT_PROJECTS_STORAGE_KEY = "taktlight.recentProjects";
 const AUTOSAVE_ENABLED_STORAGE_KEY = "taktlight.autosaveEnabled";
+const UI_SCALE_STORAGE_KEY = "taktlight.uiScalePct";
+const SHOW_HELP_TOOLTIPS_STORAGE_KEY = "taktlight.showHelpTooltips";
+
+export type SettingsTabId =
+  | "appearance"
+  | "project"
+  | "io"
+  | "automation"
+  | "updates";
+
+export function clampUiScalePct(pct: number): number {
+  if (!Number.isFinite(pct)) return 100;
+  return Math.max(90, Math.min(130, Math.round(pct / 5) * 5));
+}
+
+function loadUiScaleFromStorage(): number {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return 100;
+    }
+    const raw = window.localStorage.getItem(UI_SCALE_STORAGE_KEY);
+    if (raw === null) return 100;
+    return clampUiScalePct(Number(raw));
+  } catch {
+    return 100;
+  }
+}
+
+function saveUiScaleToStorage(pct: number): void {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return;
+    }
+    window.localStorage.setItem(UI_SCALE_STORAGE_KEY, String(pct));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadShowHelpTooltipsFromStorage(): boolean {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return true;
+    }
+    const raw = window.localStorage.getItem(SHOW_HELP_TOOLTIPS_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function saveShowHelpTooltipsToStorage(enabled: boolean): void {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return;
+    }
+    window.localStorage.setItem(SHOW_HELP_TOOLTIPS_STORAGE_KEY, String(enabled));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function loadAutosaveEnabledFromStorage(): boolean {
   try {
@@ -516,6 +579,8 @@ export interface EngineSnapshotDto {
   speed_multiplier?: number;
   speed_frozen?: boolean;
   flash_strobe_active?: boolean;
+  live_fade_override_sec?: number | null;
+  quick_color_override_hex?: string | null;
   group_dimmer_overrides?: Record<string, number>;
   active_timeline_id: string | null;
   timeline_playing: boolean;
@@ -769,6 +834,16 @@ function compileCellsLocally(
   return cells;
 }
 
+function compareFixtureSummaries(a: FixtureSummary, b: FixtureSummary): number {
+  const rank = (id: string): number => {
+    if (id === "standard/rlcv3.json") return 0;
+    if (id.startsWith("standard/")) return 1;
+    return 2;
+  };
+  const diff = rank(a.id) - rank(b.id);
+  return diff !== 0 ? diff : a.id.localeCompare(b.id);
+}
+
 function createInitialState() {
   const shipped = getDefaultShippedFixtures();
   const detailsCache: Record<string, FixtureDetail> = {};
@@ -828,6 +903,9 @@ function createInitialState() {
     speedMultiplier: 1,
     speedFrozen: false,
     flashStrobeActive: false,
+    liveFadeOverrideSec: null as number | null,
+    quickColorOverrideHex: null as string | null,
+    fohShowLock: false,
     groupDimmerOverrides: {} as Record<string, number>,
     midiStatus: { ...DEFAULT_MIDI_STATUS } as MidiDeviceStatus,
     midiLearnTarget: null as MidiTarget | null,
@@ -850,6 +928,11 @@ function createInitialState() {
     ) as McpClientConfigsBundleDto | null,
     automationModalOpen: false,
     releaseCheckModalOpen: false,
+    settingsModalOpen: false,
+    settingsModalTab: "appearance" as SettingsTabId,
+    uiScalePct: loadUiScaleFromStorage(),
+    showHelpTooltips: loadShowHelpTooltipsFromStorage(),
+    studioBlindMode: false,
     autoCheckReleasesOnStartup: loadReleaseCheckEnabledFromStorage(),
     releaseCheckStatus: createInitialReleaseCheckState(pkg.version) as ReleaseCheckState,
     lastBundleActivity: null as LastBundleActivity | null,
@@ -1223,6 +1306,7 @@ function synthesizeSimulationBuffer(state: {
   identifiedFixtureId?: string | null;
   livePositionOverrides?: Record<string, LivePositionOverride>;
   liveBeamOverrides?: Record<string, LiveBeamOverride>;
+  quickColorOverrideHex?: string | null;
 }): ArrayBuffer {
   const hasBase =
     state.activeScenes.length > 0 ||
@@ -1266,8 +1350,8 @@ function synthesizeSimulationBuffer(state: {
           trait_kind: "color",
           op: "ltp",
           palette_ref: null,
-          hex_start: "#FFFFFF",
-          hex_end: "#FFFFFF",
+          hex_start: state.quickColorOverrideHex ?? "#FFFFFF",
+          hex_end: state.quickColorOverrideHex ?? "#FFFFFF",
         },
       },
     );
@@ -1319,6 +1403,7 @@ function synthesizeSimulationBuffer(state: {
     universes: state.universes,
     grandMaster: state.grandMaster,
     blackout: state.blackout,
+    quickColorOverrideHex: state.quickColorOverrideHex,
     tSec: state.telemetry.tSec,
     livePositionOverrides: state.livePositionOverrides,
     liveBeamOverrides: state.liveBeamOverrides,
@@ -1355,6 +1440,7 @@ function synthesizeSimulationBuffer(state: {
       universes: state.universes,
       grandMaster: state.grandMaster,
       blackout: state.blackout,
+      quickColorOverrideHex: state.quickColorOverrideHex,
       tSec: state.telemetry.tSec,
     });
     cellPreviewBuffers = blindOut.dmxByUniverse;
@@ -1533,13 +1619,16 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           const px = el.pixels_on != null ? ` pixels_on="${el.pixels_on}"` : "";
           const ar = el.active_ratio !== null ? ` active_ratio="${el.active_ratio}"` : "";
           const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
+          const cc = el.chase_color_hex ? ` chase_color="${escFn(el.chase_color_hex)}"` : "";
+          const bc = el.bg_color_hex ? ` bg_color="${escFn(el.bg_color_hex)}"` : "";
           const ord = el.order ? ` order="${escFn(el.order)}"` : "";
-          return `${indent}<StepChase trait="${escFn(el.trait)}" op="${escFn(el.op)}"${sb}${sh}${rc}${ow}${px}${ar} fade="${el.fade}" amplitude="${el.amplitude}"${pr}${ord} />`;
+          return `${indent}<StepChase trait="${escFn(el.trait)}" op="${escFn(el.op)}"${sb}${sh}${rc}${ow}${px}${ar} fade="${el.fade}" amplitude="${el.amplitude}"${pr}${cc}${bc}${ord} />`;
         }
         if (el.kind === "scene_sequence") {
           const pm = el.playback_mode ? ` playback_mode="${escFn(el.playback_mode)}"` : "";
+          const rn = el.random_next_scene ? ` random_next_scene="true"` : "";
           if (el.steps.length === 0) {
-            return `${indent}<SceneSequence${pm} />`;
+            return `${indent}<SceneSequence${pm}${rn} />`;
           }
           const stepLines = el.steps
             .map(
@@ -1547,7 +1636,7 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
                 `${indent}  <Step scene_id="${escFn(st.scene_id)}" duration_value="${st.duration_value}" duration_unit="${escFn(st.duration_unit)}" fade_sec="${st.fade_sec}" />`,
             )
             .join("\n");
-          return `${indent}<SceneSequence${pm}>\n${stepLines}\n${indent}</SceneSequence>`;
+          return `${indent}<SceneSequence${pm}${rn}>\n${stepLines}\n${indent}</SceneSequence>`;
         }
         if (el.kind === "motion_2d") {
           const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
@@ -2304,6 +2393,8 @@ function parseShowXmlLocally(
           fade: Number(child.getAttribute("fade") ?? 0),
           amplitude: Number(child.getAttribute("amplitude") ?? 1),
           palette_ref,
+          chase_color_hex: child.getAttribute("chase_color") || null,
+          bg_color_hex: child.getAttribute("bg_color") || null,
           order: (child.getAttribute("order") as OrderRuleStr) ?? null,
         });
       } else if (tag === "SpatialShader2D") {
@@ -2366,7 +2457,11 @@ function parseShowXmlLocally(
             ? "one_shot"
             : pmRaw === "bounce"
               ? "bounce"
-              : "loop";
+              : pmRaw === "random"
+                ? "random"
+                : "loop";
+        const random_next_scene =
+          child.getAttribute("random_next_scene") === "true";
         const steps: Array<{
           scene_id: string;
           duration_value: number;
@@ -2398,6 +2493,7 @@ function parseShowXmlLocally(
           kind: "scene_sequence",
           playback_mode,
           steps,
+          ...(random_next_scene ? { random_next_scene: true } : {}),
         });
       } else if (tag === "Motion2D") {
         const shapeRaw = (child.getAttribute("shape") ?? "circle")
@@ -3320,6 +3416,9 @@ export interface TaktStoreState {
   speedMultiplier: number;
   speedFrozen: boolean;
   flashStrobeActive: boolean;
+  liveFadeOverrideSec: number | null;
+  quickColorOverrideHex: string | null;
+  fohShowLock: boolean;
   groupDimmerOverrides: Record<string, number>;
   midiStatus: MidiDeviceStatus;
   midiLearnTarget: MidiTarget | null;
@@ -3339,6 +3438,11 @@ export interface TaktStoreState {
   mcpClientConfigs: McpClientConfigsBundleDto | null;
   automationModalOpen: boolean;
   releaseCheckModalOpen: boolean;
+  settingsModalOpen: boolean;
+  settingsModalTab: SettingsTabId;
+  uiScalePct: number;
+  showHelpTooltips: boolean;
+  studioBlindMode: boolean;
   autoCheckReleasesOnStartup: boolean;
   releaseCheckStatus: ReleaseCheckState;
   lastBundleActivity: LastBundleActivity | null;
@@ -3444,6 +3548,13 @@ export interface TaktStoreState {
   saveProjectAsFile: () => Promise<boolean>;
   setAutomationModalOpen: (open: boolean) => void;
   setReleaseCheckModalOpen: (open: boolean) => void;
+  openSettingsModal: (tab?: SettingsTabId) => void;
+  closeSettingsModal: () => void;
+  setSettingsModalTab: (tab: SettingsTabId) => void;
+  setUiScalePct: (pct: number) => void;
+  stepUiScalePct: (delta: number) => void;
+  setShowHelpTooltips: (enabled: boolean) => void;
+  setStudioBlindMode: (enabled: boolean) => void;
   setAutoCheckReleasesOnStartup: (enabled: boolean) => void;
   checkForNewRelease: (options?: { silent?: boolean }) => Promise<ReleaseCheckState>;
   openReleasesPage: (url?: string) => Promise<boolean>;
@@ -3504,6 +3615,10 @@ export interface TaktStoreState {
     address: number,
   ) => Promise<void>;
   unpatchFixture: (fixtureId: string) => Promise<void>;
+  renameFixture: (fixtureId: string, name: string) => Promise<void>;
+  batchUpdateFixtureGridPos: (
+    updates: Array<[string, GridPos]>,
+  ) => Promise<void>;
   updateFixtureGridPos: (
     fixtureId: string,
     gridPos: GridPos,
@@ -3622,6 +3737,10 @@ export interface TaktStoreState {
     config: Partial<EnergyAutoPilotConfig>,
   ) => Promise<void>;
   triggerAutoPilotNext: (kind: AutoPilotNextKind) => Promise<void>;
+  promoteAutoPilotScene: (sceneId: string) => Promise<void>;
+  setLiveFadeOverride: (fadeSec: number | null) => Promise<void>;
+  setQuickColorOverride: (hex: string | null) => Promise<void>;
+  setFohShowLock: (locked: boolean) => void;
   setExternalSyncSource: (source: ExternalSyncSource) => Promise<void>;
   setLiveIoSubTab: (tab: "midi" | "audio" | "autopilot" | "sync" | "hazer" | "moving_heads") => void;
   applyMidiPreset: (presetId: MidiControllerPresetId, replaceExisting?: boolean) => Promise<void>;
@@ -4022,6 +4141,14 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         speedFrozen: snapshot.speed_frozen ?? state.speedFrozen,
         flashStrobeActive:
           snapshot.flash_strobe_active ?? state.flashStrobeActive,
+        liveFadeOverrideSec:
+          snapshot.live_fade_override_sec !== undefined
+            ? snapshot.live_fade_override_sec
+            : state.liveFadeOverrideSec,
+        quickColorOverrideHex:
+          snapshot.quick_color_override_hex !== undefined
+            ? snapshot.quick_color_override_hex
+            : state.quickColorOverrideHex,
         groupDimmerOverrides:
           snapshot.group_dimmer_overrides ?? state.groupDimmerOverrides,
         ...(learnedCompleted ? { midiLearnTarget: null } : {}),
@@ -4252,6 +4379,14 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         projectLoadNonce: options?.replaceBanks
           ? state.projectLoadNonce + 1
           : state.projectLoadNonce,
+        ...(options?.replaceBanks
+          ? {
+              activeScenes: [],
+              selectedFixtureIds: [],
+              selectedFixtureInstanceId: null,
+              selectedCellIndices: [],
+            }
+          : {}),
         selectedSceneId: nextSelectedSceneId,
         sceneBanks: nextBanks.length > 0 ? nextBanks : ["Bank 1"],
         bankColors: nextBankColors,
@@ -4654,6 +4789,46 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
 
   setReleaseCheckModalOpen: (open) => {
     set({ releaseCheckModalOpen: open });
+  },
+
+  openSettingsModal: (tab) => {
+    const nextTab = tab ?? get().settingsModalTab ?? "appearance";
+    set({ settingsModalOpen: true, settingsModalTab: nextTab });
+    if (nextTab === "automation") {
+      void get().refreshLocalApiStatus();
+    }
+  },
+
+  closeSettingsModal: () => {
+    set({ settingsModalOpen: false });
+  },
+
+  setSettingsModalTab: (tab) => {
+    set({ settingsModalTab: tab });
+    if (tab === "automation") {
+      void get().refreshLocalApiStatus();
+    }
+  },
+
+  setUiScalePct: (pct) => {
+    const clamped = clampUiScalePct(pct);
+    saveUiScaleToStorage(clamped);
+    set({ uiScalePct: clamped });
+  },
+
+  stepUiScalePct: (delta) => {
+    const next = clampUiScalePct(get().uiScalePct + delta);
+    saveUiScaleToStorage(next);
+    set({ uiScalePct: next });
+  },
+
+  setShowHelpTooltips: (enabled) => {
+    saveShowHelpTooltipsToStorage(enabled);
+    set({ showHelpTooltips: enabled });
+  },
+
+  setStudioBlindMode: (enabled) => {
+    set({ studioBlindMode: enabled });
   },
 
   setAutoCheckReleasesOnStartup: (enabled) => {
@@ -5212,11 +5387,41 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         }
       }, 1000);
 
+      let unlistenApiEvent: (() => void) | null = null;
+      let runtimeSyncTimer: ReturnType<typeof setTimeout> | null = null;
+      void Promise.resolve()
+        .then(() =>
+          listen<{ event?: string }>("taktlight:api-event", (ev) => {
+            if (!active) return;
+            const kind = ev.payload?.event;
+            if (kind === "show_updated") {
+              void get().loadShowSnapshot();
+              void get().refreshSnapshot();
+            } else if (kind === "fixtures_updated") {
+              void get().loadFixtures();
+            } else if (runtimeSyncTimer === null) {
+              runtimeSyncTimer = setTimeout(() => {
+                runtimeSyncTimer = null;
+                if (active) void get().refreshSnapshot();
+              }, 30);
+            }
+          }),
+        )
+        .then((fn) => {
+          if (!active) fn();
+          else unlistenApiEvent = fn;
+        })
+        .catch(() => undefined);
+
       return () => {
         active = false;
         if (startupReleaseTimer !== null) {
           clearTimeout(startupReleaseTimer);
         }
+        if (runtimeSyncTimer !== null) {
+          clearTimeout(runtimeSyncTimer);
+        }
+        unlistenApiEvent?.();
         timelineAudioPlayer.setClockPublisher(null);
         clearInterval(pollTimer);
         if (rafId !== null && typeof cancelAnimationFrame === "function") {
@@ -5319,7 +5524,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     set({
       fixtureSummaries: Object.values(cache)
         .map((d) => d.summary)
-        .sort((a, b) => a.id.localeCompare(b.id)),
+        .sort(compareFixtureSummaries),
     });
   },
 
@@ -5395,8 +5600,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
           );
           return {
             fixtureDetailsCache: nextCache,
-            fixtureSummaries: [...filtered, detail.summary].sort((a, b) =>
-              a.id.localeCompare(b.id),
+            fixtureSummaries: [...filtered, detail.summary].sort(
+              compareFixtureSummaries,
             ),
             selectedFixtureId: detail.summary.id,
           };
@@ -5464,7 +5669,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       const nextCache = { ...state.fixtureDetailsCache, [id]: detail };
       const nextSummaries = Object.values(nextCache)
         .map((d) => d.summary)
-        .sort((a, b) => a.id.localeCompare(b.id));
+        .sort(compareFixtureSummaries);
       return {
         fixtureDetailsCache: nextCache,
         fixtureSummaries: nextSummaries,
@@ -5578,6 +5783,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       if (i === 0) toast = outcome.toastMessage;
 
       const idx = workingPatch.length;
+      const summary = state.fixtureSummaries.find((s) => s.id === profileId);
+      const isMultiCell = (summary?.pixel_count ?? 1) > 1;
       const inst: FixtureInstance = {
         id: `fx_${String(seq++).padStart(3, "0")}`,
         profile: profileId,
@@ -5586,13 +5793,21 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         universe: outcome.universe,
         address: outcome.address,
         channel_count: channelCount,
-        grid_pos: {
-          x: Math.min(0.85, 0.25 + Math.floor(idx / 6) * 0.25),
-          y: Math.min(0.88, 0.15 + (idx % 6) * 0.14),
-          rotation: 0,
-          scale_x: 0.3,
-          scale_y: 0.05,
-        },
+        grid_pos: isMultiCell
+          ? {
+              x: Math.min(0.82, 0.24 + (Math.floor(idx / 6) % 2) * 0.5),
+              y: Math.min(0.88, 0.14 + (idx % 6) * 0.14),
+              rotation: 0,
+              scale_x: 0.28,
+              scale_y: 0.05,
+            }
+          : {
+              x: Math.min(0.86, 0.22 + (Math.floor(idx / 6) % 3) * 0.28),
+              y: Math.min(0.88, 0.15 + (idx % 6) * 0.14),
+              rotation: 0,
+              scale_x: 0.3,
+              scale_y: 0.05,
+            },
         calibration: defaultCalibration(),
       };
       lastAddedId = inst.id;
@@ -5714,6 +5929,42 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
   },
 
+  renameFixture: async (fixtureId, name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "rename_fixture_command",
+        { fixtureId, name: trimmed },
+        "Rename fixture failed",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    if (!prevShow.patch.some((f) => f.id === fixtureId)) return;
+    const nextShow: ShowStateDto = {
+      ...prevShow,
+      patch: prevShow.patch.map((f) =>
+        f.id === fixtureId ? { ...f, name: trimmed } : f,
+      ),
+    };
+    const nextRev = state.showRevision + 1;
+    set({
+      showRevision: nextRev,
+      showState: nextShow,
+      compiledCells: compileCellsLocally(nextShow.patch, state.fixtureDetailsCache),
+      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }].slice(-200),
+      _simRedo: [],
+      canUndo: true,
+      canRedo: false,
+      isDirty: true,
+      patchToast: `Renamed fixture to ${trimmed}`,
+    });
+  },
+
   unpatchFixture: async (fixtureId) => {
     if (isTauriEnvironment()) {
       const snapshot = await invokeSafe<ShowSnapshotDto>(
@@ -5748,6 +5999,42 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       canRedo: false,
     });
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  batchUpdateFixtureGridPos: async (updates) => {
+    if (updates.length === 0) return;
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "batch_update_fixture_grid_pos_command",
+        { updates },
+        "Failed to arrange fixtures on 2D stage",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    const map = new Map<string, GridPos>(updates);
+    const nextPatch = prevShow.patch.map((f) => {
+      const pos = map.get(f.id);
+      return pos ? { ...f, grid_pos: pos } : f;
+    });
+    const nextShow: ShowStateDto = { ...prevShow, patch: nextPatch };
+    const nextUndo = [...state._simUndo, { show: prevShow, coalesceKey: null }];
+
+    set({
+      showState: nextShow,
+      compiledCells: compileCellsLocally(nextPatch, state.fixtureDetailsCache),
+      _simUndo: nextUndo,
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: true,
+      canRedo: false,
+      patchToast: "Arranged fixtures on 2D stage",
+    });
   },
 
   updateFixtureGridPos: async (fixtureId, gridPos, coalesceKey) => {
@@ -6601,7 +6888,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       const nextSummaries = [
         ...state.fixtureSummaries.filter((s) => s.id !== profileId),
         detail.summary,
-      ];
+      ].sort(compareFixtureSummaries);
       const nextMissing = state.missingFixtures.filter(
         (m) => m.profile !== profileId,
       );
@@ -7398,14 +7685,15 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
 
     const seq = state._simSceneSeq;
     const triggerBeat = computeBeatAt(state._simBeatClock, tNow);
+    const fadeOv = state.liveFadeOverrideSec;
     const nextInst: ActiveSceneInstance = {
       scene_id: scene.id,
       bank: normBank,
       trigger_t_sec: tNow,
       trigger_beat: triggerBeat,
       trigger_order: seq,
-      fade_in_sec: Math.max(0, scene.fade_in_sec),
-      fade_out_sec: Math.max(0, scene.fade_out_sec),
+      fade_in_sec: Math.max(0, fadeOv !== null ? fadeOv : scene.fade_in_sec),
+      fade_out_sec: Math.max(0, fadeOv !== null ? fadeOv : scene.fade_out_sec),
       release_t_sec: null,
       release_start_alpha: 1,
     };
@@ -8198,6 +8486,12 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         current_scene_id: nextSceneId,
         current_color_scene_id: nextColorSceneId,
         current_palette_id: nextPaletteId,
+        phrase_duration_beats: config.enabled
+          ? activeProfile[effectiveTier].effect_rotate_beats || 16
+          : null,
+        upcoming_scene_ids: config.enabled
+          ? tierSceneIds.filter((id) => id !== nextSceneId).slice(0, 5)
+          : [],
       },
     }));
   },
@@ -8236,6 +8530,12 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     if ((kind === "scene" || kind === "both") && tierSceneIds.length > 0) {
       const idx = tierSceneIds.indexOf(nextScene ?? "");
       nextScene = tierSceneIds[(idx + 1) % tierSceneIds.length];
+    } else if (kind === "prev_scene" && tierSceneIds.length > 0) {
+      const idx = tierSceneIds.indexOf(nextScene ?? "");
+      nextScene =
+        idx > 0
+          ? tierSceneIds[idx - 1]
+          : tierSceneIds[tierSceneIds.length - 1];
     }
     if ((kind === "color" || kind === "both") && !rule.keep_baked_scene_colors) {
       if (colorSceneIds.length > 0) {
@@ -8244,6 +8544,16 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       } else if (rule.palette_ids.length > 0) {
         const idx = rule.palette_ids.indexOf(nextPalette ?? "");
         nextPalette = rule.palette_ids[(idx + 1) % rule.palette_ids.length];
+      }
+    }
+    const curIdx = tierSceneIds.indexOf(nextScene ?? "");
+    const upcoming: string[] = [];
+    if (tierSceneIds.length > 1) {
+      const maxQ = Math.min(5, tierSceneIds.length - 1);
+      for (let k = 1; k <= maxQ; k++) {
+        upcoming.push(
+          tierSceneIds[(Math.max(0, curIdx) + k) % tierSceneIds.length],
+        );
       }
     }
     set({
@@ -8257,8 +8567,99 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         current_scene_id: nextScene,
         current_color_scene_id: nextColorScene,
         current_palette_id: nextPalette,
+        phrase_duration_beats: rule.effect_rotate_beats || 16,
+        upcoming_scene_ids: upcoming,
       },
     });
+  },
+
+  promoteAutoPilotScene: async (sceneId) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "promote_autopilot_scene_command",
+        { sceneId, tSec: null },
+        "Failed to promote queued Auto-Pilot scene",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const st = get().autopilotStatus;
+    const profiles = get().showState.energy_profiles ?? [];
+    const prof =
+      profiles.find((p) => p.id === st.active_profile_id) ??
+      profiles[0] ??
+      createDefaultEnergyProfile("ep_default", "Auto-Pilot");
+    const tierSceneIds = resolveTierSceneIds(
+      get().showState.scenes,
+      get().showState.bank_energy_tiers,
+      prof,
+      st.effective_tier,
+    );
+    const curIdx = tierSceneIds.indexOf(sceneId);
+    const upcoming = tierSceneIds
+      .filter((id) => id !== sceneId)
+      .slice(0, 5);
+    if (curIdx >= 0 && tierSceneIds.length > 1) {
+      upcoming.length = 0;
+      const maxQ = Math.min(5, tierSceneIds.length - 1);
+      for (let k = 1; k <= maxQ; k++) {
+        upcoming.push(tierSceneIds[(curIdx + k) % tierSceneIds.length]);
+      }
+    }
+    set({
+      autopilotStatus: {
+        ...st,
+        paused_by_manual: false,
+        current_scene_id: sceneId,
+        upcoming_scene_ids: upcoming,
+      },
+    });
+  },
+
+  setLiveFadeOverride: async (fadeSec) => {
+    const normalized =
+      fadeSec !== null && Number.isFinite(fadeSec)
+        ? Math.max(0, Math.min(30, fadeSec))
+        : null;
+    set({ liveFadeOverrideSec: normalized });
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_live_fade_override_command",
+        { fadeSec: normalized },
+        "Failed to update Live Fade override",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+    }
+  },
+
+  setQuickColorOverride: async (hex) => {
+    const normalized = hex && hex.trim() ? hex.trim().toUpperCase() : null;
+    set({ quickColorOverrideHex: normalized });
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_quick_color_override_command",
+        { hex: normalized },
+        "Failed to update Live Quick Color",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  setFohShowLock: (locked) => {
+    set((state) => ({
+      fohShowLock: locked,
+      ...(locked ? { activeTab: "live" as const } : {}),
+      patchToast: locked
+        ? "FOH Show Lock enabled (Live-only mode)"
+        : state.fohShowLock
+          ? "FOH Show Lock disabled"
+          : state.patchToast,
+    }));
   },
 
   setExternalSyncSource: async (source) => {
@@ -9048,24 +9449,32 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       let result: TrackEnergyAnalysis;
       if (isTauriEnvironment()) {
         const asset = getDecodedAudioAsset(resolvedKey);
-        if (!asset) {
-          throw new Error("Audio buffer not in memory. Re-drop or reload the music file.");
-        }
-        const rawBytes = new Uint8Array(
-          asset.monoPcm.buffer,
-          asset.monoPcm.byteOffset,
-          asset.monoPcm.byteLength,
-        );
-        result = await invoke<TrackEnergyAnalysis>(
-          "analyze_track_energy_command",
-          rawBytes,
-          {
-            headers: {
-              "x-sample-rate": String(asset.sampleRate),
-              "x-transient-sensitivity": String(sens),
+        if (asset) {
+          const rawBytes = new Uint8Array(
+            asset.monoPcm.buffer,
+            asset.monoPcm.byteOffset,
+            asset.monoPcm.byteLength,
+          );
+          result = await invoke<TrackEnergyAnalysis>(
+            "analyze_track_energy_command",
+            rawBytes,
+            {
+              headers: {
+                "x-sample-rate": String(asset.sampleRate),
+                "x-transient-sensitivity": String(sens),
+              },
             },
-          },
-        );
+          );
+        } else {
+          // Persisted `audio_file` path on disk: decode directly via Rust symphonia (#26)
+          result = await invoke<TrackEnergyAnalysis>(
+            "analyze_track_energy_file_command",
+            {
+              path: resolvedKey,
+              transientSensitivity: sens,
+            },
+          );
+        }
       } else {
         const existing =
           state.audioAnalysisByClipKey[resolvedKey] ??

@@ -762,6 +762,8 @@ pub fn build_procedural_autopilot_assets_for_roles(
                                 fade: 0.7,
                                 amplitude: 0.9,
                                 palette_ref: None,
+                                chase_color_hex: None,
+                                bg_color_hex: None,
                                 order: None,
                             }
                         } else {
@@ -803,6 +805,8 @@ pub fn build_procedural_autopilot_assets_for_roles(
                                 fade: 0.35,
                                 amplitude: 1.0,
                                 palette_ref: None,
+                                chase_color_hex: None,
+                                bg_color_hex: None,
                                 order: None,
                             }
                         } else {
@@ -1071,6 +1075,8 @@ fn build_generic_procedural_autopilot_assets(
                         fade: 0.7,
                         amplitude: 0.9,
                         palette_ref: None,
+                        chase_color_hex: None,
+                        bg_color_hex: None,
                         order: None,
                     }
                 } else {
@@ -1104,6 +1110,8 @@ fn build_generic_procedural_autopilot_assets(
                         fade: 0.35,
                         amplitude: 1.0,
                         palette_ref: None,
+                        chase_color_hex: None,
+                        bg_color_hex: None,
                         order: None,
                     }
                 } else {
@@ -1911,6 +1919,7 @@ pub fn resolve_show_autopilot_profile_with_roles(
 #[serde(rename_all = "snake_case")]
 pub enum AutoPilotNextKind {
     Scene,
+    PrevScene,
     Color,
     Both,
 }
@@ -1970,6 +1979,10 @@ pub struct EnergyAutoPilotStatus {
     pub beats_until_next_effect: Option<f32>,
     pub beats_until_next_color: Option<f32>,
     #[serde(default)]
+    pub phrase_duration_beats: Option<f32>,
+    #[serde(default)]
+    pub upcoming_scene_ids: Vec<String>,
+    #[serde(default)]
     pub active_role_scenes: BTreeMap<FixtureRole, String>,
     #[serde(default)]
     pub active_role_color_scenes: BTreeMap<FixtureRole, String>,
@@ -2020,6 +2033,34 @@ impl ShuffleBag {
         let picked = self.remaining.pop()?;
         self.last_picked = Some(picked.clone());
         Some(picked)
+    }
+
+    pub(crate) fn peek_upcoming(
+        &self,
+        pool: &[String],
+        rng_state: u64,
+        count: usize,
+    ) -> Vec<String> {
+        if pool.is_empty() || count == 0 {
+            return Vec::new();
+        }
+        let mut sim_bag = self.clone();
+        let mut sim_rng = rng_state;
+        let max_items = count.min(pool.len().max(1));
+        let mut out = Vec::with_capacity(max_items);
+        for _ in 0..max_items {
+            if let Some(id) = sim_bag.next_item(pool, &mut sim_rng) {
+                if !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+        }
+        out
+    }
+
+    pub(crate) fn promote_item(&mut self, scene_id: &str) {
+        self.remaining.retain(|id| id != scene_id);
+        self.last_picked = Some(scene_id.to_string());
     }
 
     pub(crate) fn next_weighted_item(
@@ -2258,6 +2299,7 @@ pub struct EnergyAutoPilotController {
     effective_tier: EnergyTier,
     has_initialized_tier: bool,
     current_scene_id: Option<String>,
+    scene_history: Vec<String>,
     current_color_scene_id: Option<String>,
     current_palette_id: Option<String>,
     last_effect_switch_beat: f64,
@@ -2311,6 +2353,7 @@ impl EnergyAutoPilotController {
             effective_tier: EnergyTier::Silence,
             has_initialized_tier: false,
             current_scene_id: None,
+            scene_history: Vec::new(),
             current_color_scene_id: None,
             current_palette_id: None,
             last_effect_switch_beat: 0.0,
@@ -2842,6 +2885,35 @@ impl EnergyAutoPilotController {
             sub_sustain: reading.sub_sustain,
             beats_until_next_effect: beats_eff,
             beats_until_next_color: beats_col,
+            phrase_duration_beats: profile.and_then(|p| {
+                let iv = self.resolved_effect_rotate_beats(self.effective_tier, p);
+                if iv > 0.0 {
+                    Some(iv as f32)
+                } else {
+                    None
+                }
+            }),
+            upcoming_scene_ids: profile
+                .map(|p| {
+                    let rule = p.rule_for(self.effective_tier);
+                    let mut pool = rule.scene_ids.clone();
+                    if pool.is_empty() {
+                        for role_pools in p.role_pools.values() {
+                            for sid in role_pools.for_tier(self.effective_tier) {
+                                if !pool.contains(sid) {
+                                    pool.push(sid.clone());
+                                }
+                            }
+                        }
+                    }
+                    let bag = self
+                        .scene_bags
+                        .get(&self.effective_tier)
+                        .cloned()
+                        .unwrap_or_else(ShuffleBag::new);
+                    bag.peek_upcoming(&pool, self.rng_state, 5)
+                })
+                .unwrap_or_default(),
             active_role_scenes: self
                 .current_role_scenes
                 .iter()
@@ -3111,7 +3183,7 @@ impl EnergyAutoPilotController {
         None
     }
 
-    /// Immediately selects the next random Effect Scene and/or Color Scene in the active tier.
+    /// Immediately selects the next (or previous) Effect Scene and/or Color Scene in the active tier.
     pub fn trigger_next(
         &mut self,
         kind: AutoPilotNextKind,
@@ -3120,6 +3192,22 @@ impl EnergyAutoPilotController {
         valid_palette_ids: &[String],
         beat_pos: f64,
     ) -> AutoPilotDecision {
+        if kind == AutoPilotNextKind::PrevScene {
+            while let Some(prev_id) = self.scene_history.pop() {
+                if valid_scene_ids.contains(&prev_id)
+                    && self.current_scene_id.as_deref() != Some(prev_id.as_str())
+                {
+                    return self.promote_scene_inner(&prev_id, profile, beat_pos, false);
+                }
+            }
+            return self.trigger_next(
+                AutoPilotNextKind::Scene,
+                profile,
+                valid_scene_ids,
+                valid_palette_ids,
+                beat_pos,
+            );
+        }
         self.paused_by_manual = false;
         let pick_scene = matches!(kind, AutoPilotNextKind::Scene | AutoPilotNextKind::Both);
         let pick_color = matches!(kind, AutoPilotNextKind::Color | AutoPilotNextKind::Both);
@@ -3141,6 +3229,60 @@ impl EnergyAutoPilotController {
             dec.release_manual_color_banks = profile.color_bank_names.clone();
         }
         dec
+    }
+
+    /// Promotes a specific queued scene to play immediately in the active Auto-Pilot lane.
+    pub fn promote_scene(
+        &mut self,
+        scene_id: &str,
+        profile: &EnergyProfileDef,
+        valid_scene_ids: &[String],
+        beat_pos: f64,
+    ) -> Result<AutoPilotDecision, String> {
+        if !valid_scene_ids.iter().any(|id| id == scene_id) {
+            return Err(format!("Scene '{scene_id}' not found in show"));
+        }
+        Ok(self.promote_scene_inner(scene_id, profile, beat_pos, true))
+    }
+
+    fn promote_scene_inner(
+        &mut self,
+        scene_id: &str,
+        profile: &EnergyProfileDef,
+        beat_pos: f64,
+        record_history: bool,
+    ) -> AutoPilotDecision {
+        self.paused_by_manual = false;
+        self.last_beat_pos = beat_pos;
+        let tier = self.resolve_effective_tier(self.estimator.current_tier());
+        self.effective_tier = tier;
+        self.has_initialized_tier = true;
+        if record_history {
+            if let Some(prev) = self.current_scene_id.clone() {
+                if prev != scene_id {
+                    self.scene_history.push(prev);
+                    if self.scene_history.len() > 16 {
+                        self.scene_history.remove(0);
+                    }
+                }
+            }
+        }
+        let bag = self.scene_bags.entry(tier).or_insert_with(ShuffleBag::new);
+        bag.promote_item(scene_id);
+        let eff_interval = self.resolved_effect_rotate_beats(tier, profile);
+        self.current_scene_id = Some(scene_id.to_string());
+        self.last_effect_switch_beat = beat_pos;
+        self.next_effect_switch_beat = compute_next_switch_beat(beat_pos, eff_interval);
+        let rule = profile.rule_for(tier);
+        AutoPilotDecision {
+            managed_bank: profile.effective_bank().to_string(),
+            trigger_scene_id: Some(scene_id.to_string()),
+            current_scene_id: Some(scene_id.to_string()),
+            transition_fade_sec: rule.transition_fade_sec,
+            palette_fade_sec: profile.palette_fade_sec,
+            dimmer_ceiling: rule.dimmer_ceiling.map(|v| v.clamp(0.0, 1.0)),
+            ..Default::default()
+        }
     }
 
     /// Processes a new live audio frame, updates the energy estimator, and returns any automated
@@ -3692,6 +3834,14 @@ impl EnergyAutoPilotController {
             }
             let bag = self.scene_bags.entry(tier).or_insert_with(ShuffleBag::new);
             if let Some(next_scene) = bag.next_item(&eligible_scenes, &mut self.rng_state) {
+                if let Some(prev) = self.current_scene_id.clone() {
+                    if prev != next_scene {
+                        self.scene_history.push(prev);
+                        if self.scene_history.len() > 16 {
+                            self.scene_history.remove(0);
+                        }
+                    }
+                }
                 self.current_scene_id = Some(next_scene.clone());
                 self.last_effect_switch_beat = beat_pos;
                 self.next_effect_switch_beat = compute_next_switch_beat(beat_pos, eff_interval);
@@ -4963,6 +5113,8 @@ mod tests {
                     fade: 0.0,
                     amplitude: 1.0,
                     palette_ref: None,
+                    chase_color_hex: None,
+                    bg_color_hex: None,
                     order: None,
                 }],
             },
@@ -5441,5 +5593,72 @@ mod tests {
             4
         );
         assert!(ctrl.status(Some(&prof)).active_role_scenes.is_empty());
+    }
+
+    #[test]
+    fn autopilot_queue_lookahead_prev_scene_and_promote_work_deterministically() {
+        let mut prof = EnergyProfileDef::new_default("ep_club", "Club");
+        prof.medium.scene_ids = vec![
+            "sc_1".into(),
+            "sc_2".into(),
+            "sc_3".into(),
+            "sc_4".into(),
+        ];
+        prof.medium.effect_rotate_beats = 16.0;
+        let valid_scenes = prof.medium.scene_ids.clone();
+        let valid_pals: Vec<String> = Vec::new();
+        let mut ctrl = EnergyAutoPilotController::new(42);
+        ctrl.configure(
+            EnergyAutoPilotConfig {
+                enabled: true,
+                profile_id: Some(prof.id.clone()),
+                tier_locked: true,
+                forced_tier: Some(EnergyTier::Medium),
+                resume_if_paused: true,
+            },
+            1.0,
+            false,
+            Some(&prof),
+            &valid_scenes,
+            &valid_pals,
+            0.0,
+        );
+        let st0 = ctrl.status(Some(&prof));
+        assert!(!st0.upcoming_scene_ids.is_empty());
+        assert!(st0.upcoming_scene_ids.len() <= 5);
+        assert_eq!(st0.phrase_duration_beats, Some(16.0));
+        let first_scene = st0.current_scene_id.clone().expect("initial scene");
+        let expected_next = st0.upcoming_scene_ids[0].clone();
+
+        // Next scene matches lookahead[0]
+        let dec_next = ctrl.trigger_next(
+            AutoPilotNextKind::Scene,
+            &prof,
+            &valid_scenes,
+            &valid_pals,
+            4.0,
+        );
+        assert_eq!(dec_next.trigger_scene_id.as_deref(), Some(expected_next.as_str()));
+
+        // PrevScene rewinds to first_scene
+        let dec_prev = ctrl.trigger_next(
+            AutoPilotNextKind::PrevScene,
+            &prof,
+            &valid_scenes,
+            &valid_pals,
+            8.0,
+        );
+        assert_eq!(dec_prev.trigger_scene_id.as_deref(), Some(first_scene.as_str()));
+
+        // Promote a specific scene from queue
+        let target_promote = "sc_4";
+        let dec_prom = ctrl
+            .promote_scene(target_promote, &prof, &valid_scenes, 12.0)
+            .expect("promote scene");
+        assert_eq!(dec_prom.trigger_scene_id.as_deref(), Some(target_promote));
+        assert_eq!(
+            ctrl.status(Some(&prof)).current_scene_id.as_deref(),
+            Some(target_promote)
+        );
     }
 }

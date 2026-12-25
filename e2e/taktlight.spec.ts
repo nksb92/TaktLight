@@ -259,13 +259,13 @@ test.describe("TaktLight Real-Browser E2E", () => {
     await page.getByRole("button", { name: "DEC", exact: true }).click();
     await expect(page.getByTestId("dmx-cell-1")).toContainText("192");
 
-    // Blackout toggles badge on and off while parked channel overrides blackout
+    // Blackout toggles aria-pressed state while parked channel overrides blackout
     const blackoutBtn = page.getByRole("button", { name: /^BLACKOUT$/i });
     await blackoutBtn.click();
-    await expect(page.getByTestId("topbar-blackout-badge")).toBeVisible();
+    await expect(blackoutBtn).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("dmx-cell-1")).toContainText("192");
     await blackoutBtn.click();
-    await expect(page.getByTestId("topbar-blackout-badge")).toBeHidden();
+    await expect(blackoutBtn).toHaveAttribute("aria-pressed", "false");
 
     await page.getByRole("button", { name: /Clear Parked/i }).click();
     await expect(page.getByTestId("topbar-park-override-badge")).toBeHidden();

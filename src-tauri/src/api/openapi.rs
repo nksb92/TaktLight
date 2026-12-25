@@ -348,11 +348,47 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                 "post": {
                     "tags": ["Live Runtime"],
                     "operationId": "triggerAutoPilotNext",
-                    "summary": "Advance Energy Auto-Pilot scene/color",
-                    "description": "Advances the Energy Auto-Pilot shuffle bag immediately.",
+                    "summary": "Advance or rewind Energy Auto-Pilot scene/color",
+                    "description": "Advances or rewinds the Energy Auto-Pilot shuffle bag immediately.",
                     "requestBody": json_body(
-                        json!({ "type": "object", "required": ["kind"], "properties": { "kind": { "type": "string", "enum": ["scene", "color", "both"] } } }),
+                        json!({ "type": "object", "required": ["kind"], "properties": { "kind": { "type": "string", "enum": ["scene", "prev_scene", "color", "both"] } } }),
                         json!({ "kind": "scene" })
+                    ),
+                    "responses": ok_json("Updated EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/autopilot/promote": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "promoteAutoPilotScene",
+                    "summary": "Promote a queued scene to play immediately in Energy Auto-Pilot",
+                    "requestBody": json_body(
+                        json!({ "type": "object", "required": ["scene_id"], "properties": { "scene_id": { "type": "string" } } }),
+                        json!({ "scene_id": "sc_1" })
+                    ),
+                    "responses": ok_json("Updated EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/live-fade": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "setLiveFadeOverride",
+                    "summary": "Set or clear global Live Fade-Time Override (Snap 0s, 0.5s, 2s, 4s)",
+                    "requestBody": json_body(
+                        json!({ "type": "object", "properties": { "fade_sec": { "type": ["number", "null"], "minimum": 0.0, "maximum": 30.0 } } }),
+                        json!({ "fade_sec": 0.5 })
+                    ),
+                    "responses": ok_json("Updated EngineSnapshotDto")
+                }
+            },
+            "/api/v1/runtime/quick-color": {
+                "post": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "setQuickColorOverride",
+                    "summary": "Set or clear global Live Quick-Color Bar override (#RRGGBB or null)",
+                    "requestBody": json_body(
+                        json!({ "type": "object", "properties": { "hex": { "type": ["string", "null"] } } }),
+                        json!({ "hex": "#FF5500" })
                     ),
                     "responses": ok_json("Updated EngineSnapshotDto")
                 }
@@ -498,13 +534,13 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                 "patch": {
                     "tags": ["Show Authoring"],
                     "operationId": "updatePatchedFixture",
-                    "summary": "Update patched fixture address, 2D grid position, calibration, or role",
+                    "summary": "Update patched fixture name, address, 2D grid position, calibration, or role",
                     "parameters": [
                         { "name": "fixture_id", "in": "path", "required": true, "schema": { "type": "string" } }
                     ],
                     "requestBody": json_body(
                         json!({ "type": "object" }),
-                        json!({ "universe": 1, "address": 100, "grid_pos": { "x": 0.5, "y": 0.4, "rotation": 0.0, "scale_x": 0.3, "scale_y": 0.05 }, "role": "pixel_bar" })
+                        json!({ "name": "SL Uplight 1", "universe": 1, "address": 100, "grid_pos": { "x": 0.5, "y": 0.4, "rotation": 0.0, "scale_x": 0.3, "scale_y": 0.05 }, "role": "pixel_bar" })
                     ),
                     "responses": ok_json("Updated ShowSnapshotDto")
                 },

@@ -78,6 +78,7 @@ import {
   computeTimelineViewportDurationSec,
   computeZoomAdaptiveRulerTicks,
   ensureTrailingEmptyTrack,
+  extractDroppedAudioPaths,
   formatWaveformRenderModeLabel,
   getEffectiveTransitionSec,
   isAbuttingClipPair,
@@ -115,6 +116,7 @@ import {
 } from "../lib/liveControlLogic";
 import { AutoTimelinePanel } from "./AutoTimelinePanel";
 import { ClipAutomationDrawer } from "./ClipAutomationDrawer";
+import { ConfirmModal } from "./ConfirmModal";
 import { HelpLink } from "./HelpLink";
 import { TimelineRightInspector } from "./TimelineRightInspector";
 
@@ -2347,8 +2349,23 @@ export function TimelineEditor({
     [currentTimeline, resolvedSelectedClip, upsertTimeline],
   );
 
-  const handleDeleteTrack = async (trackId: string) => {
+  const [pendingDeleteTrack, setPendingDeleteTrack] = useState<{
+    id: string;
+    name: string;
+    clipCount: number;
+  } | null>(null);
+
+  const handleDeleteTrack = async (trackId: string, forceConfirmed = false) => {
     if (!currentTimeline) return;
+    const target = currentTimeline.tracks.find((tr) => tr.id === trackId);
+    if (!forceConfirmed && target && target.clips.length > 0) {
+      setPendingDeleteTrack({
+        id: target.id,
+        name: target.name,
+        clipCount: target.clips.length,
+      });
+      return;
+    }
     await saveTimelineTracks(
       currentTimeline.tracks.filter((tr) => tr.id !== trackId),
     );
@@ -4194,7 +4211,8 @@ export function TimelineEditor({
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
       <section
         onDragOver={(e: DragEvent<HTMLElement>) => {
-          if (e.dataTransfer?.types?.includes("Files")) {
+          const types = e.dataTransfer?.types;
+          if (types?.includes("Files") || types?.includes("text/uri-list")) {
             e.preventDefault();
             setIsFileDragOver(true);
           }
@@ -4982,6 +5000,28 @@ export function TimelineEditor({
                     if (droppedFile) {
                       setDraggingSceneId(null);
                       void dropAudioFileToTrack(droppedFile, track.id, dropSec);
+                      return;
+                    }
+
+                    const droppedAudioPaths = extractDroppedAudioPaths(e.dataTransfer);
+                    if (droppedAudioPaths.length > 0) {
+                      setDraggingSceneId(null);
+                      void (async () => {
+                        try {
+                          setTimelineNotice(null);
+                          const { asset, analysis } = await loadAudioFileFromPath(
+                            droppedAudioPaths[0],
+                            sensitivity,
+                          );
+                          await insertDecodedAudioClip(asset, analysis, track.id, dropSec);
+                        } catch (err) {
+                          setTimelineNotice(
+                            err instanceof Error
+                              ? `Failed to load dropped audio file: ${err.message}`
+                              : "Failed to load dropped audio file.",
+                          );
+                        }
+                      })();
                       return;
                     }
 
@@ -6758,6 +6798,19 @@ export function TimelineEditor({
           })()}
         </div>
       )}
+
+      <ConfirmModal
+        open={pendingDeleteTrack !== null}
+        title={`Delete Track "${pendingDeleteTrack?.name ?? ""}"?`}
+        message={`This track contains ${pendingDeleteTrack?.clipCount ?? 0} clip(s) that will be removed. You can undo afterward with Ctrl+Z.`}
+        confirmLabel="Delete Track"
+        onCancel={() => setPendingDeleteTrack(null)}
+        onConfirm={() => {
+          const t = pendingDeleteTrack;
+          setPendingDeleteTrack(null);
+          if (t) void handleDeleteTrack(t.id, true);
+        }}
+      />
     </div>
   );
 }

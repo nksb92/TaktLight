@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -11,8 +12,11 @@ const args = new Set(process.argv.slice(2));
 const usePrebuilt = args.has("--prebuilt");
 const cdpPort = Number(process.env.TAKTLIGHT_CDP_PORT ?? "9222");
 const vitePort = Number(process.env.TAKTLIGHT_VITE_PORT ?? "5173");
-const viteUrl = `http://127.0.0.1:${vitePort}`;
+const viteUrl = `http://localhost:${vitePort}`;
 const cdpUrl = `http://127.0.0.1:${cdpPort}`;
+const dialogQueueFile =
+  process.env.TAKTLIGHT_TEST_DIALOG_QUEUE_FILE ??
+  path.join(os.tmpdir(), `taktlight-cdp-dialog-queue-${cdpPort}.txt`);
 
 async function isHttpReachable(url, timeoutMs = 1500) {
   const controller = new AbortController();
@@ -47,6 +51,13 @@ function shutdown(exitCode = 0) {
         // Ignore cleanup errors
       }
     }
+  }
+  try {
+    if (fs.existsSync(dialogQueueFile)) {
+      fs.unlinkSync(dialogQueueFile);
+    }
+  } catch {
+    // Ignore temp queue file cleanup errors
   }
   process.exit(exitCode);
 }
@@ -86,9 +97,13 @@ async function main() {
     .filter(Boolean)
     .join(" ");
 
+  // Initialize an empty FIFO native-dialog override queue for CDP real-app testing
+  fs.writeFileSync(dialogQueueFile, "", "utf-8");
+
   const env = {
     ...process.env,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: extraWebviewArgs,
+    TAKTLIGHT_TEST_DIALOG_QUEUE_FILE: dialogQueueFile,
   };
 
   const prebuiltExe = path.join(

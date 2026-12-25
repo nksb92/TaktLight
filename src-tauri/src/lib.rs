@@ -14,7 +14,7 @@ use arc_swap::ArcSwap;
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody, Response as IpcResponse};
-use tauri::{Manager, RunEvent, State};
+use tauri::{Emitter, Manager, RunEvent, State};
 use tokio::sync::watch;
 
 use api::mcp::{build_mcp_client_configs, McpClientConfigsBundleDto};
@@ -31,9 +31,9 @@ use taktlight_engine::audio::live::{
     LiveAudioMetrics, TEMPO_LOCK_CONFIDENCE,
 };
 use taktlight_engine::audio::{
-    analyze_streaming_chunks, analyze_wav_bytes_streaming, compute_sha256_hex,
-    generate_synthetic_drum_track_chunks, AudioAnalysisCache, AudioAnalysisResult,
-    AudioCallbackSnapshot, InterpolatedAudioClock,
+    analyze_audio_bytes_symphonia, analyze_streaming_chunks, compute_sha256_hex,
+    decode_mono_pcm_symphonia, generate_synthetic_drum_track_chunks, AudioAnalysisCache,
+    AudioAnalysisResult, AudioCallbackSnapshot, InterpolatedAudioClock,
 };
 use taktlight_engine::engine::runner::{
     spawn_engine_loop, EngineConfig, EngineRunnerHandle, EngineTelemetrySnapshot,
@@ -119,6 +119,8 @@ pub struct EngineSnapshotDto {
     pub speed_multiplier: f32,
     pub speed_frozen: bool,
     pub flash_strobe_active: bool,
+    pub live_fade_override_sec: Option<f32>,
+    pub quick_color_override_hex: Option<String>,
     pub group_dimmer_overrides: BTreeMap<String, f32>,
     pub active_timeline_id: Option<String>,
     pub timeline_playing: bool,
@@ -1255,6 +1257,41 @@ impl AppState {
         Ok(res)
     }
 
+    pub fn batch_update_fixture_grid_pos(
+        &self,
+        updates: Vec<(String, GridPos)>,
+    ) -> Result<ShowSnapshotDto, String> {
+        if updates.is_empty() {
+            return Ok(self.show_snapshot());
+        }
+        let cmds: Vec<ShowCommand> = {
+            let show = self.show_state.read();
+            let mut out = Vec::with_capacity(updates.len());
+            for (fixture_id, after) in updates {
+                if let Some(fx) = show.patch.iter().find(|f| f.id == fixture_id) {
+                    out.push(ShowCommand::UpdateFixtureGridPos {
+                        fixture_id,
+                        before: fx.grid_pos,
+                        after,
+                        coalesce_key: None,
+                    });
+                }
+            }
+            out
+        };
+        if cmds.is_empty() {
+            return Ok(self.show_snapshot());
+        }
+        self.execute_show_command(
+            ShowCommand::Batch {
+                label: "Quick Arrange 2D".to_string(),
+                commands: cmds,
+            },
+            Some("Arranged fixtures on 2D stage".to_string()),
+            false,
+        )
+    }
+
     pub fn update_fixture_grid_pos(
         &self,
         fixture_id: &str,
@@ -1363,6 +1400,33 @@ impl AppState {
         )
     }
 
+    pub fn rename_fixture(&self, fixture_id: &str, name: &str) -> Result<ShowSnapshotDto, String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("fixture name must not be empty".to_string());
+        }
+        let before = {
+            let show = self.show_state.read();
+            show.patch
+                .iter()
+                .find(|f| f.id == fixture_id)
+                .map(|f| f.name.clone())
+                .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?
+        };
+        if before == trimmed {
+            return Ok(self.show_snapshot());
+        }
+        self.execute_show_command(
+            ShowCommand::RenameFixture {
+                fixture_id: fixture_id.to_string(),
+                before,
+                after: trimmed.to_string(),
+            },
+            Some(format!("Renamed fixture to {trimmed}")),
+            false,
+        )
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn update_fixture_patch_atomic(
         &self,
@@ -1373,6 +1437,7 @@ impl AppState {
         grid_pos: Option<GridPos>,
         calibration: Option<FixtureCalibration>,
         role: Option<Option<FixtureRole>>,
+        name: Option<String>,
     ) -> Result<ShowSnapshotDto, String> {
         let (commands, toast) = {
             let show = self.show_state.read();
@@ -1433,6 +1498,16 @@ impl AppState {
                 if fx.role != role_opt {
                     cmds.push(ShowCommand::UpdateFixtureRoles {
                         changes: vec![(fixture_id.to_string(), fx.role, role_opt)],
+                    });
+                }
+            }
+
+            if let Some(next_name) = name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if fx.name != next_name {
+                    cmds.push(ShowCommand::RenameFixture {
+                        fixture_id: fixture_id.to_string(),
+                        before: fx.name.clone(),
+                        after: next_name.to_string(),
                     });
                 }
             }
@@ -1562,6 +1637,8 @@ impl AppState {
             speed_multiplier: rt.beat_clock.speed_multiplier,
             speed_frozen: rt.beat_clock.frozen,
             flash_strobe_active: rt.flash_strobe_active,
+            live_fade_override_sec: rt.live_fade_override_sec,
+            quick_color_override_hex: rt.quick_color_override_hex.clone(),
             group_dimmer_overrides: rt.group_dimmer_overrides.clone(),
             active_timeline_id: rt.active_timeline_id.clone(),
             timeline_playing: rt.timeline_playing,
@@ -1756,6 +1833,35 @@ impl AppState {
         }
     }
 
+    /// Background dirty-check: writes an `.autosave` snapshot when the 60 s interval elapsed
+    /// since the last write, even if no further commands arrive. Returns true when written.
+    pub fn autosave_tick(&self) -> bool {
+        if !self.autosave_enabled.load(Ordering::Acquire) {
+            return false;
+        }
+        let now = Instant::now();
+        let Some(show) = self.show_state.try_read() else {
+            return false;
+        };
+        let mut autosave = self.autosave_manager.lock();
+        if !autosave.should_autosave(now) {
+            return false;
+        }
+        let Some(target_path) = self.active_autosave_target() else {
+            return false;
+        };
+        match autosave.write_autosave(&target_path, &show, now) {
+            Ok(_) => true,
+            Err(err) => {
+                logging::log_error(&format!(
+                    "Autosave failed for '{}': {err}",
+                    target_path.display()
+                ));
+                false
+            }
+        }
+    }
+
     pub fn execute_show_command(
         &self,
         cmd: ShowCommand,
@@ -1813,7 +1919,7 @@ impl AppState {
         rollover_split: bool,
     ) -> Result<ShowSnapshotDto, String> {
         let count = count.clamp(1, 64);
-        let channel_count = {
+        let (channel_count, pixel_count) = {
             let lib = self.fixture_library.read();
             let detail = lib
                 .get_entry(profile_id)
@@ -1823,12 +1929,13 @@ impl AppState {
                 .iter()
                 .find(|m| m.name == mode_name)
                 .ok_or_else(|| format!("mode '{mode_name}' not found"))?;
-            mode.channel_count as u16
+            (mode.channel_count as u16, detail.summary.pixel_count.max(1))
         };
 
         let existing_show = self.show_state.read().clone();
         let mut batch = Vec::with_capacity(count as usize);
         let existing_count = existing_show.patch.len();
+        let is_multicell = pixel_count > 1;
         for idx in 0..count {
             let seq = self.next_fixture_seq.fetch_add(1, Ordering::AcqRel);
             let id = format!("fx_{seq:03}");
@@ -1837,8 +1944,23 @@ impl AppState {
             } else {
                 format!("{} {}", name_prefix.trim(), idx + 1)
             };
-            let grid_y = (0.15 + ((existing_count + (idx as usize)) % 6) as f32 * 0.14).min(0.88);
-            let grid_x = (0.25 + (((existing_count + (idx as usize)) / 6) % 3) as f32 * 0.25).min(0.85);
+            let slot = existing_count + (idx as usize);
+            let (grid_x, grid_y, scale_x) = if is_multicell {
+                // Multi-cell bars/matrices: 2 wide non-overlapping columns (spacing 0.48 > scale_x 0.28)
+                let row = slot % 6;
+                let col = (slot / 6) % 2;
+                (
+                    (0.24 + (col as f32) * 0.50).min(0.82),
+                    (0.14 + (row as f32) * 0.14).min(0.88),
+                    0.28_f32,
+                )
+            } else {
+                (
+                    (0.22 + ((slot / 6) % 3) as f32 * 0.28).min(0.86),
+                    (0.15 + (slot % 6) as f32 * 0.14).min(0.88),
+                    0.30_f32,
+                )
+            };
             batch.push((
                 id,
                 profile_id.to_string(),
@@ -1849,7 +1971,7 @@ impl AppState {
                     x: grid_x,
                     y: grid_y,
                     rotation: 0.0,
-                    scale_x: 0.30,
+                    scale_x,
                     scale_y: 0.05,
                 },
                 FixtureCalibration::default(),
@@ -4422,6 +4544,44 @@ impl AppState {
         Ok(self.snapshot())
     }
 
+    pub fn promote_autopilot_scene(
+        &self,
+        scene_id: &str,
+        t_sec: Option<f64>,
+    ) -> Result<EngineSnapshotDto, String> {
+        let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
+        let plan = self.plan.load();
+        let profiles = self.energy_profiles_cache.load();
+        let active_id = self.autopilot.lock().active_profile_id().map(str::to_string);
+        let profile = resolve_active_energy_profile(&profiles, active_id.as_deref())
+            .ok_or_else(|| "No Energy Profile configured in show".to_string())?;
+        let valid_scenes: Vec<String> = plan.scenes.iter().map(|s| s.id.clone()).collect();
+
+        let mut err_out: Option<String> = None;
+        self.update_runtime(|rt| {
+            let beat = compute_autopilot_beat_pos(rt, t_now, profile.fallback_bpm);
+            let mut ap = self.autopilot.lock();
+            match ap.promote_scene(scene_id, &profile, &valid_scenes, beat) {
+                Ok(dec) => apply_autopilot_decision(rt, &plan, &dec, t_now),
+                Err(e) => err_out = Some(e),
+            }
+        });
+        if let Some(err) = err_out {
+            return Err(err);
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn set_live_fade_override(&self, fade_sec: Option<f32>) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_live_fade_override(fade_sec));
+        self.snapshot()
+    }
+
+    pub fn set_quick_color_override(&self, hex: Option<String>) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_quick_color_override(hex));
+        self.snapshot()
+    }
+
     pub fn set_external_sync_source(
         &self,
         source: ExternalSyncSource,
@@ -4529,7 +4689,7 @@ impl AppState {
             if let Some(hit) = self.audio_cache.lock().get(&sha, sens) {
                 return Ok(hit);
             }
-            let res = analyze_wav_bytes_streaming(&bytes, sens)?;
+            let res = analyze_audio_bytes_symphonia(&bytes, sens)?;
             self.audio_cache.lock().insert(sens, res.clone());
             return Ok(res);
         }
@@ -4580,6 +4740,22 @@ impl AppState {
         );
         self.audio_cache.lock().insert_track_energy(result.clone());
         Ok(result)
+    }
+
+    /// Decodes a persisted audio file on disk via `symphonia` and computes its TrackEnergyAnalysis.
+    pub fn analyze_track_energy_from_file(
+        &self,
+        path_str: &str,
+        transient_sensitivity: f32,
+    ) -> Result<taktlight_engine::audio::track_energy::TrackEnergyAnalysis, String> {
+        let trimmed = path_str.trim();
+        if trimmed.is_empty() {
+            return Err("audio file path is empty".to_string());
+        }
+        let bytes = std::fs::read(trimmed)
+            .map_err(|e| format!("failed to read audio file '{trimmed}': {e}"))?;
+        let (mono_pcm, sample_rate) = decode_mono_pcm_symphonia(&bytes)?;
+        self.analyze_track_energy(mono_pcm, sample_rate, transient_sensitivity)
     }
 
     pub fn detect_auto_zones(
@@ -4905,6 +5081,23 @@ fn unpatch_fixture_command(
 }
 
 #[tauri::command]
+fn rename_fixture_command(
+    state: State<'_, AppState>,
+    fixture_id: String,
+    name: String,
+) -> Result<ShowSnapshotDto, String> {
+    state.rename_fixture(&fixture_id, &name)
+}
+
+#[tauri::command]
+fn batch_update_fixture_grid_pos_command(
+    state: State<'_, AppState>,
+    updates: Vec<(String, GridPos)>,
+) -> Result<ShowSnapshotDto, String> {
+    state.batch_update_fixture_grid_pos(updates)
+}
+
+#[tauri::command]
 fn update_fixture_grid_pos_command(
     state: State<'_, AppState>,
     fixture_id: String,
@@ -5094,6 +5287,66 @@ fn export_show_xml_command(state: State<'_, AppState>) -> Result<String, String>
     state.export_show_xml_with_embedded()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DebugDialogOverride {
+    Path(PathBuf),
+    Cancel,
+}
+
+#[cfg(any(debug_assertions, test))]
+fn pop_dialog_queue_file(queue_file: &std::path::Path) -> Option<DebugDialogOverride> {
+    static DIALOG_QUEUE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = DIALOG_QUEUE_LOCK.lock().ok()?;
+    let raw = std::fs::read_to_string(queue_file).ok()?;
+    let mut lines = raw.lines().map(str::trim).filter(|line| !line.is_empty());
+    let first = lines.next()?.to_string();
+    let remaining: Vec<&str> = lines.collect();
+    let rewritten = if remaining.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", remaining.join("\n"))
+    };
+    let _ = std::fs::write(queue_file, rewritten);
+    if first.eq_ignore_ascii_case("__CANCEL__") {
+        Some(DebugDialogOverride::Cancel)
+    } else {
+        Some(DebugDialogOverride::Path(PathBuf::from(first)))
+    }
+}
+
+#[cfg(debug_assertions)]
+fn take_debug_dialog_override() -> Option<DebugDialogOverride> {
+    if let Ok(queue_path) = std::env::var("TAKTLIGHT_TEST_DIALOG_QUEUE_FILE") {
+        let trimmed = queue_path.trim();
+        if !trimmed.is_empty() {
+            if let Some(entry) = pop_dialog_queue_file(std::path::Path::new(trimmed)) {
+                return Some(entry);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(debug_assertions))]
+fn take_debug_dialog_override() -> Option<DebugDialogOverride> {
+    None
+}
+
+async fn run_file_dialog<F>(dialog_fn: F, error_context: &str) -> Result<Option<PathBuf>, String>
+where
+    F: FnOnce() -> Option<PathBuf> + Send + 'static,
+{
+    if let Some(override_choice) = take_debug_dialog_override() {
+        return Ok(match override_choice {
+            DebugDialogOverride::Path(path) => Some(path),
+            DebugDialogOverride::Cancel => None,
+        });
+    }
+    tokio::task::spawn_blocking(dialog_fn)
+        .await
+        .map_err(|e| format!("{error_context}: {e}"))
+}
+
 #[tauri::command]
 async fn export_show_bundle_command(
     state: State<'_, AppState>,
@@ -5106,15 +5359,17 @@ async fn export_show_bundle_command(
     } else {
         format!("{}.takt.zip", suggested_name.trim_end_matches(".takt.xml").trim_end_matches(".zip"))
     };
-    let picked = tokio::task::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_title("Export Portable Show Bundle (.takt.zip)")
-            .set_file_name(&base_name)
-            .add_filter("TaktLight Portable Bundle", &["zip"])
-            .save_file()
-    })
-    .await
-    .map_err(|e| format!("Failed to open export bundle dialog: {e}"))?;
+    let picked = run_file_dialog(
+        move || {
+            rfd::FileDialog::new()
+                .set_title("Export Portable Show Bundle (.takt.zip)")
+                .set_file_name(&base_name)
+                .add_filter("TaktLight Portable Bundle", &["zip"])
+                .save_file()
+        },
+        "Failed to open export bundle dialog",
+    )
+    .await?;
 
     let Some(mut target_path) = picked else {
         return Ok(None);
@@ -5136,14 +5391,16 @@ async fn export_show_bundle_command(
 async fn import_show_bundle_command(
     state: State<'_, AppState>,
 ) -> Result<Option<BundleImportResponseDto>, String> {
-    let picked = tokio::task::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .set_title("Import Portable Show Bundle (.takt.zip)")
-            .add_filter("TaktLight Portable Bundle", &["zip"])
-            .pick_file()
-    })
-    .await
-    .map_err(|e| format!("Failed to open import bundle dialog: {e}"))?;
+    let picked = run_file_dialog(
+        || {
+            rfd::FileDialog::new()
+                .set_title("Import Portable Show Bundle (.takt.zip)")
+                .add_filter("TaktLight Portable Bundle", &["zip"])
+                .pick_file()
+        },
+        "Failed to open import bundle dialog",
+    )
+    .await?;
 
     let Some(path) = picked else {
         return Ok(None);
@@ -5209,14 +5466,16 @@ fn import_show_xml_command(
 async fn open_project_file_command(
     state: State<'_, AppState>,
 ) -> Result<Option<ShowSnapshotDto>, String> {
-    let picked = tokio::task::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .set_title("Open TaktLight Project")
-            .add_filter("TaktLight Show XML", &["xml"])
-            .pick_file()
-    })
-    .await
-    .map_err(|e| format!("Failed to open file dialog: {e}"))?;
+    let picked = run_file_dialog(
+        || {
+            rfd::FileDialog::new()
+                .set_title("Open TaktLight Project")
+                .add_filter("TaktLight Show XML", &["xml"])
+                .pick_file()
+        },
+        "Failed to open file dialog",
+    )
+    .await?;
 
     let Some(path) = picked else {
         return Ok(None);
@@ -5258,15 +5517,17 @@ async fn save_project_file_command(
             } else {
                 suggested_name
             };
-            let picked = tokio::task::spawn_blocking(move || {
-                rfd::FileDialog::new()
-                    .set_title("Save TaktLight Project")
-                    .set_file_name(&file_name)
-                    .add_filter("TaktLight Show XML", &["xml"])
-                    .save_file()
-            })
-            .await
-            .map_err(|e| format!("Failed to open save dialog: {e}"))?;
+            let picked = run_file_dialog(
+                move || {
+                    rfd::FileDialog::new()
+                        .set_title("Save TaktLight Project")
+                        .set_file_name(&file_name)
+                        .add_filter("TaktLight Show XML", &["xml"])
+                        .save_file()
+                },
+                "Failed to open save dialog",
+            )
+            .await?;
 
             match picked {
                 Some(path) => path,
@@ -5294,15 +5555,17 @@ async fn save_project_as_command(
     } else {
         suggested_name
     };
-    let picked = tokio::task::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_title("Save TaktLight Project As")
-            .set_file_name(&file_name)
-            .add_filter("TaktLight Show XML", &["xml"])
-            .save_file()
-    })
-    .await
-    .map_err(|e| format!("Failed to open save dialog: {e}"))?;
+    let picked = run_file_dialog(
+        move || {
+            rfd::FileDialog::new()
+                .set_title("Save TaktLight Project As")
+                .set_file_name(&file_name)
+                .add_filter("TaktLight Show XML", &["xml"])
+                .save_file()
+        },
+        "Failed to open save dialog",
+    )
+    .await?;
 
     let Some(target_path) = picked else {
         return Ok(false);
@@ -5814,6 +6077,31 @@ fn trigger_autopilot_next_command(
 }
 
 #[tauri::command]
+fn promote_autopilot_scene_command(
+    state: State<'_, AppState>,
+    scene_id: String,
+    t_sec: Option<f64>,
+) -> Result<EngineSnapshotDto, String> {
+    state.promote_autopilot_scene(&scene_id, t_sec)
+}
+
+#[tauri::command]
+fn set_live_fade_override_command(
+    state: State<'_, AppState>,
+    fade_sec: Option<f32>,
+) -> EngineSnapshotDto {
+    state.set_live_fade_override(fade_sec)
+}
+
+#[tauri::command]
+fn set_quick_color_override_command(
+    state: State<'_, AppState>,
+    hex: Option<String>,
+) -> EngineSnapshotDto {
+    state.set_quick_color_override(hex)
+}
+
+#[tauri::command]
 fn set_external_sync_source_command(
     state: State<'_, AppState>,
     source: ExternalSyncSource,
@@ -5955,6 +6243,22 @@ fn detect_auto_zones_command(
 }
 
 #[tauri::command]
+async fn analyze_track_energy_file_command(
+    state: State<'_, AppState>,
+    path: String,
+    transient_sensitivity: Option<f32>,
+) -> Result<taktlight_engine::audio::track_energy::TrackEnergyAnalysis, String> {
+    let sens = transient_sensitivity.unwrap_or(0.65).clamp(0.0, 1.0);
+    let bytes = tokio::task::spawn_blocking(move || std::fs::read(&path).map_err(|e| format!("failed to read audio file '{path}': {e}")))
+        .await
+        .map_err(|e| format!("audio read task failed: {e}"))??;
+    let (mono_pcm, sample_rate) = tokio::task::spawn_blocking(move || decode_mono_pcm_symphonia(&bytes))
+        .await
+        .map_err(|e| format!("audio decode task failed: {e}"))??;
+    state.analyze_track_energy(mono_pcm, sample_rate, sens)
+}
+
+#[tauri::command]
 fn generate_auto_timeline_command(
     state: State<'_, AppState>,
     timeline_id: String,
@@ -6020,17 +6324,19 @@ async fn pick_audio_file_command(title: Option<String>) -> Result<Option<String>
     let dialog_title = title
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| "Select Audio File".to_string());
-    let picked = tokio::task::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_title(&dialog_title)
-            .add_filter(
-                "Audio Files",
-                &["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus"],
-            )
-            .pick_file()
-    })
-    .await
-    .map_err(|e| format!("Failed to open audio file dialog: {e}"))?;
+    let picked = run_file_dialog(
+        move || {
+            rfd::FileDialog::new()
+                .set_title(&dialog_title)
+                .add_filter(
+                    "Audio Files",
+                    &["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus"],
+                )
+                .pick_file()
+        },
+        "Failed to open audio file dialog",
+    )
+    .await?;
 
     Ok(picked.map(|p| normalize_display_path(&p)))
 }
@@ -6040,13 +6346,15 @@ async fn pick_audio_folder_command(title: Option<String>) -> Result<Option<Strin
     let dialog_title = title
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| "Select Music Folder".to_string());
-    let picked = tokio::task::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_title(&dialog_title)
-            .pick_folder()
-    })
-    .await
-    .map_err(|e| format!("Failed to open folder dialog: {e}"))?;
+    let picked = run_file_dialog(
+        move || {
+            rfd::FileDialog::new()
+                .set_title(&dialog_title)
+                .pick_folder()
+        },
+        "Failed to open folder dialog",
+    )
+    .await?;
 
     Ok(picked.map(|p| normalize_display_path(&p)))
 }
@@ -6115,6 +6423,56 @@ fn resolve_audio_in_folder_command(
         }
     }
     Ok(matches)
+}
+
+/// Convert a `file://` URI (as delivered by WebKitGTK drag-and-drop `text/uri-list`)
+/// into a local filesystem path. Percent-escapes are decoded; non-file schemes are rejected.
+fn file_uri_to_path(uri: &str) -> Result<PathBuf, String> {
+    let trimmed = uri.trim();
+    let rest = trimmed
+        .strip_prefix("file://")
+        .ok_or_else(|| format!("Not a file:// URI: {trimmed}"))?;
+    // Strip optional authority ("localhost" or empty) up to the first '/'.
+    let path_part = match rest.find('/') {
+        Some(0) => rest,
+        Some(i) if rest[..i].eq_ignore_ascii_case("localhost") => &rest[i..],
+        Some(_) => return Err(format!("Unsupported file URI host: {trimmed}")),
+        None => return Err(format!("Malformed file URI: {trimmed}")),
+    };
+    let path_part = path_part.split(['?', '#']).next().unwrap_or(path_part);
+    let bytes = path_part.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).map_err(|e| e.to_string())?;
+            let v = u8::from_str_radix(hex, 16)
+                .map_err(|_| format!("Invalid percent-escape in URI: {trimmed}"))?;
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    let decoded = String::from_utf8(out).map_err(|_| "URI path is not valid UTF-8".to_string())?;
+    // Windows drive form: /C:/Music/a.mp3
+    let b = decoded.as_bytes();
+    let decoded = if cfg!(windows) && b.len() > 2 && b[0] == b'/' && b[2] == b':' {
+        decoded[1..].to_string()
+    } else {
+        decoded
+    };
+    Ok(PathBuf::from(decoded))
+}
+
+#[tauri::command]
+fn resolve_audio_file_uri_command(uri: String) -> Result<String, String> {
+    let p = file_uri_to_path(&uri)?;
+    if !p.is_file() {
+        return Err(format!("Audio file not found: {}", p.display()));
+    }
+    Ok(normalize_display_path(&p))
 }
 
 #[tauri::command]
@@ -6326,6 +6684,37 @@ pub fn run() {
                     }
                 }
             }
+            if let Some(state) = app.try_state::<AppState>() {
+                let mut rx = state.api_events_tx.subscribe();
+                let ev_handle = app.handle().clone();
+                std::thread::Builder::new()
+                    .name("taktlight-api-event-bridge".into())
+                    .spawn(move || loop {
+                        match rx.blocking_recv() {
+                            Ok(ev) => {
+                                let _ = ev_handle.emit("taktlight:api-event", &ev);
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                let _ = ev_handle.emit(
+                                    "taktlight:api-event",
+                                    &api::schemas::ApiEvent::runtime_updated("lagged"),
+                                );
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                        }
+                    })
+                    .ok();
+            }
+            let autosave_handle = app.handle().clone();
+            std::thread::Builder::new()
+                .name("taktlight-autosave".into())
+                .spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    if let Some(state) = autosave_handle.try_state::<AppState>() {
+                        state.autosave_tick();
+                    }
+                })
+                .ok();
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(6));
@@ -6361,6 +6750,8 @@ pub fn run() {
             patch_fixtures_command,
             move_fixture_patch_command,
             unpatch_fixture_command,
+            rename_fixture_command,
+            batch_update_fixture_grid_pos_command,
             update_fixture_grid_pos_command,
             update_fixture_calibration_command,
             update_fixture_stage_bounds_command,
@@ -6445,6 +6836,9 @@ pub fn run() {
             delete_energy_profile_command,
             configure_energy_autopilot_command,
             trigger_autopilot_next_command,
+            promote_autopilot_scene_command,
+            set_live_fade_override_command,
+            set_quick_color_override_command,
             set_external_sync_source_command,
             upsert_timeline_command,
             delete_timeline_command,
@@ -6452,6 +6846,7 @@ pub fn run() {
             set_latency_offset_ms_command,
             analyze_audio_command,
             analyze_track_energy_command,
+            analyze_track_energy_file_command,
             detect_auto_zones_command,
             generate_auto_timeline_command,
             resolve_split_fixtures_command,
@@ -6459,6 +6854,7 @@ pub fn run() {
             pick_audio_folder_command,
             read_audio_file_bytes_command,
             read_audio_file_raw_command,
+            resolve_audio_file_uri_command,
             resolve_audio_in_folder_command,
             set_identified_fixture_command,
             publish_audio_clock_snapshot_command,
@@ -6644,7 +7040,7 @@ mod tests {
         let state = AppState::new_with_fixtures_dir(false, Some(temp_dir.clone()));
         assert!(temp_dir.join("user").exists());
         let summaries = state.fixture_library.read().list_summaries();
-        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries.len(), 6);
         assert_eq!(summaries[0].id, "standard/rlcv3.json");
 
         let validation = AppState::validate_fixture(TEST_TUBE_8SEG_JSON);
@@ -6661,15 +7057,51 @@ mod tests {
             .expect("valid user fixture saved");
         assert_eq!(saved.summary.id, "user/my_custom_tube.json");
 
-        assert_eq!(state.fixture_library.read().list_summaries().len(), 2);
+        assert_eq!(state.fixture_library.read().list_summaries().len(), 7);
         state
             .fixture_library
             .write()
             .delete_user_fixture("user/my_custom_tube.json")
             .unwrap();
-        assert_eq!(state.fixture_library.read().list_summaries().len(), 1);
+        assert_eq!(state.fixture_library.read().list_summaries().len(), 6);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn batch_update_fixture_grid_pos_moves_multiple_fixtures_in_single_undo_step() {
+        let state = new_test_state_with_tube();
+        let snap = state
+            .patch_fixtures(
+                "standard/generic_rgb_3ch.json",
+                "3ch RGB",
+                "RGB",
+                2,
+                1,
+                1,
+                false,
+            )
+            .expect("patch 2 RGB fixtures");
+        assert_eq!(snap.show.patch.len(), 2);
+        let id1 = snap.show.patch[0].id.clone();
+        let id2 = snap.show.patch[1].id.clone();
+        let orig_x1 = snap.show.patch[0].grid_pos.x;
+        let orig_x2 = snap.show.patch[1].grid_pos.x;
+
+        let moved = state
+            .batch_update_fixture_grid_pos(vec![
+                (id1.clone(), GridPos { x: 0.3, y: 0.5, rotation: 45.0, scale_x: 1.0, scale_y: 1.0 }),
+                (id2.clone(), GridPos { x: 0.7, y: 0.5, rotation: 90.0, scale_x: 1.0, scale_y: 1.0 }),
+            ])
+            .expect("batch move");
+        assert!((moved.show.patch[0].grid_pos.x - 0.3).abs() < 1e-5);
+        assert!((moved.show.patch[1].grid_pos.x - 0.7).abs() < 1e-5);
+        assert!((moved.show.patch[1].grid_pos.rotation - 90.0).abs() < 1e-5);
+
+        // Single undo restores both fixtures atomically
+        let undone = state.undo().expect("undo batch move");
+        assert!((undone.show.patch[0].grid_pos.x - orig_x1).abs() < 1e-5);
+        assert!((undone.show.patch[1].grid_pos.x - orig_x2).abs() < 1e-5);
     }
 
     #[test]
@@ -7033,6 +7465,22 @@ mod tests {
         assert!(snap.show.fx_library.is_empty());
         assert_eq!(snap.show.color_palettes.len(), 12);
         assert!(!snap.can_undo);
+    }
+
+    #[test]
+    fn file_uri_to_path_decodes_escapes_and_rejects_foreign_schemes() {
+        assert_eq!(
+            file_uri_to_path("file:///home/u/My%20Music/a%C3%A9.mp3").unwrap(),
+            PathBuf::from("/home/u/My Music/aé.mp3")
+        );
+        assert_eq!(
+            file_uri_to_path("file://localhost/tmp/x.wav\r\n").unwrap(),
+            PathBuf::from("/tmp/x.wav")
+        );
+        assert!(file_uri_to_path("http://example.com/a.mp3").is_err());
+        assert!(file_uri_to_path("file://otherhost/a.mp3").is_err());
+        assert!(file_uri_to_path("file:///a%ZZ.mp3").is_err());
+        assert!(resolve_audio_file_uri_command("file:///definitely/missing.mp3".into()).is_err());
     }
 
     #[test]
@@ -8237,5 +8685,132 @@ mod tests {
         assert!(validate_allowed_docs_url("http://127.0.0.1:notaport/docs").is_err());
         assert!(validate_allowed_docs_url("http://127.0.0.1:0/docs").is_err());
         assert!(validate_allowed_docs_url("http://127.0.0.1:8765\\..\\secret").is_err());
+    }
+
+    #[test]
+    fn pop_dialog_queue_file_consumes_fifo_paths_and_cancel_tokens() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let queue_path = std::env::temp_dir().join(format!("taktlight_dialog_queue_test_{unique}.txt"));
+
+        // Missing file returns None without panicking
+        assert_eq!(pop_dialog_queue_file(&queue_path), None);
+
+        std::fs::write(
+            &queue_path,
+            "\n  examples/starter_wash_rig.takt.xml  \n__CANCEL__\nC:/tmp/exported.takt.zip\n\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            pop_dialog_queue_file(&queue_path),
+            Some(DebugDialogOverride::Path(PathBuf::from(
+                "examples/starter_wash_rig.takt.xml"
+            )))
+        );
+        assert_eq!(
+            pop_dialog_queue_file(&queue_path),
+            Some(DebugDialogOverride::Cancel)
+        );
+        assert_eq!(
+            pop_dialog_queue_file(&queue_path),
+            Some(DebugDialogOverride::Path(PathBuf::from(
+                "C:/tmp/exported.takt.zip"
+            )))
+        );
+        // Queue is now empty, so subsequent calls fall back cleanly to None (real rfd dialog)
+        assert_eq!(pop_dialog_queue_file(&queue_path), None);
+
+        let _ = std::fs::remove_file(&queue_path);
+    }
+
+    #[test]
+    fn phase1_autosave_tick_symphonia_file_energy_and_multicell_layout() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("taktlight_phase1_test_{unique}"));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let state = AppState::new(false);
+        state.seed_default_studio_show();
+        let show_path = dir.join("phase1.takt.xml");
+        let xml = serialize_show_xml(&state.show_state.read()).unwrap();
+        std::fs::write(&show_path, &xml).unwrap();
+        *state.current_project_path.lock() = Some(show_path.clone());
+
+        // 1) autosave_tick does not write when clean, and writes when dirty + threshold elapsed
+        state.autosave_manager.lock().reset_clean(Instant::now());
+        assert!(!state.autosave_tick());
+        {
+            let mut mgr = state.autosave_manager.lock();
+            for _ in 0..20 {
+                mgr.record_dirty_revision();
+            }
+        }
+        assert!(state.autosave_tick());
+        assert!(AutosaveManager::autosave_path(&show_path).exists());
+
+        // 2) analyze_track_energy_from_file decodes a WAV file on disk via symphonia
+        let chunks = generate_synthetic_drum_track_chunks(44_100, 124.0, 4.0, 0.05);
+        let samples: Vec<i16> = chunks.iter().flatten().map(|s| (s * 32767.0) as i16).collect();
+        let data_len = (samples.len() * 2) as u32;
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&44_100u32.to_le_bytes());
+        wav.extend_from_slice(&(44_100u32 * 2).to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_len.to_le_bytes());
+        for s in &samples {
+            wav.extend_from_slice(&s.to_le_bytes());
+        }
+        let wav_path = dir.join("beat.wav");
+        std::fs::write(&wav_path, &wav).unwrap();
+        let energy = state
+            .analyze_track_energy_from_file(wav_path.to_str().unwrap(), 0.65)
+            .unwrap();
+        assert!(energy.duration_sec > 3.5);
+        assert!(!energy.energy.is_empty());
+
+        // 3) Multi-cell fixture auto-layout places columns >= scale_x apart (no horizontal overlap)
+        let profile_id = state.fixture_library.read().list_summaries()[0].id.clone();
+        let mode_name = state.fixture_library.read().list_summaries()[0].modes[0]
+            .name
+            .clone();
+        let snap = state
+            .patch_fixtures(&profile_id, &mode_name, "Bar", 8, 2, 1, false)
+            .unwrap();
+        let bars: Vec<_> = snap
+            .show
+            .patch
+            .iter()
+            .filter(|f| f.name.starts_with("Bar "))
+            .collect();
+        assert_eq!(bars.len(), 8);
+        for i in 0..bars.len() {
+            for j in (i + 1)..bars.len() {
+                let dx = (bars[i].grid_pos.x - bars[j].grid_pos.x).abs();
+                let dy = (bars[i].grid_pos.y - bars[j].grid_pos.y).abs();
+                let min_x_sep = (bars[i].grid_pos.scale_x + bars[j].grid_pos.scale_x) * 0.5;
+                assert!(
+                    dy >= 0.10 || dx >= min_x_sep,
+                    "bars {} and {} overlap: dx={dx:.3}, dy={dy:.3}, min_x_sep={min_x_sep:.3}",
+                    bars[i].name,
+                    bars[j].name
+                );
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

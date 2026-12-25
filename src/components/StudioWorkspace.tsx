@@ -54,6 +54,8 @@ export function StudioWorkspace() {
   const workspaceContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomSplitRef = useRef<HTMLDivElement | null>(null);
   const expandedUpperRef = useRef<HTMLDivElement | null>(null);
+  const createGroupPopoverRef = useRef<HTMLDivElement | null>(null);
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
 
   const [groupName, setGroupName] = useState("Stage Front");
   const [groupOrder, setGroupOrder] = useState<OrderRuleStr>("center_out");
@@ -77,6 +79,7 @@ export function StudioWorkspace() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName ?? "";
       const isInput =
@@ -148,7 +151,33 @@ export function StudioWorkspace() {
     });
     setActiveGroupFilterId(id);
     setHasCustomTargets(false);
+    setCreateGroupOpen(false);
   };
+
+  useEffect(() => {
+    if (!createGroupOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        createGroupPopoverRef.current &&
+        target &&
+        !createGroupPopoverRef.current.contains(target)
+      ) {
+        setCreateGroupOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setCreateGroupOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [createGroupOpen]);
 
   const activeScene =
     showState.scenes.find((s) => s.id === selectedSceneId) ??
@@ -297,63 +326,72 @@ export function StudioWorkspace() {
             </button>
           ))}
 
-          <details className="relative">
-            <summary
+          <div ref={createGroupPopoverRef} className="relative">
+            <button
+              type="button"
+              data-testid="groups-add-popover-trigger"
+              aria-expanded={createGroupOpen}
+              onClick={() => setCreateGroupOpen((v) => !v)}
               title="Create Group"
-              className="list-none cursor-pointer flex items-center gap-1 px-1.5 py-0.5 rounded border border-steel bg-ink hover:border-plum font-mono text-[11px] text-mist"
+              className="cursor-pointer flex items-center gap-1 px-1.5 py-0.5 rounded border border-steel bg-ink hover:border-plum font-mono text-[11px] text-mist"
             >
               <Plus className="w-3 h-3 text-plum" />
               {selectedCellIndices.length > 0 && (
                 <span>({selectedCellIndices.length})</span>
               )}
-            </summary>
-            <div className="absolute left-0 bottom-7 z-30 flex flex-wrap items-center gap-1.5 bg-slate-dark border border-steel rounded p-2 shadow-xl min-w-[360px]">
-              <input
-                aria-label="Group Name"
-                type="text"
-                value={groupName}
-                onChange={(e) => setGroupName(e.target.value)}
-                placeholder="Group Name"
-                className="w-28 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
-              />
-              <select
-                aria-label="Group Order"
-                value={groupOrder}
-                onChange={(e) => setGroupOrder(e.target.value as OrderRuleStr)}
-                className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
+            </button>
+            {createGroupOpen && (
+              <div
+                data-testid="groups-add-popover"
+                className="absolute left-0 bottom-7 z-30 flex flex-wrap items-center gap-1.5 bg-slate-dark border border-steel rounded p-2 shadow-xl min-w-[360px]"
               >
-                <option value="linear">Linear</option>
-                <option value="reverse">Reverse</option>
-                <option value="center_out">Center Out</option>
-                <option value="mirror">Mirror</option>
-                <option value="odd_even">Odd Even</option>
-                <option value="blocks(2)">Blocks (2)</option>
-              </select>
-              <input
-                aria-label="Group Targets"
-                type="text"
-                value={groupTargets}
-                onChange={(e) => {
-                  setHasCustomTargets(true);
-                  setGroupTargets(e.target.value);
-                }}
-                placeholder={
-                  selectedCellIndices.length > 0
-                    ? `${selectedCellIndices.length} canvas cells`
-                    : "fx_001:0..7"
-                }
-                className="w-28 bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
-              />
-              <button
-                type="button"
-                onClick={() => void handleSaveGroup()}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-ink border border-plum hover:bg-plum/20 text-frost text-xs font-semibold"
-              >
-                <Plus className="w-3 h-3 text-plum" />
-                <span>Save Group</span>
-              </button>
-            </div>
-          </details>
+                <input
+                  aria-label="Group Name"
+                  type="text"
+                  value={groupName}
+                  onChange={(e) => setGroupName(e.target.value)}
+                  placeholder="Group Name"
+                  className="w-28 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                />
+                <select
+                  aria-label="Group Order"
+                  value={groupOrder}
+                  onChange={(e) => setGroupOrder(e.target.value as OrderRuleStr)}
+                  className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
+                >
+                  <option value="linear">Linear</option>
+                  <option value="reverse">Reverse</option>
+                  <option value="center_out">Center Out</option>
+                  <option value="mirror">Mirror</option>
+                  <option value="odd_even">Odd Even</option>
+                  <option value="blocks(2)">Blocks (2)</option>
+                </select>
+                <input
+                  aria-label="Group Targets"
+                  type="text"
+                  value={groupTargets}
+                  onChange={(e) => {
+                    setHasCustomTargets(true);
+                    setGroupTargets(e.target.value);
+                  }}
+                  placeholder={
+                    selectedCellIndices.length > 0
+                      ? `${selectedCellIndices.length} canvas cells`
+                      : "fx_001:0..7"
+                  }
+                  className="w-28 bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleSaveGroup()}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-ink border border-plum hover:bg-plum/20 text-frost text-xs font-semibold"
+                >
+                  <Plus className="w-3 h-3 text-plum" />
+                  <span>Save Group</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         <HelpLink topic="studio" label="Studio Docs" />

@@ -158,10 +158,13 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
 
     expect(useTaktStore.getState().showState.patch).toHaveLength(1);
     expect(useTaktStore.getState().showState.patch[0].address).toBe(505);
-    // Latest-action patch toast banner was removed per usage notes (Item 3)
-    expect(
-      screen.queryByRole("button", { name: /Dismiss/i }),
-    ).not.toBeInTheDocument();
+    // Global severity-aware info toast renders and can be dismissed (#25)
+    expect(screen.getByTestId("global-toast")).toHaveAttribute(
+      "data-severity",
+      "info",
+    );
+    fireEvent.click(screen.getByTestId("global-toast-dismiss"));
+    expect(screen.queryByTestId("global-toast")).not.toBeInTheDocument();
     // Rollover active: no red cross-protocol warning shown
     expect(screen.queryByText(/CROSS PROTOCOL SPLIT/i)).not.toBeInTheDocument();
 

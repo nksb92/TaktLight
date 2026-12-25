@@ -2,13 +2,17 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Download,
+  FolderOpen,
   Move,
+  Pencil,
+  Printer,
   RefreshCw,
   Sparkles,
   Sun,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FIXTURE_ROLES,
   type FixtureCalibration,
@@ -25,6 +29,11 @@ import {
   type WhiteMode,
 } from "../lib/patchLogic";
 import {
+  buildPatchSheetCsv,
+  buildPatchSheetHtml,
+} from "../lib/patchSheetLogic";
+import { STARTER_SHOWS } from "../lib/starterShows";
+import {
   type UniverseConfig,
   type UsbDmxProfile,
   useTaktStore,
@@ -32,6 +41,7 @@ import {
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { ArtNetRdmPanel, StageBoundsInspector } from "./RdmAndStageBoundsPanel";
+import { RigCheckModal } from "./RigCheckModal";
 
 interface CellOwnership {
   fixture: FixtureInstance;
@@ -72,6 +82,11 @@ export function PatchView() {
   const setIdentifiedFixture = useTaktStore((s) => s.setIdentifiedFixture);
   const moveFixturePatch = useTaktStore((s) => s.moveFixturePatch);
   const unpatchFixture = useTaktStore((s) => s.unpatchFixture);
+  const renameFixture = useTaktStore((s) => s.renameFixture);
+  const momentaryLocateRef = useRef<string | null>(null);
+  const momentaryLocateConsumedRef = useRef<boolean>(false);
+  const [renamingFixtureId, setRenamingFixtureId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string>("");
   const updateFixtureCalibration = useTaktStore(
     (s) => s.updateFixtureCalibration,
   );
@@ -105,8 +120,11 @@ export function PatchView() {
   );
   const [namePrefix, setNamePrefix] = useState<string>("Tube");
   const [fixtureCount, setFixtureCount] = useState<number>(1);
+  const [fixtureCountDraft, setFixtureCountDraft] = useState<string>("1");
   const [startUniverse, setStartUniverse] = useState<number>(1);
+  const [startUniverseDraft, setStartUniverseDraft] = useState<string>("1");
   const [startAddress, setStartAddress] = useState<number>(1);
+  const [startAddressDraft, setStartAddressDraft] = useState<string>("1");
 
   const [movingFixtureId, setMovingFixtureId] = useState<string | null>(null);
   const [pointerDragging, setPointerDragging] = useState<boolean>(false);
@@ -117,6 +135,49 @@ export function PatchView() {
   const [editingUniverseId, setEditingUniverseId] = useState<number | null>(
     null,
   );
+  const [rigCheckOpen, setRigCheckOpen] = useState(false);
+  const importShowXml = useTaktStore((s) => s.importShowXml);
+
+  const handleExportPatchCsv = () => {
+    const csv = buildPatchSheetCsv(
+      showState.name || "TaktLight Show",
+      showState.patch,
+      showState.network_outputs.universes,
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(showState.name || "taktlight").replace(/[^a-z0-9_-]+/gi, "_")}_patch_sheet.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    useTaktStore.setState({ patchToast: "Exported DMX Patch Sheet (.csv)" });
+  };
+
+  const handlePrintPatchSheet = () => {
+    const html = buildPatchSheetHtml(
+      showState.name || "TaktLight Show",
+      showState.patch,
+      showState.network_outputs.universes,
+    );
+    const win = window.open("", "_blank", "width=960,height=720");
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      win.print();
+    } else {
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(showState.name || "taktlight").replace(/[^a-z0-9_-]+/gi, "_")}_patch_sheet.html`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+    useTaktStore.setState({ patchToast: "Opened printable DMX Patch Sheet" });
+  };
   const [patchContextMenu, setPatchContextMenu] = useState<{
     fixtureId: string;
     x: number;
@@ -469,20 +530,145 @@ export function PatchView() {
             </div>
           )}
           {showState.patch.length > 0 && (
-            <button
-              type="button"
-              data-testid="patch-auto-detect-roles-btn"
-              title="Auto-detect Auto-Pilot fixture categories (Wash, Pixel Bar, Blinder, Strobe) from OFL profiles"
-              onClick={() => void autoDetectFixtureRoles()}
-              className="px-2.5 py-1.5 rounded-md bg-ink border border-steel text-mist hover:border-ember font-mono text-xs flex items-center gap-1.5 transition-colors"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-ember" />
-              <span>Auto-Detect Categories</span>
-            </button>
+            <>
+              <button
+                type="button"
+                data-testid="patch-rig-check-btn"
+                title="Run 60-Second Pre-Show Rig Check (step through fixtures cycling W/R/G/B)"
+                onClick={() => setRigCheckOpen(true)}
+                className="px-2.5 py-1.5 rounded-md bg-ink border border-steel text-mist hover:border-ember hover:text-frost font-mono text-xs flex items-center gap-1.5 transition-colors"
+              >
+                <Sun className="w-3.5 h-3.5 text-ember" />
+                <span>Rig Check</span>
+              </button>
+              <button
+                type="button"
+                data-testid="patch-export-csv-btn"
+                title="Export DMX Patch Sheet as CSV"
+                onClick={handleExportPatchCsv}
+                className="px-2 py-1.5 rounded-md bg-ink border border-steel text-mist hover:border-fog hover:text-frost font-mono text-xs flex items-center gap-1 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 text-fog" />
+                <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                data-testid="patch-print-sheet-btn"
+                title="Open printable / Save-as-PDF DMX Patch Sheet"
+                onClick={handlePrintPatchSheet}
+                className="px-2 py-1.5 rounded-md bg-ink border border-steel text-mist hover:border-fog hover:text-frost font-mono text-xs flex items-center gap-1 transition-colors"
+              >
+                <Printer className="w-3.5 h-3.5 text-fog" />
+                <span>Print / PDF</span>
+              </button>
+              <button
+                type="button"
+                data-testid="patch-auto-detect-roles-btn"
+                title="Auto-detect Auto-Pilot fixture categories (Wash, Pixel Bar, Blinder, Strobe) from OFL profiles"
+                onClick={() => void autoDetectFixtureRoles()}
+                className="px-2.5 py-1.5 rounded-md bg-ink border border-steel text-mist hover:border-ember font-mono text-xs flex items-center gap-1.5 transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-ember" />
+                <span>Auto-Detect Categories</span>
+              </button>
+            </>
           )}
           <HelpLink topic="patch" label="Patch Docs" />
         </div>
       </section>
+
+      {/* Empty-Patch Onboarding Quickstart Strip & Starter Show Picker (#30) */}
+      {showState.patch.length === 0 && (
+        <section
+          data-testid="patch-empty-quickstart"
+          aria-label="Quickstart Onboarding"
+          className="bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-ember shrink-0" />
+              <span className="font-sans text-xs font-semibold text-frost">
+                Quickstart — Patch a Generic Rig or Load a Starter Show
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+              <button
+                type="button"
+                data-testid="quickstart-patch-generic-rgb"
+                onClick={() =>
+                  void patchFixtures(
+                    "standard/generic_rgb_3ch.json",
+                    "3ch RGB",
+                    "Par",
+                    4,
+                    1,
+                    1,
+                  )
+                }
+                className="px-2.5 py-1 rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost transition-colors"
+              >
+                + 4× Generic RGB (3ch)
+              </button>
+              <button
+                type="button"
+                data-testid="quickstart-patch-generic-drgb"
+                onClick={() =>
+                  void patchFixtures(
+                    "standard/generic_dimmer_rgb_4ch.json",
+                    "4ch Dimmer+RGB",
+                    "Wash",
+                    4,
+                    1,
+                    1,
+                  )
+                }
+                className="px-2.5 py-1 rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost transition-colors"
+              >
+                + 4× Dimmer+RGB (4ch)
+              </button>
+              <button
+                type="button"
+                data-testid="quickstart-patch-rlcv3"
+                onClick={() =>
+                  void patchFixtures(
+                    "standard/rlcv3.json",
+                    "8 Segments (RGB + Dimmer)",
+                    "Bar",
+                    2,
+                    1,
+                    1,
+                  )
+                }
+                className="px-2.5 py-1 rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost transition-colors"
+              >
+                + 2× RLCV3 Bar (8seg)
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-steel/50">
+            <span className="font-mono text-[10px] uppercase text-fog flex items-center gap-1 mr-1">
+              <FolderOpen className="w-3 h-3" />
+              <span>Starter Shows:</span>
+            </span>
+            {STARTER_SHOWS.map((show) => (
+              <button
+                key={show.id}
+                type="button"
+                data-testid={`quickstart-starter-${show.id}`}
+                title={show.summary}
+                onClick={() => void importShowXml(show.xml)}
+                className="px-2 py-1 rounded border border-steel bg-pitch text-mist hover:border-cobalt hover:text-frost font-mono text-[10px] transition-colors"
+              >
+                {show.name}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      <RigCheckModal
+        open={rigCheckOpen}
+        onClose={() => setRigCheckOpen(false)}
+      />
 
       {showState.read_only_newer_version && (
         <div className="bg-signal/15 border border-signal rounded-panel px-3 py-2 flex items-center gap-2 text-xs text-frost">
@@ -617,10 +803,24 @@ export function PatchView() {
                 type="number"
                 min={1}
                 max={32}
-                value={fixtureCount}
-                onChange={(e) =>
-                  setFixtureCount(Math.max(1, Number(e.target.value) || 1))
-                }
+                value={fixtureCountDraft}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setFixtureCountDraft(raw);
+                  const n = Number(raw);
+                  if (raw.trim() !== "" && Number.isFinite(n)) {
+                    setFixtureCount(Math.max(1, Math.min(32, Math.trunc(n))));
+                  }
+                }}
+                onBlur={() => {
+                  const n = Number(fixtureCountDraft);
+                  const clamped =
+                    fixtureCountDraft.trim() !== "" && Number.isFinite(n)
+                      ? Math.max(1, Math.min(32, Math.trunc(n)))
+                      : 1;
+                  setFixtureCount(clamped);
+                  setFixtureCountDraft(String(clamped));
+                }}
                 className="bg-ink border border-steel rounded px-2 py-1.5 text-xs text-frost font-mono focus:outline-none focus:border-ember"
               />
             </div>
@@ -638,10 +838,24 @@ export function PatchView() {
                 type="number"
                 min={1}
                 max={256}
-                value={startUniverse}
-                onChange={(e) =>
-                  setStartUniverse(Math.max(1, Number(e.target.value) || 1))
-                }
+                value={startUniverseDraft}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setStartUniverseDraft(raw);
+                  const n = Number(raw);
+                  if (raw.trim() !== "" && Number.isFinite(n)) {
+                    setStartUniverse(Math.max(1, Math.min(256, Math.trunc(n))));
+                  }
+                }}
+                onBlur={() => {
+                  const n = Number(startUniverseDraft);
+                  const clamped =
+                    startUniverseDraft.trim() !== "" && Number.isFinite(n)
+                      ? Math.max(1, Math.min(256, Math.trunc(n)))
+                      : 1;
+                  setStartUniverse(clamped);
+                  setStartUniverseDraft(String(clamped));
+                }}
                 className="bg-ink border border-steel rounded px-2 py-1.5 text-xs text-frost font-mono focus:outline-none focus:border-ember"
               />
             </div>
@@ -659,12 +873,24 @@ export function PatchView() {
                 type="number"
                 min={1}
                 max={512}
-                value={startAddress}
-                onChange={(e) =>
-                  setStartAddress(
-                    Math.max(1, Math.min(512, Number(e.target.value) || 1)),
-                  )
-                }
+                value={startAddressDraft}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setStartAddressDraft(raw);
+                  const n = Number(raw);
+                  if (raw.trim() !== "" && Number.isFinite(n)) {
+                    setStartAddress(Math.max(1, Math.min(512, Math.trunc(n))));
+                  }
+                }}
+                onBlur={() => {
+                  const n = Number(startAddressDraft);
+                  const clamped =
+                    startAddressDraft.trim() !== "" && Number.isFinite(n)
+                      ? Math.max(1, Math.min(512, Math.trunc(n)))
+                      : 1;
+                  setStartAddress(clamped);
+                  setStartAddressDraft(String(clamped));
+                }}
                 className="bg-ink border border-steel rounded px-2 py-1.5 text-xs text-frost font-mono focus:outline-none focus:border-ember"
               />
             </div>
@@ -1226,7 +1452,9 @@ export function PatchView() {
                           selectFixtureInstance(owner.fixture.id);
                         } else {
                           setStartUniverse(uniId);
+                          setStartUniverseDraft(String(uniId));
                           setStartAddress(ch);
+                          setStartAddressDraft(String(ch));
                         }
                       }}
                       className={`h-4 text-[8px] font-mono rounded-[2px] flex items-center justify-center select-none transition-colors ${
@@ -1271,9 +1499,49 @@ export function PatchView() {
                         }`}
                       >
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-sans font-medium text-frost">
-                            {fx.name}
-                          </span>
+                          {renamingFixtureId === fx.id ? (
+                            <input
+                              type="text"
+                              autoFocus
+                              aria-label={`Rename ${fx.name}`}
+                              data-testid={`rename-fixture-input-${fx.id}`}
+                              value={renameDraft}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                e.stopPropagation();
+                                if (e.key === "Enter") {
+                                  const next = renameDraft.trim();
+                                  setRenamingFixtureId(null);
+                                  if (next && next !== fx.name) {
+                                    void renameFixture(fx.id, next);
+                                  }
+                                } else if (e.key === "Escape") {
+                                  setRenamingFixtureId(null);
+                                }
+                              }}
+                              onBlur={() => {
+                                const next = renameDraft.trim();
+                                setRenamingFixtureId(null);
+                                if (next && next !== fx.name) {
+                                  void renameFixture(fx.id, next);
+                                }
+                              }}
+                              className="bg-pitch border border-ember rounded px-1.5 py-0.5 text-xs font-sans text-frost focus:outline-none"
+                            />
+                          ) : (
+                            <span
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                setRenamingFixtureId(fx.id);
+                                setRenameDraft(fx.name);
+                              }}
+                              title="Double-click to rename fixture"
+                              className="font-sans font-medium text-frost"
+                            >
+                              {fx.name}
+                            </span>
+                          )}
                           <span className="font-mono text-[11px] text-fog">
                             {formatFootprintLabel(fx)}
                           </span>
@@ -1301,16 +1569,61 @@ export function PatchView() {
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
+                            data-testid={`rename-fixture-btn-${fx.id}`}
+                            aria-label={`Rename ${fx.name}`}
+                            title="Rename Fixture / Set Nickname"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRenamingFixtureId(fx.id);
+                              setRenameDraft(fx.name);
+                            }}
+                            className="p-1 rounded border bg-slate-dark border-steel text-mist hover:border-ember"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
                             data-testid={`locate-fixture-${fx.id}`}
                             aria-label={`Locate ${fx.name}`}
                             aria-pressed={identifiedFixtureId === fx.id}
                             title={
                               identifiedFixtureId === fx.id
                                 ? "Stop Locating Fixture"
-                                : "Locate / Identify Fixture (100% Open White)"
+                                : "Hold to Locate (Shift+Click to latch 100% Open White)"
                             }
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              if (e.shiftKey) return;
+                              momentaryLocateRef.current = fx.id;
+                              momentaryLocateConsumedRef.current = true;
+                              void setIdentifiedFixture(fx.id);
+                            }}
+                            onPointerUp={(e) => {
+                              e.stopPropagation();
+                              if (momentaryLocateRef.current === fx.id) {
+                                momentaryLocateRef.current = null;
+                                void setIdentifiedFixture(null);
+                              }
+                            }}
+                            onPointerLeave={() => {
+                              if (momentaryLocateRef.current === fx.id) {
+                                momentaryLocateRef.current = null;
+                                void setIdentifiedFixture(null);
+                              }
+                            }}
+                            onPointerCancel={() => {
+                              if (momentaryLocateRef.current === fx.id) {
+                                momentaryLocateRef.current = null;
+                                void setIdentifiedFixture(null);
+                              }
+                            }}
                             onClick={(e) => {
                               e.stopPropagation();
+                              if (momentaryLocateConsumedRef.current && !e.shiftKey) {
+                                momentaryLocateConsumedRef.current = false;
+                                return;
+                              }
+                              momentaryLocateConsumedRef.current = false;
                               void setIdentifiedFixture(
                                 identifiedFixtureId === fx.id ? null : fx.id,
                               );

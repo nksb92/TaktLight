@@ -28,6 +28,15 @@ async function setupStudioWithTube() {
   fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 }
 
+async function ensureScenePlaying(scId: string) {
+  if (!useTaktStore.getState().activeScenes.some((s) => s.scene_id === scId)) {
+    await act(async () => {
+      fireEvent.click(screen.getByTestId(`trigger-scene-${scId}`));
+      await Promise.resolve();
+    });
+  }
+}
+
 async function createAndSelectFreshScene() {
   await act(async () => {
     fireEvent.click(screen.getByTestId("quick-add-scene-Bank 1"));
@@ -110,10 +119,7 @@ describe("FX Scene Creation, Parameter Adaptation & DMX Plausibility (All 6 UI T
     });
 
     // Trigger scene and verify lit, colorful DMX output
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`trigger-scene-${scId}`));
-      await Promise.resolve();
-    });
+    await ensureScenePlaying(scId);
     expect(useTaktStore.getState().dmxByUniverse[1][0]).toBe(255);
     const colorCells = getTubeCellRgbw();
     expect(colorCells.some((c) => c.r > 0 || c.g > 0 || c.b > 0 || c.w > 0)).toBe(true);
@@ -154,10 +160,7 @@ describe("FX Scene Creation, Parameter Adaptation & DMX Plausibility (All 6 UI T
       await Promise.resolve();
     });
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`trigger-scene-${scId}`));
-      await Promise.resolve();
-    });
+    await ensureScenePlaying(scId);
 
     const el = getActiveSceneElements(scId).find((e) => e.kind === "spatial_shader_2d");
     expect(el?.kind === "spatial_shader_2d" ? el.shader : null).toBe("radial_wave");
@@ -187,10 +190,7 @@ describe("FX Scene Creation, Parameter Adaptation & DMX Plausibility (All 6 UI T
     });
     expect(screen.getByTestId("fx-submenu-header-chaser_fx")).toBeInTheDocument();
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`trigger-scene-${scId}`));
-      await Promise.resolve();
-    });
+    await ensureScenePlaying(scId);
     const litBefore = getTubeCellRgbw().filter((c) => c.w > 0 || c.r > 0).length;
     expect(litBefore).toBeGreaterThanOrEqual(1);
 
@@ -228,10 +228,7 @@ describe("FX Scene Creation, Parameter Adaptation & DMX Plausibility (All 6 UI T
     });
     expect(screen.getByTestId("fx-submenu-header-value_fx")).toBeInTheDocument();
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`trigger-scene-${scId}`));
-      await Promise.resolve();
-    });
+    await ensureScenePlaying(scId);
 
     // Default phasing=360 spreads values across cells
     const spreadW = getTubeCellRgbw().map((c) => c.w);
@@ -286,10 +283,7 @@ describe("FX Scene Creation, Parameter Adaptation & DMX Plausibility (All 6 UI T
       await Promise.resolve();
     });
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`trigger-scene-${scId}`));
-      await Promise.resolve();
-    });
+    await ensureScenePlaying(scId);
 
     const el = getActiveSceneElements(scId).find((e) => e.kind === "curve_1d");
     expect(el?.kind === "curve_1d" ? el.waveform : null).toBe("pulse");
@@ -322,10 +316,7 @@ describe("FX Scene Creation, Parameter Adaptation & DMX Plausibility (All 6 UI T
       await Promise.resolve();
     });
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`trigger-scene-${scId}`));
-      await Promise.resolve();
-    });
+    await ensureScenePlaying(scId);
 
     const el = getActiveSceneElements(scId).find((e) => e.kind === "spatial_shader_2d");
     expect(el?.kind === "spatial_shader_2d" ? el.trait : null).toBe("dimmer");

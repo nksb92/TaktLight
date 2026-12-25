@@ -20,8 +20,11 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Settings,
   Sparkles,
+  Sun,
   Undo2,
+  Unlock,
   Usb,
   XCircle,
 } from "lucide-react";
@@ -111,6 +114,9 @@ const EngineTelemetryPill = memo(function EngineTelemetryPill({
 
 export function TopStatusBar() {
   const parkedChannels = useTaktStore((s) => s.parkedChannels);
+  const identifiedFixtureId = useTaktStore((s) => s.identifiedFixtureId);
+  const setIdentifiedFixture = useTaktStore((s) => s.setIdentifiedFixture);
+  const showState = useTaktStore((s) => s.showState);
   const blackout = useTaktStore((s) => s.blackout);
   const grandMaster = useTaktStore((s) => s.grandMaster);
   const interfaces = useTaktStore((s) => s.interfaces);
@@ -148,6 +154,9 @@ export function TopStatusBar() {
   const setReleaseCheckModalOpen = useTaktStore(
     (s) => s.setReleaseCheckModalOpen,
   );
+  const openSettingsModal = useTaktStore((s) => s.openSettingsModal);
+  const stepUiScalePct = useTaktStore((s) => s.stepUiScalePct);
+  const setUiScalePct = useTaktStore((s) => s.setUiScalePct);
   const setShortcutsModalOpen = useTaktStore((s) => s.setShortcutsModalOpen);
   const exportShowBundle = useTaktStore((s) => s.exportShowBundle);
   const importShowBundle = useTaktStore((s) => s.importShowBundle);
@@ -171,6 +180,8 @@ export function TopStatusBar() {
   const importShowXml = useTaktStore((s) => s.importShowXml);
   const setStudioLayout = useTaktStore((s) => s.setStudioLayout);
   const resetStudioLayout = useTaktStore((s) => s.resetStudioLayout);
+  const fohShowLock = useTaktStore((s) => s.fohShowLock);
+  const setFohShowLock = useTaktStore((s) => s.setFohShowLock);
 
   const openFileInputRef = useRef<HTMLInputElement | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -265,6 +276,34 @@ export function TopStatusBar() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Alt+1..5 workspace navigation shortcuts (Patch, Studio, Live, Fixtures, Monitor)
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName ?? "";
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        const tabMap: Record<string, "patch" | "studio" | "live" | "fixtures" | "monitor"> = {
+          "1": "patch",
+          "2": "studio",
+          "3": "live",
+          "4": "fixtures",
+          "5": "monitor",
+        };
+        const nextTab = tabMap[e.key];
+        if (nextTab) {
+          if (useTaktStore.getState().fohShowLock && nextTab !== "live") return;
+          e.preventDefault();
+          e.stopPropagation();
+          setActiveTab(nextTab);
+          return;
+        }
+      }
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
@@ -279,20 +318,76 @@ export function TopStatusBar() {
         setOpenMenu(null);
         void saveProjectToFile();
       } else if (key === "o") {
+        if (useTaktStore.getState().fohShowLock) return;
         e.preventDefault();
         e.stopPropagation();
         setOpenMenu(null);
         void requestProjectAction({ type: "open_project" });
       } else if (key === "n") {
+        if (useTaktStore.getState().fohShowLock) return;
         e.preventDefault();
         e.stopPropagation();
         setOpenMenu(null);
         void requestProjectAction({ type: "new_project" });
+      } else if (key === ",") {
+        if (useTaktStore.getState().fohShowLock) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOpenMenu(null);
+        openSettingsModal();
+      } else if (key === "=" || key === "+") {
+        e.preventDefault();
+        e.stopPropagation();
+        stepUiScalePct(5);
+      } else if (key === "-") {
+        e.preventDefault();
+        e.stopPropagation();
+        stepUiScalePct(-5);
+      } else if (key === "0") {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName ?? "";
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        setUiScalePct(100);
+      } else if (key === "z" || key === "y") {
+        if (useTaktStore.getState().fohShowLock) return;
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName ?? "";
+        const isEditingText =
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target?.isContentEditable;
+        if (isEditingText) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (key === "y" || e.shiftKey) {
+          void redoShow();
+        } else {
+          void undoShow();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [requestProjectAction, saveProjectAsFile, saveProjectToFile]);
+  }, [
+    openSettingsModal,
+    redoShow,
+    requestProjectAction,
+    saveProjectAsFile,
+    saveProjectToFile,
+    setUiScalePct,
+    stepUiScalePct,
+    undoShow,
+  ]);
 
   const parkedCount = Object.keys(parkedChannels).length;
   const onlineNodeCount = discoveredNodes.filter((n) => n.online).length;
@@ -331,11 +426,12 @@ export function TopStatusBar() {
             <button
               type="button"
               data-testid="menu-file-btn"
+              disabled={fohShowLock}
               aria-expanded={openMenu === "file"}
               onClick={() =>
                 setOpenMenu((cur) => (cur === "file" ? null : "file"))
               }
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-xs transition-colors ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                 openMenu === "file"
                   ? "bg-slate border-ember text-frost"
                   : "bg-ink border-steel text-mist hover:border-fog"
@@ -672,7 +768,7 @@ export function TopStatusBar() {
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
                 >
                   <span className="flex items-center gap-2">
-                    <Plug className="w-3.5 h-3.5 text-ember" />
+                    <Plug className="w-3.5 h-3.5 text-fog" />
                     <span>Automation &amp; API...</span>
                   </span>
                   <span
@@ -682,6 +778,23 @@ export function TopStatusBar() {
                   >
                     {localApiStatus.running ? `:${localApiStatus.port}` : "OFF"}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-view-settings"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    openSettingsModal("appearance");
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
+                >
+                  <span className="flex items-center gap-2">
+                    <Settings className="w-3.5 h-3.5 text-fog" />
+                    <span>Settings...</span>
+                  </span>
+                  <span className="text-[10px] text-fog">Ctrl+,</span>
                 </button>
 
                 <div className="my-1 border-t border-steel/70" />
@@ -696,7 +809,7 @@ export function TopStatusBar() {
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
-                  <RotateCcw className="w-3.5 h-3.5 text-ember" />
+                  <RotateCcw className="w-3.5 h-3.5 text-fog" />
                   <span>Reset Layout</span>
                 </button>
               </div>
@@ -737,7 +850,7 @@ export function TopStatusBar() {
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
-                  <BookOpen className="w-3.5 h-3.5 text-ember" />
+                  <BookOpen className="w-3.5 h-3.5 text-fog" />
                   <span>Quickstart Guide</span>
                 </button>
                 <button
@@ -750,7 +863,7 @@ export function TopStatusBar() {
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
-                  <LayoutGrid className="w-3.5 h-3.5 text-cobalt" />
+                  <LayoutGrid className="w-3.5 h-3.5 text-fog" />
                   <span>Workspace Reference</span>
                 </button>
                 <button
@@ -763,7 +876,7 @@ export function TopStatusBar() {
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
-                  <Network className="w-3.5 h-3.5 text-pine" />
+                  <Network className="w-3.5 h-3.5 text-fog" />
                   <span>Hardware &amp; Network</span>
                 </button>
                 <button
@@ -776,7 +889,7 @@ export function TopStatusBar() {
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-plum" />
+                  <Sparkles className="w-3.5 h-3.5 text-fog" />
                   <span>Show Programming</span>
                 </button>
                 <button
@@ -896,6 +1009,44 @@ export function TopStatusBar() {
               )}
             </button>
           </HelpTooltip>
+          <HelpTooltip text="Open Settings (Appearance, UI Scale, Tooltips, Autosave, API & Updates) [Ctrl+,]">
+            <button
+              type="button"
+              data-testid="topbar-settings-btn"
+              aria-label="Open Settings"
+              disabled={fohShowLock}
+              onClick={() => openSettingsModal()}
+              className="p-1.5 rounded-md bg-ink border border-steel text-mist hover:border-fog hover:text-frost transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+          </HelpTooltip>
+          <HelpTooltip
+            text={
+              fohShowLock
+                ? "FOH Show Lock is ON (Live-only mode). Click to unlock editing & menus."
+                : "Enable FOH Show Lock: restrict interface to Live Console only during gigs."
+            }
+          >
+            <button
+              type="button"
+              data-testid="topbar-foh-lock-btn"
+              aria-pressed={fohShowLock}
+              onClick={() => setFohShowLock(!fohShowLock)}
+              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
+                fohShowLock
+                  ? "bg-ember/25 border-ember text-frost"
+                  : "bg-ink border-steel text-mist hover:border-fog hover:text-frost"
+              }`}
+            >
+              {fohShowLock ? (
+                <Lock className="w-3 h-3 text-ember" />
+              ) : (
+                <Unlock className="w-3 h-3 text-fog" />
+              )}
+              <span>{fohShowLock ? "FOH LOCKED" : "FOH Lock"}</span>
+            </button>
+          </HelpTooltip>
         </div>
 
         {/* Compact 44 Hz Telemetry & Nodes Pill (click opens DMX Monitor) */}
@@ -906,7 +1057,7 @@ export function TopStatusBar() {
             <button
               type="button"
               data-testid="topbar-local-api-pill"
-              onClick={() => setAutomationModalOpen(true)}
+              onClick={() => openSettingsModal("automation")}
               className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-pine/70 bg-pitch text-frost font-mono text-[11px] hover:border-ember transition-colors"
             >
               <Plug className="w-3 h-3 text-pine" />
@@ -952,7 +1103,7 @@ export function TopStatusBar() {
               >
                 <Sparkles
                   className={`w-3 h-3 ${
-                    autopilotStatus.enabled ? "text-frost" : "text-ember"
+                    autopilotStatus.enabled ? "text-frost" : "text-fog"
                   }`}
                 />
                 <span>
@@ -970,7 +1121,7 @@ export function TopStatusBar() {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            disabled={!canUndo}
+            disabled={!canUndo || fohShowLock}
             onClick={() => void undoShow()}
             aria-label="Undo"
             title="Undo (Ctrl+Z)"
@@ -980,7 +1131,7 @@ export function TopStatusBar() {
           </button>
           <button
             type="button"
-            disabled={!canRedo}
+            disabled={!canRedo || fohShowLock}
             onClick={() => void redoShow()}
             aria-label="Redo"
             title="Redo (Ctrl+Y)"
@@ -991,6 +1142,22 @@ export function TopStatusBar() {
         </div>
 
         {/* Active Warning Badges */}
+        {identifiedFixtureId && (
+          <button
+            type="button"
+            data-testid="topbar-locate-badge"
+            onClick={() => void setIdentifiedFixture(null)}
+            title="Click to cancel latched Locate / Identify override"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-ember/25 border border-ember text-frost font-mono text-xs font-semibold hover:bg-ember/40 transition-colors"
+          >
+            <Sun className="w-3.5 h-3.5 text-ember" />
+            <span>
+              LOCATE:{" "}
+              {showState.patch.find((f) => f.id === identifiedFixtureId)?.name ??
+                identifiedFixtureId}
+            </span>
+          </button>
+        )}
         {parkedCount > 0 && (
           <div
             data-testid="topbar-park-override-badge"

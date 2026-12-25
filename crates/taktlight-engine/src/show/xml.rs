@@ -63,6 +63,7 @@ pub enum SequencePlaybackMode {
     Loop,
     OneShot,
     Bounce,
+    Random,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -198,6 +199,10 @@ pub enum FxElementDef {
         amplitude: f32,
         #[serde(default)]
         palette_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chase_color_hex: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bg_color_hex: Option<String>,
         #[serde(default)]
         order: Option<OrderRule>,
     },
@@ -247,6 +252,8 @@ pub enum FxElementDef {
         playback_mode: SequencePlaybackMode,
         #[serde(default)]
         steps: Vec<SceneSequenceStepDef>,
+        #[serde(default)]
+        random_next_scene: bool,
     },
     #[serde(rename = "motion_2d")]
     Motion2D {
@@ -1587,6 +1594,18 @@ enum FxElementXml {
             skip_serializing_if = "Option::is_none"
         )]
         palette_ref: Option<String>,
+        #[serde(
+            rename = "@chase_color",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        chase_color_hex: Option<String>,
+        #[serde(
+            rename = "@bg_color",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        bg_color_hex: Option<String>,
         #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
         order: Option<String>,
     },
@@ -1675,6 +1694,12 @@ enum FxElementXml {
             skip_serializing_if = "Option::is_none"
         )]
         playback_mode: Option<String>,
+        #[serde(
+            rename = "@random_next_scene",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        random_next_scene: Option<bool>,
         #[serde(rename = "Step", default)]
         steps: Vec<SceneSequenceStepXml>,
     },
@@ -2234,6 +2259,8 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             fade,
             amplitude,
             palette_ref,
+            chase_color_hex,
+            bg_color_hex,
             order,
         } => Ok(FxElementDef::StepChase {
             trait_name,
@@ -2247,6 +2274,8 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             fade,
             amplitude,
             palette_ref,
+            chase_color_hex,
+            bg_color_hex,
             order: order.as_deref().map(OrderRule::from_str).transpose()?,
         }),
         FxElementXml::SpatialShader2D {
@@ -2294,6 +2323,7 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
         }),
         FxElementXml::SceneSequence {
             playback_mode,
+            random_next_scene,
             steps,
         } => {
             let mode = match playback_mode
@@ -2304,6 +2334,7 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             {
                 Some("one_shot") | Some("oneshot") => SequencePlaybackMode::OneShot,
                 Some("bounce") => SequencePlaybackMode::Bounce,
+                Some("random") => SequencePlaybackMode::Random,
                 _ => SequencePlaybackMode::Loop,
             };
             let converted_steps = steps
@@ -2330,6 +2361,7 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             Ok(FxElementDef::SceneSequence {
                 playback_mode: mode,
                 steps: converted_steps,
+                random_next_scene: random_next_scene.unwrap_or(false),
             })
         }
         FxElementXml::Motion2D {
@@ -2449,6 +2481,8 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             fade,
             amplitude,
             palette_ref,
+            chase_color_hex,
+            bg_color_hex,
             order,
         } => FxElementXml::StepChase {
             trait_name: trait_name.clone(),
@@ -2462,6 +2496,8 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             fade: *fade,
             amplitude: *amplitude,
             palette_ref: palette_ref.clone(),
+            chase_color_hex: chase_color_hex.clone(),
+            bg_color_hex: bg_color_hex.clone(),
             order: order.map(|o| o.to_string()),
         },
         FxElementDef::SpatialShader2D {
@@ -2510,12 +2546,15 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
         FxElementDef::SceneSequence {
             playback_mode,
             steps,
+            random_next_scene,
         } => FxElementXml::SceneSequence {
             playback_mode: Some(match playback_mode {
                 SequencePlaybackMode::Loop => "loop".to_string(),
                 SequencePlaybackMode::OneShot => "one_shot".to_string(),
                 SequencePlaybackMode::Bounce => "bounce".to_string(),
+                SequencePlaybackMode::Random => "random".to_string(),
             }),
+            random_next_scene: if *random_next_scene { Some(true) } else { None },
             steps: steps
                 .iter()
                 .map(|st| SceneSequenceStepXml {
@@ -4302,6 +4341,8 @@ mod tests {
                     fade: 0.0,
                     amplitude: 1.0,
                     palette_ref: None,
+                    chase_color_hex: None,
+                    bg_color_hex: None,
                     order: None,
                 },
                 FxElementDef::SpatialShader2D {
@@ -4381,6 +4422,7 @@ mod tests {
             loop_block: true,
             elements: vec![FxElementDef::SceneSequence {
                 playback_mode: SequencePlaybackMode::Bounce,
+                random_next_scene: false,
                 steps: vec![
                     SceneSequenceStepDef {
                         scene_id: "sc_a".into(),
@@ -5006,5 +5048,81 @@ mod tests {
         assert!(parsed_v14.position_palettes.is_empty());
         assert!(parsed_v14.beam_palettes.is_empty());
         assert!(parsed_v14.patch[0].stage_bounds.is_default());
+    }
+
+    #[test]
+    fn phase3_step_chase_colors_and_sequence_random_roundtrip_xml() {
+        let mut show = ShowState::default();
+        show.fx_library.push(FxBlockDef {
+            id: "blk_p3".into(),
+            name: "Phase 3 FX".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![
+                FxElementDef::StepChase {
+                    trait_name: "color".into(),
+                    op: "replace".into(),
+                    step_beats: Some(1.0),
+                    speed_hz: None,
+                    rate_cycles: Some(1.0),
+                    one_way: true,
+                    pixels_on: Some(2),
+                    active_ratio: None,
+                    fade: 0.2,
+                    amplitude: 1.0,
+                    palette_ref: None,
+                    chase_color_hex: Some("#00FFAA".into()),
+                    bg_color_hex: Some("#110033".into()),
+                    order: Some(OrderRule::Linear),
+                },
+                FxElementDef::SceneSequence {
+                    playback_mode: SequencePlaybackMode::Random,
+                    random_next_scene: true,
+                    steps: vec![SceneSequenceStepDef {
+                        scene_id: "sc_a".into(),
+                        duration_value: 2.0,
+                        duration_unit: DurationUnit::Beats,
+                        fade_sec: 0.5,
+                    }],
+                },
+            ],
+        });
+        let xml = serialize_show_xml(&show).expect("serialize phase3");
+        assert!(xml.contains("chase_color=\"#00FFAA\""));
+        assert!(xml.contains("bg_color=\"#110033\""));
+        assert!(xml.contains("playback_mode=\"random\""));
+        assert!(xml.contains("random_next_scene=\"true\""));
+
+        let parsed = deserialize_show_xml(&xml).expect("deserialize phase3");
+        let blk = parsed
+            .fx_library
+            .iter()
+            .find(|b| b.id == "blk_p3")
+            .expect("blk_p3");
+        assert_eq!(blk.elements.len(), 2);
+        match &blk.elements[0] {
+            FxElementDef::StepChase {
+                chase_color_hex,
+                bg_color_hex,
+                ..
+            } => {
+                assert_eq!(chase_color_hex.as_deref(), Some("#00FFAA"));
+                assert_eq!(bg_color_hex.as_deref(), Some("#110033"));
+            }
+            other => panic!("expected StepChase, got {other:?}"),
+        }
+        match &blk.elements[1] {
+            FxElementDef::SceneSequence {
+                playback_mode,
+                random_next_scene,
+                ..
+            } => {
+                assert_eq!(*playback_mode, SequencePlaybackMode::Random);
+                assert!(*random_next_scene);
+            }
+            other => panic!("expected SceneSequence, got {other:?}"),
+        }
     }
 }
