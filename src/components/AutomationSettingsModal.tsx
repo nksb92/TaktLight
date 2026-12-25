@@ -13,14 +13,13 @@ import {
   generateRandomBearerToken,
   validateApiPort,
 } from "../lib/automationEcosystemLogic";
+import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 
 type AutomationTab = "api" | "mcp";
 
-export function AutomationSettingsModal() {
-  const open = useTaktStore((s) => s.automationModalOpen);
-  const setOpen = useTaktStore((s) => s.setAutomationModalOpen);
+export function AutomationSettingsContent({ active }: { active: boolean }) {
   const apiStatus = useTaktStore((s) => s.localApiStatus);
   const mcpConfigs = useTaktStore((s) => s.mcpClientConfigs);
   const configureLocalApi = useTaktStore((s) => s.configureLocalApi);
@@ -34,21 +33,10 @@ export function AutomationSettingsModal() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!active) return;
     setEnabledDraft(apiStatus.enabled);
     setPortDraft(String(apiStatus.port));
-  }, [open, apiStatus.enabled, apiStatus.port]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, setOpen]);
-
-  if (!open) return null;
+  }, [active, apiStatus.enabled, apiStatus.port]);
 
   const parsedPort = Number.parseInt(portDraft.trim(), 10);
   const portError = validateApiPort(parsedPort);
@@ -86,48 +74,9 @@ export function AutomationSettingsModal() {
     null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Automation, Local API, MCP & Bundles"
-      data-testid="automation-settings-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-    >
-      <div className="w-full max-w-2xl rounded-panel border border-steel bg-slate-dark shadow-2xl flex flex-col max-h-[88vh] overflow-hidden">
-        {/* Header */}
-        <div className="px-4 py-3 border-b border-steel flex items-center justify-between gap-3 bg-pitch">
-          <div className="flex items-center gap-2.5">
-            <Plug className="w-4 h-4 text-ember" />
-            <h2 className="font-sans text-sm font-semibold text-frost">
-              Automation, Local API &amp; Ecosystem
-            </h2>
-            <span
-              data-testid="automation-modal-status-badge"
-              className={`px-2 py-0.5 rounded border font-mono text-[10px] ${
-                apiStatus.running
-                  ? "bg-pine/20 border-pine text-frost"
-                  : "bg-ink border-steel text-fog"
-              }`}
-            >
-              {apiStatus.running
-                ? `LISTENING 127.0.0.1:${apiStatus.port}`
-                : "API STOPPED"}
-            </span>
-            <HelpLink topic="apiMcp" label="API & MCP Docs" />
-          </div>
-          <button
-            type="button"
-            aria-label="Close Automation Settings"
-            data-testid="automation-modal-close"
-            onClick={() => setOpen(false)}
-            className="p-1 rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Tabs */}
-        <div className="px-4 pt-2.5 border-b border-steel/80 flex items-center gap-1.5 bg-slate-dark font-mono text-xs">
+    <div className="flex flex-col flex-1 min-h-0">
+      {/* Tabs */}
+      <div className="px-4 pt-2.5 border-b border-steel/80 flex items-center gap-1.5 bg-slate-dark font-mono text-xs">
           <button
             type="button"
             data-testid="automation-tab-api"
@@ -374,6 +323,60 @@ export function AutomationSettingsModal() {
             </div>
           )}
         </div>
+    </div>
+  );
+}
+
+export function AutomationSettingsModal() {
+  const open = useTaktStore((s) => s.automationModalOpen);
+  const setOpen = useTaktStore((s) => s.setAutomationModalOpen);
+  const apiStatus = useTaktStore((s) => s.localApiStatus);
+  const dialogRef = useModalA11y(open, () => setOpen(false));
+
+  if (!open) return null;
+
+  return (
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Automation, Local API, MCP & Bundles"
+      data-testid="automation-settings-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+    >
+      <div className="w-full max-w-2xl rounded-panel border border-steel bg-slate-dark shadow-2xl flex flex-col max-h-[88vh] overflow-hidden">
+        <div className="px-4 py-3 border-b border-steel flex items-center justify-between gap-3 bg-pitch">
+          <div className="flex items-center gap-2.5">
+            <Plug className="w-4 h-4 text-ember" />
+            <h2 className="font-sans text-sm font-semibold text-frost">
+              Automation, Local API &amp; Ecosystem
+            </h2>
+            <span
+              data-testid="automation-modal-status-badge"
+              className={`px-2 py-0.5 rounded border font-mono text-[10px] ${
+                apiStatus.running
+                  ? "bg-pine/20 border-pine text-frost"
+                  : "bg-ink border-steel text-fog"
+              }`}
+            >
+              {apiStatus.running
+                ? `LISTENING 127.0.0.1:${apiStatus.port}`
+                : "API STOPPED"}
+            </span>
+            <HelpLink topic="apiMcp" label="API & MCP Docs" />
+          </div>
+          <button
+            type="button"
+            aria-label="Close Automation Settings"
+            data-testid="automation-modal-close"
+            onClick={() => setOpen(false)}
+            className="p-1 rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <AutomationSettingsContent active={open} />
       </div>
     </div>
   );

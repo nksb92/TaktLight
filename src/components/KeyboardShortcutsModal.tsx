@@ -1,5 +1,5 @@
 import { Keyboard, X } from "lucide-react";
-import { useEffect } from "react";
+import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 
 const SHORTCUT_GROUPS: ReadonlyArray<{
@@ -9,6 +9,9 @@ const SHORTCUT_GROUPS: ReadonlyArray<{
   {
     title: "Global",
     items: [
+      { keys: "Alt+1 … Alt+5", action: "Switch workspace (Patch, Studio, Live, Fixtures, Monitor)" },
+      { keys: "Ctrl+,", action: "Open unified Settings modal" },
+      { keys: "Ctrl++ / Ctrl+- / Ctrl+0", action: "Adjust / reset UI Scale (90%–130%)" },
       { keys: "Ctrl+Z / Ctrl+Y", action: "Undo / Redo show edits" },
       { keys: "Ctrl+S", action: "Save project (.takt.xml)" },
       { keys: "Shift+B", action: "Toggle global Blackout" },
@@ -40,19 +43,13 @@ export function KeyboardShortcutsModal() {
   const open = useTaktStore((s) => s.shortcutsModalOpen);
   const setOpen = useTaktStore((s) => s.setShortcutsModalOpen);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, setOpen]);
+  const dialogRef = useModalA11y(open, () => setOpen(false));
 
   if (!open) return null;
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Keyboard Shortcuts"

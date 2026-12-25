@@ -12,8 +12,10 @@ import { MissingAudioModal } from "./components/MissingAudioModal";
 import { MissingFixtureModal } from "./components/MissingFixtureModal";
 import { PatchView } from "./components/PatchView";
 import { ReleaseCheckModal } from "./components/ReleaseCheckModal";
+import { SettingsModal } from "./components/SettingsModal";
 import { StudioWorkspace } from "./components/StudioWorkspace";
 import { TopStatusBar } from "./components/TopStatusBar";
+import { useModalA11y } from "./lib/useModalA11y";
 import { isTauriEnvironment, useTaktStore } from "./store/useTaktStore";
 
 export function App() {
@@ -31,19 +33,43 @@ export function App() {
   const discardAutosave = useTaktStore((s) => s.discardAutosave);
   const patchToast = useTaktStore((s) => s.patchToast);
   const dismissToast = useTaktStore((s) => s.dismissToast);
+  const canUndo = useTaktStore((s) => s.canUndo);
+  const undoShow = useTaktStore((s) => s.undoShow);
+  const fohShowLock = useTaktStore((s) => s.fohShowLock);
+  const uiScalePct = useTaktStore((s) => s.uiScalePct);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.style.fontSize = `${(uiScalePct / 100) * 16}px`;
+    return () => {
+      document.documentElement.style.fontSize = "";
+    };
+  }, [uiScalePct]);
   const isErrorToast =
     patchToast !== null &&
     /fail|error|not found|invalid|collision|missing|warning|cannot/i.test(
       patchToast,
     );
 
+  const isWarningToast =
+    isErrorToast &&
+    patchToast !== null &&
+    /warning/i.test(patchToast) &&
+    !/fail|error|not found|invalid|collision|cannot/i.test(patchToast);
+
   useEffect(() => {
-    if (!isErrorToast) return;
-    const timer = window.setTimeout(() => {
-      dismissToast();
-    }, 10000);
+    if (patchToast === null) return;
+    const timer = window.setTimeout(
+      () => {
+        dismissToast();
+      },
+      isErrorToast ? 10000 : 5000,
+    );
     return () => window.clearTimeout(timer);
   }, [isErrorToast, patchToast, dismissToast]);
+  const closeDialogRef = useModalA11y(closePromptOpen, () =>
+    cancelUnsavedAction(),
+  );
 
   useEffect(() => {
     const disconnect = initEngineConnection();
@@ -234,7 +260,7 @@ export function App() {
         className={
           isFullViewportWorkspace
             ? "flex-1 min-h-0 p-1.5 flex flex-col gap-1.5 w-full"
-            : "flex-1 p-4 flex flex-col gap-4 max-w-[1920px] w-full mx-auto"
+            : "flex-1 p-4 pb-20 scroll-pb-20 flex flex-col gap-4 max-w-[1920px] w-full mx-auto"
         }
       >
         {activeTab === "monitor" && (
@@ -249,20 +275,49 @@ export function App() {
         {activeTab === "fixtures" && <FixtureBuilder />}
       </main>
       <BottomNavBar />
+      <SettingsModal />
       <AutomationSettingsModal />
       <ReleaseCheckModal />
       <KeyboardShortcutsModal />
       <MissingAudioModal />
       <MissingFixtureModal />
 
-      {isErrorToast && patchToast && (
+      {patchToast && (
         <div
-          role="alert"
-          aria-live="assertive"
+          role={isErrorToast ? "alert" : "status"}
+          aria-live={isErrorToast ? "assertive" : "polite"}
           data-testid="global-toast"
-          className="fixed bottom-12 right-4 z-50 max-w-md rounded-panel border border-signal bg-slate-dark px-3.5 py-2 shadow-2xl flex items-start gap-3 font-mono text-xs text-frost"
+          data-severity={
+            isErrorToast ? (isWarningToast ? "warning" : "error") : "info"
+          }
+          className={`fixed bottom-16 right-4 z-50 max-w-md rounded-panel border bg-slate-dark px-3.5 py-2 shadow-2xl flex items-start gap-3 font-mono text-xs text-frost ${
+            isErrorToast
+              ? isWarningToast
+                ? "border-ember"
+                : "border-signal"
+              : "border-pine"
+          }`}
         >
           <span className="leading-snug break-words">{patchToast}</span>
+          {canUndo &&
+            !isErrorToast &&
+            !fohShowLock &&
+            /removed|deleted|unpatched|renamed|arranged|saved|cleared|updated/i.test(
+              patchToast,
+            ) && (
+              <button
+                type="button"
+                data-testid="toast-undo-btn"
+                aria-label="Undo last action"
+                onClick={() => {
+                  dismissToast();
+                  void undoShow();
+                }}
+                className="shrink-0 px-2 py-0.5 rounded border border-steel bg-ink text-frost hover:border-ember transition-colors"
+              >
+                Undo
+              </button>
+            )}
           <button
             type="button"
             aria-label="Dismiss notification"
@@ -277,6 +332,7 @@ export function App() {
 
       {closePromptOpen && (
         <div
+          ref={closeDialogRef}
           role="dialog"
           aria-modal="true"
           aria-label={closeDialogTitle}

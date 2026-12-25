@@ -668,6 +668,14 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
     };
 
     // 7.5 Determine which generated tracks exist
+    // Timeline Super-Scenes (`timeline_ref`) must never be nested into generated tracks.
+    let super_scene_ids: HashSet<&str> = input
+        .show
+        .scenes
+        .iter()
+        .filter(|s| s.timeline_ref.is_some())
+        .map(|s| s.id.as_str())
+        .collect();
     let mut merged_color_pool: Vec<String> = Vec::new();
     if settings.color_underlay {
         for id in &input.profile.color_scene_ids {
@@ -686,6 +694,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
         }
     }
 
+    merged_color_pool.retain(|id| !super_scene_ids.contains(id.as_str()));
     let emit_generic_color = settings.color_underlay && !merged_color_pool.is_empty();
     let mut role_color_roles: Vec<FixtureRole> = Vec::new();
     if settings.color_underlay && settings.role_split {
@@ -831,8 +840,12 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
     for &role in &role_color_roles {
         let base_id = format!("auto_color_{}", role_slug(role));
         let tid = make_track_id(&base_id);
-        let pool = &input.profile.role_color_scene_ids[&role];
-        let clips = generate_color_clips_for_pool(&tid, pool);
+        let pool: Vec<String> = input.profile.role_color_scene_ids[&role]
+            .iter()
+            .filter(|id| !super_scene_ids.contains(id.as_str()))
+            .cloned()
+            .collect();
+        let clips = generate_color_clips_for_pool(&tid, &pool);
         role_color_clips_map.insert(role, clips.clone());
         generated_tracks.push((
             tid,
@@ -895,7 +908,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 rule.scene_ids.as_slice()
             };
 
-            let filtered_pool: Vec<String> = if matches!(tier, EnergyTier::Silence | EnergyTier::Low)
+            let mut filtered_pool: Vec<String> = if matches!(tier, EnergyTier::Silence | EnergyTier::Low)
             {
                 raw_pool
                     .iter()
@@ -905,6 +918,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
             } else {
                 raw_pool.to_vec()
             };
+            filtered_pool.retain(|id| !super_scene_ids.contains(id.as_str()));
             if filtered_pool.is_empty() {
                 continue;
             }
@@ -2361,5 +2375,45 @@ mod tests {
                 .any(|c| (c.start_sec - 28.0).abs() < 1e-3),
             "must NOT emit drop-hit across non-abutting Fill->Drop gap at 28.0s"
         );
+    }
+
+    #[test]
+    fn excludes_timeline_super_scenes_from_auto_timeline_pools() {
+        let (mut show, fixtures, cells) = build_fixture_show(false, true);
+        show.timelines[0].auto_zones = vec![AutoZoneDef {
+            id: "z_high".into(),
+            start_sec: 0.0,
+            end_sec: 16.0,
+            section: SectionKind::Chorus,
+            detected_tier: EnergyTier::High,
+            tier_override: None,
+            user_edited: true,
+        }];
+        show.scenes.push(SceneDef {
+            id: "sc_super_tl".into(),
+            name: "My Song Timeline".into(),
+            bank: Some("Bank 1".into()),
+            priority: 10,
+            block_refs: vec![],
+            timeline_ref: Some("tl_main".into()),
+            target_group: None,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 0.0,
+            duration_unit: crate::show::xml::DurationUnit::Beats,
+        });
+        show.bank_energy_tiers
+            .insert("Bank 1".into(), EnergyTier::High);
+        let out = run_gen(&show, &fixtures, cells);
+        let next = apply_output(&show, out);
+        for tr in &next.timelines[0].tracks {
+            for clip in &tr.clips {
+                assert_ne!(
+                    clip.ref_scene.as_deref(),
+                    Some("sc_super_tl"),
+                    "Timeline Super-Scene must never be placed in auto-generated tracks"
+                );
+            }
+        }
     }
 }

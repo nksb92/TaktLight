@@ -6,68 +6,21 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 
-export function ReleaseCheckModal() {
-  const open = useTaktStore((s) => s.releaseCheckModalOpen);
-  const setOpen = useTaktStore((s) => s.setReleaseCheckModalOpen);
+export function ReleaseCheckContent() {
   const autoCheck = useTaktStore((s) => s.autoCheckReleasesOnStartup);
   const setAutoCheck = useTaktStore((s) => s.setAutoCheckReleasesOnStartup);
   const releaseCheck = useTaktStore((s) => s.releaseCheckStatus);
   const checkForNewRelease = useTaktStore((s) => s.checkForNewRelease);
   const openReleasesPage = useTaktStore((s) => s.openReleasesPage);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, setOpen]);
-
-  if (!open) return null;
-
   const isChecking = releaseCheck.status === "checking";
   const avail = releaseCheck.availableRelease;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Check for New Releases"
-      data-testid="release-check-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-    >
-      <div className="w-full max-w-lg rounded-panel border border-steel bg-slate-dark shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
-        {/* Header */}
-        <div className="px-4 py-3 border-b border-steel flex items-center justify-between gap-3 bg-pitch">
-          <div className="flex items-center gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-ember shrink-0" />
-            <h2 className="font-sans text-sm font-semibold text-frost">
-              Release Check
-            </h2>
-            <span
-              data-testid="release-check-current-version"
-              className="px-2 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-mist"
-            >
-              v{releaseCheck.currentVersion}
-            </span>
-          </div>
-          <button
-            type="button"
-            aria-label="Close Release Check"
-            data-testid="release-check-close"
-            onClick={() => setOpen(false)}
-            className="p-1 rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Body */}
-        <div className="p-4 overflow-y-auto flex-1 flex flex-col gap-3 bg-pitch">
+    <div className="p-4 overflow-y-auto flex-1 flex flex-col gap-3 bg-pitch">
           {/* Read-Only Security Note & Startup Toggle */}
           <div className="rounded-md border border-steel bg-slate-dark p-3 flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-3">
@@ -189,7 +142,53 @@ export function ReleaseCheckModal() {
               </div>
             </div>
           )}
+    </div>
+  );
+}
+
+export function ReleaseCheckModal() {
+  const open = useTaktStore((s) => s.releaseCheckModalOpen);
+  const setOpen = useTaktStore((s) => s.setReleaseCheckModalOpen);
+  const releaseCheck = useTaktStore((s) => s.releaseCheckStatus);
+  const dialogRef = useModalA11y(open, () => setOpen(false));
+
+  if (!open) return null;
+
+  return (
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Check for New Releases"
+      data-testid="release-check-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+    >
+      <div className="w-full max-w-lg rounded-panel border border-steel bg-slate-dark shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+        <div className="px-4 py-3 border-b border-steel flex items-center justify-between gap-3 bg-pitch">
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-ember shrink-0" />
+            <h2 className="font-sans text-sm font-semibold text-frost">
+              Release Check
+            </h2>
+            <span
+              data-testid="release-check-current-version"
+              className="px-2 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-mist"
+            >
+              v{releaseCheck.currentVersion}
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Close Release Check"
+            data-testid="release-check-close"
+            onClick={() => setOpen(false)}
+            className="p-1 rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
+
+        <ReleaseCheckContent />
       </div>
     </div>
   );

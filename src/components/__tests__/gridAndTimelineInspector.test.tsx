@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import App from "../../App";
+import { computeTargetGizmoBounds } from "../../lib/mixerLogic";
 import { useTaktStore } from "../../store/useTaktStore";
 import { seedTestFixturesInStore, TEST_TUBE_8SEG_ID } from "../../test/testFixtures";
 
@@ -165,5 +166,96 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
         .getState()
         .activeScenes.some((s) => s.scene_id === "sc_new_1" && s.release_t_sec === null),
     ).toBe(true);
+  });
+
+  it("handles 2D Grid wheel zoom, Space-drag pan, global Ctrl+Z/Ctrl+Y in Studio, and hides 2D gizmo Fit on 1D Color Wave", async () => {
+    await useTaktStore
+      .getState()
+      .patchFixtures(
+        TEST_TUBE_8SEG_ID,
+        "34ch Pixel Mode",
+        "Tube Bar",
+        2,
+        1,
+        1,
+      );
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
+
+    // Fixed bottom status bar always mounted for zero canvas layout shift
+    expect(screen.getByTestId("grid-bottom-status-bar")).toBeInTheDocument();
+
+    // Native wheel zoom on canvas updates zoom percentage cleanly
+    const canvas = screen.getByTestId("fixture-grid-canvas");
+    expect(screen.getByTestId("grid-zoom-value")).toHaveTextContent("100%");
+    await act(async () => {
+      canvas.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: -120, bubbles: true, cancelable: true }),
+      );
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("grid-zoom-value")).toHaveTextContent("115%");
+
+    // Space-drag pan on canvas
+    await act(async () => {
+      fireEvent.keyDown(window, { code: "Space", key: " " });
+      fireEvent.pointerDown(canvas, { button: 0, clientX: 200, clientY: 200 });
+      fireEvent.pointerMove(canvas, { clientX: 240, clientY: 220 });
+      fireEvent.pointerUp(canvas);
+      fireEvent.keyUp(window, { code: "Space", key: " " });
+      fireEvent.blur(window);
+      await Promise.resolve();
+    });
+
+    // 1D COLOR WAVE must NOT show 2D-only "Fit Gizmo to Targets" button
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-picker-tile-color_fx"));
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("fx-submenu-header-color_fx")).toBeInTheDocument();
+    expect(screen.queryByTestId("inspector-gizmo-fit-btn")).not.toBeInTheDocument();
+
+    // 2D COLOR MAP MUST show "Fit Gizmo to Targets" and fit ALL targets when targetGroup="all"
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("quick-add-scene-Bank 1"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-picker-tile-color_mappings"));
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("inspector-gizmo-fit-btn")).toBeInTheDocument();
+
+    const st = useTaktStore.getState();
+    const boundsAll = computeTargetGizmoBounds({
+      compiledCells: st.compiledCells,
+      patch: st.showState.patch,
+      groups: st.showState.groups,
+      targetGroup: "all",
+      fallbackFixtureIds: [st.showState.patch[0].id],
+    });
+    const boundsSingle = computeTargetGizmoBounds({
+      compiledCells: st.compiledCells,
+      patch: st.showState.patch,
+      groups: st.showState.groups,
+      targetGroup: st.showState.patch[0].id,
+      fallbackFixtureIds: [st.showState.patch[0].id],
+    });
+    expect(boundsAll.boxHalfY).toBeGreaterThan(boundsSingle.boxHalfY);
+
+    // Global Ctrl+Z / Ctrl+Y works directly in Studio (reverts and reapplies revision)
+    const revBeforeUndo = useTaktStore.getState().showRevision;
+    expect(useTaktStore.getState().canUndo).toBe(true);
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+      await Promise.resolve();
+    });
+    expect(useTaktStore.getState().showRevision).not.toBe(revBeforeUndo);
+    expect(useTaktStore.getState().canRedo).toBe(true);
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "y", ctrlKey: true });
+      await Promise.resolve();
+    });
+    expect(useTaktStore.getState().canRedo).toBe(false);
   });
 });

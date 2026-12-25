@@ -78,11 +78,33 @@ If your Art-Net node's web interface asks for a 0-based universe and you entered
 
 If timeline clips or Auto Timeline zones drift off the beat:
 
-1. **Half-Time / Double-Time BPM:** Electronic and drum-and-bass tracks often analyze at `×2` or `×0.5` of your desired phrasing (e.g., `174` vs `87 BPM`). Use the **`×0.5`** / **`×2`** buttons in the Auto Timeline Beat Grid section.
-2. **Downbeat Phase Shift:** If beats line up but bar `1` starts on beat `2` or `3`, click **`−1 beat`** or **`+1 beat`** to align phrases cleanly before generating clips.
-3. **Fine Offset & Per-Machine Audio Latency:**
+1. **Where to Adjust the Beat Grid:** Beat-grid corrections live in the right-hand **Timeline Inspector** (not inside the Auto Timeline drawer).
+2. **Half-Time / Double-Time BPM:** Electronic and drum-and-bass tracks often analyze at `×2` or `×0.5` of your desired phrasing (e.g., `174` vs `87 BPM`). Use the **`×0.5`** / **`×2`** buttons in the Timeline Inspector.
+3. **Downbeat Phase Shift:** If beats line up but bar `1` starts on beat `2` or `3`, click **`−1 beat`** or **`+1 beat`** to align phrases cleanly before generating clips.
+4. **Fine Offset & Per-Machine Audio Latency:**
    * Adjust **`grid_offset_sec`** (`−10 ms` / `+10 ms` nudge) to align the track's first transient to the grid.
-   * If audio speakers or Bluetooth/USB interfaces introduce delay relative to light output, tune the signed **Latency Offset** (`-500 ms` to `+500 ms`) in Timeline settings.
+   * If audio speakers or Bluetooth/USB interfaces introduce delay relative to light output, tune the signed **Latency Offset** (`-500 ms` to `+500 ms`) in the Timeline Inspector.
+
+---
+
+## Programming, Timeline and Calibration Issues
+
+* **Auto Timeline Turns Quiet Intros Completely Dark:**
+  * Quiet sections are classified into the `Silence` energy tier by default. Under **Auto Timeline → Generate → Exclude Tiers**, click **`Silence`** to exclude it (mapping quiet zones to `Low`), or right-click an individual zone on the `ENERGY` strip and override its tier to `Low`.
+* **Strobe Speed Caps Out at 11 Hz:**
+  * Fixtures without a hardware `ShutterStrobe` channel in their OFL profile use TaktLight's software dimmer strobe, which is intentionally safety-capped at **`11 Hz`** (minimum 4 frames per 50% duty cycle at `44.0 Hz`) to prevent uneven DMX frame aliasing. Add the fixture's hardware `ShutterStrobe` channel in **Fixtures** to unlock faster hardware strobe rates.
+* **RGBW Fixtures Look Washed Out or Too Cool on Pastel Colors:**
+  * Open **Patch**, select the fixture, and adjust **RGBW White Extraction** (`Off`, `Replace`, or `Add`) and **`White Gain`** to match your fixture's white emitter brightness and color temperature.
+* **Color Wheel Fixture Switches Slots Frequently During Gradients:**
+  * Use fewer, higher-contrast color stops or static palettes for physical color-wheel fixtures. TaktLight applies OKLAB nearest-slot matching with hysteresis to minimize wheel chatter, but rapid multi-hue rainbow fades will still cross physical slot boundaries.
+* **Studio Scene Plays Dark in 2D Preview:**
+  * TaktLight's 2D Stage Grid is strictly WYSIWYG and never invents preview light when Color or Dimmer is unset. Look for the inline **Dark-Output Hint** banner (`[+ Set White]` or `[+ Set Dimmer 100%]`) inside Studio, or toggle **`BLIND`** if `TX ON` is active and you want to audition a scene locally before going live.
+* **Top-Bar Menus or Workspace Tabs Are Disabled (`FOH LOCK`):**
+  * **FOH Show Lock** is active in the Top Status Bar to prevent accidental show edits during a gig. Click the **`FOH LOCK`** toggle button in the Top Status Bar to unlock Patch, Studio, Settings, and file actions.
+* **Fixture Stays Locked at Full White After Testing (`LOCATE` Badge):**
+  * `Locate` was latched with `Shift+Click` (normal click/hold is momentary). Click the amber **`LOCATE`** warning badge in the Top Status Bar (or close **Rig Check**) to release Locate immediately.
+* **Energy Auto-Pilot Pauses When Clicking a Scene Pad (`AUTO · PAUSED`):**
+  * This is **Soft Manual Override** working as designed so manual busking never fights Auto-Pilot. Click the **`AUTO`** pill in the Top Status Bar to resume automated playback smoothly on the next musical boundary.
 
 ---
 
@@ -136,8 +158,8 @@ If timeline clips or Auto Timeline zones drift off the beat:
 
 ## API and MCP Issues
 
-* **`401 Unauthorized`:** Bearer token authentication is enabled in **View → Automation & API...**. Include `-H "Authorization: Bearer <TOKEN>"` on HTTP/MCP calls or `?token=<TOKEN>` on WebSocket URLs.
-* **Connection Refused (`127.0.0.1:8765`):** The Local API is disabled by default. Enable it in **View → Automation & API...** and verify no other application is occupying port `8765` (or change the port).
+* **`401 Unauthorized`:** Bearer token authentication is enabled in **Settings (`Ctrl+,`) → Automation & API**. Include `-H "Authorization: Bearer <TOKEN>"` on HTTP/MCP calls or `?token=<TOKEN>` on WebSocket URLs.
+* **Connection Refused (`127.0.0.1:8765`):** The Local API is disabled by default. Enable it in **Settings (`Ctrl+,`) → Automation & API** and verify no other application is occupying port `8765` (or change the port).
 * **`taktlight-mcp` Refuses Remote URL:** By design, `taktlight-mcp` enforces loopback-only (`127.0.0.1` / `localhost` / `::1`) connections for venue safety. Run the MCP host on the same machine as TaktLight.
 
 ---

@@ -18,8 +18,10 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { startScenePointerDrag } from "../lib/sceneDrag";
+import { extractDroppedAudioPaths } from "../lib/timelineLogic";
+import { decodeAudioFile } from "../lib/audioEngine";
 import {
   amplitudeOffsetToRangePct,
   buildCurve1DSvgPreview,
@@ -49,6 +51,7 @@ import {
   ENERGY_TIERS,
   type EnergyTier,
   formatEnergyTierShortLabel,
+  formatMidiBindingSummary,
 } from "../lib/liveControlLogic";
 import { DEFAULT_STUDIO_LAYOUT, useTaktStore } from "../store/useTaktStore";
 
@@ -60,6 +63,7 @@ const BANK_ENERGY_BADGE: Record<EnergyTier, string> = {
 };
 const BANK_COLOR_ROLE_BADGE =
   "bg-pink-500/20 border-pink-400 text-frost";
+import { ConfirmModal } from "./ConfirmModal";
 import { HelpTooltip } from "./HelpTooltip";
 import { SplitHandle } from "./SplitHandle";
 
@@ -213,6 +217,8 @@ function buildElementFromForm(params: {
   pixelsOn: number;
   activeRatio: number;
   fade: number;
+  chaseColorHex?: string | null;
+  bgColorHex?: string | null;
   shader: Shader2DKind;
   spatialFreq: number;
   directionDeg: number;
@@ -234,6 +240,7 @@ function buildElementFromForm(params: {
   order: OrderRuleStr;
   sequencePlaybackMode?: SequencePlaybackMode;
   sequenceSteps?: SceneSequenceStepDef[];
+  sequenceRandomNextScene?: boolean;
 }): FxElementDef {
   const paletteRef = params.paletteRef.trim() ? params.paletteRef.trim() : null;
   const useHz = params.timingMode === "hz";
@@ -298,6 +305,8 @@ function buildElementFromForm(params: {
         fade: params.fade,
         amplitude: params.amplitude,
         palette_ref: paletteRef,
+        chase_color_hex: params.chaseColorHex ?? null,
+        bg_color_hex: params.bgColorHex ?? null,
         order: params.order,
       };
     case "spatial_shader_2d":
@@ -329,6 +338,7 @@ function buildElementFromForm(params: {
         kind: "scene_sequence",
         playback_mode: params.sequencePlaybackMode ?? "loop",
         steps: params.sequenceSteps ?? [],
+        ...(params.sequenceRandomNextScene ? { random_next_scene: true } : {}),
       };
   }
 }
@@ -361,6 +371,24 @@ export function SceneAndFxManager({
   const draggingSceneId = useTaktStore((s) => s.draggingSceneId);
   const keyBindings = useTaktStore((s) => s.keyBindings);
   const midiBindings = useTaktStore((s) => s.midiBindings);
+  const outputEnabled = useTaktStore((s) => s.outputEnabled);
+  const studioBlindMode = useTaktStore((s) => s.studioBlindMode);
+  const setStudioBlindMode = useTaktStore((s) => s.setStudioBlindMode);
+  const loadAudioFileFromPath = useTaktStore((s) => s.loadAudioFileFromPath);
+  const setClipAudioAnalysis = useTaktStore((s) => s.setClipAudioAnalysis);
+  const upsertTimeline = useTaktStore((s) => s.upsertTimeline);
+  const derivedMidiBindings = useMemo(() => {
+    const map: Record<string, string> = { ...midiBindings };
+    for (const m of showState.midi_mappings ?? []) {
+      if (m.target.type === "scene_trigger") {
+        map[m.target.scene_id] = formatMidiBindingSummary(m);
+      }
+    }
+    return map;
+  }, [midiBindings, showState.midi_mappings]);
+  const inspectorScrollRef = useRef<HTMLDivElement | null>(null);
+  const inspectorScrollTopRef = useRef<number>(0);
+  const lastInspectorContextRef = useRef<string>("");
 
   const upsertFxBlock = useTaktStore((s) => s.upsertFxBlock);
   const upsertScene = useTaktStore((s) => s.upsertScene);
@@ -425,6 +453,22 @@ export function SceneAndFxManager({
   // Right Inspector state (lands on Choice Matrix matching Daslight 5)
   const [inspectorRailTab, setInspectorRailTab] =
     useState<InspectorRailTab>("fx");
+
+  useLayoutEffect(() => {
+    const el = inspectorScrollRef.current;
+    if (!el) return;
+    const ctxKey = `${selectedSceneId ?? ""}:${inspectorRailTab}`;
+    if (lastInspectorContextRef.current !== ctxKey) {
+      lastInspectorContextRef.current = ctxKey;
+      inspectorScrollTopRef.current = 0;
+      el.scrollTop = 0;
+    } else if (
+      inspectorScrollTopRef.current > 0 &&
+      el.scrollTop !== inspectorScrollTopRef.current
+    ) {
+      el.scrollTop = inspectorScrollTopRef.current;
+    }
+  }, [showState, selectedSceneId, inspectorRailTab]);
   const [fxPickerMode, setFxPickerMode] = useState<boolean>(true);
   const [fxAppendMode, setFxAppendMode] = useState<boolean>(false);
   const [activeElementIdx, setActiveElementIdx] = useState<number>(0);
@@ -457,6 +501,18 @@ export function SceneAndFxManager({
   const [fxPixelsOn, setFxPixelsOn] = useState(1);
   const [fxActiveRatio, setFxActiveRatio] = useState(0.25);
   const [fxFade, setFxFade] = useState(0);
+  const [fxChaseColorHex, setFxChaseColorHex] = useState<string>("");
+  const [fxBgColorHex, setFxBgColorHex] = useState<string>("");
+  const [darkHintDismissedForScene, setDarkHintDismissedForScene] = useState<
+    string | null
+  >(null);
+  const [seqDefaultUnit, setSeqDefaultUnit] = useState<DurationUnit>("beats");
+  const [seqDefaultDuration, setSeqDefaultDuration] = useState<number>(4);
+  const [seqDefaultFadeSec, setSeqDefaultFadeSec] = useState<number>(0);
+  const [studioAudioDragOver, setStudioAudioDragOver] = useState(false);
+  const [pendingDeleteBank, setPendingDeleteBank] = useState<string | null>(
+    null,
+  );
   const [fxShader, setFxShader] = useState<Shader2DKind>("linear_sweep");
   const [fxSpatialFreq, setFxSpatialFreq] = useState(1.0);
   const [fxDirectionDeg, setFxDirectionDeg] = useState(0);
@@ -480,6 +536,7 @@ export function SceneAndFxManager({
   const [fxOrder, setFxOrder] = useState<OrderRuleStr>("linear");
   const [fxSeqPlaybackMode, setFxSeqPlaybackMode] =
     useState<SequencePlaybackMode>("loop");
+  const [fxSeqRandomNextScene, setFxSeqRandomNextScene] = useState(false);
   const [fxSeqSteps, setFxSeqSteps] = useState<SceneSequenceStepDef[]>([]);
   const [seqDropNotice, setSeqDropNotice] = useState<string | null>(null);
   const [seqAddSceneId, setSeqAddSceneId] = useState<string>("");
@@ -721,6 +778,7 @@ export function SceneAndFxManager({
     setFxKind(el.kind);
     if (el.kind === "scene_sequence") {
       setFxSeqPlaybackMode(el.playback_mode ?? "loop");
+      setFxSeqRandomNextScene(Boolean(el.random_next_scene));
       setFxSeqSteps(el.steps ?? []);
       setSeqDropNotice(null);
       return;
@@ -775,6 +833,8 @@ export function SceneAndFxManager({
       setFxPixelsOn(el.pixels_on ?? 1);
       setFxActiveRatio(el.active_ratio ?? 0.25);
       setFxFade(el.fade ?? 0);
+      setFxChaseColorHex(el.chase_color_hex ?? "");
+      setFxBgColorHex(el.bg_color_hex ?? "");
       setFxAmplitude(el.amplitude);
       if (el.speed_hz && el.speed_hz > 0) {
         setFxTimingMode("hz");
@@ -905,8 +965,11 @@ export function SceneAndFxManager({
     targetGroup: string;
     durationBeats: number;
     loopBlock: boolean;
+    chaseColorHex: string | null;
+    bgColorHex: string | null;
     sequencePlaybackMode: SequencePlaybackMode;
     sequenceSteps: SceneSequenceStepDef[];
+    sequenceRandomNextScene: boolean;
   }>;
 
   const getSceneBlockDurationFields = (sc: SceneDef, fallbackBeats: number) => {
@@ -969,6 +1032,14 @@ export function SceneAndFxManager({
       pixelsOn: overrides.pixelsOn ?? fxPixelsOn,
       activeRatio: overrides.activeRatio ?? fxActiveRatio,
       fade: overrides.fade ?? fxFade,
+      chaseColorHex:
+        overrides.chaseColorHex !== undefined
+          ? overrides.chaseColorHex
+          : fxChaseColorHex || null,
+      bgColorHex:
+        overrides.bgColorHex !== undefined
+          ? overrides.bgColorHex
+          : fxBgColorHex || null,
       shader: overrides.shader ?? fxShader,
       spatialFreq:
         overrides.spatialFreq ?? liveSpatial?.spatial_freq ?? fxSpatialFreq,
@@ -1013,6 +1084,8 @@ export function SceneAndFxManager({
       sequencePlaybackMode:
         overrides.sequencePlaybackMode ?? fxSeqPlaybackMode,
       sequenceSteps: overrides.sequenceSteps ?? fxSeqSteps,
+      sequenceRandomNextScene:
+        overrides.sequenceRandomNextScene ?? fxSeqRandomNextScene,
     };
 
     const isColorTarget = snap.trait === "color";
@@ -1385,6 +1458,7 @@ export function SceneAndFxManager({
     nextSteps: SceneSequenceStepDef[],
     nextMode: SequencePlaybackMode = fxSeqPlaybackMode,
     explicitBlockId?: string,
+    nextRandomNext: boolean = fxSeqRandomNextScene,
   ) => {
     const targetBlock = explicitBlockId
       ? showState.fx_library.find((b) => b.id === explicitBlockId) ??
@@ -1392,11 +1466,13 @@ export function SceneAndFxManager({
       : selectedScenePrimaryBlock;
     setFxSeqSteps(nextSteps);
     setFxSeqPlaybackMode(nextMode);
+    setFxSeqRandomNextScene(nextRandomNext);
     if (!targetBlock) {
       await syncSelectedSceneBlock({
         kind: "scene_sequence",
         sequencePlaybackMode: nextMode,
         sequenceSteps: nextSteps,
+        sequenceRandomNextScene: nextRandomNext,
       });
       return;
     }
@@ -1408,6 +1484,7 @@ export function SceneAndFxManager({
       kind: "scene_sequence",
       playback_mode: nextMode,
       steps: nextSteps,
+      ...(nextRandomNext ? { random_next_scene: true } : {}),
     };
     const seqIdx = existingProc.findIndex((el) => el.kind === "scene_sequence");
     const nextProc =
@@ -1607,7 +1684,7 @@ export function SceneAndFxManager({
         : undefined);
     const typeLabel = describeElementShort(primaryEl);
     const keyBind = keyBindings[scene.id];
-    const midiBind = midiBindings[scene.id];
+    const midiBind = derivedMidiBindings[scene.id];
 
     const borderClass = isSelected
       ? "border-ember/90 bg-slate"
@@ -1730,10 +1807,20 @@ export function SceneAndFxManager({
         <div
           data-testid={`scene-play-zone-${scene.id}`}
           onClick={(e) => {
+            const isMultiModifier = e.shiftKey || e.ctrlKey || e.metaKey;
             if (mappingOverlayMode !== "off") {
               setSelectedMappingTarget(scene.id);
             }
-            selectSceneForEdit(scene.id, e.shiftKey || e.ctrlKey || e.metaKey);
+            selectSceneForEdit(scene.id, isMultiModifier);
+            if (
+              mappingOverlayMode === "off" &&
+              !isMultiModifier &&
+              !scene.timeline_ref &&
+              (!outputEnabled || studioBlindMode) &&
+              !isActive
+            ) {
+              void triggerScene(scene.id);
+            }
             if (blk) {
               const procEls = blk.elements.filter(
                 (el) => !isStaticDockElement(el),
@@ -1865,6 +1952,75 @@ export function SceneAndFxManager({
 
   const showRightInspector = showInspector && !liveBuskingMode;
 
+  const handleStudioAudioFileDrop = async (
+    file: File | null,
+    filePath: string | null,
+  ) => {
+    const targetBank =
+      selectedBankFilter === "all"
+        ? (allBanks[0] ?? "Bank 1")
+        : selectedBankFilter;
+    const rawName = file
+      ? file.name.replace(/\.[^.]+$/, "")
+      : (filePath?.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") ?? "Song Timeline");
+    try {
+      const decoded = file
+        ? await decodeAudioFile(file, 0.65)
+        : filePath
+          ? await loadAudioFileFromPath(filePath, 0.65)
+          : null;
+      if (!decoded) return;
+      const sc = await createQuickSceneInBank(targetBank);
+      await upsertScene({ ...sc, name: rawName });
+      await convertSceneToTimeline(sc.id);
+      const st = useTaktStore.getState();
+      const updatedScene = st.showState.scenes.find((s) => s.id === sc.id);
+      const tlId = updatedScene?.timeline_ref;
+      if (tlId) {
+        const tl = st.showState.timelines.find((t) => t.id === tlId);
+        if (tl) {
+          setClipAudioAnalysis(decoded.asset.key, decoded.analysis);
+          const musicTrack =
+            tl.tracks.find((tr) => tr.track_type === "music") ?? tl.tracks[0];
+          const nextTracks = musicTrack
+            ? tl.tracks.map((tr) =>
+                tr.id === musicTrack.id
+                  ? {
+                      ...tr,
+                      track_type: "music" as const,
+                      clips: [
+                        ...tr.clips,
+                        {
+                          ref_scene: null,
+                          ref_block: null,
+                          palette_override: null,
+                          start_sec: 0,
+                          duration_sec: Math.max(1, decoded.asset.durationSec),
+                          fade_in_sec: 0,
+                          fade_out_sec: 0,
+                          inline_fx: [],
+                          audio_file: decoded.asset.key,
+                          source_duration_sec: decoded.asset.durationSec,
+                        },
+                      ],
+                    }
+                  : tr,
+              )
+            : tl.tracks;
+          await upsertTimeline({
+            ...tl,
+            name: rawName,
+            duration_sec: Math.max(tl.duration_sec, decoded.asset.durationSec),
+            tracks: nextTracks,
+          });
+          selectSceneForEdit(sc.id, false);
+        }
+      }
+    } catch {
+      // Errors reported via store toast
+    }
+  };
+
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2">
       {/* Upper Split: Left = Bank Tabs + Columns (~80%), Right = FX Inspector + Tool Rail (~20%) */}
@@ -1872,7 +2028,29 @@ export function SceneAndFxManager({
         {/* LEFT: BANK TABS & BANK COLUMNS */}
         <section
           data-testid="daslight-scene-banks"
-          className="flex-1 min-w-0 bg-slate-dark border border-steel rounded flex flex-col min-h-0 overflow-hidden"
+          onDragOver={(e) => {
+            const types = e.dataTransfer?.types;
+            if (types?.includes("Files") || types?.includes("text/uri-list")) {
+              e.preventDefault();
+              setStudioAudioDragOver(true);
+            }
+          }}
+          onDragLeave={() => setStudioAudioDragOver(false)}
+          onDrop={(e) => {
+            setStudioAudioDragOver(false);
+            const droppedFile = e.dataTransfer?.files?.[0] ?? null;
+            const droppedPaths = extractDroppedAudioPaths(e.dataTransfer);
+            if (droppedFile && /\.(wav|mp3|flac|ogg|m4a|aac|opus|aif|aiff)$/i.test(droppedFile.name)) {
+              e.preventDefault();
+              void handleStudioAudioFileDrop(droppedFile, null);
+            } else if (droppedPaths.length > 0) {
+              e.preventDefault();
+              void handleStudioAudioFileDrop(null, droppedPaths[0]);
+            }
+          }}
+          className={`flex-1 min-w-0 bg-slate-dark border rounded flex flex-col min-h-0 overflow-hidden transition-colors ${
+            studioAudioDragOver ? "border-cobalt ring-2 ring-inset ring-cobalt/60" : "border-steel"
+          }`}
         >
           {/* Daslight Bank Tabs Strip */}
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-pitch border-b border-steel px-2 py-1">
@@ -2005,6 +2183,42 @@ export function SceneAndFxManager({
                 className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-ember"
               >
                 <Plus className="w-3 h-3" />
+              </button>
+
+              {/* Quick + Timeline Super-Scene & Studio BLIND Preview Toggle */}
+              <button
+                type="button"
+                data-testid="studio-quick-timeline-btn"
+                onClick={() => {
+                  void (async () => {
+                    const targetBank =
+                      selectedBankFilter === "all"
+                        ? (allBanks[0] ?? "Bank 1")
+                        : selectedBankFilter;
+                    const sc = await createQuickSceneInBank(targetBank);
+                    await convertSceneToTimeline(sc.id);
+                  })();
+                }}
+                title="Create & open a new Timeline Super-Scene (or drag any audio file onto Studio)"
+                className="px-2 py-0.5 rounded border border-steel bg-ink text-mist hover:border-cobalt hover:text-frost flex items-center gap-1"
+              >
+                <AudioWaveform className="w-3 h-3 text-fog" />
+                <span>+ Timeline</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="studio-blind-mode-btn"
+                aria-pressed={studioBlindMode}
+                onClick={() => setStudioBlindMode(!studioBlindMode)}
+                title="Studio BLIND Preview: auto-play clicked scenes locally even when TX output is ON"
+                className={`ml-auto px-2 py-0.5 rounded border font-mono text-[10px] font-semibold transition-colors ${
+                  studioBlindMode
+                    ? "bg-plum/25 border-plum text-frost"
+                    : "bg-ink border-steel text-fog hover:text-mist hover:border-fog"
+                }`}
+              >
+                BLIND
               </button>
             </div>
           </div>
@@ -2482,81 +2696,318 @@ export function SceneAndFxManager({
                 </div>
               )}
 
+              {/* Honest WYSIWYG Dark-Output Hint (#40, #41) */}
+              {selectedScene &&
+                !selectedScene.timeline_ref &&
+                showState.patch.length > 0 &&
+                darkHintDismissedForScene !== selectedScene.id &&
+                (() => {
+                  const selInst = activeById.get(selectedScene.id);
+                  const isRunningNow = Boolean(
+                    selInst && selInst.release_t_sec === null,
+                  );
+                  if (!isRunningNow) return null;
+                  const els = selectedScenePrimaryBlock?.elements ?? [];
+                  const hasColorEl = els.some(
+                    (el) => el.kind !== "scene_sequence" && el.trait === "color",
+                  );
+                  const staticDimmerEl = els.find(
+                    (el): el is Extract<FxElementDef, { kind: "static_trait" }> =>
+                      el.kind === "static_trait" &&
+                      (el.trait === "dimmer" || el.trait === "master_dimmer"),
+                  );
+                  const hasDimmerFx = els.some(
+                    (el) =>
+                      el.kind !== "static_trait" &&
+                      el.kind !== "scene_sequence" &&
+                      (el.trait === "dimmer" || el.trait === "master_dimmer"),
+                  );
+                  const hasFixtureMasterDimmer = showState.patch.some((fx) => {
+                    const detail = fixtureDetailsCache[fx.profile];
+                    const mode = detail?.expanded_modes.find(
+                      (m) => m.name === fx.mode,
+                    );
+                    return Boolean(
+                      mode?.channels.some(
+                        (ch) =>
+                          ch.target.scope === "fixture" &&
+                          ch.role.kind === "intensity",
+                      ),
+                    );
+                  });
+                  const zeroDimmer =
+                    !hasDimmerFx &&
+                    ((staticDimmerEl !== undefined &&
+                      (staticDimmerEl.value_start ?? 0) <= 0.001 &&
+                      (staticDimmerEl.value_end ?? 0) <= 0.001) ||
+                      (staticDimmerEl === undefined && hasFixtureMasterDimmer));
+                  const missingColor = !hasColorEl;
+                  if (!missingColor && !zeroDimmer) return null;
+                  return (
+                    <div
+                      data-testid="studio-dark-output-hint"
+                      className="shrink-0 bg-ink border-b border-ember/60 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5 font-mono text-[10px]"
+                    >
+                      <span className="text-mist">
+                        Scene outputs dark (
+                        {missingColor && zeroDimmer
+                          ? "no Color & 0% Dimmer"
+                          : missingColor
+                            ? "no Color set"
+                            : "0% Dimmer"}
+                        )
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {missingColor && (
+                          <button
+                            type="button"
+                            data-testid="dark-hint-set-white-btn"
+                            onClick={() => {
+                              const blockId =
+                                selectedScenePrimaryBlock?.id ??
+                                `blk_scene_${selectedScene.id}`;
+                              const nextEls: FxElementDef[] = [
+                                ...(selectedScenePrimaryBlock?.elements ?? []),
+                                {
+                                  kind: "static_trait",
+                                  trait: "color",
+                                  op: "ltp",
+                                  palette_ref: null,
+                                  hex_start: "#FFFFFF",
+                                  hex_end: "#FFFFFF",
+                                  value_start: 1,
+                                  value_end: 1,
+                                  order: null,
+                                },
+                              ];
+                              void upsertFxBlock({
+                                id: blockId,
+                                name:
+                                  selectedScenePrimaryBlock?.name ??
+                                  `${selectedScene.name} Look`,
+                                target_group:
+                                  selectedScene.target_group ??
+                                  selectedScenePrimaryBlock?.target_group ??
+                                  "all",
+                                duration_beats:
+                                  selectedScenePrimaryBlock?.duration_beats ?? 4,
+                                duration_sec:
+                                  selectedScenePrimaryBlock?.duration_sec ?? null,
+                                loop_block:
+                                  selectedScenePrimaryBlock?.loop_block ?? true,
+                                elements: nextEls,
+                              }).then(() => {
+                                if (!selectedScene.block_refs.includes(blockId)) {
+                                  void upsertScene({
+                                    ...selectedScene,
+                                    block_refs: [blockId],
+                                  });
+                                }
+                              });
+                            }}
+                            className="px-1.5 py-0.5 rounded border border-steel bg-slate-dark text-frost hover:border-ember"
+                          >
+                            + Set White
+                          </button>
+                        )}
+                        {zeroDimmer && (
+                          <button
+                            type="button"
+                            data-testid="dark-hint-set-dimmer-btn"
+                            onClick={() => {
+                              const blockId =
+                                selectedScenePrimaryBlock?.id ??
+                                `blk_scene_${selectedScene.id}`;
+                              const existing =
+                                selectedScenePrimaryBlock?.elements ?? [];
+                              const hasStaticDimmer = existing.some(
+                                (el) =>
+                                  el.kind === "static_trait" &&
+                                  (el.trait === "dimmer" ||
+                                    el.trait === "master_dimmer"),
+                              );
+                              const nextEls: FxElementDef[] = hasStaticDimmer
+                                ? existing.map((el) =>
+                                    el.kind === "static_trait" &&
+                                    (el.trait === "dimmer" ||
+                                      el.trait === "master_dimmer")
+                                      ? { ...el, value_start: 1, value_end: 1 }
+                                      : el,
+                                  )
+                                : [
+                                    ...existing,
+                                    {
+                                      kind: "static_trait",
+                                      trait: hasFixtureMasterDimmer
+                                        ? "master_dimmer"
+                                        : "dimmer",
+                                      op: "htp",
+                                      palette_ref: null,
+                                      value_start: 1,
+                                      value_end: 1,
+                                      order: null,
+                                    },
+                                  ];
+                              void upsertFxBlock({
+                                id: blockId,
+                                name:
+                                  selectedScenePrimaryBlock?.name ??
+                                  `${selectedScene.name} Look`,
+                                target_group:
+                                  selectedScene.target_group ??
+                                  selectedScenePrimaryBlock?.target_group ??
+                                  "all",
+                                duration_beats:
+                                  selectedScenePrimaryBlock?.duration_beats ?? 4,
+                                duration_sec:
+                                  selectedScenePrimaryBlock?.duration_sec ?? null,
+                                loop_block:
+                                  selectedScenePrimaryBlock?.loop_block ?? true,
+                                elements: nextEls,
+                              }).then(() => {
+                                if (!selectedScene.block_refs.includes(blockId)) {
+                                  void upsertScene({
+                                    ...selectedScene,
+                                    block_refs: [blockId],
+                                  });
+                                }
+                              });
+                            }}
+                            className="px-1.5 py-0.5 rounded border border-steel bg-slate-dark text-frost hover:border-ember"
+                          >
+                            + Set Dimmer 100%
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Dismiss dark output hint"
+                          onClick={() =>
+                            setDarkHintDismissedForScene(selectedScene.id)
+                          }
+                          className="px-1 text-fog hover:text-frost"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
               {/* Scrollable Inspector Content */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-2.5 flex flex-col gap-2">
+              <div
+                ref={inspectorScrollRef}
+                data-testid="scene-inspector-scroll"
+                onScroll={(e) => {
+                  inspectorScrollTopRef.current = e.currentTarget.scrollTop;
+                }}
+                className="flex-1 min-h-0 overflow-y-auto p-2.5 flex flex-col gap-2"
+              >
                 {selectedScene?.timeline_ref && inspectorRailTab === "fx" ? (
                   <TimelineRightInspector timelineId={selectedScene.timeline_ref} />
                 ) : !selectedScene?.timeline_ref && (selectedScene || fxPickerMode) && inspectorRailTab === "fx" && (
                   <>
-                    {/* DASLIGHT 5 CLEAN 2-COLUMN CHOICE MATRIX (6 FX TILES + TIMELINE) */}
+                    {/* UNIFIED 4-TILE FX PICKER (#37) + SEQUENCE & TIMELINE */}
                     {fxPickerMode ? (
                       <div className="flex flex-col gap-2 pt-1">
                         <div
                           data-testid="daslight-fx-picker-grid"
                           className="grid grid-cols-2 gap-2"
                         >
-                          <button
-                            type="button"
-                            data-testid="fx-picker-tile-color_fx"
-                            onClick={() =>
-                              void pickDaslightFxTile("color_fx", fxAppendMode)
-                            }
-                            className="h-14 rounded bg-ink border border-steel hover:border-cobalt font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
-                          >
-                            COLOR WAVE
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="fx-picker-tile-color_mappings"
-                            onClick={() =>
-                              void pickDaslightFxTile(
-                                "color_mappings",
-                                fxAppendMode,
-                              )
-                            }
-                            className="h-14 rounded bg-ink border border-steel hover:border-cobalt font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
-                          >
-                            2D COLOR MAP
-                          </button>
+                          {/* Tile 1: COLOR FX (2D Stage default | 1D Order) */}
+                          <div className="rounded bg-ink border border-steel hover:border-cobalt p-1.5 flex flex-col justify-between gap-1 min-h-[60px]">
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-color_mappings"
+                              onClick={() =>
+                                void pickDaslightFxTile(
+                                  "color_mappings",
+                                  fxAppendMode,
+                                )
+                              }
+                              className="flex-1 text-left font-mono text-[11px] font-semibold text-frost hover:text-cobalt px-0.5"
+                            >
+                              COLOR FX
+                            </button>
+                            <div className="flex items-center gap-1 font-mono text-[9px]">
+                              <span className="px-1 py-0.2 rounded bg-cobalt/20 border border-cobalt/60 text-frost">
+                                2D Stage
+                              </span>
+                              <button
+                                type="button"
+                                data-testid="fx-picker-tile-color_fx"
+                                onClick={() =>
+                                  void pickDaslightFxTile(
+                                    "color_fx",
+                                    fxAppendMode,
+                                  )
+                                }
+                                className="px-1 py-0.2 rounded bg-slate-dark border border-steel text-fog hover:text-frost hover:border-cobalt"
+                              >
+                                1D Order
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Tile 2: DIMMER WAVE (2D Stage default | 1D Order) */}
+                          <div className="rounded bg-ink border border-steel hover:border-ember p-1.5 flex flex-col justify-between gap-1 min-h-[60px]">
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-mappings"
+                              onClick={() =>
+                                void pickDaslightFxTile("mappings", fxAppendMode)
+                              }
+                              className="flex-1 text-left font-mono text-[11px] font-semibold text-frost hover:text-ember px-0.5"
+                            >
+                              DIMMER WAVE
+                            </button>
+                            <div className="flex items-center gap-1 font-mono text-[9px]">
+                              <span className="px-1 py-0.2 rounded bg-ember/20 border border-ember/60 text-frost">
+                                2D Stage
+                              </span>
+                              <button
+                                type="button"
+                                data-testid="fx-picker-tile-curve_fx"
+                                onClick={() =>
+                                  void pickDaslightFxTile(
+                                    "curve_fx",
+                                    fxAppendMode,
+                                  )
+                                }
+                                className="px-1 py-0.2 rounded bg-slate-dark border border-steel text-fog hover:text-frost hover:border-ember"
+                              >
+                                1D Order
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Tile 3: STEP CHASER */}
                           <button
                             type="button"
                             data-testid="fx-picker-tile-chaser_fx"
                             onClick={() =>
                               void pickDaslightFxTile("chaser_fx", fxAppendMode)
                             }
-                            className="h-14 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
+                            className="h-14 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-mist flex flex-col items-start justify-center px-2"
                           >
-                            STEP CHASER
+                            <span className="text-frost">STEP CHASER</span>
+                            <span className="text-[9px] text-fog font-normal">
+                              Color &amp; Dimmer Chase
+                            </span>
                           </button>
+
+                          {/* Tile 4: DIMMER STEP */}
                           <button
                             type="button"
                             data-testid="fx-picker-tile-value_fx"
                             onClick={() =>
                               void pickDaslightFxTile("value_fx", fxAppendMode)
                             }
-                            className="h-14 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
+                            className="h-14 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-mist flex flex-col items-start justify-center px-2"
                           >
-                            DIMMER STEP
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="fx-picker-tile-curve_fx"
-                            onClick={() =>
-                              void pickDaslightFxTile("curve_fx", fxAppendMode)
-                            }
-                            className="h-14 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
-                          >
-                            WAVE CURVE
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="fx-picker-tile-mappings"
-                            onClick={() =>
-                              void pickDaslightFxTile("mappings", fxAppendMode)
-                            }
-                            className="h-14 rounded bg-ink border border-steel hover:border-cobalt font-mono text-[11px] font-semibold text-mist flex items-center justify-center text-center px-1"
-                          >
-                            2D VALUE MAP
+                            <span className="text-frost">DIMMER STEP</span>
+                            <span className="text-[9px] text-fog font-normal">
+                              Stepped Level Curve
+                            </span>
                           </button>
                           <button
                             type="button"
@@ -2657,12 +3108,74 @@ export function SceneAndFxManager({
                           </button>
                         </div>
 
-                        {/* Locked FX Submenu Header */}
-                        <div
-                          data-testid={`fx-submenu-header-${activeSubmenu}`}
-                          className="font-mono text-[10px] font-semibold tracking-wider text-amber-400 px-0.5"
-                        >
-                          {submenuLabel(activeSubmenu)}
+                        {/* Locked FX Submenu Header + [2D Stage | 1D Order] Switcher (#37) */}
+                        <div className="flex items-center justify-between gap-2 px-0.5">
+                          <div
+                            data-testid={`fx-submenu-header-${activeSubmenu}`}
+                            className="font-mono text-[10px] font-semibold tracking-wider text-amber-400"
+                          >
+                            {submenuLabel(activeSubmenu)}
+                          </div>
+                          {(activeSubmenu === "color_mappings" ||
+                            activeSubmenu === "color_fx" ||
+                            activeSubmenu === "mappings" ||
+                            activeSubmenu === "curve_fx") && (
+                            <div
+                              data-testid="fx-dimension-switcher"
+                              className="inline-flex rounded border border-steel bg-ink overflow-hidden font-mono text-[9px]"
+                            >
+                              <button
+                                type="button"
+                                data-testid="fx-mode-2d-btn"
+                                aria-pressed={
+                                  activeSubmenu === "color_mappings" ||
+                                  activeSubmenu === "mappings"
+                                }
+                                onClick={() =>
+                                  void pickDaslightFxTile(
+                                    activeSubmenu === "color_fx" ||
+                                      activeSubmenu === "color_mappings"
+                                      ? "color_mappings"
+                                      : "mappings",
+                                    false,
+                                  )
+                                }
+                                className={`px-1.5 py-0.5 ${
+                                  activeSubmenu === "color_mappings" ||
+                                  activeSubmenu === "mappings"
+                                    ? "bg-cobalt/30 text-frost font-semibold"
+                                    : "text-fog hover:text-mist"
+                                }`}
+                              >
+                                2D Stage
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="fx-mode-1d-btn"
+                                aria-pressed={
+                                  activeSubmenu === "color_fx" ||
+                                  activeSubmenu === "curve_fx"
+                                }
+                                onClick={() =>
+                                  void pickDaslightFxTile(
+                                    activeSubmenu === "color_fx" ||
+                                      activeSubmenu === "color_mappings"
+                                      ? "color_fx"
+                                      : "curve_fx",
+                                    false,
+                                  )
+                                }
+                                className={`px-1.5 py-0.5 border-l border-steel ${
+                                  activeSubmenu === "color_fx" ||
+                                  activeSubmenu === "curve_fx"
+                                    ? "bg-ember/30 text-frost font-semibold"
+                                    : "text-fog hover:text-mist"
+                                }`}
+                              >
+                                1D Order
+                              </button>
+                            </div>
+                          )}
                         </div>
 
                         {/* Dynamic Target Channel / Trait Selector for Scalar FX & Mappings */}
@@ -3134,53 +3647,55 @@ export function SceneAndFxManager({
                               }}
                             />
 
-                            <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-steel/40">
-                              <button
-                                type="button"
-                                data-testid="inspector-gizmo-fit-btn"
-                                onClick={() => {
-                                  if (!selectedScenePrimaryBlock) return;
-                                  const st = useTaktStore.getState();
-                                  const b = computeTargetGizmoBounds({
-                                    compiledCells: st.compiledCells,
-                                    patch: st.showState.patch,
-                                    groups: st.showState.groups,
-                                    targetGroup:
-                                      selectedScene?.target_group ??
-                                      selectedScenePrimaryBlock.target_group ??
-                                      fxTargetGroup,
-                                    fallbackFixtureIds: st.selectedFixtureIds,
-                                  });
-                                  setFxCenterX(b.centerX);
-                                  setFxCenterY(b.centerY);
-                                  setFxSpatialFreq(b.spatialFreq);
-                                  void syncSelectedSceneBlock({
-                                    centerX: b.centerX,
-                                    centerY: b.centerY,
-                                    boxHalfX: b.boxHalfX,
-                                    boxHalfY: b.boxHalfY,
-                                    spatialFreq: b.spatialFreq,
-                                  });
-                                }}
-                                title="Resize and center the 2D shader gizmo around the targeted fixtures"
-                                className="flex-1 py-1 rounded border border-cobalt bg-cobalt/15 hover:bg-cobalt/30 text-frost font-semibold"
-                              >
-                                Fit Gizmo to Targets
-                              </button>
-                              <button
-                                type="button"
-                                aria-pressed={gizmoAutoFit}
-                                onClick={() => setGizmoAutoFit(!gizmoAutoFit)}
-                                title="Automatically refit the 2D gizmo whenever targeted fixtures move"
-                                className={`px-2 py-1 rounded border ${
-                                  gizmoAutoFit
-                                    ? "border-plum bg-plum/25 text-frost font-semibold"
-                                    : "border-steel bg-ink text-fog hover:text-mist"
-                                }`}
-                              >
-                                Auto
-                              </button>
-                            </div>
+                            {activeSubmenu === "color_mappings" && (
+                              <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-steel/40">
+                                <button
+                                  type="button"
+                                  data-testid="inspector-gizmo-fit-btn"
+                                  onClick={() => {
+                                    if (!selectedScenePrimaryBlock) return;
+                                    const st = useTaktStore.getState();
+                                    const b = computeTargetGizmoBounds({
+                                      compiledCells: st.compiledCells,
+                                      patch: st.showState.patch,
+                                      groups: st.showState.groups,
+                                      targetGroup:
+                                        selectedScene?.target_group ??
+                                        selectedScenePrimaryBlock.target_group ??
+                                        fxTargetGroup,
+                                      fallbackFixtureIds: st.selectedFixtureIds,
+                                    });
+                                    setFxCenterX(b.centerX);
+                                    setFxCenterY(b.centerY);
+                                    setFxSpatialFreq(b.spatialFreq);
+                                    void syncSelectedSceneBlock({
+                                      centerX: b.centerX,
+                                      centerY: b.centerY,
+                                      boxHalfX: b.boxHalfX,
+                                      boxHalfY: b.boxHalfY,
+                                      spatialFreq: b.spatialFreq,
+                                    });
+                                  }}
+                                  title="Resize and center the 2D shader gizmo around the targeted fixtures"
+                                  className="flex-1 py-1 rounded border border-cobalt bg-cobalt/15 hover:bg-cobalt/30 text-frost font-semibold"
+                                >
+                                  Fit Gizmo to Targets
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-pressed={gizmoAutoFit}
+                                  onClick={() => setGizmoAutoFit(!gizmoAutoFit)}
+                                  title="Automatically refit the 2D gizmo whenever targeted fixtures move"
+                                  className={`px-2 py-1 rounded border ${
+                                    gizmoAutoFit
+                                      ? "border-plum bg-plum/25 text-frost font-semibold"
+                                      : "border-steel bg-ink text-fog hover:text-mist"
+                                  }`}
+                                >
+                                  Auto
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
 
@@ -3196,12 +3711,115 @@ export function SceneAndFxManager({
                                   key={blk.index}
                                   className="flex-1 h-5 rounded-sm border border-steel/60 flex items-center justify-center font-mono text-[9px] text-frost"
                                   style={{
-                                    backgroundColor: `rgba(255, 85, 0, ${0.12 + blk.level * 0.88})`,
+                                    backgroundColor:
+                                      fxTrait === "color" && fxChaseColorHex
+                                        ? blk.level > 0.1
+                                          ? fxChaseColorHex
+                                          : fxBgColorHex || "#0D1117"
+                                        : `rgba(255, 85, 0, ${0.12 + blk.level * 0.88})`,
                                   }}
                                 >
                                   {blk.index}
                                 </div>
                               ))}
+                            </div>
+
+                            {/* Trait-Space Step Chaser Color / Background Mode (#38.1) */}
+                            <div className="rounded border border-steel/70 bg-slate-dark p-1.5 flex flex-col gap-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-fog">Color Chase Mode</span>
+                                <button
+                                  type="button"
+                                  data-testid="step-chase-color-mode-toggle"
+                                  aria-pressed={fxTrait === "color"}
+                                  onClick={() => {
+                                    if (fxTrait === "color") {
+                                      setFxTrait("dimmer");
+                                      setFxChaseColorHex("");
+                                      setFxBgColorHex("");
+                                      void syncSelectedSceneBlock({
+                                        trait: "dimmer",
+                                        chaseColorHex: null,
+                                        bgColorHex: null,
+                                      });
+                                    } else {
+                                      const nextChase =
+                                        fxChaseColorHex || "#FF5500";
+                                      setFxTrait("color");
+                                      setFxChaseColorHex(nextChase);
+                                      void syncSelectedSceneBlock({
+                                        trait: "color",
+                                        chaseColorHex: nextChase,
+                                        bgColorHex: fxBgColorHex || null,
+                                      });
+                                    }
+                                  }}
+                                  className={`px-2 py-0.5 rounded border text-[9px] font-semibold ${
+                                    fxTrait === "color"
+                                      ? "bg-ember/25 border-ember text-frost"
+                                      : "bg-ink border-steel text-fog hover:text-mist"
+                                  }`}
+                                >
+                                  {fxTrait === "color" ? "Color ON" : "Dimmer Only"}
+                                </button>
+                              </div>
+                              {fxTrait === "color" && (
+                                <div className="flex items-center justify-between gap-2">
+                                  <label className="flex items-center gap-1.5 text-fog">
+                                    <span>Chase</span>
+                                    <input
+                                      type="color"
+                                      aria-label="Step Chase Color"
+                                      data-testid="step-chase-fg-color"
+                                      value={fxChaseColorHex || "#FF5500"}
+                                      onChange={(e) => {
+                                        const hex = e.target.value.toUpperCase();
+                                        setFxChaseColorHex(hex);
+                                        void syncSelectedSceneBlock({
+                                          trait: "color",
+                                          chaseColorHex: hex,
+                                        });
+                                      }}
+                                      className="w-6 h-5 bg-transparent border border-steel rounded cursor-pointer"
+                                    />
+                                  </label>
+                                  <label className="flex items-center gap-1.5 text-fog">
+                                    <span>Bg</span>
+                                    <input
+                                      type="color"
+                                      aria-label="Step Chase Background Color"
+                                      data-testid="step-chase-bg-color"
+                                      value={fxBgColorHex || "#000000"}
+                                      onChange={(e) => {
+                                        const hex = e.target.value.toUpperCase();
+                                        setFxBgColorHex(hex);
+                                        void syncSelectedSceneBlock({
+                                          trait: "color",
+                                          bgColorHex: hex,
+                                        });
+                                      }}
+                                      className="w-6 h-5 bg-transparent border border-steel rounded cursor-pointer"
+                                    />
+                                    {fxBgColorHex && (
+                                      <button
+                                        type="button"
+                                        data-testid="step-chase-clear-bg-btn"
+                                        onClick={() => {
+                                          setFxBgColorHex("");
+                                          void syncSelectedSceneBlock({
+                                            trait: "color",
+                                            bgColorHex: null,
+                                          });
+                                        }}
+                                        className="text-[9px] text-fog hover:text-frost"
+                                        title="Clear background color (blackout off cells)"
+                                      >
+                                        ×
+                                      </button>
+                                    )}
+                                  </label>
+                                </div>
+                              )}
                             </div>
 
                             <label className="flex items-center justify-between gap-2">
@@ -4194,6 +4812,7 @@ export function SceneAndFxManager({
                                   <option value="loop">Loop</option>
                                   <option value="one_shot">One-Shot</option>
                                   <option value="bounce">Bounce</option>
+                                  <option value="random">Random (Seeded)</option>
                                 </select>
                               </label>
                               <span
@@ -4206,6 +4825,113 @@ export function SceneAndFxManager({
                                 ).toFixed(2)}
                                 s
                               </span>
+                            </div>
+
+                            {fxSeqPlaybackMode === "one_shot" && (
+                              <label className="flex items-center justify-between gap-2 text-[9px] text-mist px-1">
+                                <span>Random next scene on completion</span>
+                                <input
+                                  type="checkbox"
+                                  data-testid="seq-random-next-scene-toggle"
+                                  checked={fxSeqRandomNextScene}
+                                  onChange={(e) =>
+                                    void commitSequenceSteps(
+                                      fxSeqSteps,
+                                      fxSeqPlaybackMode,
+                                      undefined,
+                                      e.target.checked,
+                                    )
+                                  }
+                                  className="accent-ember"
+                                />
+                              </label>
+                            )}
+
+                            {/* Sequence-Level Timing Defaults (Beats / Seconds + Default Dur/Fade) */}
+                            <div
+                              data-testid="seq-defaults-bar"
+                              className="rounded border border-steel/70 bg-slate-dark px-2 py-1.5 flex flex-wrap items-center justify-between gap-1.5"
+                            >
+                              <div className="inline-flex rounded border border-steel bg-ink overflow-hidden text-[9px]">
+                                <button
+                                  type="button"
+                                  data-testid="seq-unit-beats-btn"
+                                  aria-pressed={seqDefaultUnit === "beats"}
+                                  onClick={() => setSeqDefaultUnit("beats")}
+                                  className={`px-1.5 py-0.5 ${
+                                    seqDefaultUnit === "beats"
+                                      ? "bg-ember/25 text-frost font-semibold"
+                                      : "text-fog hover:text-mist"
+                                  }`}
+                                >
+                                  Beats
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="seq-unit-seconds-btn"
+                                  aria-pressed={seqDefaultUnit === "seconds"}
+                                  onClick={() => setSeqDefaultUnit("seconds")}
+                                  className={`px-1.5 py-0.5 border-l border-steel ${
+                                    seqDefaultUnit === "seconds"
+                                      ? "bg-ember/25 text-frost font-semibold"
+                                      : "text-fog hover:text-mist"
+                                  }`}
+                                >
+                                  Seconds
+                                </button>
+                              </div>
+                              <label className="flex items-center gap-1 text-[9px] text-fog">
+                                <span>Dur</span>
+                                <input
+                                  type="number"
+                                  aria-label="Default Step Duration"
+                                  min={0.25}
+                                  step={0.5}
+                                  value={seqDefaultDuration}
+                                  onChange={(e) =>
+                                    setSeqDefaultDuration(
+                                      Math.max(0.25, Number(e.target.value) || 4),
+                                    )
+                                  }
+                                  className="w-11 bg-ink border border-steel rounded px-1 py-0.5 text-[10px] text-frost"
+                                />
+                              </label>
+                              <label className="flex items-center gap-1 text-[9px] text-fog">
+                                <span>Fade</span>
+                                <input
+                                  type="number"
+                                  aria-label="Default Step Fade"
+                                  min={0}
+                                  step={0.1}
+                                  value={seqDefaultFadeSec}
+                                  onChange={(e) =>
+                                    setSeqDefaultFadeSec(
+                                      Math.max(0, Number(e.target.value) || 0),
+                                    )
+                                  }
+                                  className="w-11 bg-ink border border-steel rounded px-1 py-0.5 text-[10px] text-frost"
+                                />
+                              </label>
+                              {fxSeqSteps.length > 0 && (
+                                <button
+                                  type="button"
+                                  data-testid="seq-apply-defaults-btn"
+                                  onClick={() =>
+                                    void commitSequenceSteps(
+                                      fxSeqSteps.map((st) => ({
+                                        ...st,
+                                        duration_unit: seqDefaultUnit,
+                                        duration_value: seqDefaultDuration,
+                                        fade_sec: seqDefaultFadeSec,
+                                      })),
+                                      fxSeqPlaybackMode,
+                                    )
+                                  }
+                                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-ember text-[9px]"
+                                >
+                                  Apply All
+                                </button>
+                              )}
                             </div>
 
                             {seqDropNotice && (
@@ -4757,7 +5483,7 @@ export function SceneAndFxManager({
                     <div className="flex items-center justify-between text-fog">
                       <span>MIDI Trigger</span>
                       <span className="text-frost">
-                        {midiBindings[selectedScene.id] ?? "None"}
+                        {derivedMidiBindings[selectedScene.id] ?? "None"}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 pt-2 border-t border-steel/60">
@@ -5029,8 +5755,16 @@ export function SceneAndFxManager({
             type="button"
             data-testid={`delete-bank-${bankContextMenu.bank}`}
             onClick={() => {
-              void deleteSceneBank(bankContextMenu.bank);
+              const targetBank = bankContextMenu.bank;
               setBankContextMenu(null);
+              const countInBank = showState.scenes.filter(
+                (s) => (s.bank ?? "Bank 1") === targetBank,
+              ).length;
+              if (countInBank > 0) {
+                setPendingDeleteBank(targetBank);
+              } else {
+                void deleteSceneBank(targetBank);
+              }
             }}
             className="w-full px-3 py-1.5 text-left text-signal hover:bg-ink border-t border-steel/50"
           >
@@ -5111,6 +5845,19 @@ export function SceneAndFxManager({
             paletteRef: pal.id,
             inlineColors: stops,
           });
+        }}
+      />
+
+      <ConfirmModal
+        open={pendingDeleteBank !== null}
+        title={`Delete Bank "${pendingDeleteBank ?? ""}"?`}
+        message={`This bank contains ${showState.scenes.filter((s) => (s.bank ?? "Bank 1") === pendingDeleteBank).length} scene(s) that will be removed or reassigned. You can undo afterward with Ctrl+Z.`}
+        confirmLabel="Delete Bank"
+        onCancel={() => setPendingDeleteBank(null)}
+        onConfirm={() => {
+          const b = pendingDeleteBank;
+          setPendingDeleteBank(null);
+          if (b) void deleteSceneBank(b);
         }}
       />
     </div>

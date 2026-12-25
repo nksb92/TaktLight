@@ -7,6 +7,7 @@ import {
   linearRgbToSrgbHex,
   sampleOklabStopsLinear,
 } from "../lib/mixerLogic";
+import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 
 function slugPaletteId(name: string, existingIds: string[]): string {
@@ -65,6 +66,8 @@ export function ColorPaletteBuilderModal({
     setName(`Custom Palette ${palettes.length + 1}`);
     setStops(["#FF5500", "#00E5FF"]);
   }, [open, initialPaletteId]);
+
+  const dialogRef = useModalA11y(open, onClose);
 
   if (!open) return null;
 
@@ -125,6 +128,7 @@ export function ColorPaletteBuilderModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Color Palette Builder"

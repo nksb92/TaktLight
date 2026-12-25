@@ -153,7 +153,7 @@ export interface EnergyProfileDef {
   high: EnergyTierRuleDef;
 }
 
-export type AutoPilotNextKind = "scene" | "color" | "both";
+export type AutoPilotNextKind = "scene" | "prev_scene" | "color" | "both";
 
 export interface EnergyAutoPilotConfig {
   enabled: boolean;
@@ -185,6 +185,8 @@ export interface EnergyAutoPilotStatus {
   sub_sustain?: number;
   beats_until_next_effect: number | null;
   beats_until_next_color: number | null;
+  phrase_duration_beats?: number | null;
+  upcoming_scene_ids?: string[];
   active_role_scenes?: Partial<Record<FixtureRole, string>>;
   active_role_color_scenes?: Partial<Record<FixtureRole, string>>;
 }
@@ -489,7 +491,30 @@ export interface LiveAudioMetrics {
   pulse_regularity?: number;
   spectral_brightness?: number;
   sub_sustain?: number;
+  spectrum_bands?: number[];
 }
+
+export const LIVE_FADE_OVERRIDE_PRESETS: Array<{
+  label: string;
+  value: number | null;
+}> = [
+  { label: "Scene", value: null },
+  { label: "Snap 0s", value: 0 },
+  { label: "0.5s", value: 0.5 },
+  { label: "2s", value: 2 },
+  { label: "4s", value: 4 },
+];
+
+export const LIVE_QUICK_COLORS: Array<{ label: string; hex: string }> = [
+  { label: "White", hex: "#FFFFFF" },
+  { label: "Warm", hex: "#FFAA55" },
+  { label: "Red", hex: "#FF2222" },
+  { label: "Amber", hex: "#FF5500" },
+  { label: "Green", hex: "#22CC55" },
+  { label: "Cyan", hex: "#00D4FF" },
+  { label: "Blue", hex: "#2255FF" },
+  { label: "Magenta", hex: "#DD22FF" },
+];
 
 export type ExternalSyncSource =
   | "internal"

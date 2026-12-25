@@ -26,7 +26,7 @@ export type Shader2DKind =
   | "plasma";
 export type DurationUnit = "beats" | "seconds";
 export type FxKindTag = "color_fx" | "value_fx" | "curve_fx";
-export type SequencePlaybackMode = "loop" | "one_shot" | "bounce";
+export type SequencePlaybackMode = "loop" | "one_shot" | "bounce" | "random";
 
 export interface SceneSequenceStepDef {
   scene_id: string;
@@ -83,6 +83,8 @@ export type FxElementDef =
       fade: number;
       amplitude: number;
       palette_ref: string | null;
+      chase_color_hex?: string | null;
+      bg_color_hex?: string | null;
       order: OrderRuleStr | null;
     }
   | {
@@ -112,6 +114,7 @@ export type FxElementDef =
       kind: "scene_sequence";
       playback_mode: SequencePlaybackMode;
       steps: SceneSequenceStepDef[];
+      random_next_scene?: boolean;
     };
 
 export function computeSceneSequenceDurationSec(
@@ -136,11 +139,38 @@ export interface ActiveSequenceStepInfo {
   fadeAlpha: number;
 }
 
+function seqSeededHash(seedStr: string, salt: number): number {
+  let h = (2166136261 ^ Math.imul(salt | 0, 2654435761)) >>> 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  return h >>> 0;
+}
+
+function buildSeededRandomOrder(n: number, seedStr: string, cycle: number): number[] {
+  const order = Array.from({ length: n }, (_, i) => i);
+  if (n <= 1) return order;
+  let state = seqSeededHash(seedStr, cycle + 1);
+  for (let i = n - 1; i >= 1; i--) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const j = state % (i + 1);
+    const tmp = order[i];
+    order[i] = order[j];
+    order[j] = tmp;
+  }
+  return order;
+}
+
 export function getActiveSequenceStepAt(
   steps: SceneSequenceStepDef[],
   playbackMode: SequencePlaybackMode,
   tSec: number,
   bpm: number,
+  seedKey = "seq",
 ): ActiveSequenceStepInfo | null {
   const n = steps.length;
   if (n === 0) return null;
@@ -191,6 +221,34 @@ export function getActiveSequenceStepAt(
       }
       if (activeIndex > 0) {
         prevIndex = activeIndex - 1;
+      }
+    }
+  } else if (playbackMode === "random") {
+    if (n === 1) {
+      activeIndex = 0;
+      stepLocalSec = remEuclid(tClamped, stepDurs[0]);
+      prevIndex = null;
+    } else {
+      const cycle = Math.max(0, Math.floor(tClamped / totalLinearDur));
+      const order = buildSeededRandomOrder(n, seedKey, cycle);
+      const tMod = remEuclid(tClamped, totalLinearDur);
+      let acc = 0;
+      let foundPos = n - 1;
+      for (let pos = 0; pos < n; pos++) {
+        const dur = stepDurs[order[pos]];
+        if (tMod < acc + dur || pos === n - 1) {
+          foundPos = pos;
+          stepLocalSec = Math.max(0, tMod - acc);
+          break;
+        }
+        acc += dur;
+      }
+      activeIndex = order[foundPos];
+      if (foundPos > 0) {
+        prevIndex = order[foundPos - 1];
+      } else if (cycle > 0) {
+        const prevOrder = buildSeededRandomOrder(n, seedKey, cycle - 1);
+        prevIndex = prevOrder[prevOrder.length - 1];
       }
     }
   } else {
@@ -724,7 +782,9 @@ export function computeTargetGizmoBounds(params: {
   const cellKeyFilter = new Set<string>();
   const fixtureIdFilter = new Set<string>();
 
-  if (rawTarget && rawTarget !== "all" && rawTarget !== "*") {
+  if (rawTarget === "all" || rawTarget === "*") {
+    for (const fx of patch) fixtureIdFilter.add(fx.id);
+  } else if (rawTarget) {
     const grp = groups.find((g) => g.id === rawTarget);
     const refs = grp ? grp.targets : [rawTarget];
     for (const ref of refs) {
@@ -1854,6 +1914,7 @@ export function evaluateSimulationLayersToDmx(args: {
   universes: UniverseConfig[];
   grandMaster: number;
   blackout: boolean;
+  quickColorOverrideHex?: string | null;
   tSec: number;
 }): { dmxByUniverse: Uint8Array[]; softwareStrobeClamped: boolean } {
   const {
@@ -1866,6 +1927,7 @@ export function evaluateSimulationLayersToDmx(args: {
     universes,
     grandMaster,
     blackout,
+    quickColorOverrideHex = null,
     tSec,
   } = args;
 
@@ -2147,21 +2209,18 @@ export function evaluateSimulationLayersToDmx(args: {
           elem.playback_mode,
           tLocal,
           effBpm,
+          block.id,
         );
         if (!info) continue;
         const honorStepTargets =
           !targetGroup.trim() || targetGroup.trim().toLowerCase() === "all";
 
-        const evalStep = (
-          stepIdx: number,
+        const evalSceneRef = (
+          stepScene: SceneDef,
           weightAlpha: number,
           localTSec: number,
         ) => {
-          if (weightAlpha <= 1e-6) return;
-          const stepScene = show.scenes.find(
-            (s) => s.id === elem.steps[stepIdx].scene_id,
-          );
-          if (!stepScene || stepScene.timeline_ref) return;
+          if (weightAlpha <= 1e-6 || stepScene.timeline_ref) return;
           const stepBLocal = localTSec / secPerBeat;
           const stepDur =
             stepScene.duration_value !== undefined
@@ -2189,6 +2248,54 @@ export function evaluateSimulationLayersToDmx(args: {
               depth + 1,
             );
           }
+        };
+
+        const seqTotalDur = computeSceneSequenceDurationSec(elem.steps, effBpm);
+        if (
+          elem.random_next_scene &&
+          elem.playback_mode === "one_shot" &&
+          seqTotalDur > 1e-6 &&
+          tLocal >= seqTotalDur
+        ) {
+          const parentScene = show.scenes.find((s) =>
+            s.block_refs.includes(block.id),
+          );
+          let candidates = show.scenes.filter(
+            (s) =>
+              !s.timeline_ref &&
+              !s.block_refs.includes(block.id) &&
+              (!parentScene || s.bank === parentScene.bank),
+          );
+          if (candidates.length === 0) {
+            candidates = show.scenes.filter(
+              (s) => !s.timeline_ref && !s.block_refs.includes(block.id),
+            );
+          }
+          if (candidates.length > 0) {
+            const overT = Math.max(0, tLocal - seqTotalDur);
+            const postCycle = Math.floor(overT / seqTotalDur);
+            const pickIdx =
+              seqSeededHash(block.id, postCycle + 101) % candidates.length;
+            evalSceneRef(
+              candidates[pickIdx],
+              alpha,
+              remEuclid(overT, seqTotalDur),
+            );
+            continue;
+          }
+        }
+
+        const evalStep = (
+          stepIdx: number,
+          weightAlpha: number,
+          localTSec: number,
+        ) => {
+          if (weightAlpha <= 1e-6) return;
+          const stepScene = show.scenes.find(
+            (s) => s.id === elem.steps[stepIdx].scene_id,
+          );
+          if (!stepScene) return;
+          evalSceneRef(stepScene, weightAlpha, localTSec);
         };
 
         if (
@@ -2425,6 +2532,15 @@ export function evaluateSimulationLayersToDmx(args: {
             fxStates[fxIdx].masterTouched = true;
           }
         } else {
+          const useTraitColorMode =
+            isColor &&
+            (Boolean(elem.chase_color_hex) || Boolean(elem.bg_color_hex));
+          const chaseRgb = elem.chase_color_hex
+            ? srgbHexToLinearRgb(elem.chase_color_hex)
+            : ([1, 1, 1] as [number, number, number]);
+          const bgRgb = elem.bg_color_hex
+            ? srgbHexToLinearRgb(elem.bg_color_hex)
+            : ([0, 0, 0] as [number, number, number]);
           for (const [cellIdx, u] of cells) {
             const val = evaluateStepChasePhase({
               basePhaseCycles: basePhase,
@@ -2437,12 +2553,34 @@ export function evaluateSimulationLayersToDmx(args: {
               amplitude: elem.amplitude,
             });
             if (isColor) {
-              const rgb = sampleColorPal(effPalRef(elem.palette_ref), val);
+              const rgb: [number, number, number] = useTraitColorMode
+                ? (() => {
+                    const fg = paletteOverrideId
+                      ? sampleColorPal(effPalRef(elem.palette_ref), u)
+                      : chaseRgb;
+                    const t = clamp01(val);
+                    return [
+                      bgRgb[0] + (fg[0] - bgRgb[0]) * t,
+                      bgRgb[1] + (fg[1] - bgRgb[1]) * t,
+                      bgRgb[2] + (fg[2] - bgRgb[2]) * t,
+                    ];
+                  })()
+                : sampleColorPal(effPalRef(elem.palette_ref), val);
               cellStates[cellIdx].color = [
                 applyScalarMerge(elem.op, cellStates[cellIdx].color[0], rgb[0], alpha),
                 applyScalarMerge(elem.op, cellStates[cellIdx].color[1], rgb[1], alpha),
                 applyScalarMerge(elem.op, cellStates[cellIdx].color[2], rgb[2], alpha),
               ];
+              if (useTraitColorMode) {
+                const dimLevel = elem.bg_color_hex ? 1 : clamp01(val);
+                cellStates[cellIdx].dimmer = applyScalarMerge(
+                  "htp",
+                  cellStates[cellIdx].dimmer,
+                  dimLevel,
+                  alpha,
+                );
+                cellStates[cellIdx].dimmerTouched = true;
+              }
               cellStates[cellIdx].colorTouched = true;
               fxStates[cellToFixture[cellIdx]].anyCellTouched = true;
             } else {
@@ -3032,6 +3170,16 @@ export function evaluateSimulationLayersToDmx(args: {
     } else if (spec.trait_kind === "shutter" && alpha > 0.5) {
       for (const fxIdx of fixtures) {
         fxStates[fxIdx].shutter = spec.state;
+      }
+    }
+  }
+
+  if (quickColorOverrideHex) {
+    const rgb = srgbHexToLinearRgb(quickColorOverrideHex);
+    for (const cellSt of cellStates) {
+      if (cellSt.dimmerTouched || cellSt.colorTouched) {
+        cellSt.color = rgb;
+        cellSt.colorTouched = true;
       }
     }
   }

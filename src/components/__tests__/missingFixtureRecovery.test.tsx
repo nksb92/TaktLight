@@ -17,21 +17,23 @@ describe("Missing Fixture Recovery, Error Toast, and RLCV3 Dimmer Modes", () => 
     });
   });
 
-  it("renders global error toast for errors and suppresses routine info toasts", () => {
+  it("renders severity-aware global toasts for info and error messages", () => {
     render(<App />);
     act(() => {
       useTaktStore.setState({ patchToast: "Patched Tube 1 at U1.001" });
     });
-    expect(screen.queryByTestId("global-toast")).not.toBeInTheDocument();
+    const infoToast = screen.getByTestId("global-toast");
+    expect(infoToast).toHaveAttribute("data-severity", "info");
+    expect(infoToast).toHaveTextContent(/Patched Tube 1/i);
 
     act(() => {
       useTaktStore.setState({
         patchToast: "Failed to open project: fixture profile not found",
       });
     });
-    expect(screen.getByTestId("global-toast")).toHaveTextContent(
-      /Failed to open project/i,
-    );
+    const errToast = screen.getByTestId("global-toast");
+    expect(errToast).toHaveAttribute("data-severity", "error");
+    expect(errToast).toHaveTextContent(/Failed to open project/i);
     fireEvent.click(screen.getByTestId("global-toast-dismiss"));
     expect(screen.queryByTestId("global-toast")).not.toBeInTheDocument();
   });

@@ -53,6 +53,11 @@ pub enum ShowCommand {
     UpdateFixtureRoles {
         changes: Vec<(String, Option<FixtureRole>, Option<FixtureRole>)>,
     },
+    RenameFixture {
+        fixture_id: String,
+        before: String,
+        after: String,
+    },
     ConfigureUniverse {
         before: Option<UniverseConfig>,
         after: UniverseConfig,
@@ -330,6 +335,17 @@ impl ShowCommand {
                 }
                 Ok(())
             }
+            Self::RenameFixture {
+                fixture_id, after, ..
+            } => {
+                let fx = state
+                    .patch
+                    .iter_mut()
+                    .find(|f| f.id == *fixture_id)
+                    .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
+                fx.name = after.clone();
+                Ok(())
+            }
             Self::ConfigureUniverse { after, .. } => {
                 if let Some(existing) = state
                     .network_outputs
@@ -596,6 +612,17 @@ impl ShowCommand {
                         .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
                     fx.role = *before;
                 }
+                Ok(())
+            }
+            Self::RenameFixture {
+                fixture_id, before, ..
+            } => {
+                let fx = state
+                    .patch
+                    .iter_mut()
+                    .find(|f| f.id == *fixture_id)
+                    .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
+                fx.name = before.clone();
                 Ok(())
             }
             Self::ConfigureUniverse { before, after } => {
@@ -1902,5 +1929,38 @@ mod tests {
         assert!(show.hazer_lanes.is_empty());
         history.undo(&mut show).unwrap();
         assert_eq!(show.hazer_lanes, vec![lane]);
+    }
+
+    #[test]
+    fn rename_fixture_command_is_reversible_via_undo_redo() {
+        let mut show = ShowState::default();
+        show.patch.push(FixtureInstance {
+            id: "fx_1".into(),
+            profile: "standard/rlcv3.json".into(),
+            mode: "4ch".into(),
+            name: "Bar 1".into(),
+            universe: 1,
+            address: 1,
+            channel_count: 4,
+            role: None,
+            grid_pos: GridPos::default(),
+            calibration: FixtureCalibration::default(),
+        });
+        let mut history = UndoHistory::default();
+        history
+            .execute(
+                &mut show,
+                ShowCommand::RenameFixture {
+                    fixture_id: "fx_1".into(),
+                    before: "Bar 1".into(),
+                    after: "Stage Left Bar".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(show.patch[0].name, "Stage Left Bar");
+        history.undo(&mut show).unwrap();
+        assert_eq!(show.patch[0].name, "Bar 1");
+        history.redo(&mut show).unwrap();
+        assert_eq!(show.patch[0].name, "Stage Left Bar");
     }
 }

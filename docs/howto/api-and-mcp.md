@@ -8,7 +8,7 @@ TaktLight includes an opt-in, localhost-only **HTTP REST + WebSocket API** (with
 
 For venue network safety, the Local API is **disabled by default** and binds strictly to **`127.0.0.1`** (never exposed to LAN/Wi-Fi).
 
-1. Open **View → Automation & API...** in TaktLight's Top Status Bar.
+1. Open **Settings (`⚙` / `Ctrl+,`) → Automation & API** in TaktLight's Top Status Bar.
 2. Enable **Local HTTP / WebSocket Server** and choose a port (`1024–65535`, default **`8765`**).
 3. *(Strongly recommended)* Click **Generate Token** to set a random **Bearer Token**, then click **Apply**.
 4. Once running, the Top Status Bar shows **`API :8765`** and you can open the built-in offline API Explorer at `http://127.0.0.1:8765/docs`.
@@ -57,7 +57,10 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `POST` / `DELETE` | `/api/v1/runtime/park` | Park a channel `{ "universe": 1, "channel": 1, "value": 255 }` (or `null` to unpark) or clear all parked channels (`DELETE`, optional `?universe=1`). |
 | `POST` | `/api/v1/runtime/timeline/transport` | `{ "timeline_id": "tl_1", "playing": true, "playhead_sec": 0.0 }` — Control timeline transport. |
 | `POST` | `/api/v1/runtime/autopilot` | Configure/toggle Energy Auto-Pilot (`enabled`, `profile_id`, `tier_locked`, `forced_tier`, `resume_if_paused`). |
-| `POST` | `/api/v1/runtime/autopilot/next` | `{ "kind": "scene" \| "color" \| "both" }` — Step Energy Auto-Pilot to next scene, color palette, or both. |
+| `POST` | `/api/v1/runtime/autopilot/next` | `{ "kind": "scene" \| "prev_scene" \| "color" \| "both" }` — Step Energy Auto-Pilot to previous/next scene, color palette, or both. |
+| `POST` | `/api/v1/runtime/autopilot/promote` | `{ "scene_id": "sc_high_1" }` — Promote a queued scene to the front of Auto-Pilot's upcoming lookahead queue. |
+| `POST` | `/api/v1/runtime/live-fade` | `{ "override_sec": 0.5 }` (or `null` for Scene default) — Override global live scene crossfade duration lock-free. |
+| `POST` | `/api/v1/runtime/quick-color` | `{ "hex": "#FF5500" }` (or `null` to clear) — Apply or clear the Live Quick-Color tint override lock-free. |
 | `POST` | `/api/v1/runtime/midi/bank` | `{ "bank": 0 }` — Switch active MIDI controller bank (`0..7`) and reset soft-takeover fader latches. |
 | `POST` | `/api/v1/runtime/midi/soft-takeover` | `{ "enabled": true }` — Toggle MIDI fader pickup / soft-takeover protection. |
 | `POST` | `/api/v1/runtime/hazers/:id/arm` | `{ "armed": true }` — Arm or disarm a Hazer/Fogger safety lane interlock. |
@@ -75,7 +78,7 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `GET` | `/api/v1/show/xml` | Export current show as `.takt.xml`. |
 | `GET` / `PUT` | `/api/v1/show/universes` | List or configure Art-Net, sACN, or USB-DMX (`{ "id": 1, "protocol": { "protocol": "usb_dmx", "profile": "enttec_pro", "device_serial": "EN123456", "port_index": 1 } }`) universes. |
 | `GET` / `POST` | `/api/v1/show/patch` | List patched fixtures or batch-patch with 2D layout (`row`, `grid`, `arc`, `auto`). |
-| `PATCH` / `DELETE` | `/api/v1/show/patch/:fixture_id` | Re-address, update calibration/role/grid position, or unpatch a fixture. |
+| `PATCH` / `DELETE` | `/api/v1/show/patch/:fixture_id` | Re-address, rename (`name`), update calibration/role/grid position, or unpatch a fixture. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/groups` & `/:id` | Manage fixture/cell groups and spatial ordering. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/color` & `/:id` | Manage OKLAB multi-stop `<ColorPalette>` presets. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/dimmer` & `/:id` | Manage `<DimmerPalette>` presets. |
@@ -225,7 +228,7 @@ TaktLight speaks MCP protocol **`2025-03-26`** over two transports:
 * **Built-in Streamable HTTP (`POST http://127.0.0.1:8765/mcp`):** Zero extra binary required — ideal for Cursor, Antigravity, and modern HTTP MCP hosts.
 * **Standalone stdio wrapper (`taktlight-mcp`):** Lightweight Rust binary shipped alongside every release — ideal for Claude Desktop and stdio-only MCP hosts.
 
-You can copy pre-filled configs anytime from **View → Automation & API... → MCP**.
+You can copy pre-filled configs anytime from **Settings (`Ctrl+,`) → Automation & API**.
 
 ### Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`)
 ```json
@@ -287,7 +290,7 @@ Always let your AI agent inspect live state before authoring:
 * `taktlight://runtime/state` — Live `EngineSnapshotDto` (BPM, active scenes, Grand Master, Blackout).
 * `taktlight://fixtures/library` — Available OFL fixture summaries, profile IDs, mode names, and pixel counts.
 
-### 20 Validated MCP Tools
+### 23 Validated MCP Tools
 | Category | Tool Name | Purpose |
 | :--- | :--- | :--- |
 | **Network & Patch** | `configure_universe` | Create/update an Art-Net v4, sACN, or USB-DMX (`enttec_pro` / `open_dmx`) universe (`1..64`). |
@@ -295,6 +298,7 @@ Always let your AI agent inspect live state before authoring:
 | | `set_preferred_usb_dmx_device` | Set or clear the machine-local preferred USB-DMX adapter used by `Auto` USB-DMX universes. |
 | | `patch_fixture_grid` | Batch-patch 1–64 fixtures with collision checks and `row`/`grid`/`arc`/`auto` 2D stage placement. |
 | | `move_fixture_patch` | Re-address an existing fixture to a new universe/channel. |
+| | `rename_fixture` | Rename a patched fixture to a friendly stage nickname (reversible `ShowCommand::RenameFixture`). |
 | | `unpatch_fixture` | Remove a fixture by ID. |
 | | `upsert_fixture_group` | Create/update a fixture or cell-range group (`fx_001:0..7`) with 1D spatial ordering. |
 | **Palettes & FX** | `create_color_palette` | Create explicit multi-stop palettes or auto-generate `analogous`, `complementary`, `triadic`, or `monochrome` harmonies from `base_hex`. |
@@ -306,7 +310,9 @@ Always let your AI agent inspect live state before authoring:
 | | `place_timeline_clips` | Populate clips snapped to `beat`, `bar`, `kick`, `snare`, or `any_transient`. |
 | **OFL Fixtures** | `validate_ofl_fixture` | Validate custom OFL `.json` offline against embedded schemas. |
 | | `save_ofl_fixture` | Validate and persist a custom OFL profile under `user/<slug>.json`. |
-| **Live & Safety** | `control_runtime` | Live Grand Master, Blackout, scene trigger/release, BPM, Tap/Sync Tap, speed multiplier/freeze, and timeline transport. |
+| **Live, MIDI & Safety** | `control_runtime` | Live Grand Master, Blackout, scene trigger/release, BPM, Tap/Sync Tap, speed multiplier/freeze, Auto-Pilot promote/step (`prev_scene`), `live_fade_override_sec`, `quick_color_override_hex`, and timeline transport. |
+| | `apply_midi_preset` | Apply a built-in USB-MIDI controller template (`akai_apc_mini_mk2`, `novation_launchpad`, `behringer_xtouch_mini`) mapped to the current show's scenes, groups, transport, Auto-Pilot, and Hazer lanes. |
+| | `upsert_hazer_lane` | Create or update an atmospheric `<HazerLane>` safety lane (`max_output_dmx`, `max_burst_sec`, output/fan channels) via undoable `ShowCommand`. |
 | | `undo_show` / `redo_show` | Undo or redo the latest show mutation. |
 | | `export_show_bundle` | Export a SHA-256 verified portable `.takt.zip` show bundle. |
 
@@ -314,10 +320,19 @@ Always let your AI agent inspect live state before authoring:
 
 ## AI Show Authoring
 
-Because every MCP authoring call maps to TaktLight's reversible `ShowCommand` pipeline, you can ask your AI assistant to automate repetitive setup work safely and press `Ctrl+Z` if you want to revert:
+### Recommended Agent Workflow (Inspect → Author → Verify → Package)
+Because every MCP authoring call executes through TaktLight's reversible `ShowCommand` pipeline and immediately synchronizes the live UI, follow this reliable four-step loop with your AI assistant:
 
+1. **Inspect First:** Have the assistant read `taktlight://show/summary`, `taktlight://fixtures/library`, and `taktlight://show/patch` so it reuses existing IDs, avoids DMX channel collisions, and respects your current stage coordinate bounds.
+2. **Author in Logical Layers:** Configure universes (`configure_universe` / `list_usb_dmx_devices`) → patch fixtures (`patch_fixture_grid`) → create groups & palettes (`upsert_fixture_group`, `create_color_palette`) → compose FX & scenes (`upsert_fx_block`, `upsert_scene`) → optionally wire MIDI & Hazer safety lanes (`apply_midi_preset`, `upsert_hazer_lane`).
+3. **Verify Live:** Trigger a scene or timeline via `control_runtime` (or click pads in TaktLight's UI) and inspect the 2D Stage Grid and DMX Monitor. If a step looks wrong, press **`Ctrl+Z`** in TaktLight or ask the agent to call `undo_show`.
+4. **Package for Showtime:** Call `export_show_bundle` (or **File → Export Bundle (.takt.zip)...**) to freeze a SHA-256 verified show archive before moving to the venue machine.
+
+### Example Prompts
 * **Patch a Rig in Seconds:**
   > *"Read `taktlight://fixtures/library`, configure Universe 1 as Art-Net unicast to `2.0.0.10`, and patch 8 vertical 24-segment RLCV3 tubes in an arc across the back of the stage with `pixel_bar` roles."*
+* **Configure Hybrid USB-DMX + Hazer Safety + MIDI Preset:**
+  > *"Run `list_usb_dmx_devices`, bind Universe 2 to my ENTTEC Pro dongle via `configure_universe`, add a `Stage Hazer` safety lane on U2 ch 500 (fan 501, max DMX 210, max burst 8 s) with `upsert_hazer_lane`, and wire my Akai APC Mini mk2 using `apply_midi_preset`."*
 * **Build Coordinated Palettes & Banks:**
   > *"Create four triadic and analogous OKLAB color palettes for a cyberpunk theme, create a `Center Out` group of all tubes, and author a `Low`, `Medium`, and `High` scene set with 2D plasma and radial waves."*
 * **Author a Custom OFL Fixture from a DMX Chart:**

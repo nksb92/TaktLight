@@ -309,6 +309,24 @@ fn color_component_for_ofl(
     }
 }
 
+/// Warm/Cold White levels for bi-color fixtures without RGB channels: peak brightness
+/// scaled by the red/blue balance (a correlated-color-temperature proxy). Neutral white
+/// drives both emitters fully; warm tints favor Warm White, cool tints favor Cold White.
+fn bicolor_white_component(color: OflColor, rgb: [f32; 3]) -> f32 {
+    let peak = rgb[0].max(rgb[1]).max(rgb[2]).clamp(0.0, 1.0);
+    if peak <= 1e-6 {
+        return 0.0;
+    }
+    let rb = rgb[0] + rgb[2];
+    let warm_t = if rb <= 1e-6 { 0.5 } else { rgb[0] / rb };
+    // A neutral white (warm_t = 0.5) keeps the full peak on both emitters.
+    let scale = peak;
+    match color {
+        OflColor::WarmWhite => (scale * (2.0 * warm_t).clamp(0.0, 1.0)).clamp(0.0, 1.0),
+        _ => (scale * (2.0 * (1.0 - warm_t)).clamp(0.0, 1.0)).clamp(0.0, 1.0),
+    }
+}
+
 fn write_scalar_slot<F>(
     slot_idx: usize,
     fixture: &CompiledFixture,
@@ -430,6 +448,23 @@ where
         }
     };
 
+    let bicolor_white_only = {
+        let mut warm = false;
+        let mut cold = false;
+        let mut rgb = false;
+        for c in &fixture.channels {
+            if let ChannelRole::ColorIntensity { color } = &c.role {
+                match color {
+                    OflColor::WarmWhite => warm = true,
+                    OflColor::ColdWhite => cold = true,
+                    OflColor::Red | OflColor::Green | OflColor::Blue => rgb = true,
+                    _ => {}
+                }
+            }
+        }
+        warm && cold && !rgb
+    };
+
     for (ch_idx, ch) in fixture.channels.iter().enumerate() {
         match &ch.role {
             ChannelRole::FineAlias { .. } => {
@@ -524,7 +559,13 @@ where
                     )
                 };
 
-                let component = color_component_for_ofl(*color, rw, gw, bw, ww, perceptual_rgb);
+                let component = if bicolor_white_only
+                    && matches!(color, OflColor::WarmWhite | OflColor::ColdWhite)
+                {
+                    bicolor_white_component(*color, perceptual_rgb)
+                } else {
+                    color_component_for_ofl(*color, rw, gw, bw, ww, perceptual_rgb)
+                };
                 if has_int {
                     write_scalar_slot(ch_idx, fixture, component, false, cal, &mut write_channel);
                 } else {
@@ -542,6 +583,24 @@ where
 mod tests {
     use super::*;
     use crate::ofl::expander::StrobeRange;
+
+    #[test]
+    fn bicolor_white_tracks_color_temperature_and_brightness() {
+        let neutral = [0.8, 0.8, 0.8];
+        assert!((bicolor_white_component(OflColor::WarmWhite, neutral) - 0.8).abs() < 1e-5);
+        assert!((bicolor_white_component(OflColor::ColdWhite, neutral) - 0.8).abs() < 1e-5);
+        let warm = [1.0, 0.6, 0.1];
+        assert!(
+            bicolor_white_component(OflColor::WarmWhite, warm)
+                > bicolor_white_component(OflColor::ColdWhite, warm)
+        );
+        let cool = [0.1, 0.6, 1.0];
+        assert!(
+            bicolor_white_component(OflColor::ColdWhite, cool)
+                > bicolor_white_component(OflColor::WarmWhite, cool)
+        );
+        assert_eq!(bicolor_white_component(OflColor::WarmWhite, [0.0; 3]), 0.0);
+    }
 
     fn make_slot(
         dmx_offset: usize,

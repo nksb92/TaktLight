@@ -1,5 +1,6 @@
 import {
   Crosshair,
+  LayoutGrid,
   Magnet,
   Maximize2,
   Plus,
@@ -11,7 +12,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { type PointerEvent, type WheelEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   computeTargetGizmoBounds,
   DEFAULT_COLOR_PALETTES,
@@ -27,6 +28,10 @@ import {
   type GridPos,
   type OrderRuleStr,
 } from "../lib/patchLogic";
+import {
+  computeQuickArrangePositions,
+  type QuickArrangePreset,
+} from "../lib/patchSheetLogic";
 import { registerCanvasGeometry } from "../lib/testBridge";
 import { type CellSelectionPattern, useTaktStore } from "../store/useTaktStore";
 import { HelpTooltip } from "./HelpTooltip";
@@ -35,6 +40,28 @@ const CANVAS_WIDTH = 840;
 const CANVAS_HEIGHT = 480;
 const VIEW_FIT = 0.84;
 const ROTATION_HANDLE_NORM_RADIUS = 0.115;
+
+function getFixtureRotationHandleRadius(
+  fxId: string,
+  pos: GridPos,
+  compiledCells: Array<{ fixture_id: string; canvas_xy: [number, number] }>,
+  basePos?: GridPos,
+): number {
+  const refPos = basePos ?? pos;
+  let maxDist = 0;
+  for (const cell of compiledCells) {
+    if (cell.fixture_id !== fxId) continue;
+    const d = Math.hypot(
+      cell.canvas_xy[0] - refPos.x,
+      cell.canvas_xy[1] - refPos.y,
+    );
+    if (d > maxDist) maxDist = d;
+  }
+  if (maxDist <= 0.001) {
+    return ROTATION_HANDLE_NORM_RADIUS;
+  }
+  return Math.max(ROTATION_HANDLE_NORM_RADIUS, maxDist + 0.055);
+}
 
 const GRID_SNAP_PRESETS: Array<{ value: number; label: string }> = [
   { value: 0.01, label: "1% (Fine)" },
@@ -118,6 +145,9 @@ export function FixtureGrid2D({
     (s) => s.createGroupFromSelectedFixtures,
   );
   const updateFixtureGridPos = useTaktStore((s) => s.updateFixtureGridPos);
+  const batchUpdateFixtureGridPos = useTaktStore(
+    (s) => s.batchUpdateFixtureGridPos,
+  );
   const upsertFxBlock = useTaktStore((s) => s.upsertFxBlock);
   const applyCellSelectionPattern = useTaktStore(
     (s) => s.applyCellSelectionPattern,
@@ -147,6 +177,18 @@ export function FixtureGrid2D({
   );
   const [showSelectionPanels, setShowSelectionPanels] = useState<boolean>(!_compact);
   const [quickGroupName, setQuickGroupName] = useState<string>("Stage Group");
+  const [arrangeMenuOpen, setArrangeMenuOpen] = useState(false);
+
+  const handleQuickArrange = (preset: QuickArrangePreset) => {
+    setArrangeMenuOpen(false);
+    const pool =
+      selectedFixtureIds.length >= 2
+        ? showState.patch.filter((f) => selectedFixtureIds.includes(f.id))
+        : showState.patch;
+    if (pool.length === 0) return;
+    const updates = computeQuickArrangePositions(pool, preset);
+    void batchUpdateFixtureGridPos(updates);
+  };
   const [dragRenderTick, setDragRenderTick] = useState<number>(0);
   const dragOverridesRef = useRef<Record<string, GridPos>>({});
   const gizmoDragCoalesceKeyRef = useRef<string | null>(null);
@@ -154,6 +196,9 @@ export function FixtureGrid2D({
   const rafIdRef = useRef<number | null>(null);
   const lastAutoFittedNonceRef = useRef<number | null>(null);
   const canvasSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
+  const spacePressedRef = useRef<boolean>(false);
+  const momentaryLocateRef = useRef<string | null>(null);
+  const momentaryLocateConsumedRef = useRef<boolean>(false);
 
   const fitAllFixtures = useCallback(
     (options?: { onlyIfOutOfView?: boolean }) => {
@@ -466,6 +511,24 @@ export function FixtureGrid2D({
     showState.patch,
   ]);
 
+  const activeGroupObj = useMemo(
+    () =>
+      activeGroupFilterId !== "all"
+        ? (showState.groups.find((g) => g.id === activeGroupFilterId) ?? null)
+        : null,
+    [activeGroupFilterId, showState.groups],
+  );
+
+  const activeGroupFixtureIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!activeGroupObj) return ids;
+    for (const key of activeGroupCellKeys) {
+      const fxId = key.split(":")[0];
+      if (fxId) ids.add(fxId);
+    }
+    return ids;
+  }, [activeGroupObj, activeGroupCellKeys]);
+
   const selectedScene = useMemo(
     () =>
       showState.scenes.find((s) => s.id === selectedSceneId) ??
@@ -609,12 +672,15 @@ export function FixtureGrid2D({
           selectedFixtureSet.has(cell.fixture_id),
         isPatternSelected: selectedCellSet.has(idx),
         isGroupHighlighted: activeGroupCellKeys.has(cellKey),
+        isGroupDimmed:
+          activeGroupFilterId !== "all" && !activeGroupCellKeys.has(cellKey),
         isSceneTargeted: sceneAffected.isSubset && sceneAffected.cellKeys.has(cellKey),
         badgeText: cellSize >= 14 ? String(cellBadgeNumbers[idx] ?? idx + 1) : "",
       };
     });
   }, [
     activeGroupCellKeys,
+    activeGroupFilterId,
     cellBadgeNumbers,
     compiledCells,
     dragRenderTick,
@@ -844,6 +910,8 @@ export function FixtureGrid2D({
         ? litR + litG + litB > 0
         : !c.isColorCapable && d > 0;
 
+      ctx.globalAlpha = c.isGroupDimmed ? 0.25 : 1.0;
+
       if (c.isGroupHighlighted || c.isSceneTargeted) {
         ctx.lineWidth = 2;
         ctx.strokeStyle = c.isGroupHighlighted ? "#8833AA" : "#10B981";
@@ -878,17 +946,30 @@ export function FixtureGrid2D({
         ctx.fillStyle = hasOutput && luminance > 140 ? "#0A0F18" : "#F2F6FB";
         ctx.fillText(c.badgeText, c.cx, c.cy);
       }
+      ctx.globalAlpha = 1.0;
     }
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
 
-    // Draw fixture anchors & selection rings
+    // Draw fixture anchors & selection rings (+ 1..N order badges in 1D FX mode)
+    const show1DOrderBadges = Boolean(
+      selectedScene &&
+        !activeShaderBlock &&
+        showState.fx_library.some(
+          (b) =>
+            selectedScene.block_refs.includes(b.id) &&
+            b.elements.some((el) => el.kind === "curve_1d" || el.kind === "step_chase"),
+        ),
+    );
     ctx.font = "11px monospace";
-    for (const fx of showState.patch) {
+    showState.patch.forEach((fx, fxIdx) => {
       const effPos = overrides[fx.id] ?? fx.grid_pos;
       const { sx: fxX, sy: fxY } = toScreenPx(effPos.x, effPos.y, w, h);
       const isPrimary = selectedFixture?.id === fx.id;
       const isMulti = selectedFixtureSet.has(fx.id);
+      const isDimmedByGroup =
+        activeGroupFilterId !== "all" && !activeGroupFixtureIds.has(fx.id);
+      ctx.globalAlpha = isDimmedByGroup ? 0.25 : 1.0;
 
       if (isMulti || isPrimary) {
         ctx.strokeStyle = "#FF6B2B";
@@ -906,8 +987,14 @@ export function FixtureGrid2D({
       if (isPrimary) {
         const rad = (effPos.rotation * Math.PI) / 180;
         const unit = Math.min(w, h) * zoom * VIEW_FIT;
-        const hx = fxX + Math.cos(rad) * (ROTATION_HANDLE_NORM_RADIUS * unit);
-        const hy = fxY + Math.sin(rad) * (ROTATION_HANDLE_NORM_RADIUS * unit);
+        const handleNormR = getFixtureRotationHandleRadius(
+          fx.id,
+          effPos,
+          compiledCells,
+          fx.grid_pos,
+        );
+        const hx = fxX + Math.cos(rad) * (handleNormR * unit);
+        const hy = fxY + Math.sin(rad) * (handleNormR * unit);
         ctx.strokeStyle = "#FF5500";
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -917,13 +1004,22 @@ export function FixtureGrid2D({
 
         ctx.fillStyle = "#FF5500";
         ctx.beginPath();
-        ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+        ctx.arc(hx, hy, 5.5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = "#F2F6FB";
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
       }
 
+      const labelPrefix = show1DOrderBadges ? `#${fxIdx + 1} ` : "";
       ctx.fillStyle = isPrimary || isMulti ? "#FF6B2B" : "#94A3B8";
-      ctx.fillText(fx.name, Math.min(w - 90, fxX + 10), Math.max(14, fxY - 8));
-    }
+      ctx.fillText(
+        `${labelPrefix}${fx.name}`,
+        Math.min(w - 90, fxX + 10),
+        Math.max(14, fxY - 8),
+      );
+      ctx.globalAlpha = 1.0;
+    });
 
     // Marquee Rubber-Band Selection Box
     if (marqueeRect) {
@@ -1083,9 +1179,15 @@ export function FixtureGrid2D({
         const eff = overrides[fx.id] ?? fx.grid_pos;
         const center = toClient(eff.x, eff.y);
         const rad = (eff.rotation * Math.PI) / 180;
+        const handleNormR = getFixtureRotationHandleRadius(
+          fx.id,
+          eff,
+          compiledCells,
+          fx.grid_pos,
+        );
         const handle = toClient(
-          eff.x + Math.cos(rad) * ROTATION_HANDLE_NORM_RADIUS,
-          eff.y + Math.sin(rad) * ROTATION_HANDLE_NORM_RADIUS,
+          eff.x + Math.cos(rad) * handleNormR,
+          eff.y + Math.sin(rad) * handleNormR,
         );
         return {
           id: fx.id,
@@ -1143,7 +1245,55 @@ export function FixtureGrid2D({
       };
     });
     return () => registerCanvasGeometry(null);
-  }, [activeShaderBlock, gizmoState, pan, shaderGizmoActive, showState.patch, zoom]);
+  }, [activeShaderBlock, compiledCells, gizmoState, pan, shaderGizmoActive, showState.patch, zoom]);
+
+  // Non-passive wheel listener for scroll-to-zoom (avoids Chromium passive listener error)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: globalThis.WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) < 1) return;
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.15 : 0.87;
+      setZoom((z) =>
+        Math.max(0.15, Math.min(12.0, Number((z * factor).toFixed(2)))),
+      );
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Track Spacebar for Space+drag canvas panning (without interfering with inputs)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      spacePressedRef.current = true;
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") spacePressedRef.current = false;
+    };
+    const onBlur = () => {
+      spacePressedRef.current = false;
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
 
   const toNormalizedCanvasPos = (
     e: PointerEvent<HTMLCanvasElement>,
@@ -1213,9 +1363,10 @@ export function FixtureGrid2D({
       return;
     }
     if (posSig === lastPatchPosSigRef.current) return;
+    if (dragState) return;
     lastPatchPosSigRef.current = posSig;
 
-    if (!gizmoAutoFit || !activeShaderBlock || dragState) return;
+    if (!gizmoAutoFit || !activeShaderBlock) return;
     const bounds = computeTargetGizmoBounds({
       compiledCells,
       patch: showState.patch,
@@ -1254,7 +1405,10 @@ export function FixtureGrid2D({
   ]);
 
   const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (e.button === 1 || (e.button === 0 && e.altKey)) {
+    if (
+      e.button === 1 ||
+      (e.button === 0 && (e.altKey || spacePressedRef.current))
+    ) {
       e.preventDefault();
       setDragState({
         mode: "pan",
@@ -1344,13 +1498,19 @@ export function FixtureGrid2D({
 
     if (selectedFixture) {
       const rad = (selectedFixture.grid_pos.rotation * Math.PI) / 180;
+      const handleNormR = getFixtureRotationHandleRadius(
+        selectedFixture.id,
+        selectedFixture.grid_pos,
+        compiledCells,
+      );
       const hx =
-        selectedFixture.grid_pos.x +
-        Math.cos(rad) * ROTATION_HANDLE_NORM_RADIUS;
+        selectedFixture.grid_pos.x + Math.cos(rad) * handleNormR;
       const hy =
-        selectedFixture.grid_pos.y +
-        Math.sin(rad) * ROTATION_HANDLE_NORM_RADIUS;
-      if (Math.hypot(hx - pos.x, hy - pos.y) < 0.028) {
+        selectedFixture.grid_pos.y + Math.sin(rad) * handleNormR;
+      const rect = getCanvasContentRect(e.currentTarget);
+      const unit = Math.max(1, Math.min(rect.width, rect.height) * zoom * VIEW_FIT);
+      const hitRadius = Math.max(0.032, 12 / unit);
+      if (Math.hypot(hx - pos.x, hy - pos.y) < hitRadius) {
         setDragState({
           fixtureId: selectedFixture.id,
           mode: "rotate",
@@ -1412,6 +1572,11 @@ export function FixtureGrid2D({
       });
       e.currentTarget.setPointerCapture?.(e.pointerId);
     } else {
+      if (!(e.shiftKey || e.ctrlKey || e.metaKey)) {
+        // Clicking empty canvas deselects (#36); marquee drag re-selects on move.
+        setSelectedFixtureIds([]);
+        setSelectedCellIndices([]);
+      }
       setDragState({ mode: "marquee", startPos: pos });
       setMarqueeRect({ x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y });
       e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -1623,13 +1788,6 @@ export function FixtureGrid2D({
     setMarqueeRect(null);
   };
 
-  const handleCanvasWheel = (e: WheelEvent<HTMLCanvasElement>) => {
-    if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) < 1) return;
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.15 : 0.87;
-    setZoom((z) => Math.max(0.15, Math.min(12.0, Number((z * factor).toFixed(2)))));
-  };
-
   const updateGridField = (patch: Partial<GridPos>) => {
     if (!selectedFixture) return;
     void updateFixtureGridPos(
@@ -1687,10 +1845,10 @@ export function FixtureGrid2D({
   return (
     <div className="h-full min-h-0 flex flex-col">
       <section className="h-full min-h-0 bg-slate-dark border border-steel rounded p-1.5 flex flex-col gap-1.5">
-        {/* Slim Daslight 2D View Top Toolbar */}
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5 bg-slate border border-steel/70 rounded px-2 py-1">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-frost">
+        {/* Slim Daslight 2D View Top Toolbar — wraps cleanly without clipping 2D View or popovers */}
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-1 bg-slate border border-steel/70 rounded px-1.5 py-1">
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-frost whitespace-nowrap">
               2D View
             </span>
             <div className="flex items-center gap-0.5 bg-ink border border-steel rounded px-1 py-0.5 font-mono text-[10px]">
@@ -1743,12 +1901,21 @@ export function FixtureGrid2D({
                 data-testid="grid-fit-all-btn"
                 onClick={() => fitAllFixtures()}
                 title="Fit All Fixtures"
-                className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-mist hover:border-ember hover:text-frost transition-colors"
+                className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-mist hover:border-ember hover:text-frost transition-colors whitespace-nowrap"
               >
                 <Maximize2 className="w-3 h-3 text-ember" />
                 <span>Fit All</span>
               </button>
             </HelpTooltip>
+            {activeGroupObj && (
+              <span
+                data-testid="grid-active-group-badge"
+                className="px-2 py-0.5 rounded border border-plum bg-plum/20 font-mono text-[10px] font-semibold text-frost whitespace-nowrap"
+              >
+                GROUP: {activeGroupObj.name} ({activeGroupFixtureIds.size} /{" "}
+                {showState.patch.length})
+              </span>
+            )}
             <HelpTooltip text="Show or hide fixture selection list and pixel pattern tools.">
               <button
                 type="button"
@@ -1766,35 +1933,7 @@ export function FixtureGrid2D({
             </HelpTooltip>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(selectedFixture || identifiedFixtureId) && (
-              <HelpTooltip text="Locate / Identify: forces the selected fixture to 100% open white for physical verification.">
-                <button
-                  type="button"
-                  data-testid="grid-locate-fixture-btn"
-                  aria-pressed={Boolean(
-                    selectedFixture &&
-                      identifiedFixtureId === selectedFixture.id,
-                  )}
-                  onClick={() => {
-                    const targetId = selectedFixture?.id ?? null;
-                    if (identifiedFixtureId && (!targetId || identifiedFixtureId === targetId)) {
-                      void setIdentifiedFixture(null);
-                    } else if (targetId) {
-                      void setIdentifiedFixture(targetId);
-                    }
-                  }}
-                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
-                    identifiedFixtureId
-                      ? "bg-frost border-frost text-void font-semibold"
-                      : "bg-ink border-steel text-mist hover:border-frost"
-                  }`}
-                >
-                  <Sun className="w-3 h-3" />
-                  <span>{identifiedFixtureId ? "Locating" : "Locate"}</span>
-                </button>
-              </HelpTooltip>
-            )}
+          <div className="flex items-center gap-1 shrink-0">
             {/* Selection Mode: Whole Fixtures vs Individual Cells */}
             <HelpTooltip text="Fixtures mode selects & moves whole fixtures; Cells mode clicks or marquees individual segments for partial-fixture groups.">
               <div className="flex items-center gap-0.5 bg-ink border border-steel rounded p-0.5 font-mono text-[10px]">
@@ -1895,41 +2034,291 @@ export function FixtureGrid2D({
               </button>
             </HelpTooltip>
 
-            {activeShaderBlock && (
-              <div className="flex items-center gap-0.5">
-                <HelpTooltip text="Fit 2D shader gizmo center and size to the scene's targeted fixtures or cells.">
+            {showState.patch.length > 0 && (
+              <div className="relative">
+                <HelpTooltip text="Quick-Arrange selected (or all) fixtures in one atomic Undo step">
                   <button
                     type="button"
-                    data-testid="gizmo-fit-btn"
-                    onClick={fitActiveGizmoToTargets}
-                    className="px-1.5 py-0.5 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 font-mono text-[10px] text-frost font-semibold transition-colors"
-                  >
-                    Fit
-                  </button>
-                </HelpTooltip>
-                <HelpTooltip text="Auto-Fit: refit the 2D shader gizmo whenever targeted fixtures move or rotate. Pauses automatically if you drag gizmo handles manually.">
-                  <button
-                    type="button"
-                    data-testid="gizmo-autofit-toggle"
-                    aria-pressed={gizmoAutoFit}
-                    onClick={() => setGizmoAutoFit(!gizmoAutoFit)}
-                    className={`px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
-                      gizmoAutoFit
-                        ? "bg-plum/25 border-plum text-frost font-semibold"
-                        : "bg-ink border-steel text-fog hover:text-mist"
+                    data-testid="grid-quick-arrange-btn"
+                    aria-expanded={arrangeMenuOpen}
+                    onClick={() => setArrangeMenuOpen((v) => !v)}
+                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                      arrangeMenuOpen
+                        ? "bg-slate border-ember text-frost"
+                        : "bg-ink border-steel text-mist hover:border-fog"
                     }`}
                   >
-                    Auto
+                    <LayoutGrid className="w-3 h-3" />
+                    <span>Arrange</span>
                   </button>
                 </HelpTooltip>
+                {arrangeMenuOpen && (
+                  <div
+                    data-testid="grid-quick-arrange-menu"
+                    className="absolute right-0 top-6 z-30 bg-slate-dark border border-steel rounded shadow-xl p-1 flex flex-col gap-0.5 min-w-[130px] font-mono text-[10px]"
+                  >
+                    {(
+                      [
+                        { id: "line_h", label: "Line H" },
+                        { id: "line_v", label: "Line V" },
+                        { id: "arc", label: "Arc / Circle" },
+                        { id: "grid", label: "Grid" },
+                        { id: "distribute", label: "Distribute Evenly" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`grid-arrange-${opt.id}`}
+                        onClick={() => handleQuickArrange(opt.id)}
+                        className="px-2 py-1 rounded text-left text-mist hover:bg-ink hover:text-frost"
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Always-Visible Position & Rotation Controls */}
-            {selectedFixture && (
+            {!hideUndoRedo && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={!canUndo}
+                  onClick={() => void undoShow()}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-ink border border-steel text-[10px] text-mist hover:border-ember disabled:opacity-40"
+                >
+                  <Undo2 className="w-3 h-3" />
+                  <span>Undo</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!canRedo}
+                  onClick={() => void redoShow()}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-ink border border-steel text-[10px] text-mist hover:border-ember disabled:opacity-40"
+                >
+                  <Redo2 className="w-3 h-3" />
+                  <span>Redo</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Daslight 5 2D Grid Split: Optional Pattern Rail | Center Canvas | Optional SELECTIONS */}
+        <div className="flex-1 min-h-0 flex gap-1.5 items-stretch">
+          {/* Left Vertical Pixel Sub-Selection Rail */}
+          {showSelectionPanels && (
+            <div className="w-9 shrink-0 bg-pitch border border-steel rounded py-1 px-0.5 flex flex-col items-center gap-1 font-mono text-[9px] overflow-y-auto">
+              {PATTERN_FILTERS.map((f) => (
+                <button
+                  key={f.pattern}
+                  type="button"
+                  data-testid={`pattern-filter-${f.pattern}`}
+                  onClick={() =>
+                    applyCellSelectionPattern(f.pattern, activeGroupFilterId)
+                  }
+                  title={`Select ${f.label}`}
+                  className="w-full py-1 rounded bg-ink border border-steel/70 text-mist hover:border-ember hover:text-frost text-center leading-none"
+                >
+                  {f.pattern === "shift_left"
+                    ? "◂"
+                    : f.pattern === "shift_right"
+                      ? "▸"
+                      : f.pattern === "invert"
+                        ? "⇄"
+                        : f.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                data-testid="pattern-filter-none"
+                onClick={() =>
+                  applyCellSelectionPattern("none", activeGroupFilterId)
+                }
+                title="Clear pixel pattern selection"
+                className="w-full py-1 rounded bg-ink border border-steel/70 text-fog hover:border-signal hover:text-frost text-center leading-none mt-auto"
+              >
+                None
+              </button>
+            </div>
+          )}
+
+          {/* Center 2D Grid Canvas */}
+          <div className="flex-1 min-w-0 min-h-0 relative bg-void border border-steel rounded overflow-hidden flex items-center justify-center p-1">
+            <canvas
+              ref={canvasRef}
+              width={CANVAS_WIDTH}
+              height={CANVAS_HEIGHT}
+              data-testid="fixture-grid-canvas"
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              className="w-full h-full object-contain cursor-crosshair"
+            />
+          </div>
+
+          {/* Right SELECTIONS Sidebar */}
+          {showSelectionPanels && (
+            <div
+              data-testid="selections-grouping-sidebar"
+              className="w-44 sm:w-48 shrink-0 bg-pitch border border-steel rounded p-1.5 flex flex-col justify-between gap-1.5 min-h-0"
+            >
+            <div className="flex-1 min-h-0 flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-1 border-b border-steel/60 pb-1 shrink-0">
+                <span className="font-mono text-[10px] font-bold uppercase text-frost">
+                  SELECTIONS
+                </span>
+                <div className="flex items-center gap-1 font-mono text-[9px]">
+                  <button
+                    type="button"
+                    data-testid="select-all-fixtures-btn"
+                    onClick={() =>
+                      setSelectedFixtureIds(showState.patch.map((f) => f.id))
+                    }
+                    className="px-1 py-0.2 rounded bg-ink border border-steel text-mist hover:border-cobalt"
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="clear-fixture-selection-btn"
+                    onClick={() => clearSelections()}
+                    title="Clear all selected fixtures and pixel/pattern selections"
+                    className="px-1 py-0.2 rounded bg-ink border border-steel text-fog hover:text-mist"
+                  >
+                    Clr
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1">
+                {showState.groups.length > 0 && (
+                  <div className="flex flex-col gap-0.5 pb-1 mb-1 border-b border-steel/60">
+                    <span className="font-mono text-[9px] uppercase text-fog px-0.5">
+                      Groups
+                    </span>
+                    {showState.groups.map((grp) => (
+                      <button
+                        key={grp.id}
+                        type="button"
+                        data-testid={`grid-select-group-${grp.id}`}
+                        onClick={() => {
+                          const fxIds = Array.from(
+                            new Set(
+                              grp.targets
+                                .map((t) => t.split(":")[0])
+                                .filter(Boolean),
+                            ),
+                          );
+                          setSelectedFixtureIds(fxIds);
+                        }}
+                        className="px-1.5 py-0.5 rounded border border-plum/50 bg-plum/10 hover:bg-plum/25 text-left font-mono text-[10px] text-frost truncate"
+                      >
+                        {grp.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {showState.patch.length === 0 ? (
+                  <span className="font-mono text-[10px] text-fog py-4 text-center">
+                    No fixtures patched
+                  </span>
+                ) : (
+                  showState.patch.map((fx) => {
+                    const isChecked =
+                      selectedFixtureSet.has(fx.id) ||
+                      (selectedFixtureSet.size === 0 &&
+                        selectedFixture?.id === fx.id);
+                    const isAffectedByScene = sceneAffected.fixtureIds.has(
+                      fx.id,
+                    );
+                    return (
+                      <button
+                        key={fx.id}
+                        type="button"
+                        data-testid={`toggle-select-fixture-${fx.id}`}
+                        aria-pressed={isChecked}
+                        onClick={() => toggleSelectFixtureInstance(fx.id, true)}
+                        title={
+                          isAffectedByScene && selectedScene
+                            ? `Affected by scene: ${selectedScene.name}`
+                            : fx.name
+                        }
+                        className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded border font-mono text-[11px] text-left transition-colors ${
+                          isChecked
+                            ? "bg-ember/20 border-ember text-frost font-semibold"
+                            : "bg-ink border-steel text-mist hover:border-fog"
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            data-testid={`scene-affected-dot-${fx.id}`}
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              isAffectedByScene
+                                ? "bg-pine"
+                                : "bg-steel/50"
+                            }`}
+                          />
+                          <span className="truncate">{fx.name}</span>
+                        </span>
+                        <span className="text-[9px] text-fog shrink-0">
+                          {isChecked ? "✓" : fx.id}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Compact Footer: Save Selection as Group */}
+            <div className="shrink-0 flex items-center gap-1 border-t border-steel/60 pt-1">
+              <input
+                aria-label="Quick Selection Group Name"
+                type="text"
+                value={quickGroupName}
+                onChange={(e) => setQuickGroupName(e.target.value)}
+                placeholder="Group..."
+                className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-0.5 text-[11px] font-sans text-frost"
+              />
+              <button
+                type="button"
+                data-testid="create-group-from-fixtures-btn"
+                disabled={showState.patch.length === 0}
+                onClick={() =>
+                  void createGroupFromSelectedFixtures(quickGroupName)
+                }
+                title={
+                  selectedCellIndices.length > 0
+                    ? `Save ${selectedCellIndices.length} selected cell(s) as Group`
+                    : `Save Selection (${selectionCountForGroup}) as Group`
+                }
+                className="px-1.5 py-1 rounded bg-plum hover:bg-plum/90 text-frost disabled:opacity-40 shrink-0 flex items-center gap-0.5 font-mono text-[10px]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {selectedCellIndices.length > 0 && (
+                  <span data-testid="selected-cells-group-badge">
+                    {selectedCellIndices.length}c
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+          )}
+        </div>
+
+        {/* Fixed-Height Footer Bar: Fixture Transform, Locate & 2D Shader Gizmo Fit (zero canvas layout shift) */}
+        <div
+          data-testid="grid-bottom-status-bar"
+          className="shrink-0 h-7 flex items-center justify-between gap-2 bg-slate border border-steel/70 rounded px-2 font-mono text-[10px] overflow-x-auto"
+        >
+          <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+            {selectedFixture ? (
               <div
                 data-testid="grid-inline-transform-controls"
-                className="flex flex-wrap items-center gap-1 bg-ink border border-steel rounded px-1.5 py-0.5 font-mono text-[10px]"
+                className="flex items-center gap-1.5"
               >
                 <span
                   data-testid="selected-fixture-banner"
@@ -2019,207 +2408,104 @@ export function FixtureGrid2D({
                   <RotateCcw className="w-3 h-3 text-ember" />
                 </button>
               </div>
+            ) : (
+              <span className="text-fog truncate">
+                Drag fixtures to arrange · Space / Middle-drag pan · Scroll zoom
+              </span>
             )}
 
-            {!hideUndoRedo && (
-              <div className="flex items-center gap-1">
+            {(selectedFixture || identifiedFixtureId) && (
+              <HelpTooltip text="Hold to Locate (100% open white). Shift+Click to latch Locate ON.">
                 <button
                   type="button"
-                  disabled={!canUndo}
-                  onClick={() => void undoShow()}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-ink border border-steel text-[10px] text-mist hover:border-ember disabled:opacity-40"
-                >
-                  <Undo2 className="w-3 h-3" />
-                  <span>Undo</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={!canRedo}
-                  onClick={() => void redoShow()}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-ink border border-steel text-[10px] text-mist hover:border-ember disabled:opacity-40"
-                >
-                  <Redo2 className="w-3 h-3" />
-                  <span>Redo</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Daslight 5 2D Grid Split: Optional Pattern Rail | Center Canvas | Optional SELECTIONS */}
-        <div className="flex-1 min-h-0 flex gap-1.5 items-stretch">
-          {/* Left Vertical Pixel Sub-Selection Rail */}
-          {showSelectionPanels && (
-            <div className="w-9 shrink-0 bg-pitch border border-steel rounded py-1 px-0.5 flex flex-col items-center gap-1 font-mono text-[9px] overflow-y-auto">
-              {PATTERN_FILTERS.map((f) => (
-                <button
-                  key={f.pattern}
-                  type="button"
-                  data-testid={`pattern-filter-${f.pattern}`}
-                  onClick={() =>
-                    applyCellSelectionPattern(f.pattern, activeGroupFilterId)
-                  }
-                  title={`Select ${f.label}`}
-                  className="w-full py-1 rounded bg-ink border border-steel/70 text-mist hover:border-ember hover:text-frost text-center leading-none"
-                >
-                  {f.pattern === "shift_left"
-                    ? "◂"
-                    : f.pattern === "shift_right"
-                      ? "▸"
-                      : f.pattern === "invert"
-                        ? "⇄"
-                        : f.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                data-testid="pattern-filter-none"
-                onClick={() =>
-                  applyCellSelectionPattern("none", activeGroupFilterId)
-                }
-                title="Clear pixel pattern selection"
-                className="w-full py-1 rounded bg-ink border border-steel/70 text-fog hover:border-signal hover:text-frost text-center leading-none mt-auto"
-              >
-                None
-              </button>
-            </div>
-          )}
-
-          {/* Center 2D Grid Canvas */}
-          <div className="flex-1 min-w-0 min-h-0 relative bg-void border border-steel rounded overflow-hidden flex items-center justify-center p-1">
-            <canvas
-              ref={canvasRef}
-              width={CANVAS_WIDTH}
-              height={CANVAS_HEIGHT}
-              data-testid="fixture-grid-canvas"
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onWheel={handleCanvasWheel}
-              className="w-full h-full object-contain cursor-crosshair"
-            />
-          </div>
-
-          {/* Right SELECTIONS Sidebar */}
-          {showSelectionPanels && (
-            <div
-              data-testid="selections-grouping-sidebar"
-              className="w-44 sm:w-48 shrink-0 bg-pitch border border-steel rounded p-1.5 flex flex-col justify-between gap-1.5 min-h-0"
-            >
-            <div className="flex-1 min-h-0 flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-1 border-b border-steel/60 pb-1 shrink-0">
-                <span className="font-mono text-[10px] font-bold uppercase text-frost">
-                  SELECTIONS
-                </span>
-                <div className="flex items-center gap-1 font-mono text-[9px]">
-                  <button
-                    type="button"
-                    data-testid="select-all-fixtures-btn"
-                    onClick={() =>
-                      setSelectedFixtureIds(showState.patch.map((f) => f.id))
+                  data-testid="grid-locate-fixture-btn"
+                  aria-pressed={Boolean(
+                    selectedFixture &&
+                      identifiedFixtureId === selectedFixture.id,
+                  )}
+                  onPointerDown={(e) => {
+                    const targetId = selectedFixture?.id ?? null;
+                    if (!targetId || e.shiftKey) return;
+                    momentaryLocateRef.current = targetId;
+                    momentaryLocateConsumedRef.current = true;
+                    void setIdentifiedFixture(targetId);
+                  }}
+                  onPointerUp={() => {
+                    if (momentaryLocateRef.current) {
+                      momentaryLocateRef.current = null;
+                      void setIdentifiedFixture(null);
                     }
-                    className="px-1 py-0.2 rounded bg-ink border border-steel text-mist hover:border-cobalt"
-                  >
-                    All
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="clear-fixture-selection-btn"
-                    onClick={() => clearSelections()}
-                    title="Clear all selected fixtures and pixel/pattern selections"
-                    className="px-1 py-0.2 rounded bg-ink border border-steel text-fog hover:text-mist"
-                  >
-                    Clr
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1">
-                {showState.patch.length === 0 ? (
-                  <span className="font-mono text-[10px] text-fog py-4 text-center">
-                    No fixtures patched
-                  </span>
-                ) : (
-                  showState.patch.map((fx) => {
-                    const isChecked =
-                      selectedFixtureSet.has(fx.id) ||
-                      (selectedFixtureSet.size === 0 &&
-                        selectedFixture?.id === fx.id);
-                    const isAffectedByScene = sceneAffected.fixtureIds.has(
-                      fx.id,
-                    );
-                    return (
-                      <button
-                        key={fx.id}
-                        type="button"
-                        data-testid={`toggle-select-fixture-${fx.id}`}
-                        aria-pressed={isChecked}
-                        onClick={() => toggleSelectFixtureInstance(fx.id, true)}
-                        title={
-                          isAffectedByScene && selectedScene
-                            ? `Affected by scene: ${selectedScene.name}`
-                            : fx.name
-                        }
-                        className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded border font-mono text-[11px] text-left transition-colors ${
-                          isChecked
-                            ? "bg-ember/20 border-ember text-frost font-semibold"
-                            : "bg-ink border-steel text-mist hover:border-fog"
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            data-testid={`scene-affected-dot-${fx.id}`}
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              isAffectedByScene
-                                ? "bg-pine"
-                                : "bg-steel/50"
-                            }`}
-                          />
-                          <span className="truncate">{fx.name}</span>
-                        </span>
-                        <span className="text-[9px] text-fog shrink-0">
-                          {isChecked ? "✓" : fx.id}
-                        </span>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            {/* Compact Footer: Save Selection as Group */}
-            <div className="shrink-0 flex items-center gap-1 border-t border-steel/60 pt-1">
-              <input
-                aria-label="Quick Selection Group Name"
-                type="text"
-                value={quickGroupName}
-                onChange={(e) => setQuickGroupName(e.target.value)}
-                placeholder="Group..."
-                className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-0.5 text-[11px] font-sans text-frost"
-              />
-              <button
-                type="button"
-                data-testid="create-group-from-fixtures-btn"
-                disabled={showState.patch.length === 0}
-                onClick={() =>
-                  void createGroupFromSelectedFixtures(quickGroupName)
-                }
-                title={
-                  selectedCellIndices.length > 0
-                    ? `Save ${selectedCellIndices.length} selected cell(s) as Group`
-                    : `Save Selection (${selectionCountForGroup}) as Group`
-                }
-                className="px-1.5 py-1 rounded bg-plum hover:bg-plum/90 text-frost disabled:opacity-40 shrink-0 flex items-center gap-0.5 font-mono text-[10px]"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                {selectedCellIndices.length > 0 && (
-                  <span data-testid="selected-cells-group-badge">
-                    {selectedCellIndices.length}c
-                  </span>
-                )}
-              </button>
-            </div>
+                  }}
+                  onPointerLeave={() => {
+                    if (momentaryLocateRef.current) {
+                      momentaryLocateRef.current = null;
+                      void setIdentifiedFixture(null);
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    if (momentaryLocateRef.current) {
+                      momentaryLocateRef.current = null;
+                      void setIdentifiedFixture(null);
+                    }
+                  }}
+                  onClick={(e) => {
+                    const targetId = selectedFixture?.id ?? null;
+                    if (momentaryLocateConsumedRef.current && !e.shiftKey) {
+                      momentaryLocateConsumedRef.current = false;
+                      return;
+                    }
+                    momentaryLocateConsumedRef.current = false;
+                    if (
+                      identifiedFixtureId &&
+                      (!targetId || identifiedFixtureId === targetId)
+                    ) {
+                      void setIdentifiedFixture(null);
+                    } else if (targetId) {
+                      void setIdentifiedFixture(targetId);
+                    }
+                  }}
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                    identifiedFixtureId
+                      ? "bg-frost border-frost text-void font-semibold"
+                      : "bg-ink border-steel text-mist hover:border-frost"
+                  }`}
+                >
+                  <Sun className="w-3 h-3" />
+                  <span>{identifiedFixtureId ? "Locating" : "Locate"}</span>
+                </button>
+              </HelpTooltip>
+            )}
           </div>
+
+          {activeShaderBlock && (
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-fog hidden sm:inline">Gizmo</span>
+              <HelpTooltip text="Fit 2D shader gizmo center and size to the scene's targeted fixtures or cells.">
+                <button
+                  type="button"
+                  data-testid="gizmo-fit-btn"
+                  onClick={fitActiveGizmoToTargets}
+                  className="px-1.5 py-0.5 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 font-mono text-[10px] text-frost font-semibold transition-colors"
+                >
+                  Fit
+                </button>
+              </HelpTooltip>
+              <HelpTooltip text="Auto-Fit: refit the 2D shader gizmo whenever targeted fixtures move or rotate. Pauses automatically if you drag gizmo handles manually.">
+                <button
+                  type="button"
+                  data-testid="gizmo-autofit-toggle"
+                  aria-pressed={gizmoAutoFit}
+                  onClick={() => setGizmoAutoFit(!gizmoAutoFit)}
+                  className={`px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                    gizmoAutoFit
+                      ? "bg-plum/25 border-plum text-frost font-semibold"
+                      : "bg-ink border-steel text-fog hover:text-mist"
+                  }`}
+                >
+                  Auto
+                </button>
+              </HelpTooltip>
+            </div>
           )}
         </div>
       </section>

@@ -4,9 +4,13 @@ import {
   AudioLines,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   HelpCircle,
+  Keyboard,
   Link2,
   Mic,
+  PanelRightClose,
+  PanelRightOpen,
   Pause,
   Radio,
   RefreshCw,
@@ -15,6 +19,7 @@ import {
   Square,
   Trash2,
   Wind,
+  X,
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -24,6 +29,8 @@ import {
   formatExternalSyncLabel,
   formatMidiBindingSummary,
   formatMidiTargetLabel,
+  LIVE_FADE_OVERRIDE_PRESETS,
+  LIVE_QUICK_COLORS,
   MAX_MIDI_BANKS,
   MIDI_CONTROLLER_PRESETS,
   type MidiControllerPresetId,
@@ -37,12 +44,101 @@ import {
   isTauriEnvironment,
   useTaktStore,
 } from "../store/useTaktStore";
+import { AutoPilotPlayerDock } from "./AutoPilotPlayerDock";
+import { ConfirmModal } from "./ConfirmModal";
 import { EnergyAutoPilotPanel } from "./EnergyAutoPilotPanel";
 import { HazerSafetyPanel } from "./HazerSafetyPanel";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
+import { LiveSpectrumDisplay } from "./LiveSpectrumDisplay";
 import { LiveStagePreview2D } from "./LiveStagePreview2D";
 import { NumericSlider } from "./NumericSlider";
+import { SplitHandle } from "./SplitHandle";
+
+type LivePadSize = "s" | "m" | "l" | "xl";
+
+interface LiveLayoutPrefs {
+  rightSidebarCollapsed: boolean;
+  stagePreviewCollapsed: boolean;
+  rightSidebarPx: number;
+  stagePreviewPx: number;
+  padSize: LivePadSize;
+}
+
+const LIVE_LAYOUT_KEY = "taktlight.liveLayout.v1";
+const DEFAULT_LIVE_LAYOUT: LiveLayoutPrefs = {
+  rightSidebarCollapsed: false,
+  stagePreviewCollapsed: false,
+  rightSidebarPx: 460,
+  stagePreviewPx: 230,
+  padSize: "m",
+};
+
+function loadLiveLayoutPrefs(): LiveLayoutPrefs {
+  try {
+    if (typeof window !== "undefined") {
+      const raw = window.localStorage.getItem(LIVE_LAYOUT_KEY);
+      if (raw) {
+        const p = JSON.parse(raw) as Partial<LiveLayoutPrefs>;
+        return {
+          rightSidebarCollapsed: Boolean(p.rightSidebarCollapsed),
+          stagePreviewCollapsed: Boolean(p.stagePreviewCollapsed),
+          rightSidebarPx:
+            typeof p.rightSidebarPx === "number"
+              ? Math.max(320, Math.min(720, p.rightSidebarPx))
+              : DEFAULT_LIVE_LAYOUT.rightSidebarPx,
+          stagePreviewPx:
+            typeof p.stagePreviewPx === "number"
+              ? Math.max(120, Math.min(460, p.stagePreviewPx))
+              : DEFAULT_LIVE_LAYOUT.stagePreviewPx,
+          padSize:
+            p.padSize === "s" ||
+            p.padSize === "m" ||
+            p.padSize === "l" ||
+            p.padSize === "xl"
+              ? p.padSize
+              : "m",
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { ...DEFAULT_LIVE_LAYOUT };
+}
+
+function saveLiveLayoutPrefs(prefs: LiveLayoutPrefs) {
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(LIVE_LAYOUT_KEY, JSON.stringify(prefs));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const PAD_SIZE_GRID: Record<LivePadSize, { grid: string; pad: string; title: string }> = {
+  s: {
+    grid: "grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-1.5",
+    pad: "min-h-[44px] px-2 py-1.5",
+    title: "text-[11px]",
+  },
+  m: {
+    grid: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2",
+    pad: "min-h-[56px] px-3 py-2",
+    title: "text-xs",
+  },
+  l: {
+    grid: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5",
+    pad: "min-h-[76px] px-3.5 py-3",
+    title: "text-sm",
+  },
+  xl: {
+    grid: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3",
+    pad: "min-h-[104px] px-4 py-3.5",
+    title: "text-base",
+  },
+};
 
 export function LiveControlView() {
   const showState = useTaktStore((s) => s.showState);
@@ -51,6 +147,10 @@ export function LiveControlView() {
   const speedMultiplier = useTaktStore((s) => s.speedMultiplier);
   const speedFrozen = useTaktStore((s) => s.speedFrozen);
   const flashStrobeActive = useTaktStore((s) => s.flashStrobeActive);
+  const liveFadeOverrideSec = useTaktStore((s) => s.liveFadeOverrideSec);
+  const quickColorOverrideHex = useTaktStore((s) => s.quickColorOverrideHex);
+  const keyBindings = useTaktStore((s) => s.keyBindings);
+  const flashSceneIds = useTaktStore((s) => s.flashSceneIds);
   const activeScenes = useTaktStore((s) => s.activeScenes);
   const groupDimmerOverrides = useTaktStore((s) => s.groupDimmerOverrides);
   const midiStatus = useTaktStore((s) => s.midiStatus);
@@ -70,6 +170,8 @@ export function LiveControlView() {
   const setSpeedMultiplier = useTaktStore((s) => s.setSpeedMultiplier);
   const setSpeedFrozen = useTaktStore((s) => s.setSpeedFrozen);
   const setFlashStrobe = useTaktStore((s) => s.setFlashStrobe);
+  const setLiveFadeOverride = useTaktStore((s) => s.setLiveFadeOverride);
+  const setQuickColorOverride = useTaktStore((s) => s.setQuickColorOverride);
   const triggerScene = useTaktStore((s) => s.triggerScene);
   const releaseScene = useTaktStore((s) => s.releaseScene);
   const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
@@ -99,6 +201,21 @@ export function LiveControlView() {
     useState<MidiControllerPresetId>("akai_apc_mini_mk2");
   const [padBankFilter, setPadBankFilter] = useState<string>("__all__");
   const [advancedAudioOpen, setAdvancedAudioOpen] = useState(false);
+  const [pendingMidiPresetOverwrite, setPendingMidiPresetOverwrite] =
+    useState<MidiControllerPresetId | null>(null);
+  const [liveLayout, setLiveLayout] = useState<LiveLayoutPrefs>(
+    loadLiveLayoutPrefs,
+  );
+
+  const updateLiveLayout = (
+    updater: (prev: LiveLayoutPrefs) => LiveLayoutPrefs,
+  ) => {
+    setLiveLayout((prev) => {
+      const next = updater(prev);
+      saveLiveLayoutPrefs(next);
+      return next;
+    });
+  };
 
   const [bpmDraft, setBpmDraft] = useState<string>(
     String(Math.round(liveBpm * 10) / 10),
@@ -159,6 +276,21 @@ export function LiveControlView() {
       } else if (ioTab === "midi" && e.key >= "1" && e.key <= "8") {
         e.preventDefault();
         void setMidiBank(Number(e.key) - 1);
+      } else {
+        const st = useTaktStore.getState();
+        if (st.mappingOverlayMode !== "off") return;
+        const pressed = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+        const match = Object.entries(st.keyBindings).find(
+          ([, k]) => k.toUpperCase() === pressed,
+        );
+        if (match) {
+          e.preventDefault();
+          const running = st.activeScenes.some(
+            (s) => s.scene_id === match[0] && s.release_t_sec === null,
+          );
+          if (running) void st.releaseScene(match[0]);
+          else void st.triggerScene(match[0]);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -242,6 +374,16 @@ export function LiveControlView() {
   }, [showState.scenes, showState.bank_colors]);
 
   const midiMappings = showState.midi_mappings ?? [];
+  const midiSummaryBySceneId = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const m of midiMappings) {
+      if (m.target.type === "scene_trigger") {
+        map[m.target.scene_id] = formatMidiBindingSummary(m);
+      }
+    }
+    return map;
+  }, [midiMappings]);
+  const padSizeSpec = PAD_SIZE_GRID[liveLayout.padSize];
   const activeMidiBank = midiStatus.active_bank ?? 0;
   const softTakeoverEnabled = midiStatus.soft_takeover_enabled ?? true;
   const pendingPickups = midiStatus.pending_pickups ?? [];
@@ -316,24 +458,104 @@ export function LiveControlView() {
   return (
     <div
       data-testid="live-control-view"
-      className="flex-1 min-h-0 overflow-hidden bg-void p-2 flex flex-col gap-2.5 w-full"
+      className="flex-1 min-h-0 overflow-hidden bg-void p-2 flex flex-col gap-2 w-full"
     >
-      {/* Full-Viewport 2-Column Console: Live Scene Pads + 2D Stage Preview (Left) & Controls + Hardware I/O (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 w-full">
-        {/* Left Column (7 cols): Live Scene Pads + Live 2D Stage Output Preview */}
-        <div className="lg:col-span-7 flex flex-col gap-2.5 min-h-0 overflow-hidden">
+      {/* Full-Viewport Resizable & Collapsible 2-Column Console */}
+      <div className="flex flex-col lg:flex-row gap-2 flex-1 min-h-0 w-full overflow-hidden">
+        {/* Left Column: Live Scene Pads + Collapsible 2D Stage Preview */}
+        <div className="flex-1 flex flex-col gap-1.5 min-w-0 min-h-0 overflow-hidden">
+          {/* Slim Persistent BPM / Tap / Speed Header Strip when Right Sidebar is collapsed */}
+          {liveLayout.rightSidebarCollapsed && (
+            <div
+              data-testid="live-collapsed-tempo-strip"
+              className="shrink-0 bg-slate-dark border border-steel rounded-panel px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs"
+            >
+              <div className="flex items-center gap-2">
+                <Radio className="w-3.5 h-3.5 text-ember shrink-0" />
+                <span className="font-bold text-frost">
+                  {liveBpm.toFixed(1)} BPM
+                </span>
+                <button
+                  type="button"
+                  data-testid="live-collapsed-tap-btn"
+                  onClick={() => void tapTempo()}
+                  className="px-2.5 py-1 rounded border border-ember bg-ember/20 text-frost font-semibold hover:bg-ember/30 text-[11px]"
+                >
+                  {tapSyncMode === "sync_tap" ? "SYNC TAP" : "TAP"}
+                </button>
+              </div>
+              <div className="flex items-center gap-1">
+                {SPEED_MULTIPLIER_PRESETS.map((mult) => {
+                  const active =
+                    !speedFrozen && Math.abs(speedMultiplier - mult) < 0.01;
+                  return (
+                    <button
+                      key={mult}
+                      type="button"
+                      onClick={() => void setSpeedMultiplier(mult)}
+                      className={`px-2 py-0.5 rounded border text-[10px] ${
+                        active
+                          ? "bg-ember border-frost text-frost font-semibold"
+                          : "bg-ink border-steel text-mist hover:border-fog"
+                      }`}
+                    >
+                      {mult}x
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => void setSpeedFrozen(!speedFrozen)}
+                  className={`px-2 py-0.5 rounded border text-[10px] flex items-center gap-1 ${
+                    speedFrozen
+                      ? "bg-cobalt border-frost text-frost font-semibold"
+                      : "bg-ink border-steel text-mist hover:border-fog"
+                  }`}
+                >
+                  <Pause className="w-2.5 h-2.5" />
+                  <span>FRZ</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <section
             aria-label="Live Scene Pads"
-            className="flex-1 bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2.5 min-h-0 overflow-hidden"
+            className="flex-1 bg-slate-dark border border-steel rounded-panel p-2.5 flex flex-col gap-2 min-h-0 overflow-hidden"
           >
-          <div className="flex items-center justify-between gap-2 border-b border-steel/60 pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-steel/60 pb-2">
             <div className="flex items-center gap-2">
               <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
                 Live Scene Pads
               </h2>
               <HelpLink topic="liveControl" />
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Pad Size Selector (S / M / L / Touch XL) */}
+              <div
+                data-testid="live-pad-size-selector"
+                className="inline-flex items-center rounded border border-steel bg-ink p-0.5 font-mono text-[10px]"
+              >
+                {(["s", "m", "l", "xl"] as const).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    data-testid={`live-pad-size-${sz}`}
+                    aria-pressed={liveLayout.padSize === sz}
+                    onClick={() =>
+                      updateLiveLayout((prev) => ({ ...prev, padSize: sz }))
+                    }
+                    className={`px-1.5 py-0.5 rounded uppercase transition-colors ${
+                      liveLayout.padSize === sz
+                        ? "bg-slate text-frost font-semibold border border-steel"
+                        : "text-fog hover:text-mist"
+                    }`}
+                  >
+                    {sz === "xl" ? "XL" : sz.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+
               <span className="font-mono text-[11px] text-fog">
                 {activeSceneIdSet.size} / {showState.scenes.length} active
               </span>
@@ -348,6 +570,113 @@ export function LiveControlView() {
                 <Square className="w-2.5 h-2.5 fill-current" />
                 <span>Stop All</span>
               </button>
+
+              <button
+                type="button"
+                data-testid="live-toggle-right-sidebar-btn"
+                aria-pressed={liveLayout.rightSidebarCollapsed}
+                onClick={() =>
+                  updateLiveLayout((prev) => ({
+                    ...prev,
+                    rightSidebarCollapsed: !prev.rightSidebarCollapsed,
+                  }))
+                }
+                title={
+                  liveLayout.rightSidebarCollapsed
+                    ? "Show Live Controls & I/O Sidebar"
+                    : "Collapse Right Sidebar for Full-Screen Scene Pads"
+                }
+                className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost font-mono text-[10px] flex items-center gap-1 transition-colors"
+              >
+                {liveLayout.rightSidebarCollapsed ? (
+                  <>
+                    <PanelRightOpen className="w-3 h-3" />
+                    <span>Controls</span>
+                  </>
+                ) : (
+                  <PanelRightClose className="w-3 h-3" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Busking Performance Strip: Global Fade-Time Override + 8-Swatch Quick-Color Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-pitch border border-steel/60 rounded px-2 py-1.5 shrink-0 font-mono text-[10px]">
+            <div
+              data-testid="live-fade-override-bar"
+              className="flex items-center gap-1 flex-wrap"
+            >
+              <span className="text-fog uppercase mr-1">Fade</span>
+              {LIVE_FADE_OVERRIDE_PRESETS.map((preset) => {
+                const isSelected =
+                  (preset.value === null && liveFadeOverrideSec === null) ||
+                  (preset.value !== null &&
+                    liveFadeOverrideSec !== null &&
+                    Math.abs(liveFadeOverrideSec - preset.value) < 0.01);
+                const keySlug =
+                  preset.value === null
+                    ? "scene"
+                    : String(preset.value).replace(".", "_");
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    data-testid={`live-fade-override-${keySlug}`}
+                    aria-pressed={isSelected}
+                    onClick={() => void setLiveFadeOverride(preset.value)}
+                    className={`px-1.5 py-0.5 rounded border transition-colors ${
+                      isSelected
+                        ? "bg-ember/25 border-ember text-frost font-semibold"
+                        : "bg-ink border-steel text-mist hover:border-fog"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              data-testid="live-quick-color-bar"
+              className="flex items-center gap-1 flex-wrap"
+            >
+              <span className="text-fog uppercase mr-1">Color</span>
+              {LIVE_QUICK_COLORS.map((swatch) => {
+                const active =
+                  quickColorOverrideHex?.toUpperCase() ===
+                  swatch.hex.toUpperCase();
+                return (
+                  <button
+                    key={swatch.hex}
+                    type="button"
+                    data-testid={`live-quick-color-${swatch.label.toLowerCase()}`}
+                    aria-label={`Quick Color ${swatch.label}`}
+                    aria-pressed={active}
+                    title={`Live Color Override: ${swatch.label}`}
+                    onClick={() =>
+                      void setQuickColorOverride(active ? null : swatch.hex)
+                    }
+                    className={`w-5 h-5 rounded-sm border transition-transform ${
+                      active
+                        ? "border-frost scale-110 ring-1 ring-ember"
+                        : "border-steel/80 hover:scale-105"
+                    }`}
+                    style={{ backgroundColor: swatch.hex }}
+                  />
+                );
+              })}
+              {quickColorOverrideHex && (
+                <button
+                  type="button"
+                  data-testid="live-quick-color-clear"
+                  onClick={() => void setQuickColorOverride(null)}
+                  title="Clear Live Quick-Color Override"
+                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-ember flex items-center gap-0.5 text-[9px]"
+                >
+                  <X className="w-2.5 h-2.5" />
+                  <span>Clear</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -416,40 +745,95 @@ export function LiveControlView() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2">
+                  <div className={`grid ${padSizeSpec.grid}`}>
                     {scenes.map((scene) => {
                       const isActive = activeSceneIdSet.has(scene.id);
+                      const hotkey = keyBindings[scene.id];
+                      const midiSummary = midiSummaryBySceneId[scene.id];
+                      const isFlash = Boolean(flashSceneIds[scene.id]);
                       return (
                         <button
                           key={scene.id}
                           type="button"
                           data-testid={`live-scene-pad-${scene.id}`}
                           aria-pressed={isActive}
-                          onClick={() => {
-                            if (isActive) void releaseScene(scene.id);
-                            else void triggerScene(scene.id);
+                          style={{
+                            borderLeftWidth: "3px",
+                            borderLeftColor: isActive ? "#FF5500" : color,
                           }}
-                          className={`min-h-[56px] px-3 py-2.5 rounded-md border text-left font-sans transition-all flex flex-col justify-between gap-1 ${
+                          onPointerDown={
+                            isFlash
+                              ? () => void triggerScene(scene.id)
+                              : undefined
+                          }
+                          onPointerUp={
+                            isFlash
+                              ? () => void releaseScene(scene.id)
+                              : undefined
+                          }
+                          onClick={
+                            isFlash
+                              ? undefined
+                              : () => {
+                                  if (isActive) void releaseScene(scene.id);
+                                  else void triggerScene(scene.id);
+                                }
+                          }
+                          className={`${padSizeSpec.pad} rounded-md border text-left font-sans transition-all flex flex-col justify-between gap-1 ${
                             isActive
-                              ? "bg-ember/25 border-ember text-frost shadow-[0_0_10px_rgba(255,85,0,0.3)]"
-                              : "bg-ink border-steel text-mist hover:border-cobalt hover:bg-ink/80"
+                              ? "bg-ember/25 border-ember text-frost shadow-[0_0_14px_rgba(255,85,0,0.35)]"
+                              : "bg-ink border-steel text-mist hover:border-fog hover:bg-slate"
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-xs font-semibold leading-snug line-clamp-2">
+                          <div className="flex items-start justify-between gap-1.5">
+                            <span
+                              className={`${padSizeSpec.title} font-semibold leading-snug line-clamp-2`}
+                            >
                               {scene.name}
                             </span>
                             <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
+                              className={`w-2 h-2 rounded-full shrink-0 mt-1 ${
                                 isActive
                                   ? "bg-ember shadow-[0_0_6px_#FF5500]"
                                   : "bg-steel/60"
                               }`}
                             />
                           </div>
-                          <span className="font-mono text-[10px] text-fog">
-                            {isActive ? "ACTIVE" : bank}
-                          </span>
+                          <div className="flex items-center justify-between gap-1 font-mono text-[9px] text-fog">
+                            <span className={isActive ? "text-frost font-semibold" : ""}>
+                              {isActive ? "ACTIVE" : bank}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {isFlash && (
+                                <span
+                                  data-testid={`live-pad-flash-badge-${scene.id}`}
+                                  title="Momentary Flash Scene"
+                                  className="px-1 py-[1px] rounded bg-slate-dark border border-steel text-ember inline-flex items-center"
+                                >
+                                  <Zap className="w-2.5 h-2.5" />
+                                </span>
+                              )}
+                              {hotkey && (
+                                <span
+                                  data-testid={`live-pad-hotkey-badge-${scene.id}`}
+                                  title={`Keyboard shortcut: ${hotkey}`}
+                                  className="px-1 py-[1px] rounded bg-slate-dark border border-steel text-mist inline-flex items-center gap-0.5"
+                                >
+                                  <Keyboard className="w-2.5 h-2.5 text-fog" />
+                                  <span>{hotkey}</span>
+                                </span>
+                              )}
+                              {midiSummary && (
+                                <span
+                                  data-testid={`live-pad-midi-badge-${scene.id}`}
+                                  title={`MIDI mapping: ${midiSummary}`}
+                                  className="px-1 py-[1px] rounded bg-slate-dark border border-steel text-cobalt"
+                                >
+                                  {midiSummary}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </button>
                       );
                     })}
@@ -460,27 +844,114 @@ export function LiveControlView() {
           </div>
           </section>
 
-          {/* Compact Read-Only 2D Live Stage Output Visualizer */}
+          {/* Resizable & Collapsible 2D Live Stage Output Visualizer */}
+          {!liveLayout.stagePreviewCollapsed && (
+            <SplitHandle
+              orientation="horizontal"
+              ariaLabel="Resize Live 2D Stage Preview"
+              testId="live-stage-preview-splitter"
+              onDragDelta={(deltaPx) =>
+                updateLiveLayout((prev) => ({
+                  ...prev,
+                  stagePreviewPx: Math.max(
+                    120,
+                    Math.min(460, prev.stagePreviewPx - deltaPx),
+                  ),
+                }))
+              }
+              onDoubleClick={() =>
+                updateLiveLayout((prev) => ({
+                  ...prev,
+                  stagePreviewPx: DEFAULT_LIVE_LAYOUT.stagePreviewPx,
+                }))
+              }
+            />
+          )}
           <section
             aria-label="Live 2D Stage Preview"
-            className="h-64 shrink-0 bg-slate-dark border border-steel rounded-panel p-2.5 flex flex-col gap-1.5"
+            style={
+              liveLayout.stagePreviewCollapsed
+                ? undefined
+                : { height: `${liveLayout.stagePreviewPx}px` }
+            }
+            className="shrink-0 bg-slate-dark border border-steel rounded-panel p-2 flex flex-col gap-1.5"
           >
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-mist">
-                Live 2D Stage Preview
-              </span>
-              <span className="font-mono text-[10px] text-fog">
-                {showState.patch.length} fixtures
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-mist">
+                  Live 2D Stage Preview
+                </span>
+                <span className="font-mono text-[10px] text-fog">
+                  {showState.patch.length} fixtures
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="live-toggle-stage-preview-btn"
+                aria-pressed={liveLayout.stagePreviewCollapsed}
+                onClick={() =>
+                  updateLiveLayout((prev) => ({
+                    ...prev,
+                    stagePreviewCollapsed: !prev.stagePreviewCollapsed,
+                  }))
+                }
+                title={
+                  liveLayout.stagePreviewCollapsed
+                    ? "Expand Live 2D Stage Preview"
+                    : "Collapse Live 2D Stage Preview"
+                }
+                className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-fog font-mono text-[10px] flex items-center gap-1"
+              >
+                {liveLayout.stagePreviewCollapsed ? (
+                  <>
+                    <ChevronUp className="w-3 h-3" />
+                    <span>Show</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-3 h-3" />
+                    <span>Hide</span>
+                  </>
+                )}
+              </button>
             </div>
-            <div className="flex-1 min-h-0">
-              <LiveStagePreview2D />
-            </div>
+            {!liveLayout.stagePreviewCollapsed && (
+              <div className="flex-1 min-h-0">
+                <LiveStagePreview2D />
+              </div>
+            )}
           </section>
         </div>
 
-        {/* Right Busking & Hardware I/O Column (5 cols, full height) */}
-        <div className="lg:col-span-5 flex flex-col gap-2.5 min-h-0 overflow-y-auto pr-0.5">
+        {/* Draggable Vertical Splitter + Collapsible Right Busking & Hardware I/O Column */}
+        {!liveLayout.rightSidebarCollapsed && (
+          <>
+            <SplitHandle
+              orientation="vertical"
+              ariaLabel="Resize Live Controls Sidebar"
+              testId="live-right-sidebar-splitter"
+              className="hidden lg:flex"
+              onDragDelta={(deltaPx) =>
+                updateLiveLayout((prev) => ({
+                  ...prev,
+                  rightSidebarPx: Math.max(
+                    320,
+                    Math.min(720, prev.rightSidebarPx - deltaPx),
+                  ),
+                }))
+              }
+              onDoubleClick={() =>
+                updateLiveLayout((prev) => ({
+                  ...prev,
+                  rightSidebarPx: DEFAULT_LIVE_LAYOUT.rightSidebarPx,
+                }))
+              }
+            />
+            <div
+              data-testid="live-right-sidebar"
+              style={{ width: `${liveLayout.rightSidebarPx}px` }}
+              className="w-full lg:shrink-0 flex flex-col gap-2.5 min-h-0 overflow-y-auto pr-0.5"
+            >
           {/* Beat Sync & Speed Master Card */}
           <section
             aria-label="Beat Sync and Speed Master"
@@ -784,10 +1255,10 @@ export function LiveControlView() {
               aria-selected={ioTab === "midi"}
               data-testid="live-subtab-midi"
               onClick={() => setIoTab("midi")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "midi"
-                  ? "bg-plum/30 border border-plum text-frost font-semibold"
-                  : "text-fog hover:text-mist border border-transparent"
+                  ? "bg-plum/25 border border-plum text-frost font-semibold"
+                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
               }`}
             >
               <Sliders className="w-3.5 h-3.5" />
@@ -805,10 +1276,10 @@ export function LiveControlView() {
               aria-selected={ioTab === "audio"}
               data-testid="live-subtab-audio"
               onClick={() => setIoTab("audio")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "audio"
-                  ? "bg-pine/30 border border-pine text-frost font-semibold"
-                  : "text-fog hover:text-mist border border-transparent"
+                  ? "bg-pine/25 border border-pine text-frost font-semibold"
+                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
               }`}
             >
               <AudioLines className="w-3.5 h-3.5" />
@@ -824,10 +1295,10 @@ export function LiveControlView() {
               aria-selected={ioTab === "autopilot"}
               data-testid="live-subtab-autopilot"
               onClick={() => setIoTab("autopilot")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "autopilot"
-                  ? "bg-ember/30 border border-ember text-frost font-semibold"
-                  : "text-fog hover:text-mist border border-transparent"
+                  ? "bg-ember/25 border border-ember text-frost font-semibold"
+                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -847,10 +1318,10 @@ export function LiveControlView() {
               aria-selected={ioTab === "sync"}
               data-testid="live-subtab-sync"
               onClick={() => setIoTab("sync")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "sync"
-                  ? "bg-cobalt/30 border border-cobalt text-frost font-semibold"
-                  : "text-fog hover:text-mist border border-transparent"
+                  ? "bg-cobalt/25 border border-cobalt text-frost font-semibold"
+                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
               }`}
             >
               <Link2 className="w-3.5 h-3.5" />
@@ -870,10 +1341,10 @@ export function LiveControlView() {
               aria-selected={ioTab === "hazer"}
               data-testid="live-subtab-hazer"
               onClick={() => setIoTab("hazer")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "hazer"
                   ? "bg-ember/25 border border-ember text-frost font-semibold"
-                  : "text-fog hover:text-mist border border-transparent"
+                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
               }`}
             >
               <Wind className="w-3.5 h-3.5" />
@@ -921,7 +1392,13 @@ export function LiveControlView() {
                   <button
                     type="button"
                     data-testid="midi-preset-apply-btn"
-                    onClick={() => void applyMidiPreset(selectedPresetId, true)}
+                    onClick={() => {
+                      if (midiMappings.length > 0) {
+                        setPendingMidiPresetOverwrite(selectedPresetId);
+                      } else {
+                        void applyMidiPreset(selectedPresetId, true);
+                      }
+                    }}
                     className="px-2.5 py-1 rounded border border-plum bg-plum/25 hover:bg-plum/40 font-mono text-[11px] font-semibold text-frost whitespace-nowrap transition-colors"
                   >
                     Apply Preset
@@ -1100,6 +1577,27 @@ export function LiveControlView() {
                         {showState.scenes.map((s) => (
                           <option key={s.id} value={s.id}>
                             {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                  {(selectedLearnType === "hazer_arm" ||
+                    selectedLearnType === "hazer_burst" ||
+                    selectedLearnType === "hazer_level") &&
+                    (showState.hazer_lanes ?? []).length > 0 && (
+                      <select
+                        aria-label="MIDI Learn Hazer Lane"
+                        data-testid="midi-learn-hazer-select"
+                        value={
+                          selectedLearnRef || (showState.hazer_lanes ?? [])[0].id
+                        }
+                        onChange={(e) => setSelectedLearnRef(e.target.value)}
+                        className="bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
+                      >
+                        {(showState.hazer_lanes ?? []).map((h) => (
+                          <option key={h.id} value={h.id}>
+                            {h.name}
                           </option>
                         ))}
                       </select>
@@ -1295,6 +1793,14 @@ export function LiveControlView() {
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
               </div>
+
+              {/* Real-Time Loopback 24-Band FFT Spectrum Display (immediately visible above fold) */}
+              <LiveSpectrumDisplay
+                metrics={liveAudioMetrics}
+                tier={
+                  liveAudioMetrics.energy_tier ?? autopilotStatus.detected_tier
+                }
+              />
 
               <div className="flex flex-col gap-2 bg-pitch border border-steel/70 rounded p-2.5 min-w-0">
                 <div className="flex items-center justify-between gap-2 min-w-0">
@@ -1625,8 +2131,8 @@ export function LiveControlView() {
           </div>
         )}
 
-        {/* Sub-Tab 3: Energy Auto-Pilot */}
-        {ioTab === "autopilot" && <EnergyAutoPilotPanel />}
+        {/* Sub-Tab 3: Energy Auto-Pilot (Config & Tier Tuning; Transport owned by Player Dock) */}
+        {ioTab === "autopilot" && <EnergyAutoPilotPanel hideTransport />}
 
         {/* Sub-Tab 4: External Clock & Timecode Sync */}
         {ioTab === "sync" && (
@@ -1745,8 +2251,26 @@ export function LiveControlView() {
         {/* Sub-Tab 5: Atmospheric Hazer / Fogger Safety Lanes */}
         {ioTab === "hazer" && <HazerSafetyPanel />}
       </section>
-        </div>
+            </div>
+          </>
+        )}
       </div>
+
+      {/* Persistent Standalone Auto-Pilot Music-Player Dock */}
+      <AutoPilotPlayerDock />
+
+      <ConfirmModal
+        open={pendingMidiPresetOverwrite !== null}
+        title="Overwrite Existing MIDI Mappings?"
+        message={`Applying this MIDI controller preset will replace ${midiMappings.length} existing MIDI binding(s). You can undo afterward with Ctrl+Z.`}
+        confirmLabel="Replace Mappings"
+        onCancel={() => setPendingMidiPresetOverwrite(null)}
+        onConfirm={() => {
+          const preset = pendingMidiPresetOverwrite;
+          setPendingMidiPresetOverwrite(null);
+          if (preset) void applyMidiPreset(preset, true);
+        }}
+      />
     </div>
   );
 }

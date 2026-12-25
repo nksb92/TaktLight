@@ -66,7 +66,9 @@ Review `git diff origin/main...HEAD` against `GEMINI.md` invariants:
    - `src-tauri/src/api/{routes,ws,openapi,schemas,mcp}.rs` and `crates/taktlight-mcp`
    - `src/lib/*Logic.ts` and `src/store/useTaktStore.ts` (including non-Tauri web simulation fallback)
 3. **Backward-Compatible `.takt.xml`:** New XML attributes/elements use `#[serde(default)]` and `skip_serializing_if` when empty/default, with round-trip parity tests in both Rust (`xml.rs`) and JS (`xmlParity.test.ts`).
-4. **Desktop UI Polish & Offline-First:**
+4. **UI & Feature Uniformity (`.agents/rules/ui-and-feature-uniformity.md`):**
+   - Canonical primitives used consistently (shared modal shell, shared toggle switch, `NumericSlider`, `lucide-react` icons only, no raw Unicode/emoji in UI chrome, no duplicate native `title` inside `<HelpTooltip>`).
+   - Resting surfaces use neutral AGE tokens (`ink`/`slate`/`steel`) with accents reserved for active/primary/safety states; no duplicate controls across panels (`ui-redundancy-check`).
    - No new `window.alert`, `window.confirm`, or `window.prompt` calls (use AGE Design System in-app modals).
    - No external CDNs, remote fonts, or online schema fetches.
    - Cross-platform OS guards (`#[cfg(target_os = ...)]`) preserved for Windows & Linux parity.

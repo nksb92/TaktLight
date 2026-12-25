@@ -66,7 +66,7 @@ describe("oflBuilder", () => {
 
   it("ships with the standard RLCV3 fixture profile", () => {
     const shipped = getDefaultShippedFixtures();
-    expect(shipped).toHaveLength(1);
+    expect(shipped).toHaveLength(6);
     expect(shipped[0].summary.id).toBe("standard/rlcv3.json");
     expect(shipped[0].summary.name).toBe("RLCV3");
     expect(shipped[0].summary.origin).toBe("standard");

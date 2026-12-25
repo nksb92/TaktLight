@@ -1,5 +1,6 @@
 import { ChangeEvent, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, FileAudio, FolderOpen } from "lucide-react";
+import { useModalA11y } from "../lib/useModalA11y";
 import { isTauriEnvironment, useTaktStore } from "../store/useTaktStore";
 
 export function MissingAudioModal() {
@@ -31,6 +32,11 @@ export function MissingAudioModal() {
   const [busy, setBusy] = useState(false);
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  const dialogRef = useModalA11y(
+    missingAudioModalOpen && missingAudioFiles.length > 0,
+    () => dismissMissingAudioModal(),
+  );
 
   if (!missingAudioModalOpen || missingAudioFiles.length === 0) {
     return null;
@@ -145,6 +151,7 @@ export function MissingAudioModal() {
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Missing Timeline Audio Files"

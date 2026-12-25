@@ -522,12 +522,39 @@ fn compute_block_natural_duration_sec(block: &FxBlockDef, show_bpm: f32) -> f64 
         })
 }
 
+fn seq_seeded_hash(seed_str: &str, salt: u64) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325 ^ salt.wrapping_mul(0x9e3779b97f4a7c15);
+    for b in seed_str.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xff51afd7ed558ccd);
+    h ^= h >> 33;
+    h
+}
+
+fn build_seeded_random_order(n: usize, seed_str: &str, cycle: u64) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..n).collect();
+    if n <= 1 {
+        return order;
+    }
+    let mut state = seq_seeded_hash(seed_str, cycle.wrapping_add(1));
+    for i in (1..n).rev() {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let j = ((state >> 33) as usize) % (i + 1);
+        order.swap(i, j);
+    }
+    order
+}
+
 #[allow(clippy::too_many_arguments)]
 fn fold_scene_sequence_into_states(
     plan: &RenderPlan,
     parent_block_id: &str,
     steps: &[SceneSequenceStepDef],
     playback_mode: SequencePlaybackMode,
+    random_next_scene: bool,
     effective_target_group: &str,
     scene_alpha: f32,
     t_local: f64,
@@ -646,23 +673,48 @@ fn fold_scene_sequence_into_states(
                 (found_idx, prev, local_t)
             }
         }
+        SequencePlaybackMode::Random => {
+            if n == 1 {
+                (0, None, t_clamped.rem_euclid(step_durs[0]))
+            } else {
+                let cycle = (t_clamped / total_linear_dur).floor().max(0.0) as u64;
+                let order = build_seeded_random_order(n, parent_block_id, cycle);
+                let t_mod = t_clamped.rem_euclid(total_linear_dur);
+                let mut acc = 0.0;
+                let mut found_pos = n - 1;
+                let mut local_t = 0.0;
+                for (pos, &step_idx) in order.iter().enumerate() {
+                    let dur = step_durs[step_idx];
+                    if t_mod < acc + dur || pos == n - 1 {
+                        found_pos = pos;
+                        local_t = (t_mod - acc).max(0.0);
+                        break;
+                    }
+                    acc += dur;
+                }
+                let found_idx = order[found_pos];
+                let prev = if found_pos > 0 {
+                    Some(order[found_pos - 1])
+                } else if cycle > 0 {
+                    let prev_order = build_seeded_random_order(n, parent_block_id, cycle - 1);
+                    prev_order.last().copied()
+                } else {
+                    None
+                };
+                (found_idx, prev, local_t)
+            }
+        }
     };
 
     let honor_step_targets =
         effective_target_group.trim().is_empty() || effective_target_group.eq_ignore_ascii_case("all");
 
-    let eval_step = |step_idx: usize,
-                         weight_alpha: f32,
-                         local_t_sec: f64,
-                         fixture_states: &mut [FixtureTraitState],
-                         cell_states: &mut [CellTraitState]| {
-        if weight_alpha <= 1e-6 {
-            return;
-        }
-        let Some(step_scene) = scene_map.get(steps[step_idx].scene_id.as_str()).copied() else {
-            return;
-        };
-        if step_scene.timeline_ref.is_some() {
+    let eval_scene_ref = |step_scene: &SceneDef,
+                          weight_alpha: f32,
+                          local_t_sec: f64,
+                          fixture_states: &mut [FixtureTraitState],
+                          cell_states: &mut [CellTraitState]| {
+        if weight_alpha <= 1e-6 || step_scene.timeline_ref.is_some() {
             return;
         }
         let step_b_local = local_t_sec / sec_per_beat;
@@ -711,6 +763,73 @@ fn fold_scene_sequence_into_states(
                 depth + 1,
             );
         }
+    };
+
+    // Optional deterministic Random Next-Scene Jump upon sequence completion (OneShot past total_linear_dur)
+    if random_next_scene
+        && playback_mode == SequencePlaybackMode::OneShot
+        && t_clamped >= total_linear_dur
+    {
+        let parent_bank = plan
+            .scenes
+            .iter()
+            .find(|s| s.block_refs.iter().any(|b| b == parent_block_id))
+            .and_then(|s| s.bank.as_deref());
+        let mut candidates: Vec<&SceneDef> = plan
+            .scenes
+            .iter()
+            .filter(|s| {
+                s.timeline_ref.is_none()
+                    && !s.block_refs.iter().any(|b| b == parent_block_id)
+                    && parent_bank
+                        .map(|bk| s.bank.as_deref() == Some(bk))
+                        .unwrap_or(true)
+            })
+            .collect();
+        if candidates.is_empty() {
+            candidates = plan
+                .scenes
+                .iter()
+                .filter(|s| {
+                    s.timeline_ref.is_none() && !s.block_refs.iter().any(|b| b == parent_block_id)
+                })
+                .collect();
+        }
+        if !candidates.is_empty() {
+            let over_t = (t_clamped - total_linear_dur).max(0.0);
+            let post_cycle = (over_t / total_linear_dur).floor().max(0.0) as u64;
+            let pick_idx =
+                (seq_seeded_hash(parent_block_id, post_cycle.wrapping_add(101)) as usize)
+                    % candidates.len();
+            eval_scene_ref(
+                candidates[pick_idx],
+                scene_alpha,
+                over_t.rem_euclid(total_linear_dur),
+                fixture_states,
+                cell_states,
+            );
+            return;
+        }
+    }
+
+    let eval_step = |step_idx: usize,
+                         weight_alpha: f32,
+                         local_t_sec: f64,
+                         fixture_states: &mut [FixtureTraitState],
+                         cell_states: &mut [CellTraitState]| {
+        if weight_alpha <= 1e-6 {
+            return;
+        }
+        let Some(step_scene) = scene_map.get(steps[step_idx].scene_id.as_str()).copied() else {
+            return;
+        };
+        eval_scene_ref(
+            step_scene,
+            weight_alpha,
+            local_t_sec,
+            fixture_states,
+            cell_states,
+        );
     };
 
     let fade_sec = (steps[active_idx].fade_sec as f64)
@@ -1082,6 +1201,8 @@ fn fold_fx_block_into_states(
                 fade,
                 amplitude,
                 palette_ref,
+                chase_color_hex,
+                bg_color_hex,
                 order,
             } => {
                 let parsed_op = MergeOp::from_str(op).unwrap_or(MergeOp::Htp);
@@ -1122,6 +1243,16 @@ fn fold_fx_block_into_states(
                     }
                 } else {
                     let total = target_cells.len();
+                    let use_trait_color_mode =
+                        trait_name == "color" && (chase_color_hex.is_some() || bg_color_hex.is_some());
+                    let chase_rgb = chase_color_hex
+                        .as_deref()
+                        .and_then(crate::mixer::color::parse_hex_to_linear_rgb)
+                        .unwrap_or([1.0, 1.0, 1.0]);
+                    let bg_rgb = bg_color_hex
+                        .as_deref()
+                        .and_then(crate::mixer::color::parse_hex_to_linear_rgb)
+                        .unwrap_or([0.0, 0.0, 0.0]);
                     for (cell_idx, u) in target_cells {
                         let val = evaluate_step_chase_phase(
                             base_phase,
@@ -1134,14 +1265,38 @@ fn fold_fx_block_into_states(
                             *amplitude,
                         );
                         if trait_name == "color" {
-                            let rgb = sample_color_palette_linear(
-                                color_map,
-                                palette_ref.as_deref(),
-                                val,
-                                palette_override,
-                            );
+                            let (rgb, dim_opt) = if use_trait_color_mode {
+                                let fg = if palette_override.is_some() {
+                                    sample_color_palette_linear(
+                                        color_map,
+                                        palette_ref.as_deref(),
+                                        u,
+                                        palette_override,
+                                    )
+                                } else {
+                                    chase_rgb
+                                };
+                                let t = val.clamp(0.0, 1.0);
+                                let mixed = [
+                                    bg_rgb[0] + (fg[0] - bg_rgb[0]) * t,
+                                    bg_rgb[1] + (fg[1] - bg_rgb[1]) * t,
+                                    bg_rgb[2] + (fg[2] - bg_rgb[2]) * t,
+                                ];
+                                let dim_level = if bg_color_hex.is_some() { 1.0 } else { t };
+                                (mixed, Some((MergeOp::Htp, dim_level)))
+                            } else {
+                                (
+                                    sample_color_palette_linear(
+                                        color_map,
+                                        palette_ref.as_deref(),
+                                        val,
+                                        palette_override,
+                                    ),
+                                    None,
+                                )
+                            };
                             let delta = CellTraitDelta {
-                                dimmer: None,
+                                dimmer: dim_opt,
                                 color: Some((parsed_op, rgb)),
                             };
                             if cell_states[cell_idx].apply_cell_delta(&delta, scene_alpha) {
@@ -1286,12 +1441,14 @@ fn fold_fx_block_into_states(
             FxElementDef::SceneSequence {
                 playback_mode,
                 steps,
+                random_next_scene,
             } => {
                 fold_scene_sequence_into_states(
                     plan,
                     &block.id,
                     steps,
                     *playback_mode,
+                    *random_next_scene,
                     effective_target_group,
                     scene_alpha,
                     t_local,
@@ -2312,6 +2469,19 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
         &mut cell_states,
     );
 
+    // Live Quick-Color Bar Override (RuntimeControl): tints active cells in linear sRGB
+    // without disturbing dimmer envelopes or procedural FX motion.
+    if let Some(hex) = runtime.quick_color_override_hex.as_deref() {
+        if let Some(rgb) = crate::mixer::color::parse_hex_to_linear_rgb(hex) {
+            for cs in &mut cell_states {
+                if cs.dimmer_touched || cs.color_touched {
+                    cs.color = rgb;
+                    cs.color_touched = true;
+                }
+            }
+        }
+    }
+
     // Live Group Dimmer Overrides (MIDI / Busking faders): scale group fixtures/cells in-place
     if !runtime.group_dimmer_overrides.is_empty() {
         for (group_id, &scale) in &runtime.group_dimmer_overrides {
@@ -2682,6 +2852,7 @@ mod tests {
             loop_block: true,
             elements: vec![FxElementDef::SceneSequence {
                 playback_mode: mode,
+                random_next_scene: false,
                 steps: vec![
                     SceneSequenceStepDef {
                         scene_id: "sc_1".into(),
@@ -2824,6 +2995,7 @@ mod tests {
         if let Some(blk) = cyclic_plan.fx_blocks.iter_mut().find(|b| b.id == "blk_seq") {
             blk.elements = vec![FxElementDef::SceneSequence {
                 playback_mode: SequencePlaybackMode::Loop,
+                random_next_scene: false,
                 steps: vec![SceneSequenceStepDef {
                     scene_id: "sc_seq".into(),
                     duration_value: 1.0,
@@ -2885,6 +3057,123 @@ mod tests {
         );
         assert!((c3[0].dimmer - 0.6).abs() < 1e-4);
         assert!((c3[8].dimmer - 0.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn step_chase_trait_space_color_and_sequence_random_modes_evaluate_deterministically() {
+        use crate::ofl::library::FixtureLibrary;
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::patch::{FixtureCalibration, FixtureInstance};
+        use crate::show::spatial::{GridPos, OrderRule};
+        use crate::show::xml::{FxElementDef, ShowState};
+
+        // 1. StepChase Trait-Space Color + Background Color
+        let mut show = ShowState::default();
+        let lib = FixtureLibrary::load_with_test_fixtures();
+        show.patch.push(FixtureInstance {
+            id: "bar_1".into(),
+            profile: "user/test_tube_8seg.json".into(),
+            mode: "34ch Pixel Mode".into(),
+            name: "Bar 1".into(),
+            universe: 1,
+            address: 1,
+            channel_count: 34,
+            grid_pos: GridPos {
+                x: 0.5,
+                y: 0.5,
+                rotation: 0.0,
+                scale_x: 0.3,
+                scale_y: 0.05,
+            },
+            calibration: FixtureCalibration::default(),
+            role: None,
+        });
+        show.fx_library.push(FxBlockDef {
+            id: "blk_color_chase".into(),
+            name: "Color Chase".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![FxElementDef::StepChase {
+                trait_name: "color".into(),
+                op: "replace".into(),
+                step_beats: Some(1.0),
+                speed_hz: None,
+                rate_cycles: Some(1.0),
+                one_way: true,
+                pixels_on: Some(1),
+                active_ratio: None,
+                fade: 0.0,
+                amplitude: 1.0,
+                palette_ref: None,
+                chase_color_hex: Some("#00FF00".into()),
+                bg_color_hex: Some("#0000FF".into()),
+                order: Some(OrderRule::Linear),
+            }],
+        });
+        show.scenes.push(SceneDef {
+            id: "sc_chase".into(),
+            name: "Chase".into(),
+            bank: Some("Bank 1".into()),
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            priority: 10,
+            target_group: Some("all".into()),
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: vec!["blk_color_chase".into()],
+            timeline_ref: None,
+        });
+        let plan = compile_render_plan(1, &show, &lib).expect("compile");
+        let mut rt = RuntimeControl::new();
+        rt.trigger_scene(&show.scenes[0], 0.0);
+        let (_, cells) = evaluate_scenes_and_live_layers(
+            &plan,
+            &ClockInput { t_sec: 0.0, frame_index: 0 },
+            &rt,
+        );
+        // Active cell 0 gets green chase color (#00FF00), background cell 4 gets blue (#0000FF)
+        assert!(cells[0].color[1] > 0.9 && cells[0].color[2] < 0.05);
+        assert!(cells[0].dimmer > 0.9);
+        assert!(cells[4].color[2] > 0.9 && cells[4].color[1] < 0.05);
+        assert!(cells[4].dimmer > 0.9);
+
+        // 2. SceneSequence Random playback mode is deterministic across evaluations
+        let (plan_rand, sc_rand) =
+            build_two_fixture_sequence_show(SequencePlaybackMode::Random, 0.0, Some("all"), false, 6.0);
+        let mut rt_rand = RuntimeControl::new();
+        rt_rand.trigger_scene(&sc_rand, 0.0);
+        let (_, c_a) = evaluate_scenes_and_live_layers(
+            &plan_rand,
+            &ClockInput { t_sec: 0.25, frame_index: 0 },
+            &rt_rand,
+        );
+        let (_, c_b) = evaluate_scenes_and_live_layers(
+            &plan_rand,
+            &ClockInput { t_sec: 0.25, frame_index: 0 },
+            &rt_rand,
+        );
+        assert!((c_a[0].dimmer - c_b[0].dimmer).abs() < 1e-6);
+        assert!((c_a[8].dimmer - c_b[8].dimmer).abs() < 1e-6);
+        assert!(c_a[0].dimmer > 0.0 || c_a[8].dimmer > 0.0);
+
+        // 3. SceneSequence OneShot + random_next_scene jumps deterministically after total_linear_dur
+        let (mut plan_next, sc_next) =
+            build_two_fixture_sequence_show(SequencePlaybackMode::OneShot, 0.0, Some("all"), false, 6.0);
+        if let Some(blk) = plan_next.fx_blocks.iter_mut().find(|b| b.id == "blk_seq") {
+            if let Some(FxElementDef::SceneSequence { random_next_scene, .. }) = blk.elements.first_mut() {
+                *random_next_scene = true;
+            }
+        }
+        let mut rt_next = RuntimeControl::new();
+        rt_next.trigger_scene(&sc_next, 0.0);
+        let (_, c_after) = evaluate_scenes_and_live_layers(
+            &plan_next,
+            &ClockInput { t_sec: 4.5, frame_index: 0 },
+            &rt_next,
+        );
+        assert!(c_after[0].dimmer > 0.0 || c_after[8].dimmer > 0.0);
     }
 
     #[test]

@@ -42,6 +42,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 
 ## 4. UI & AGE Design System V1.0 Ground Rules
 
+- **Binding UI & Feature Uniformity Rules:** Follow `.agents/rules/ui-and-feature-uniformity.md` for all UI components, interaction patterns, canonical vocabulary, single-control-per-outcome ownership, and cross-surface feature completeness.
 - **Color Palette Tokens:** Use the configured Tailwind AGE Design System V1.0 tokens exclusively:
   - Surfaces: `void` (`#0A0F18`), `pitch` (`#0D1117`), `slate-dark` (`#111827`), `ink` (`#1A2030`), `slate` (`#1A2535`), `steel` (`#4A5A6A`).
   - Text: `fog` (`#8898A8`), `mist` (`#E8EEF6`), `frost` (`#F2F6FB`).

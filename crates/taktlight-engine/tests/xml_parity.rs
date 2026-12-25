@@ -74,6 +74,7 @@ fn rust_deserializes_canonical_js_show_xml_and_roundtrips() {
         FxElementDef::SceneSequence {
             playback_mode,
             steps,
+            ..
         } => {
             assert_eq!(*playback_mode, SequencePlaybackMode::Bounce);
             assert_eq!(steps.len(), 2);
