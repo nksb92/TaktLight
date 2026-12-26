@@ -91,7 +91,7 @@ const EngineTelemetryPill = memo(function EngineTelemetryPill({
         type="button"
         data-testid="topbar-telemetry-pill"
         onClick={onOpenMonitor}
-        className={`flex items-center gap-1.5 px-2 py-1 rounded-md border font-mono text-[11px] transition-colors ${
+        className={`h-7 inline-flex items-center gap-1.5 px-2 rounded-md border font-mono text-[11px] transition-colors ${
           timingHealthy
             ? "bg-pitch border-pine/70 text-mist hover:border-pine"
             : "bg-pitch border-signal text-frost"
@@ -417,7 +417,7 @@ export function TopStatusBar() {
               onClick={() =>
                 setOpenMenu((cur) => (cur === "file" ? null : "file"))
               }
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={`h-7 inline-flex items-center gap-1 px-2 rounded-md border font-mono text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                 openMenu === "file"
                   ? "bg-slate border-ember text-frost"
                   : "bg-ink border-steel text-mist hover:border-fog"
@@ -645,7 +645,7 @@ export function TopStatusBar() {
               onClick={() =>
                 setOpenMenu((cur) => (cur === "help" ? null : "help"))
               }
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-xs transition-colors ${
+              className={`h-7 inline-flex items-center gap-1 px-2 rounded-md border font-mono text-xs transition-colors ${
                 openMenu === "help"
                   ? "bg-slate border-ember text-frost"
                   : "bg-ink border-steel text-mist hover:border-fog"
@@ -817,7 +817,7 @@ export function TopStatusBar() {
               data-testid="topbar-save-project-btn"
               aria-label="Save Project"
               onClick={() => void handleSaveProject()}
-              className={`relative p-1.5 rounded-md bg-ink border text-mist hover:border-ember hover:text-frost transition-colors ${
+              className={`relative h-7 w-7 inline-flex items-center justify-center rounded-md bg-ink border text-mist hover:border-ember hover:text-frost transition-colors ${
                 isDirty ? "border-ember" : "border-steel"
               }`}
             >
@@ -837,7 +837,7 @@ export function TopStatusBar() {
               aria-label="Open Settings"
               disabled={fohShowLock}
               onClick={() => openSettingsModal()}
-              className="p-1.5 rounded-md bg-ink border border-steel text-mist hover:border-fog hover:text-frost transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className="h-7 w-7 inline-flex items-center justify-center rounded-md bg-ink border border-steel text-mist hover:border-fog hover:text-frost transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Settings className="w-3.5 h-3.5" />
             </button>
@@ -854,7 +854,7 @@ export function TopStatusBar() {
               data-testid="topbar-foh-lock-btn"
               aria-pressed={fohShowLock}
               onClick={() => setFohShowLock(!fohShowLock)}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
+              className={`h-7 inline-flex items-center gap-1 px-2 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
                 fohShowLock
                   ? "bg-ember/25 border-ember text-frost"
                   : "bg-ink border-steel text-mist hover:border-fog hover:text-frost"
@@ -879,7 +879,7 @@ export function TopStatusBar() {
               type="button"
               data-testid="topbar-local-api-pill"
               onClick={() => openSettingsModal("automation")}
-              className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-pine/70 bg-pitch text-frost font-mono text-[11px] hover:border-ember transition-colors"
+              className="h-7 inline-flex items-center gap-1.5 px-2 rounded-md border border-pine/70 bg-pitch text-frost font-mono text-[11px] hover:border-ember transition-colors"
             >
               <Plug className="w-3 h-3 text-pine" />
               <span>API :{localApiStatus.port}</span>
@@ -916,7 +916,7 @@ export function TopStatusBar() {
                     resume_if_paused: true,
                   })
                 }
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
+                className={`h-7 inline-flex items-center gap-1.5 px-2 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
                   autopilotStatus.enabled
                     ? activeClass
                     : "bg-ink border-steel text-mist hover:border-ember"
@@ -946,7 +946,7 @@ export function TopStatusBar() {
             onClick={() => void undoShow()}
             aria-label="Undo"
             title="Undo (Ctrl+Z)"
-            className="p-1.5 rounded-md border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
+            className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
           >
             <Undo2 className="w-3.5 h-3.5" />
           </button>
@@ -956,7 +956,7 @@ export function TopStatusBar() {
             onClick={() => void redoShow()}
             aria-label="Redo"
             title="Redo (Ctrl+Y)"
-            className="p-1.5 rounded-md border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
+            className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
           >
             <Redo2 className="w-3.5 h-3.5" />
           </button>

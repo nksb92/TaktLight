@@ -568,7 +568,7 @@ export function LiveControlView() {
                 disabled={activeSceneIdSet.size === 0}
                 onClick={() => void releaseAllScenes()}
                 title="Release all active live scenes"
-                className="px-2 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] font-semibold uppercase text-mist hover:border-ember hover:text-frost disabled:opacity-40 flex items-center gap-1 transition-colors"
+                className="h-7 px-2.5 rounded border border-steel bg-ink font-mono text-[10px] font-semibold uppercase text-mist hover:border-ember hover:text-frost disabled:opacity-40 inline-flex items-center gap-1 transition-colors"
               >
                 <Square className="w-2.5 h-2.5 fill-current" />
                 <span>Stop All</span>
@@ -589,7 +589,7 @@ export function LiveControlView() {
                     ? "Show Live Controls & I/O Sidebar"
                     : "Collapse Right Sidebar for Full-Screen Scene Pads"
                 }
-                className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost font-mono text-[10px] flex items-center gap-1 transition-colors"
+                className="h-7 px-2 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost font-mono text-[10px] inline-flex items-center gap-1 transition-colors"
               >
                 {liveLayout.rightSidebarCollapsed ? (
                   <>
@@ -1340,7 +1340,7 @@ export function LiveControlView() {
               aria-selected={ioTab === "midi"}
               data-testid="live-subtab-midi"
               onClick={() => setIoTab("midi")}
-              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "midi"
                   ? "bg-plum/25 border border-plum text-frost font-semibold"
                   : "bg-ink border border-steel/60 text-mist hover:border-fog"
@@ -1361,7 +1361,7 @@ export function LiveControlView() {
               aria-selected={ioTab === "sync"}
               data-testid="live-subtab-sync"
               onClick={() => setIoTab("sync")}
-              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "sync"
                   ? "bg-cobalt/25 border border-cobalt text-frost font-semibold"
                   : "bg-ink border border-steel/60 text-mist hover:border-fog"
@@ -1384,7 +1384,7 @@ export function LiveControlView() {
               aria-selected={ioTab === "hazer"}
               data-testid="live-subtab-hazer"
               onClick={() => setIoTab("hazer")}
-              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "hazer"
                   ? "bg-ember/25 border border-ember text-frost font-semibold"
                   : "bg-ink border border-steel/60 text-mist hover:border-fog"
@@ -1402,7 +1402,7 @@ export function LiveControlView() {
               aria-selected={ioTab === "moving_heads"}
               data-testid="live-subtab-moving-heads"
               onClick={() => setIoTab("moving_heads")}
-              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "moving_heads"
                   ? "bg-ember/25 border border-ember text-frost font-semibold"
                   : "bg-ink border border-steel/60 text-mist hover:border-fog"

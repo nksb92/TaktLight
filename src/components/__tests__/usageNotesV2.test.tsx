@@ -95,11 +95,11 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
     fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("settings-view-toggle-inspector"));
     expect(useTaktStore.getState().studioLayout.showInspector).toBe(false);
-    fireEvent.click(screen.getByTestId("minimap-region-inspector"));
+    fireEvent.click(screen.getByTestId("settings-view-toggle-inspector"));
     expect(useTaktStore.getState().studioLayout.showInspector).toBe(true);
     fireEvent.click(screen.getByTestId("settings-view-toggle-bottom-dock"));
     expect(useTaktStore.getState().studioLayout.showBottomDock).toBe(false);
-    fireEvent.click(screen.getByTestId("minimap-region-bottom-dock"));
+    fireEvent.click(screen.getByTestId("settings-view-toggle-bottom-dock"));
     expect(useTaktStore.getState().studioLayout.showBottomDock).toBe(true);
     fireEvent.click(screen.getByTestId("settings-reset-layout-btn"));
     expect(useTaktStore.getState().studioLayout).toEqual(DEFAULT_STUDIO_LAYOUT);

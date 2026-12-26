@@ -158,7 +158,7 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
     expect(useTaktStore.getState().keyBindings["sc_new_1"]).toBe("M");
     fireEvent.click(screen.getByTestId("topbar-settings-btn"));
     fireEvent.click(screen.getByTestId("settings-tab-workspace"));
-    fireEvent.click(screen.getByTestId("minimap-region-key-map"));
+    fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
     fireEvent.click(screen.getByTestId("settings-modal-close"));
 
     await act(async () => {
