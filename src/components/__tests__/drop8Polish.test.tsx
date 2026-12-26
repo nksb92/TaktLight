@@ -265,12 +265,8 @@ describe("Drop 8: DJ Waveforms, MIDI Presets/Banking/Takeover, Hazer Safety & UX
       fireEvent.keyDown(window, { key: "t" });
     });
 
-    // Audio tab progressive disclosure
-    fireEvent.click(screen.getByTestId("live-subtab-audio"));
-    expect(screen.queryByLabelText("Audio Reaction Speed")).toBeNull();
-    fireEvent.click(screen.getByTestId("live-audio-advanced-toggle"));
-    expect(screen.getByLabelText("Audio Reaction Speed")).toBeTruthy();
-    expect(screen.getByLabelText("Audio Phase Lead")).toBeTruthy();
+    // Live FFT spectrum is visible directly on Live page
+    expect(screen.getByTestId("live-fft-section")).toBeTruthy();
 
     // Atmo tab renders HazerSafetyPanel
     fireEvent.click(screen.getByTestId("live-subtab-hazer"));

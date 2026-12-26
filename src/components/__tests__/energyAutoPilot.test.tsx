@@ -7,7 +7,6 @@ import {
 import { defaultCalibration } from "../../lib/patchLogic";
 import { useTaktStore } from "../../store/useTaktStore";
 import { EnergyAutoPilotPanel } from "../EnergyAutoPilotPanel";
-import { LiveControlView } from "../LiveControlView";
 import { TopStatusBar } from "../TopStatusBar";
 
 describe("Energy Auto-Pilot UI & Store Workflow", () => {
@@ -102,7 +101,7 @@ describe("Energy Auto-Pilot UI & Store Workflow", () => {
     useTaktStore.getState().setBankAutoPilotRole("High FX", "high");
     useTaktStore.getState().setBankAutoPilotRole("Colors", "color");
 
-    render(<LiveControlView />);
+    render(<EnergyAutoPilotPanel />);
 
     expect(screen.getByTestId("live-autopilot-panel")).toBeInTheDocument();
 
@@ -201,7 +200,7 @@ describe("Energy Auto-Pilot UI & Store Workflow", () => {
   });
 
   it("saves Rotation and Tier Modifiers across rapid edits, tier tab switches, undefined optionals, and XML round-trips", async () => {
-    render(<LiveControlView />);
+    render(<EnergyAutoPilotPanel />);
     fireEvent.click(screen.getByTestId("autopilot-tier-rules-toggle"));
     fireEvent.click(screen.getByTestId("autopilot-tier-tab-high"));
 

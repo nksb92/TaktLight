@@ -1,8 +1,11 @@
 import {
+  ChevronDown,
+  ChevronRight,
   Crosshair,
   Orbit,
   Plus,
   RotateCcw,
+  Settings2,
   Sliders,
   Sparkles,
   Trash2,
@@ -58,6 +61,7 @@ export function MovingHeadControlPanel() {
   const triggerScene = useTaktStore((s) => s.triggerScene);
 
   const [target, setTarget] = useState<string>("all");
+  const [setupOpen, setSetupOpen] = useState<boolean>(false);
   const [posName, setPosName] = useState<string>("Center Stage");
   const [beamName, setBeamName] = useState<string>("Sharp Prism");
   const [motionShape, setMotionShape] = useState<MotionShape2D>("circle");
@@ -98,7 +102,7 @@ export function MovingHeadControlPanel() {
     return pts
       .map(
         ([px, py], idx) =>
-          `${idx === 0 ? "M" : "L"} ${(px * 100).toFixed(2)} ${((1 - py) * 100).toFixed(2)}`,
+          `${idx === 0 ? "M" : "L"} ${(px * 1000).toFixed(1)} ${((1 - py) * 1000).toFixed(1)}`,
       )
       .join(" ");
   }, [
@@ -278,7 +282,7 @@ export function MovingHeadControlPanel() {
         <div className="flex items-center gap-2">
           <Crosshair className="w-4 h-4 text-ember" />
           <span className="font-sans text-xs font-semibold text-frost">
-            Moving Heads — 16-Bit XY Pad, Beam &amp; Motion FX
+            Moving Heads — Live XY &amp; Beam
           </span>
           <HelpLink topic="movingHeads" />
         </div>
@@ -354,47 +358,56 @@ export function MovingHeadControlPanel() {
             onPointerMove={handlePadPointerMove}
             onPointerUp={handlePadPointerUp}
             onKeyDown={handlePadKeyDown}
-            className="relative w-full h-44 bg-pitch border border-steel rounded cursor-crosshair select-none touch-none focus:outline-none focus:border-ember overflow-hidden"
+            className="relative aspect-square w-full max-w-[280px] mx-auto bg-pitch border border-steel rounded cursor-crosshair select-none touch-none focus:outline-none focus:border-ember overflow-hidden"
           >
             <svg
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
+              viewBox="0 0 1000 1000"
               className="absolute inset-0 w-full h-full pointer-events-none"
             >
-              <line x1="50" y1="0" x2="50" y2="100" stroke="#4A5A6A" strokeOpacity="0.4" strokeWidth="0.6" strokeDasharray="2 2" />
-              <line x1="0" y1="50" x2="100" y2="50" stroke="#4A5A6A" strokeOpacity="0.4" strokeWidth="0.6" strokeDasharray="2 2" />
-              <path
-                d={previewPath}
-                fill="none"
-                stroke="#2255AA"
-                strokeOpacity="0.7"
-                strokeWidth="1"
-              />
+              {/* High-resolution 10x10 fine grid */}
+              {[100, 200, 300, 400, 600, 700, 800, 900].map((v) => (
+                <g key={v}>
+                  <line x1={v} y1="0" x2={v} y2="1000" stroke="#4A5A6A" strokeOpacity="0.22" strokeWidth="2" />
+                  <line x1="0" y1={v} x2="1000" y2={v} stroke="#4A5A6A" strokeOpacity="0.22" strokeWidth="2" />
+                </g>
+              ))}
+              {/* Center axes */}
+              <line x1="500" y1="0" x2="500" y2="1000" stroke="#4A5A6A" strokeOpacity="0.55" strokeWidth="3" strokeDasharray="12 12" />
+              <line x1="0" y1="500" x2="1000" y2="500" stroke="#4A5A6A" strokeOpacity="0.55" strokeWidth="3" strokeDasharray="12 12" />
+              {setupOpen && (
+                <path
+                  d={previewPath}
+                  fill="none"
+                  stroke="#2255AA"
+                  strokeOpacity="0.8"
+                  strokeWidth="6"
+                />
+              )}
               <line
-                x1={activePos.pan * 100}
+                x1={activePos.pan * 1000}
                 y1="0"
-                x2={activePos.pan * 100}
-                y2="100"
+                x2={activePos.pan * 1000}
+                y2="1000"
                 stroke="#FF5500"
-                strokeOpacity="0.55"
-                strokeWidth="0.7"
+                strokeOpacity="0.6"
+                strokeWidth="4"
               />
               <line
                 x1="0"
-                y1={(1 - activePos.tilt) * 100}
-                x2="100"
-                y2={(1 - activePos.tilt) * 100}
+                y1={(1 - activePos.tilt) * 1000}
+                x2="1000"
+                y2={(1 - activePos.tilt) * 1000}
                 stroke="#FF5500"
-                strokeOpacity="0.55"
-                strokeWidth="0.7"
+                strokeOpacity="0.6"
+                strokeWidth="4"
               />
               <circle
-                cx={activePos.pan * 100}
-                cy={(1 - activePos.tilt) * 100}
-                r="3.2"
+                cx={activePos.pan * 1000}
+                cy={(1 - activePos.tilt) * 1000}
+                r="26"
                 fill={hasPosOverride ? "#FF5500" : "#8898A8"}
                 stroke="#F2F6FB"
-                strokeWidth="0.9"
+                strokeWidth="6"
               />
             </svg>
           </div>
@@ -414,61 +427,24 @@ export function MovingHeadControlPanel() {
             </div>
           </div>
 
-          {/* Position Palettes */}
-          <div className="flex flex-col gap-1.5 pt-1 border-t border-steel/50">
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
-                aria-label="Position Palette Name"
-                value={posName}
-                onChange={(e) => setPosName(e.target.value)}
-                placeholder="Position name"
-                className="flex-1 min-w-0 bg-pitch border border-steel rounded px-2 py-1 text-xs font-sans text-frost focus:outline-none focus:border-ember"
-              />
-              <button
-                type="button"
-                data-testid="mh-save-pos-palette-btn"
-                onClick={handleSavePositionPalette}
-                className="px-2 py-1 rounded bg-ember hover:bg-burnt text-frost font-mono text-[11px] flex items-center gap-1"
-              >
-                <Plus className="w-3 h-3" />
-                Save
-              </button>
+          {/* Quick Position Palette Recall */}
+          {positionPalettes.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1 border-t border-steel/50">
+              {positionPalettes.map((pp) => (
+                <button
+                  key={pp.id}
+                  type="button"
+                  data-testid={`pos-palette-${pp.id}`}
+                  onClick={() =>
+                    void setLivePositionOverride(target, pp.pan, pp.tilt)
+                  }
+                  className="px-2 py-0.5 rounded bg-slate border border-steel text-[11px] font-mono text-mist hover:text-frost hover:bg-cobalt/30 hover:border-cobalt"
+                >
+                  {pp.name}
+                </button>
+              ))}
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {positionPalettes.length === 0 ? (
-                <span className="font-mono text-[10px] text-fog">
-                  No Position Palettes saved yet.
-                </span>
-              ) : (
-                positionPalettes.map((pp) => (
-                  <div
-                    key={pp.id}
-                    className="flex items-center rounded bg-slate border border-steel overflow-hidden"
-                  >
-                    <button
-                      type="button"
-                      data-testid={`pos-palette-${pp.id}`}
-                      onClick={() =>
-                        void setLivePositionOverride(target, pp.pan, pp.tilt)
-                      }
-                      className="px-2 py-0.5 text-[11px] font-mono text-mist hover:text-frost hover:bg-cobalt/30"
-                    >
-                      {pp.name}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete position palette ${pp.name}`}
-                      onClick={() => void deletePositionPalette(pp.id)}
-                      className="px-1 py-0.5 text-fog hover:text-signal border-l border-steel/60"
-                    >
-                      <Trash2 className="w-2.5 h-2.5" />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Section 2: Beam & Optical Traits + Beam Palettes */}
@@ -617,186 +593,268 @@ export function MovingHeadControlPanel() {
             </div>
           </div>
 
-          {/* Beam Palettes */}
-          <div className="flex flex-col gap-1.5 pt-1.5 border-t border-steel/50 mt-auto">
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
-                aria-label="Beam Palette Name"
-                value={beamName}
-                onChange={(e) => setBeamName(e.target.value)}
-                placeholder="Beam preset name"
-                className="flex-1 min-w-0 bg-pitch border border-steel rounded px-2 py-1 text-xs font-sans text-frost focus:outline-none focus:border-ember"
-              />
-              <button
-                type="button"
-                data-testid="mh-save-beam-palette-btn"
-                onClick={handleSaveBeamPalette}
-                className="px-2 py-1 rounded bg-cobalt hover:bg-cobalt/80 text-frost font-mono text-[11px] flex items-center gap-1"
-              >
-                <Plus className="w-3 h-3" />
-                Save
-              </button>
+          {/* Quick Beam Palette Recall */}
+          {beamPalettes.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1.5 border-t border-steel/50">
+              {beamPalettes.map((bp) => (
+                <button
+                  key={bp.id}
+                  type="button"
+                  data-testid={`beam-palette-${bp.id}`}
+                  onClick={() => handleRecallBeamPalette(bp)}
+                  className="px-2 py-0.5 rounded bg-slate border border-steel text-[11px] font-mono text-mist hover:text-frost hover:bg-plum/30 hover:border-plum"
+                >
+                  {bp.name}
+                </button>
+              ))}
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {beamPalettes.length === 0 ? (
-                <span className="font-mono text-[10px] text-fog">
-                  No Beam Palettes saved yet.
-                </span>
-              ) : (
-                beamPalettes.map((bp) => (
-                  <div
-                    key={bp.id}
-                    className="flex items-center rounded bg-slate border border-steel overflow-hidden"
-                  >
-                    <button
-                      type="button"
-                      data-testid={`beam-palette-${bp.id}`}
-                      onClick={() => handleRecallBeamPalette(bp)}
-                      className="px-2 py-0.5 text-[11px] font-mono text-mist hover:text-frost hover:bg-plum/30"
-                    >
-                      {bp.name}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete beam palette ${bp.name}`}
-                      onClick={() => void deleteBeamPalette(bp.id)}
-                      className="px-1 py-0.5 text-fog hover:text-signal border-l border-steel/60"
-                    >
-                      <Trash2 className="w-2.5 h-2.5" />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+          )}
         </div>
 
-        {/* Section 3: Procedural Motion FX Generator */}
-        <div className="bg-ink/70 border border-steel rounded-panel p-3 flex flex-col gap-2.5 min-w-0">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-mist font-semibold flex items-center gap-1.5">
-              <Orbit className="w-3.5 h-3.5 text-plum" />
-              Motion FX Oscillator
+        {/* Collapsible Setup & Authoring Drawer (keeps Live focused on performance) */}
+        <div className="bg-ink/50 border border-steel/70 rounded-panel overflow-hidden">
+          <button
+            type="button"
+            data-testid="mh-setup-toggle-btn"
+            aria-expanded={setupOpen}
+            onClick={() => setSetupOpen((v) => !v)}
+            className="w-full flex items-center justify-between px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-fog hover:text-frost hover:bg-slate/40 transition-colors"
+          >
+            <span className="flex items-center gap-1.5">
+              <Settings2 className="w-3.5 h-3.5" />
+              Preset Authoring &amp; Motion FX Generator
             </span>
-          </div>
-
-          <div className="flex items-center gap-1 bg-pitch border border-steel rounded p-1">
-            {MOTION_SHAPES.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                data-testid={`mh-shape-${s.id}`}
-                onClick={() => setMotionShape(s.id)}
-                className={`flex-1 px-2 py-1 rounded font-mono text-[11px] transition-colors ${
-                  motionShape === s.id
-                    ? "bg-plum/35 border border-plum text-frost font-semibold"
-                    : "text-fog hover:text-mist border border-transparent"
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-            <NumericSlider
-              label="Rate"
-              layout="stacked"
-              value={motionRateBeats}
-              min={1}
-              max={32}
-              step={1}
-              defaultValue={8}
-              precision={0}
-              unit="b"
-              onChange={setMotionRateBeats}
-            />
-            <NumericSlider
-              label="Spread"
-              layout="stacked"
-              value={motionSpreadDeg}
-              min={0}
-              max={360}
-              step={15}
-              defaultValue={90}
-              precision={0}
-              unit="°"
-              onChange={setMotionSpreadDeg}
-            />
-            <NumericSlider
-              label="Pan Amp"
-              layout="stacked"
-              value={motionPanAmp}
-              min={0}
-              max={0.5}
-              step={0.01}
-              defaultValue={0.25}
-              displayMultiplier={200}
-              precision={0}
-              unit="%"
-              onChange={setMotionPanAmp}
-            />
-            <NumericSlider
-              label="Tilt Amp"
-              layout="stacked"
-              value={motionTiltAmp}
-              min={0}
-              max={0.5}
-              step={0.01}
-              defaultValue={0.2}
-              displayMultiplier={200}
-              precision={0}
-              unit="%"
-              onChange={setMotionTiltAmp}
-            />
-            {motionShape === "lissajous" && (
-              <>
-                <NumericSlider
-                  label="Ratio X"
-                  layout="stacked"
-                  value={lissajousX}
-                  min={1}
-                  max={6}
-                  step={1}
-                  defaultValue={2}
-                  precision={0}
-                  onChange={setLissajousX}
-                />
-                <NumericSlider
-                  label="Ratio Y"
-                  layout="stacked"
-                  value={lissajousY}
-                  min={1}
-                  max={6}
-                  step={1}
-                  defaultValue={3}
-                  precision={0}
-                  onChange={setLissajousY}
-                />
-              </>
+            {setupOpen ? (
+              <ChevronDown className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5" />
             )}
-          </div>
+          </button>
 
-          <div className="flex flex-col gap-1.5 mt-auto pt-2 border-t border-steel/50">
-            <input
-              type="text"
-              aria-label="Motion Scene Name"
-              value={motionName}
-              onChange={(e) => setMotionName(e.target.value)}
-              placeholder="Motion scene name"
-              className="w-full bg-pitch border border-steel rounded px-2 py-1 text-xs font-sans text-frost focus:outline-none focus:border-ember"
-            />
-            <button
-              type="button"
-              data-testid="mh-create-motion-scene-btn"
-              onClick={() => void handleCreateMotionScene()}
-              className="w-full px-3 py-1.5 rounded bg-ember hover:bg-burnt text-frost font-mono text-xs font-semibold flex items-center justify-center gap-1.5"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              Create &amp; Trigger Motion Scene
-            </button>
-          </div>
+          {setupOpen && (
+            <div className="p-3 pt-1 flex flex-col gap-3 border-t border-steel/50">
+              {/* Save / Manage Position Palettes */}
+              <div className="flex flex-col gap-1.5">
+                <span className="font-mono text-[10px] uppercase text-fog">
+                  Save Current Position Palette
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    aria-label="Position Palette Name"
+                    value={posName}
+                    onChange={(e) => setPosName(e.target.value)}
+                    placeholder="Position name"
+                    className="flex-1 min-w-0 bg-pitch border border-steel rounded px-2 py-1 text-xs font-sans text-frost focus:outline-none focus:border-ember"
+                  />
+                  <button
+                    type="button"
+                    data-testid="mh-save-pos-palette-btn"
+                    onClick={handleSavePositionPalette}
+                    className="px-2 py-1 rounded bg-ember hover:bg-burnt text-frost font-mono text-[11px] flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Save
+                  </button>
+                </div>
+                {positionPalettes.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {positionPalettes.map((pp) => (
+                      <div
+                        key={pp.id}
+                        className="flex items-center rounded bg-slate border border-steel overflow-hidden"
+                      >
+                        <span className="px-2 py-0.5 text-[10px] font-mono text-mist">
+                          {pp.name}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Delete position palette ${pp.name}`}
+                          onClick={() => void deletePositionPalette(pp.id)}
+                          className="px-1 py-0.5 text-fog hover:text-signal border-l border-steel/60"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Save / Manage Beam Palettes */}
+              <div className="flex flex-col gap-1.5 pt-2 border-t border-steel/50">
+                <span className="font-mono text-[10px] uppercase text-fog">
+                  Save Current Beam Palette
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    aria-label="Beam Palette Name"
+                    value={beamName}
+                    onChange={(e) => setBeamName(e.target.value)}
+                    placeholder="Beam preset name"
+                    className="flex-1 min-w-0 bg-pitch border border-steel rounded px-2 py-1 text-xs font-sans text-frost focus:outline-none focus:border-ember"
+                  />
+                  <button
+                    type="button"
+                    data-testid="mh-save-beam-palette-btn"
+                    onClick={handleSaveBeamPalette}
+                    className="px-2 py-1 rounded bg-cobalt hover:bg-cobalt/80 text-frost font-mono text-[11px] flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Save
+                  </button>
+                </div>
+                {beamPalettes.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {beamPalettes.map((bp) => (
+                      <div
+                        key={bp.id}
+                        className="flex items-center rounded bg-slate border border-steel overflow-hidden"
+                      >
+                        <span className="px-2 py-0.5 text-[10px] font-mono text-mist">
+                          {bp.name}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Delete beam palette ${bp.name}`}
+                          onClick={() => void deleteBeamPalette(bp.id)}
+                          className="px-1 py-0.5 text-fog hover:text-signal border-l border-steel/60"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Procedural Motion FX Generator */}
+              <div className="flex flex-col gap-2.5 pt-2 border-t border-steel/50">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-mist font-semibold flex items-center gap-1.5">
+                  <Orbit className="w-3.5 h-3.5 text-plum" />
+                  Motion FX Oscillator
+                </span>
+
+                <div className="flex items-center gap-1 bg-pitch border border-steel rounded p-1">
+                  {MOTION_SHAPES.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      data-testid={`mh-shape-${s.id}`}
+                      onClick={() => setMotionShape(s.id)}
+                      className={`flex-1 px-2 py-1 rounded font-mono text-[11px] transition-colors ${
+                        motionShape === s.id
+                          ? "bg-plum/35 border border-plum text-frost font-semibold"
+                          : "text-fog hover:text-mist border border-transparent"
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <NumericSlider
+                    label="Rate"
+                    layout="stacked"
+                    value={motionRateBeats}
+                    min={1}
+                    max={32}
+                    step={1}
+                    defaultValue={8}
+                    precision={0}
+                    unit="b"
+                    onChange={setMotionRateBeats}
+                  />
+                  <NumericSlider
+                    label="Spread"
+                    layout="stacked"
+                    value={motionSpreadDeg}
+                    min={0}
+                    max={360}
+                    step={15}
+                    defaultValue={90}
+                    precision={0}
+                    unit="°"
+                    onChange={setMotionSpreadDeg}
+                  />
+                  <NumericSlider
+                    label="Pan Amp"
+                    layout="stacked"
+                    value={motionPanAmp}
+                    min={0}
+                    max={0.5}
+                    step={0.01}
+                    defaultValue={0.25}
+                    displayMultiplier={200}
+                    precision={0}
+                    unit="%"
+                    onChange={setMotionPanAmp}
+                  />
+                  <NumericSlider
+                    label="Tilt Amp"
+                    layout="stacked"
+                    value={motionTiltAmp}
+                    min={0}
+                    max={0.5}
+                    step={0.01}
+                    defaultValue={0.2}
+                    displayMultiplier={200}
+                    precision={0}
+                    unit="%"
+                    onChange={setMotionTiltAmp}
+                  />
+                  {motionShape === "lissajous" && (
+                    <>
+                      <NumericSlider
+                        label="Ratio X"
+                        layout="stacked"
+                        value={lissajousX}
+                        min={1}
+                        max={6}
+                        step={1}
+                        defaultValue={2}
+                        precision={0}
+                        onChange={setLissajousX}
+                      />
+                      <NumericSlider
+                        label="Ratio Y"
+                        layout="stacked"
+                        value={lissajousY}
+                        min={1}
+                        max={6}
+                        step={1}
+                        defaultValue={3}
+                        precision={0}
+                        onChange={setLissajousY}
+                      />
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-1.5 pt-2 border-t border-steel/50">
+                  <input
+                    type="text"
+                    aria-label="Motion Scene Name"
+                    value={motionName}
+                    onChange={(e) => setMotionName(e.target.value)}
+                    placeholder="Motion scene name"
+                    className="w-full bg-pitch border border-steel rounded px-2 py-1 text-xs font-sans text-frost focus:outline-none focus:border-ember"
+                  />
+                  <button
+                    type="button"
+                    data-testid="mh-create-motion-scene-btn"
+                    onClick={() => void handleCreateMotionScene()}
+                    className="w-full px-3 py-1.5 rounded bg-ember hover:bg-burnt text-frost font-mono text-xs font-semibold flex items-center justify-center gap-1.5"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Create &amp; Trigger Motion Scene
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

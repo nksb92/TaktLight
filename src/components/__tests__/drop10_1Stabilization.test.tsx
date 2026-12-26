@@ -8,6 +8,7 @@ import { HazerSafetyPanel } from "../HazerSafetyPanel";
 import { LiveControlView } from "../LiveControlView";
 import { MissingAudioModal } from "../MissingAudioModal";
 import { SceneAndFxManager } from "../SceneAndFxManager";
+import { SettingsModal } from "../SettingsModal";
 import { StudioWorkspace } from "../StudioWorkspace";
 import { TimelineEditor } from "../TimelineEditor";
 import {
@@ -679,5 +680,66 @@ describe("Drop 10.1 Stabilization & Stage Safety Regressions", () => {
     }
     folderSpy.mockRestore();
     fileSpy.mockRestore();
+  });
+
+  it("AutoPilotPlayerDock starts/stops audio capture with Auto-Pilot and opens Settings -> Auto-Pilot", async () => {
+    useTaktStore.setState((s) => ({
+      autopilotStatus: {
+        ...s.autopilotStatus,
+        enabled: false,
+        paused_by_manual: false,
+      },
+      liveAudioConfig: {
+        ...s.liveAudioConfig,
+        enabled: false,
+      },
+      settingsModalOpen: false,
+    }));
+
+    render(
+      <>
+        <LiveControlView />
+        <SettingsModal />
+      </>,
+    );
+
+    // Orange hero START button enables Auto-Pilot and auto-starts Live Audio Capture
+    const toggleBtn = screen.getByTestId("autopilot-player-play-btn");
+    expect(toggleBtn.className).toContain("bg-ember");
+    await act(async () => {
+      fireEvent.click(toggleBtn);
+    });
+    expect(useTaktStore.getState().autopilotStatus.enabled).toBe(true);
+    expect(useTaktStore.getState().liveAudioConfig.enabled).toBe(true);
+
+    // Clicking STOP disables Auto-Pilot and automatically stops Live Audio Capture
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("autopilot-player-play-btn"));
+    });
+    expect(useTaktStore.getState().autopilotStatus.enabled).toBe(false);
+    expect(useTaktStore.getState().liveAudioConfig.enabled).toBe(false);
+
+    // Direct Audio capture toggle inside AutoPilotPlayerDock
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("autopilot-audio-capture-btn"));
+    });
+    expect(useTaktStore.getState().liveAudioConfig.enabled).toBe(true);
+
+    // Settings gear inside AutoPilotPlayerDock opens Settings -> Auto-Pilot tab
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("autopilot-open-settings-btn"));
+    });
+    expect(useTaktStore.getState().settingsModalOpen).toBe(true);
+    expect(screen.getByTestId("settings-panel-autopilot")).toBeTruthy();
+
+    // Switching to Audio / MIDI / Net exposes Audio sliders & AGC toggle
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("settings-tab-io"));
+    });
+    expect(screen.getByTestId("settings-audio-agc-toggle")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("settings-audio-agc-toggle"));
+    });
+    expect(useTaktStore.getState().liveAudioConfig.auto_gain).toBe(false);
   });
 });

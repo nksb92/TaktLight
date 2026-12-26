@@ -4526,7 +4526,24 @@ impl AppState {
         // If live audio capture is already running with beat_sync_enabled=false on Internal sync,
         // enable beat sync on the disabled->enabled transition without restarting the audio stream.
         let was_autopilot_enabled = self.autopilot.lock().is_enabled();
-        if cfg.enabled && cfg.forced_tier.is_none() {
+        if !cfg.enabled && was_autopilot_enabled {
+            let mut stop_audio_cfg = self.live_audio_capture.lock().config();
+            if stop_audio_cfg.enabled {
+                stop_audio_cfg.enabled = false;
+                if let Err(err) = self.configure_live_audio(stop_audio_cfg.clone()) {
+                    logging::log_warn(&format!(
+                        "Auto-Pilot stop audio capture warning: {err}"
+                    ));
+                    self.live_audio_capture.lock().stop();
+                    self.live_audio_capture
+                        .lock()
+                        .update_config_only(stop_audio_cfg);
+                    self.update_runtime(|rt| {
+                        rt.audio_reactive.enabled = false;
+                    });
+                }
+            }
+        } else if cfg.enabled && cfg.forced_tier.is_none() {
             let (cur_audio_cfg, needs_start) = {
                 let cap = self.live_audio_capture.lock();
                 let c = cap.config();

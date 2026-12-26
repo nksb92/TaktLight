@@ -92,24 +92,32 @@ describe("Drop 2 Live Control UI", () => {
     ).toBe(false);
   });
 
-  it("switches Live Audio-Reactive and External Sync sub-tabs and toggles settings", async () => {
+  it("switches Settings Audio/MIDI/Net and External Sync sub-tabs and toggles settings", async () => {
     render(<App />);
 
-    // Live Audio-Reactive sub-tab
+    // Open Settings -> Audio / MIDI / Net
     await act(async () => {
-      fireEvent.click(screen.getByTestId("live-subtab-audio"));
+      fireEvent.click(screen.getByTestId("topbar-settings-btn"));
     });
-    expect(screen.getByTestId("live-audio-panel")).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("settings-tab-io"));
+    });
+    expect(screen.getByTestId("settings-panel-io")).toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId("live-audio-enable-btn"));
-      fireEvent.click(screen.getByTestId("live-audio-beat-sync-toggle"));
-      fireEvent.click(screen.getByTestId("live-audio-kick-flash-toggle"));
+      fireEvent.click(screen.getByTestId("settings-audio-enable-btn"));
+      fireEvent.click(screen.getByTestId("settings-audio-beat-sync-toggle"));
+      fireEvent.click(screen.getByTestId("settings-audio-kick-flash-toggle"));
     });
     const audioCfg = useTaktStore.getState().liveAudioConfig;
     expect(audioCfg.enabled).toBe(true);
     expect(audioCfg.beat_sync_enabled).toBe(true);
     expect(audioCfg.kick_flash_enabled).toBe(true);
+
+    // Close Settings
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("settings-modal-close"));
+    });
 
     // External Sync sub-tab
     await act(async () => {
@@ -153,13 +161,13 @@ describe("Drop 2 Live Control UI", () => {
     expect(input.value).toBe("130");
   });
 
-  it("preserves selected Live I/O sub-tab (e.g. Live Audio-Reactive) when switching workspace tabs", async () => {
+  it("preserves selected Live I/O sub-tab (e.g. External Sync) when switching workspace tabs", async () => {
     render(<App />);
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId("live-subtab-audio"));
+      fireEvent.click(screen.getByTestId("live-subtab-sync"));
     });
-    expect(screen.getByTestId("live-audio-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("live-sync-panel")).toBeInTheDocument();
 
     // Switch away to Patch and back to Live
     await act(async () => {
@@ -169,18 +177,21 @@ describe("Drop 2 Live Control UI", () => {
       useTaktStore.getState().setActiveTab("live");
     });
 
-    // Live Audio-Reactive sub-tab should still be active, not reset to MIDI
-    expect(screen.getByTestId("live-audio-panel")).toBeInTheDocument();
+    // External Sync sub-tab should still be active, not reset to MIDI
+    expect(screen.getByTestId("live-sync-panel")).toBeInTheDocument();
   });
 
-  it("renders LiveStagePreview2D and updates reaction_speed via slider", async () => {
+  it("renders LiveStagePreview2D, Live FFT spectrum, and updates reaction_speed in Settings", async () => {
     render(<App />);
     expect(screen.getByTestId("live-stage-preview-2d")).toBeInTheDocument();
+    expect(screen.getByTestId("live-fft-section")).toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId("live-subtab-audio"));
+      fireEvent.click(screen.getByTestId("topbar-settings-btn"));
     });
-    fireEvent.click(screen.getByTestId("live-audio-advanced-toggle"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("settings-tab-io"));
+    });
     const reactionSlider = screen.getByRole("slider", {
       name: "Audio Reaction Speed",
     });
@@ -264,7 +275,7 @@ describe("Drop 2 Live Control UI", () => {
     expect(useTaktStore.getState().flashStrobeActive).toBe(false);
   });
 
-  it("Audio device selector distinguishes System Default Output [Loopback] from System Default Input", async () => {
+  it("Audio device selector in Settings distinguishes System Default Output [Loopback] from System Default Input", async () => {
     useTaktStore.setState((s) => ({
       liveAudioConfig: {
         ...s.liveAudioConfig,
@@ -275,10 +286,13 @@ describe("Drop 2 Live Control UI", () => {
     }));
     render(<App />);
     await act(async () => {
-      fireEvent.click(screen.getByTestId("live-subtab-audio"));
+      fireEvent.click(screen.getByTestId("topbar-settings-btn"));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("settings-tab-io"));
     });
     const select = screen.getByTestId(
-      "live-audio-device-select",
+      "settings-audio-device-select",
     ) as HTMLSelectElement;
     expect(select.value).toBe("loopback::");
 
@@ -289,7 +303,6 @@ describe("Drop 2 Live Control UI", () => {
     expect(useTaktStore.getState().liveAudioConfig.device_name).toBeNull();
     expect(select.value).toBe("input::");
 
-    fireEvent.click(screen.getByTestId("live-audio-advanced-toggle"));
     const phaseSlider = screen.getByRole("slider", {
       name: "Audio Phase Lead",
     });

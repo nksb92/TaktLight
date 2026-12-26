@@ -242,6 +242,7 @@ export type SettingsTabId =
   | "appearance"
   | "project"
   | "io"
+  | "autopilot"
   | "automation"
   | "updates";
 
@@ -8494,6 +8495,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       nextPaletteId = null;
     }
     const shouldAutoAudio = config.enabled && config.forced_tier === null;
+    const shouldAutoStopAudio = !config.enabled && prev.enabled;
     set((state) => ({
       liveAudioConfig: shouldAutoAudio
         ? {
@@ -8502,7 +8504,12 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
             auto_gain: true,
             beat_sync_enabled: state.externalSync.source === "internal",
           }
-        : state.liveAudioConfig,
+        : shouldAutoStopAudio
+          ? {
+              ...state.liveAudioConfig,
+              enabled: false,
+            }
+          : state.liveAudioConfig,
       autopilotStatus: {
         ...prev,
         enabled: config.enabled,

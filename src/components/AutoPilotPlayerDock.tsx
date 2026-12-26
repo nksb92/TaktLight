@@ -1,10 +1,13 @@
 import {
   Layers,
   ListMusic,
+  Mic,
+  MicOff,
   Palette,
   Pause,
   Play,
   Rows3,
+  Settings,
   SkipBack,
   SkipForward,
   Sparkles,
@@ -50,11 +53,15 @@ function tierBadgeClass(tier: EnergyTier): string {
 export function AutoPilotPlayerDock() {
   const showState = useTaktStore((s) => s.showState);
   const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
+  const liveAudioConfig = useTaktStore((s) => s.liveAudioConfig);
+  const liveAudioLastError = useTaktStore((s) => s.liveAudioLastError);
   const configureEnergyAutoPilot = useTaktStore(
     (s) => s.configureEnergyAutoPilot,
   );
+  const configureLiveAudio = useTaktStore((s) => s.configureLiveAudio);
   const triggerAutoPilotNext = useTaktStore((s) => s.triggerAutoPilotNext);
   const promoteAutoPilotScene = useTaktStore((s) => s.promoteAutoPilotScene);
+  const openSettingsModal = useTaktStore((s) => s.openSettingsModal);
 
   const resolveSceneName = (id: string | null | undefined): string => {
     if (!id) return "Idle";
@@ -99,125 +106,182 @@ export function AutoPilotPlayerDock() {
     <section
       data-testid="autopilot-player-dock"
       aria-label="Auto-Pilot Player"
-      className="shrink-0 bg-slate-dark border border-steel rounded-panel px-3 py-2 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3"
+      className="shrink-0 bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2.5"
     >
-      {/* Left: Now Playing Effect(s) + Palette Swatch + Tier Badge */}
-      <div className="flex items-center gap-2.5 min-w-0 flex-1 basis-56">
-        <div className="w-8 h-8 rounded-md bg-ink border border-steel flex items-center justify-center shrink-0">
-          {activeRoleEntries.length > 0
-            ? roleIcon(activeRoleEntries[0][0])
-            : roleIcon("generic")}
-        </div>
-        <div className="min-w-0 flex flex-col gap-0.5">
-          <div className="flex items-center gap-1.5">
-            <span className="font-mono text-[9px] uppercase tracking-wider text-fog">
-              Auto-Pilot
-            </span>
-            <span
-              data-testid="autopilot-dock-tier-badge"
-              className={`px-1.5 py-[1px] rounded border font-mono text-[9px] font-semibold uppercase ${tierBadgeClass(
-                autopilotStatus.effective_tier,
-              )}`}
-            >
-              {formatEnergyTierLabel(autopilotStatus.effective_tier)}
-            </span>
-            {isPausedByManual && (
-              <span className="px-1.5 py-[1px] rounded border border-steel bg-ink font-mono text-[9px] text-fog uppercase">
-                Paused
+      {/* Top Row: Now Playing + Tier Badge + Audio Capture Toggle + Settings */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="w-8 h-8 rounded-md bg-ink border border-steel flex items-center justify-center shrink-0">
+            {activeRoleEntries.length > 0
+              ? roleIcon(activeRoleEntries[0][0])
+              : roleIcon("generic")}
+          </div>
+          <div className="min-w-0 flex flex-col gap-0.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-fog font-semibold">
+                Auto-Pilot
               </span>
-            )}
-          </div>
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              data-testid="autopilot-dock-now-playing"
-              className="font-sans text-xs font-semibold text-frost truncate"
-            >
-              {activeRoleEntries.length > 0
-                ? activeRoleEntries
-                    .map(([, sid]) => resolveSceneName(sid))
-                    .join(" · ")
-                : resolveSceneName(autopilotStatus.current_scene_id)}
-            </span>
-            {paletteColors.length > 0 && (
               <span
-                data-testid="autopilot-dock-palette-swatch"
-                title={activePalette?.name ?? "Active OKLAB Palette"}
-                className="w-8 h-2.5 rounded-sm border border-steel shrink-0"
-                style={{
-                  background: `linear-gradient(90deg, ${paletteColors.join(", ")})`,
-                }}
-              />
-            )}
+                data-testid="autopilot-dock-tier-badge"
+                className={`px-1.5 py-[1px] rounded border font-mono text-[9px] font-semibold uppercase ${tierBadgeClass(
+                  autopilotStatus.effective_tier,
+                )}`}
+              >
+                {formatEnergyTierLabel(autopilotStatus.effective_tier)}
+              </span>
+              {isPausedByManual && (
+                <span className="px-1.5 py-[1px] rounded border border-steel bg-ink font-mono text-[9px] text-fog uppercase">
+                  Paused
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                data-testid="autopilot-dock-now-playing"
+                className="font-sans text-xs font-semibold text-frost truncate"
+              >
+                {activeRoleEntries.length > 0
+                  ? activeRoleEntries
+                      .map(([, sid]) => resolveSceneName(sid))
+                      .join(" · ")
+                  : resolveSceneName(autopilotStatus.current_scene_id)}
+              </span>
+              {paletteColors.length > 0 && (
+                <span
+                  data-testid="autopilot-dock-palette-swatch"
+                  title={activePalette?.name ?? "Active OKLAB Palette"}
+                  className="w-8 h-2.5 rounded-sm border border-steel shrink-0"
+                  style={{
+                    background: `linear-gradient(90deg, ${paletteColors.join(", ")})`,
+                  }}
+                />
+              )}
+            </div>
           </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            data-testid="autopilot-audio-capture-btn"
+            aria-pressed={liveAudioConfig.enabled}
+            onClick={() =>
+              void configureLiveAudio({ enabled: !liveAudioConfig.enabled })
+            }
+            title={
+              liveAudioConfig.enabled
+                ? "Audio Capture Active (click to stop)"
+                : "Enable Live Audio Capture"
+            }
+            className={`h-7 px-2 rounded border font-mono text-[10px] font-semibold flex items-center gap-1 transition-colors ${
+              liveAudioConfig.enabled
+                ? "bg-pine/25 border-pine text-frost"
+                : "bg-ink border-steel text-fog hover:text-mist hover:border-fog"
+            }`}
+          >
+            {liveAudioConfig.enabled ? (
+              <Mic className="w-3 h-3 text-pine" />
+            ) : (
+              <MicOff className="w-3 h-3" />
+            )}
+            <span>{liveAudioConfig.enabled ? "Audio ON" : "Audio"}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="autopilot-open-settings-btn"
+            onClick={() => openSettingsModal("autopilot")}
+            title="Auto-Pilot & Detector Settings"
+            className="w-7 h-7 rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog flex items-center justify-center transition-colors"
+          >
+            <Settings className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 
-      {/* Center: Music-Player Transport + Beat-Phrase Progress Bar */}
-      <div className="flex flex-col items-center gap-1 shrink-0 min-w-[240px]">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            data-testid="autopilot-prev-scene-btn"
-            onClick={() => void triggerAutoPilotNext("prev_scene")}
-            title="Previous Auto-Pilot Effect"
-            className="w-7 h-7 rounded-full border border-steel bg-ink text-mist hover:border-fog hover:text-frost flex items-center justify-center transition-colors"
-          >
-            <SkipBack className="w-3.5 h-3.5" />
-          </button>
+      {liveAudioLastError && (
+        <div
+          data-testid="live-audio-error"
+          className="rounded border border-signal/70 bg-signal/15 px-2 py-1 font-mono text-[10px] text-frost"
+        >
+          Audio Capture Error: {liveAudioLastError}
+        </div>
+      )}
 
-          <button
-            type="button"
-            data-testid="autopilot-player-play-btn"
-            aria-pressed={isRunning}
-            onClick={() => {
-              if (isPausedByManual) {
-                void configureEnergyAutoPilot({
-                  enabled: true,
-                  resume_if_paused: true,
-                });
-              } else {
-                void configureEnergyAutoPilot({
-                  enabled: !autopilotStatus.enabled,
-                  resume_if_paused: true,
-                });
+      {/* Center Row: Hero Orange Start/Pause Transport + Beat-Phrase Progress Bar */}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="autopilot-prev-scene-btn"
+              onClick={() => void triggerAutoPilotNext("prev_scene")}
+              title="Previous Auto-Pilot Effect"
+              className="w-8 h-8 rounded-full border border-steel bg-ink text-mist hover:border-fog hover:text-frost flex items-center justify-center transition-colors"
+            >
+              <SkipBack className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              data-testid="autopilot-player-play-btn"
+              aria-pressed={isRunning}
+              onClick={() => {
+                if (isPausedByManual) {
+                  void configureEnergyAutoPilot({
+                    enabled: true,
+                    resume_if_paused: true,
+                  });
+                } else {
+                  void configureEnergyAutoPilot({
+                    enabled: !autopilotStatus.enabled,
+                    resume_if_paused: true,
+                  });
+                }
+              }}
+              title={
+                isRunning
+                  ? "Stop Energy Auto-Pilot (also stops audio capture)"
+                  : isPausedByManual
+                    ? "Resume Energy Auto-Pilot"
+                    : "Start Energy Auto-Pilot"
               }
-            }}
-            title={
-              isRunning
-                ? "Stop Energy Auto-Pilot"
-                : isPausedByManual
-                  ? "Resume Energy Auto-Pilot"
-                  : "Start Energy Auto-Pilot"
-            }
-            className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all ${
-              isRunning
-                ? "bg-ember border-frost text-void shadow-[0_0_10px_rgba(255,85,0,0.4)] hover:bg-burnt"
-                : "bg-ink border-steel text-frost hover:border-ember"
-            }`}
-          >
-            {isRunning ? (
-              <Pause className="w-4 h-4 fill-current" />
-            ) : (
-              <Play className="w-4 h-4 fill-current ml-0.5" />
-            )}
-          </button>
+              className={`h-9 px-3.5 rounded-full border flex items-center justify-center gap-1.5 font-mono text-xs font-bold transition-all ${
+                isRunning
+                  ? "bg-ember border-frost text-void shadow-[0_0_14px_rgba(255,85,0,0.5)] hover:bg-burnt"
+                  : "bg-ember border-ember text-void shadow-[0_0_10px_rgba(255,85,0,0.3)] hover:bg-burnt"
+              }`}
+            >
+              {isRunning ? (
+                <>
+                  <Pause className="w-3.5 h-3.5 fill-current" />
+                  <span>STOP</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>{isPausedByManual ? "RESUME" : "START"}</span>
+                </>
+              )}
+            </button>
 
-          <button
-            type="button"
-            data-testid="autopilot-next-scene-btn"
-            onClick={() => void triggerAutoPilotNext("scene")}
-            title="Next Auto-Pilot Effect"
-            className="w-7 h-7 rounded-full border border-steel bg-ink text-mist hover:border-fog hover:text-frost flex items-center justify-center transition-colors"
-          >
-            <SkipForward className="w-3.5 h-3.5" />
-          </button>
+            <button
+              type="button"
+              data-testid="autopilot-next-scene-btn"
+              onClick={() => void triggerAutoPilotNext("scene")}
+              title="Next Auto-Pilot Effect"
+              className="w-8 h-8 rounded-full border border-steel bg-ink text-mist hover:border-fog hover:text-frost flex items-center justify-center transition-colors"
+            >
+              <SkipForward className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
           <button
             type="button"
             data-testid="autopilot-next-color-btn"
             onClick={() => void triggerAutoPilotNext("color")}
             title="Next OKLAB Color Palette / Scene"
-            className="px-2 h-7 rounded-full border border-steel bg-ink text-mist hover:border-plum hover:text-frost font-mono text-[10px] flex items-center gap-1 transition-colors"
+            className="px-2.5 h-8 rounded-full border border-steel bg-ink text-mist hover:border-plum hover:text-frost font-mono text-[10px] flex items-center gap-1 transition-colors"
           >
             <Palette className="w-3 h-3" />
             <span>Color</span>
@@ -245,8 +309,8 @@ export function AutoPilotPlayerDock() {
         </div>
       </div>
 
-      {/* Right: Effects Waiting Queue (3-5 items, clickable to promote) */}
-      <div className="flex items-center gap-1.5 min-w-0 flex-1 basis-56 justify-end overflow-hidden">
+      {/* Bottom Row: Compact Effects Waiting Queue (3-5 items, clickable to promote) */}
+      <div className="flex items-center gap-1.5 min-w-0 overflow-hidden pt-1 border-t border-steel/50">
         <ListMusic className="w-3.5 h-3.5 text-fog shrink-0" />
         <div
           data-testid="autopilot-queue-list"
@@ -264,7 +328,7 @@ export function AutoPilotPlayerDock() {
                 data-testid={`autopilot-queue-item-${sid}`}
                 onClick={() => void promoteAutoPilotScene(sid)}
                 title={`Play '${resolveSceneName(sid)}' next`}
-                className="px-2 py-1 rounded border border-steel bg-ink hover:border-ember text-mist hover:text-frost font-mono text-[10px] whitespace-nowrap transition-colors shrink-0"
+                className="px-2 py-0.5 rounded border border-steel bg-ink hover:border-ember text-mist hover:text-frost font-mono text-[10px] whitespace-nowrap transition-colors shrink-0"
               >
                 <span className="text-fog mr-1">{idx + 1}.</span>
                 {resolveSceneName(sid)}

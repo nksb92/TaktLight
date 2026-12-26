@@ -70,6 +70,9 @@ describe("Drop 10 — Moving Heads UI, Stage Bounds, RDM & Fixture Builder", () 
     expect(useTaktStore.getState().livePositionOverrides.all.pan).toBeCloseTo(0.76);
     expect(useTaktStore.getState().livePositionOverrides.all.tilt).toBeCloseTo(0.76);
 
+    // Expand collapsible Preset Authoring & Motion FX drawer
+    fireEvent.click(screen.getByTestId("mh-setup-toggle-btn"));
+
     // Save Position Palette, Center, Recall, Delete
     fireEvent.change(screen.getByLabelText("Position Palette Name"), {
       target: { value: "Crowd Hit" },

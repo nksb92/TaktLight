@@ -1123,11 +1123,11 @@ export function EnergyAutoPilotPanel({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="flex flex-col gap-2 min-w-0">
+                <div className="flex items-center justify-between gap-2 min-w-0">
                   <HelpTooltip text="Managed bank for Auto-Pilot scenes. Keeping the isolated '__autopilot__' bank lets manual overlay scenes and flash buttons stack freely; selecting an existing bank yields cleanly when you click a scene in that bank.">
-                    <span className="text-fog w-32 shrink-0 inline-flex items-center gap-1 cursor-help">
+                    <span className="text-fog w-28 shrink-0 inline-flex items-center gap-1 cursor-help">
                       <span>Managed Bank</span>
                       <HelpCircle className="w-3 h-3" />
                     </span>
@@ -1137,7 +1137,7 @@ export function EnergyAutoPilotPanel({
                     onChange={(e) =>
                       updateProfile({ target_bank: e.target.value })
                     }
-                    className="flex-1 bg-ink border border-steel rounded px-2 py-1 text-mist"
+                    className="flex-1 min-w-0 bg-ink border border-steel rounded px-2 py-1 text-mist truncate"
                   >
                     <option value={DEFAULT_AUTOPILOT_BANK}>
                       Isolated Auto-Pilot Bank

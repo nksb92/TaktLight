@@ -3,6 +3,7 @@ import {
   HelpCircle,
   History,
   Keyboard,
+  Mic,
   Monitor,
   Plug,
   RefreshCw,
@@ -10,11 +11,13 @@ import {
   Settings,
   ShieldCheck,
   Sliders,
+  Sparkles,
   X,
 } from "lucide-react";
 import { useModalA11y } from "../lib/useModalA11y";
 import { type SettingsTabId, useTaktStore } from "../store/useTaktStore";
 import { AutomationSettingsContent } from "./AutomationSettingsModal";
+import { EnergyAutoPilotPanel } from "./EnergyAutoPilotPanel";
 import { HelpLink } from "./HelpLink";
 import { NumericSlider } from "./NumericSlider";
 import { ReleaseCheckContent } from "./ReleaseCheckModal";
@@ -29,6 +32,7 @@ const SETTINGS_TABS: ReadonlyArray<{
   { id: "appearance", label: "Appearance & Help", icon: Monitor },
   { id: "project", label: "Project & Safety", icon: History },
   { id: "io", label: "Audio / MIDI / Net", icon: AudioLines },
+  { id: "autopilot", label: "Auto-Pilot", icon: Sparkles },
   { id: "automation", label: "Automation & API", icon: Plug },
   { id: "updates", label: "Updates", icon: ShieldCheck },
 ];
@@ -89,6 +93,12 @@ export function SettingsModal() {
   const midiStatus = useTaktStore((s) => s.midiStatus);
   const setMidiSoftTakeover = useTaktStore((s) => s.setMidiSoftTakeover);
   const liveAudioConfig = useTaktStore((s) => s.liveAudioConfig);
+  const liveAudioLastError = useTaktStore((s) => s.liveAudioLastError);
+  const audioInputDevices = useTaktStore((s) => s.audioInputDevices);
+  const refreshAudioInputDevices = useTaktStore(
+    (s) => s.refreshAudioInputDevices,
+  );
+  const configureLiveAudio = useTaktStore((s) => s.configureLiveAudio);
   const localApiStatus = useTaktStore((s) => s.localApiStatus);
   const releaseCheckStatus = useTaktStore((s) => s.releaseCheckStatus);
 
@@ -110,7 +120,7 @@ export function SettingsModal() {
       data-testid="settings-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
     >
-      <div className="w-full max-w-3xl rounded-panel border border-steel bg-slate-dark shadow-2xl flex flex-col max-h-[88vh] overflow-hidden">
+      <div className="w-full max-w-4xl h-[680px] max-h-[88vh] rounded-panel border border-steel bg-slate-dark shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-4 py-3 border-b border-steel flex items-center justify-between gap-3 bg-pitch">
           <div className="flex items-center gap-2.5">
@@ -453,26 +463,235 @@ export function SettingsModal() {
                   />
                 </div>
 
-                <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3 font-mono text-xs">
-                  <div className="flex flex-col">
-                    <span className="font-sans text-xs font-semibold text-frost">
-                      Live Audio Input
-                    </span>
-                    <span className="text-[10px] text-fog">
-                      Mode: {liveAudioConfig.loopback ? "Loopback" : "Microphone"} · Device:{" "}
-                      {liveAudioConfig.device_name || "Default"}
-                    </span>
+                <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex flex-col gap-3 font-mono text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Mic className="w-4 h-4 text-pine shrink-0" />
+                      <span className="font-sans text-xs font-semibold text-frost">
+                        Live Audio Input &amp; Reactive Settings
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="settings-audio-enable-btn"
+                      aria-pressed={liveAudioConfig.enabled}
+                      onClick={() =>
+                        void configureLiveAudio({
+                          enabled: !liveAudioConfig.enabled,
+                        })
+                      }
+                      className={`min-h-[28px] px-2.5 py-1 rounded border text-[11px] font-semibold transition-colors ${
+                        liveAudioConfig.enabled
+                          ? "bg-pine border-frost text-frost"
+                          : "bg-ink border-steel text-mist hover:border-pine"
+                      }`}
+                    >
+                      {liveAudioConfig.enabled ? "CAPTURE ACTIVE" : "ENABLE CAPTURE"}
+                    </button>
                   </div>
-                  <span
-                    className={`px-2 py-0.5 rounded border text-[10px] ${
-                      liveAudioConfig.enabled
-                        ? "border-pine bg-pine/20 text-frost"
-                        : "border-steel bg-ink text-fog"
-                    }`}
-                  >
-                    {liveAudioConfig.enabled ? "ACTIVE" : "STANDBY"}
-                  </span>
+
+                  {liveAudioLastError && (
+                    <div
+                      data-testid="settings-audio-error"
+                      className="rounded border border-signal/70 bg-signal/15 px-2.5 py-1.5 text-[11px] text-frost"
+                    >
+                      Audio Capture Error: {liveAudioLastError}
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label="Audio Input Device"
+                      data-testid="settings-audio-device-select"
+                      value={`${liveAudioConfig.loopback ? "loopback" : "input"}::${liveAudioConfig.device_name ?? ""}`}
+                      onChange={(e) => {
+                        const [mode, ...rest] = e.target.value.split("::");
+                        const name = rest.join("::");
+                        void configureLiveAudio({
+                          device_name: name ? name : null,
+                          loopback: mode === "loopback",
+                        });
+                      }}
+                      className="flex-1 min-w-0 min-h-[30px] bg-pitch border border-steel rounded px-2 py-1 text-xs text-mist"
+                    >
+                      <option value="input::">System Default Input</option>
+                      <option value="loopback::">
+                        System Default Output [Loopback]
+                      </option>
+                      {audioInputDevices.map((dev) => (
+                        <option
+                          key={`${dev.is_loopback ? "lb" : "in"}:${dev.name}`}
+                          value={`${dev.is_loopback ? "loopback" : "input"}::${dev.name}`}
+                        >
+                          {dev.name}
+                          {dev.is_loopback ? " [Loopback]" : ""}
+                          {dev.is_default ? " (Default)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      data-testid="settings-audio-refresh-btn"
+                      onClick={() => void refreshAudioInputDevices()}
+                      title="Refresh audio input devices"
+                      className="min-h-[30px] px-2 rounded border border-steel bg-ink text-mist hover:border-fog"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="flex items-center justify-between gap-2 bg-pitch border border-steel/70 rounded px-2.5 py-1.5">
+                      <span className="text-[11px] text-mist">Auto-Gain (AGC)</span>
+                      <SettingsSwitch
+                        checked={liveAudioConfig.auto_gain ?? true}
+                        onToggle={() =>
+                          void configureLiveAudio({
+                            auto_gain: !(liveAudioConfig.auto_gain ?? true),
+                          })
+                        }
+                        testId="settings-audio-agc-toggle"
+                        ariaLabel="Audio Auto-Gain"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 bg-pitch border border-steel/70 rounded px-2.5 py-1.5">
+                      <span className="text-[11px] text-mist">Beat Sync</span>
+                      <SettingsSwitch
+                        checked={liveAudioConfig.beat_sync_enabled}
+                        onToggle={() =>
+                          void configureLiveAudio({
+                            beat_sync_enabled: !liveAudioConfig.beat_sync_enabled,
+                          })
+                        }
+                        testId="settings-audio-beat-sync-toggle"
+                        ariaLabel="Audio Beat Sync"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 bg-pitch border border-steel/70 rounded px-2.5 py-1.5">
+                      <span className="text-[11px] text-mist">Kick Flash</span>
+                      <SettingsSwitch
+                        checked={liveAudioConfig.kick_flash_enabled}
+                        onToggle={() =>
+                          void configureLiveAudio({
+                            kick_flash_enabled: !liveAudioConfig.kick_flash_enabled,
+                          })
+                        }
+                        testId="settings-audio-kick-flash-toggle"
+                        ariaLabel="Audio Kick Flash"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10px] text-fog">Input Gain</span>
+                      <NumericSlider
+                        ariaLabel="Live Audio Gain"
+                        value={liveAudioConfig.gain}
+                        defaultValue={1}
+                        min={0.1}
+                        max={4}
+                        step={0.05}
+                        unit="x"
+                        precision={2}
+                        onChange={(v) => void configureLiveAudio({ gain: v })}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10px] text-fog">Sensitivity</span>
+                      <NumericSlider
+                        ariaLabel="Transient Sensitivity"
+                        value={liveAudioConfig.sensitivity}
+                        defaultValue={0.55}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        displayMultiplier={100}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) =>
+                          void configureLiveAudio({ sensitivity: v })
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10px] text-fog">Reaction Speed</span>
+                      <NumericSlider
+                        ariaLabel="Audio Reaction Speed"
+                        value={liveAudioConfig.reaction_speed}
+                        defaultValue={0.35}
+                        min={0.05}
+                        max={1}
+                        step={0.01}
+                        displayMultiplier={100}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) =>
+                          void configureLiveAudio({ reaction_speed: v })
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10px] text-fog">Phase Lead</span>
+                      <NumericSlider
+                        ariaLabel="Audio Phase Lead"
+                        value={liveAudioConfig.phase_offset_ms ?? 0}
+                        defaultValue={0}
+                        min={-150}
+                        max={150}
+                        step={1}
+                        unit=" ms"
+                        precision={0}
+                        onChange={(v) =>
+                          void configureLiveAudio({ phase_offset_ms: v })
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10px] text-fog">RMS Dimmer Mod</span>
+                      <NumericSlider
+                        ariaLabel="Audio Dimmer Mod Depth"
+                        value={liveAudioConfig.dimmer_mod_depth}
+                        defaultValue={0}
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        displayMultiplier={100}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) =>
+                          void configureLiveAudio({ dimmer_mod_depth: v })
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10px] text-fog">FX Speed Mod</span>
+                      <NumericSlider
+                        ariaLabel="Audio FX Speed Mod Depth"
+                        value={liveAudioConfig.fx_speed_mod_depth}
+                        defaultValue={0}
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        displayMultiplier={100}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) =>
+                          void configureLiveAudio({ fx_speed_mod_depth: v })
+                        }
+                      />
+                    </div>
+                  </div>
                 </div>
+              </div>
+            )}
+
+            {tab === "autopilot" && (
+              <div
+                data-testid="settings-panel-autopilot"
+                className="flex flex-col flex-1 min-h-0"
+              >
+                <EnergyAutoPilotPanel />
               </div>
             )}
 
