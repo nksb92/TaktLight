@@ -406,6 +406,7 @@ Scheduled after **Drop 10 (Moving Heads)** and **Drop 10.1–10.2 (Stabilization
 
 ### 5. Documentation & How-To Updates
 * **OFL/QLC+/GDTF Browser & Creator Guides:** Update `GEMINI.md`, Quickstart, Workspace Reference, Custom Fixture Authoring, and MCP/API docs to cover the redesigned `Fixtures` workspace, unified database search, Rust-backed creator, new MCP fixture tools, and updated Bottom Nav order.
+* **Architecture Reference Catch-Up (Fix Needed):** Update `docs/ARCHITECTURE.md` (currently stopping at Section 13 / Drop 8 and `.takt.xml` `v1.3`) to document Drop 9–10.2 additions and `.takt.xml` `v1.4`/`v1.5` schemas (`CURRENT_SHOW_SCHEMA_VERSION = "1.5"`).
 
 ---
 
