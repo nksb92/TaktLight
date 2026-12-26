@@ -290,21 +290,18 @@ describe("TaktLight Slice 4 Palettes & Smart Controls UI", () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
-    fireEvent.click(screen.getByTestId("trait-tab-fader"));
 
-    // Create Color Palette (#FFFFFF .. #FFFFFF)
-    fireEvent.change(screen.getByLabelText("Color Palette Name"), {
-      target: { value: "Studio Pure White" },
+    // Create Color Palette (#FFFFFF .. #FFFFFF) via store (Color Palette Builder lives on COLOR tab)
+    await act(async () => {
+      await useTaktStore.getState().upsertColorPalette({
+        id: "pal_studio_pure_white",
+        name: "Studio Pure White",
+        hex_start: "#FFFFFF",
+        hex_end: "#FFFFFF",
+      });
     });
-    fireEvent.change(screen.getByLabelText("Color Start Hex"), {
-      target: { value: "#FFFFFF" },
-    });
-    fireEvent.change(screen.getByLabelText("Color End Hex"), {
-      target: { value: "#FFFFFF" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: /Save Color Palette/i }),
-    );
+
+    fireEvent.click(screen.getByTestId("trait-tab-fader"));
     expect(screen.getByText("Studio Pure White")).toBeInTheDocument();
 
     // Create Dimmer Palette (0.5 .. 0.5) and verify Undo / Redo

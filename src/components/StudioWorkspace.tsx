@@ -73,8 +73,18 @@ export function StudioWorkspace() {
   useEffect(() => {
     if (!groupContextMenu) return;
     const close = () => setGroupContextMenu(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+      }
+    };
     window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [groupContextMenu]);
 
   useEffect(() => {
@@ -89,15 +99,22 @@ export function StudioWorkspace() {
         target?.isContentEditable;
       if (isInput) return;
 
-      if (mappingOverlayMode === "key" && selectedMappingTarget) {
-        e.preventDefault();
+      if (mappingOverlayMode === "key") {
         if (e.key === "Escape") {
-          useTaktStore.getState().setSelectedMappingTarget(null);
+          e.preventDefault();
+          if (selectedMappingTarget) {
+            useTaktStore.getState().setSelectedMappingTarget(null);
+          } else {
+            useTaktStore.getState().setMappingOverlayMode("off");
+          }
           return;
         }
-        const keyLabel = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-        bindKeyToTarget(selectedMappingTarget, keyLabel);
-        return;
+        if (selectedMappingTarget) {
+          e.preventDefault();
+          const keyLabel = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+          bindKeyToTarget(selectedMappingTarget, keyLabel);
+          return;
+        }
       }
 
       if (mappingOverlayMode === "off") {
@@ -201,13 +218,21 @@ export function StudioWorkspace() {
       {mappingOverlayMode === "key" && (
         <div
           data-testid="mapping-overlay-banner"
-          className="shrink-0 rounded border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono bg-signal/15 border-signal text-frost"
+          className="shrink-0 rounded border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono bg-ember/15 border-ember text-frost"
         >
           <span>
             {selectedMappingTarget
-              ? `Listening for key press to bind target "${selectedMappingTarget}"...`
-              : "KEY MAPPING OVERLAY ACTIVE: Click any Scene tile, then press a keyboard key."}
+              ? `Listening for key press to bind target "${selectedMappingTarget}" (Esc to cancel)...`
+              : "KEY MAPPING OVERLAY ACTIVE: Click any Scene tile, then press a keyboard key (Esc to exit)."}
           </span>
+          <button
+            type="button"
+            data-testid="exit-mapping-overlay-btn"
+            onClick={() => useTaktStore.getState().setMappingOverlayMode("off")}
+            className="h-7 inline-flex items-center justify-center px-2.5 rounded border border-ember bg-ink hover:bg-ember/20 text-frost font-mono text-[11px] font-semibold transition-colors"
+          >
+            Done
+          </button>
         </div>
       )}
 

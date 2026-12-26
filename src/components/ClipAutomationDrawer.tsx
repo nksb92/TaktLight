@@ -1,4 +1,4 @@
-import { Activity, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { Activity, ArrowRight, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -541,17 +541,22 @@ export function ClipAutomationDrawer({
                 data-testid="automation-preset-build"
                 disabled={!clip}
                 onClick={() => applyPreset("build_up")}
-                className="px-1.5 py-0.5 rounded border border-steel bg-pitch text-gray-300 hover:border-amber-400/60 hover:text-amber-200 disabled:opacity-40"
+                className="h-7 inline-flex items-center gap-0.5 px-2 rounded border border-steel bg-pitch text-mist hover:border-ember hover:text-frost disabled:opacity-40"
               >
-                Build 1→3.5x
+                <span>Build 1</span>
+                <ArrowRight className="w-2.5 h-2.5" />
+                <span>3.5x</span>
               </button>
               <button
                 type="button"
+                data-testid="automation-preset-ease"
                 disabled={!clip}
                 onClick={() => applyPreset("ease_down")}
-                className="px-1.5 py-0.5 rounded border border-steel bg-pitch text-gray-300 hover:border-amber-400/60 hover:text-amber-200 disabled:opacity-40"
+                className="h-7 inline-flex items-center gap-0.5 px-2 rounded border border-steel bg-pitch text-mist hover:border-ember hover:text-frost disabled:opacity-40"
               >
-                Ease 3→0.5x
+                <span>Ease 3</span>
+                <ArrowRight className="w-2.5 h-2.5" />
+                <span>0.5x</span>
               </button>
               <button
                 type="button"

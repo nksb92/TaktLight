@@ -53,6 +53,7 @@ import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { LiveStagePreview2D } from "./LiveStagePreview2D";
 import { NumericSlider } from "./NumericSlider";
+import { Switch } from "./Switch";
 import { SplitHandle } from "./SplitHandle";
 
 type LivePadSize = "s" | "m" | "l" | "xl";
@@ -1217,14 +1218,19 @@ export function LiveControlView() {
           {/* Group Dimmers & Live Flash Pad (no duplicate Blackout/Stop All) */}
           <section
             aria-label="Busking Overrides and Group Dimmers"
-            className="bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2 shrink-0"
+            className="bg-slate-dark border border-steel rounded-panel p-2.5 flex flex-col gap-1.5 shrink-0"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-cobalt" />
+              <div className="flex items-center gap-1.5">
+                <Sliders className="w-3.5 h-3.5 text-ember" />
                 <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
                   Group Dimmers &amp; Flash
                 </h2>
+                {showState.groups.length > 0 && (
+                  <span className="font-mono text-[10px] text-fog">
+                    ({showState.groups.length})
+                  </span>
+                )}
               </div>
 
               <button
@@ -1281,7 +1287,7 @@ export function LiveControlView() {
                   }
                 }}
                 title="Hold for momentary full-white 12 Hz strobe override across all fixtures"
-                className={`py-1 px-3 rounded border font-mono text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                className={`h-7 px-2.5 rounded border font-mono text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
                   flashStrobeActive
                     ? "bg-frost text-void border-ember"
                     : "bg-ink border-steel text-mist hover:border-ember"
@@ -1292,9 +1298,9 @@ export function LiveControlView() {
               </button>
             </div>
 
-            <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto pr-1">
+            <div className="flex flex-col gap-1 max-h-28 overflow-y-auto pr-1">
               {showState.groups.length === 0 ? (
-                <p className="font-mono text-xs text-fog py-2">
+                <p className="font-mono text-xs text-fog py-1.5">
                   No fixture groups defined yet. Create groups in Studio to
                   control live group dimmers.
                 </p>
@@ -1304,7 +1310,7 @@ export function LiveControlView() {
                   return (
                     <div
                       key={grp.id}
-                      className="flex items-center justify-between gap-2 bg-pitch border border-steel/70 rounded px-2.5 py-1.5"
+                      className="flex items-center justify-between gap-2 bg-pitch border border-steel/70 rounded px-2 py-1"
                     >
                       <span className="font-mono text-xs text-mist truncate max-w-[120px]">
                         {grp.name}
@@ -1327,6 +1333,11 @@ export function LiveControlView() {
                 })
               )}
             </div>
+            {showState.groups.length > 3 && (
+              <div className="font-mono text-[9px] text-fog text-right">
+                Scroll for all {showState.groups.length} groups
+              </div>
+            )}
           </section>
 
           {/* Auto-Pilot Player (with embedded Live FFT Spectrum) directly below Group Dimmers & Flash */}
@@ -1459,20 +1470,19 @@ export function LiveControlView() {
                   <HelpLink topic="midiPresets" />
                 </div>
 
-                <button
-                  type="button"
-                  data-testid="midi-soft-takeover-toggle"
-                  aria-pressed={softTakeoverEnabled}
-                  onClick={() => void setMidiSoftTakeover(!softTakeoverEnabled)}
+                <div
                   title="Fader Pickup / Soft-Takeover prevents DMX level jumps after switching MIDI banks"
-                  className={`px-2 py-1 rounded border font-mono text-[10px] font-semibold transition-colors ${
-                    softTakeoverEnabled
-                      ? "bg-pine/25 border-pine text-frost"
-                      : "bg-ink border-steel text-fog hover:text-mist"
-                  }`}
+                  className="inline-flex items-center gap-1.5 font-mono text-[10px] text-mist"
                 >
-                  Pickup: {softTakeoverEnabled ? "ON" : "OFF"}
-                </button>
+                  <span>Pickup</span>
+                  <Switch
+                    testId="midi-soft-takeover-toggle"
+                    ariaLabel="MIDI Fader Pickup"
+                    checked={softTakeoverEnabled}
+                    onChange={(checked) => void setMidiSoftTakeover(checked)}
+                    accent="ember"
+                  />
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -1741,22 +1751,17 @@ export function LiveControlView() {
                           )}
                         </td>
                         <td className="px-3 py-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
+                          <Switch
+                            ariaLabel={`Toggle LED feedback for ${formatMidiBindingSummary(b)}`}
+                            checked={b.feedback_enabled}
+                            onChange={(checked) =>
                               void upsertMidiBinding({
                                 ...b,
-                                feedback_enabled: !b.feedback_enabled,
+                                feedback_enabled: checked,
                               })
                             }
-                            className={`px-2 py-0.5 rounded border text-[10px] ${
-                              b.feedback_enabled
-                                ? "bg-pine/25 border-pine text-frost"
-                                : "bg-pitch border-steel text-fog"
-                            }`}
-                          >
-                            {b.feedback_enabled ? "ON" : "OFF"}
-                          </button>
+                            accent="ember"
+                          />
                         </td>
                         <td className="px-3 py-1.5 text-right">
                           <button

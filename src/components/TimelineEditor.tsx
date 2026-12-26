@@ -4412,7 +4412,8 @@ export function TimelineEditor({
                       </span>
                     </div>
                     <div className="font-mono text-[9px] text-fog truncate">
-                      {track.clips.length} clips
+                      {track.clips.length}{" "}
+                      {track.clips.length === 1 ? "clip" : "clips"}
                     </div>
                   </div>
                   <button

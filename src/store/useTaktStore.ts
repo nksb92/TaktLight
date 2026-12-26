@@ -3606,7 +3606,10 @@ export interface TaktStoreState {
     | { ok: false; issues: SchemaValidationIssue[] }
   >;
   deleteUserFixture: (id: string) => Promise<void>;
-  loadShowSnapshot: () => Promise<void>;
+  loadShowSnapshot: (options?: {
+    markClean?: boolean;
+    replaceBanks?: boolean;
+  }) => Promise<void>;
   patchFixtures: (
     profileId: string,
     modeName: string,
@@ -5381,7 +5384,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
 
       void get().refreshSnapshot();
       void get().loadFixtures();
-      void get().loadShowSnapshot();
+      void get().loadShowSnapshot({ markClean: true, replaceBanks: true });
       void get().loadRecentProjects();
       let startupReleaseTimer: ReturnType<typeof setTimeout> | null = null;
       if (get().autoCheckReleasesOnStartup && !import.meta.env.VITEST) {
@@ -5738,7 +5741,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     });
   },
 
-  loadShowSnapshot: async () => {
+  loadShowSnapshot: async (options) => {
     if (isTauriEnvironment()) {
       const snapshot = await invokeSafe<ShowSnapshotDto>(
         "get_show_snapshot",
@@ -5747,7 +5750,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
         (msg) => set({ patchToast: msg }),
       );
       if (snapshot) {
-        get().applyShowSnapshot(snapshot, { markClean: true, replaceBanks: true });
+        get().applyShowSnapshot(snapshot, {
+          markClean: options?.markClean ?? false,
+          replaceBanks: options?.replaceBanks ?? false,
+        });
       }
     }
   },

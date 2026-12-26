@@ -91,6 +91,8 @@ export function AutoPilotPlayerDock() {
   const isRunning = autopilotStatus.enabled && !autopilotStatus.paused_by_manual;
   const isPausedByManual =
     autopilotStatus.enabled && autopilotStatus.paused_by_manual;
+  const isColorPausedByManual =
+    isRunning && Boolean(autopilotStatus.color_paused_by_manual);
 
   const phraseTotal = autopilotStatus.phrase_duration_beats ?? null;
   const beatsLeft = autopilotStatus.beats_until_next_effect;
@@ -138,6 +140,15 @@ export function AutoPilotPlayerDock() {
               {isPausedByManual && (
                 <span className="px-1.5 py-[1px] rounded border border-steel bg-ink font-mono text-[9px] text-fog uppercase">
                   Paused
+                </span>
+              )}
+              {isColorPausedByManual && (
+                <span
+                  data-testid="autopilot-dock-color-manual-badge"
+                  title="Color rotation paused by manual Colors bank override (FX Auto-Pilot continues). Click Next Color to resume."
+                  className="px-1.5 py-[1px] rounded border border-ember/50 bg-ember/15 font-mono text-[9px] text-frost uppercase"
+                >
+                  Color Manual
                 </span>
               )}
             </div>

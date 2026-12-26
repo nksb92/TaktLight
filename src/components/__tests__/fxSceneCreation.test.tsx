@@ -199,8 +199,17 @@ describe("FX Scene Creation, Parameter Adaptation & DMX Plausibility (All 6 UI T
       const pxInput = screen.getByLabelText("Pixels On value");
       fireEvent.change(pxInput, { target: { value: "4" } });
       fireEvent.blur(pxInput);
+      await Promise.resolve();
+    });
+    await act(async () => {
       fireEvent.click(screen.getByLabelText("One Way Only"));
+      await Promise.resolve();
+    });
+    await act(async () => {
       fireEvent.click(screen.getByLabelText("Chaser Fading"));
+      await Promise.resolve();
+    });
+    await act(async () => {
       fireEvent.change(screen.getByLabelText("Effect Run Order"), {
         target: { value: "reverse" },
       });

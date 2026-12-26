@@ -518,24 +518,8 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
 
     render(<PalettesAndControls />);
 
-    // Switch to FADER tab to exercise palette CRUD and layer controls directly
+    // Switch to FADER tab to exercise Dimmer Palette CRUD and layer controls directly
     fireEvent.click(screen.getByTestId("trait-tab-fader"));
-    fireEvent.change(screen.getByLabelText("Color Palette Name"), {
-      target: { value: "Warm Sunset" },
-    });
-    fireEvent.change(screen.getByLabelText("Color Start Hex"), {
-      target: { value: "#FF4400" },
-    });
-    fireEvent.change(screen.getByLabelText("Color End Hex"), {
-      target: { value: "#3300FF" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save Color Palette" }));
-    await waitFor(() => {
-      expect(
-        useTaktStore.getState().showState.color_palettes.some((p) => p.name === "Warm Sunset"),
-      ).toBe(true);
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save Color Palette" }));
 
     fireEvent.change(screen.getByLabelText("Dimmer Palette Name"), {
       target: { value: "Half Dim" },
@@ -702,9 +686,7 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
       fireEvent.change(sel, { target: { value: "" } });
     }
 
-    // Quick palette creators & delete dimmer palette in FADER tab
-    fireEvent.change(screen.getByLabelText("Color Palette Name"), { target: { value: "Dock Pal" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Color Palette" }));
+    // Quick Dimmer Palette creator & delete dimmer palette in FADER tab
     fireEvent.change(screen.getByLabelText("Dimmer Palette Name"), { target: { value: "Dock Dim" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Dimmer Palette" }));
     fireEvent.click(screen.getByRole("button", { name: /Delete dimmer Full 100%/i }));

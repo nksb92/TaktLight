@@ -905,7 +905,15 @@ export function TopStatusBar() {
             ? "bg-plum/30 border-plum text-frost"
             : tierBadgeClass[autopilotStatus.effective_tier];
           return (
-            <HelpTooltip text="Toggle Energy Auto-Pilot (automated live scenes and colors).">
+            <HelpTooltip
+              text={
+                autopilotStatus.enabled &&
+                !autopilotStatus.paused_by_manual &&
+                autopilotStatus.color_paused_by_manual
+                  ? "Energy Auto-Pilot active (color rotation paused by manual Colors bank override; FX continues)."
+                  : "Toggle Energy Auto-Pilot (automated live scenes and colors)."
+              }
+            >
               <button
                 type="button"
                 data-testid="topbar-autopilot-toggle"
@@ -931,7 +939,7 @@ export function TopStatusBar() {
                   {autopilotStatus.enabled
                     ? autopilotStatus.paused_by_manual
                       ? "AUTO · PAUSED"
-                      : `AUTO · ${formatEnergyTierShortLabel(autopilotStatus.effective_tier).toUpperCase()}`
+                      : `AUTO · ${formatEnergyTierShortLabel(autopilotStatus.effective_tier).toUpperCase()}${autopilotStatus.color_paused_by_manual ? " · COL" : ""}`
                     : "AUTO"}
                 </span>
               </button>

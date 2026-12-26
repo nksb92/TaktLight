@@ -9,6 +9,7 @@ import type { FixtureInstance } from "../lib/patchLogic";
 import { useTaktStore } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
+import { Switch } from "./Switch";
 
 export function StageBoundsInspector({
   fixture,
@@ -59,36 +60,24 @@ export function StageBoundsInspector({
       </div>
 
       <div className="flex flex-wrap items-center gap-4 text-xs font-mono text-mist">
-        <label className="flex items-center gap-1.5 cursor-pointer">
-          <input
-            type="checkbox"
-            aria-label="Pan Invert"
-            checked={bounds.pan_invert}
-            onChange={(e) => patchBounds({ pan_invert: e.target.checked })}
-            className="accent-ember"
-          />
-          <span>Pan Invert</span>
-        </label>
-        <label className="flex items-center gap-1.5 cursor-pointer">
-          <input
-            type="checkbox"
-            aria-label="Tilt Invert"
-            checked={bounds.tilt_invert}
-            onChange={(e) => patchBounds({ tilt_invert: e.target.checked })}
-            className="accent-ember"
-          />
-          <span>Tilt Invert</span>
-        </label>
-        <label className="flex items-center gap-1.5 cursor-pointer">
-          <input
-            type="checkbox"
-            aria-label="Pan Tilt Swap"
-            checked={bounds.pan_tilt_swap}
-            onChange={(e) => patchBounds({ pan_tilt_swap: e.target.checked })}
-            className="accent-ember"
-          />
-          <span>Pan/Tilt Swap</span>
-        </label>
+        <Switch
+          ariaLabel="Pan Invert"
+          label="Pan Invert"
+          checked={bounds.pan_invert}
+          onChange={(checked) => patchBounds({ pan_invert: checked })}
+        />
+        <Switch
+          ariaLabel="Tilt Invert"
+          label="Tilt Invert"
+          checked={bounds.tilt_invert}
+          onChange={(checked) => patchBounds({ tilt_invert: checked })}
+        />
+        <Switch
+          ariaLabel="Pan Tilt Swap"
+          label="Pan/Tilt Swap"
+          checked={bounds.pan_tilt_swap}
+          onChange={(checked) => patchBounds({ pan_tilt_swap: checked })}
+        />
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

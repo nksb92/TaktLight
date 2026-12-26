@@ -126,6 +126,8 @@ export function FixtureGrid2D({
   const selectedSceneId = useTaktStore((s) => s.selectedSceneId);
   const selectedCellIndices = useTaktStore((s) => s.selectedCellIndices);
   const activeGroupFilterId = useTaktStore((s) => s.activeGroupFilterId);
+  const setActiveGroupFilterId = useTaktStore((s) => s.setActiveGroupFilterId);
+  const studioBlindMode = useTaktStore((s) => s.studioBlindMode);
   const canvasOrderRule = useTaktStore((s) => s.canvasOrderRule);
   const activeShaderGizmoBlockId = useTaktStore(
     (s) => s.activeShaderGizmoBlockId,
@@ -1966,17 +1968,23 @@ export function FixtureGrid2D({
               </div>
             </HelpTooltip>
 
-            <HelpTooltip text="Clear all selected fixtures, cells, and pattern selections on the 2D grid.">
+            <HelpTooltip text="Clear all selected fixtures, cells, group filters, and pattern selections on the 2D grid.">
               <button
                 type="button"
                 data-testid="grid-toolbar-clear-selection-btn"
                 disabled={
                   selectedFixtureIds.length === 0 &&
                   selectedFixtureInstanceId === null &&
-                  selectedCellIndices.length === 0
+                  selectedCellIndices.length === 0 &&
+                  activeGroupFilterId === "all"
                 }
-                onClick={() => clearSelections()}
-                className="px-1.5 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-mist hover:border-ember hover:text-frost disabled:opacity-40 transition-colors"
+                onClick={() => {
+                  clearSelections();
+                  if (activeGroupFilterId !== "all") {
+                    setActiveGroupFilterId("all");
+                  }
+                }}
+                className="h-7 inline-flex items-center justify-center px-2 rounded border border-steel bg-ink font-mono text-[10px] text-mist hover:border-ember hover:text-frost disabled:opacity-40 transition-colors"
               >
                 Clear
               </button>
@@ -2147,6 +2155,14 @@ export function FixtureGrid2D({
 
           {/* Center 2D Grid Canvas */}
           <div className="flex-1 min-w-0 min-h-0 relative bg-void border border-steel rounded overflow-hidden flex items-center justify-center p-1">
+            {studioBlindMode && (
+              <div
+                data-testid="grid-blind-preview-banner"
+                className="absolute top-1.5 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded border border-ember bg-void/90 text-frost font-mono text-[10px] font-semibold tracking-wider uppercase pointer-events-none shadow"
+              >
+                BLIND PREVIEW · LIVE DMX UNCHANGED
+              </div>
+            )}
             <canvas
               ref={canvasRef}
               width={CANVAS_WIDTH}
@@ -2287,15 +2303,17 @@ export function FixtureGrid2D({
                 type="button"
                 data-testid="create-group-from-fixtures-btn"
                 disabled={showState.patch.length === 0}
-                onClick={() =>
-                  void createGroupFromSelectedFixtures(quickGroupName)
-                }
+                onClick={() => {
+                  const nameToCreate = quickGroupName.trim() || "Stage Group";
+                  void createGroupFromSelectedFixtures(nameToCreate);
+                  setQuickGroupName("");
+                }}
                 title={
                   selectedCellIndices.length > 0
                     ? `Save ${selectedCellIndices.length} selected cell(s) as Group`
                     : `Save Selection (${selectionCountForGroup}) as Group`
                 }
-                className="px-1.5 py-1 rounded bg-plum hover:bg-plum/90 text-frost disabled:opacity-40 shrink-0 flex items-center gap-0.5 font-mono text-[10px]"
+                className="h-7 px-2 rounded bg-ember hover:bg-burnt text-frost disabled:opacity-40 shrink-0 inline-flex items-center justify-center gap-0.5 font-mono text-[10px]"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {selectedCellIndices.length > 0 && (
