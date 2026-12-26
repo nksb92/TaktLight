@@ -21,6 +21,7 @@ import {
 } from "../lib/liveControlLogic";
 import type { FixtureRole } from "../lib/patchLogic";
 import { useTaktStore } from "../store/useTaktStore";
+import { LiveSpectrumDisplay } from "./LiveSpectrumDisplay";
 
 function roleIcon(role: FixtureRole | "generic") {
   switch (role) {
@@ -54,6 +55,7 @@ export function AutoPilotPlayerDock() {
   const showState = useTaktStore((s) => s.showState);
   const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
   const liveAudioConfig = useTaktStore((s) => s.liveAudioConfig);
+  const liveAudioMetrics = useTaktStore((s) => s.liveAudioMetrics);
   const liveAudioLastError = useTaktStore((s) => s.liveAudioLastError);
   const configureEnergyAutoPilot = useTaktStore(
     (s) => s.configureEnergyAutoPilot,
@@ -100,7 +102,11 @@ export function AutoPilotPlayerDock() {
         )
       : 0;
 
-  const upcomingQueue = (autopilotStatus.upcoming_scene_ids ?? []).slice(0, 5);
+  const displayTier = autopilotStatus.enabled
+    ? autopilotStatus.effective_tier
+    : (liveAudioMetrics.energy_tier ?? autopilotStatus.detected_tier);
+
+  const upcomingQueue = (autopilotStatus.upcoming_scene_ids ?? []).slice(0, 3);
 
   return (
     <section
@@ -124,10 +130,10 @@ export function AutoPilotPlayerDock() {
               <span
                 data-testid="autopilot-dock-tier-badge"
                 className={`px-1.5 py-[1px] rounded border font-mono text-[9px] font-semibold uppercase ${tierBadgeClass(
-                  autopilotStatus.effective_tier,
+                  displayTier,
                 )}`}
               >
-                {formatEnergyTierLabel(autopilotStatus.effective_tier)}
+                {formatEnergyTierLabel(displayTier)}
               </span>
               {isPausedByManual && (
                 <span className="px-1.5 py-[1px] rounded border border-steel bg-ink font-mono text-[9px] text-fog uppercase">
@@ -309,33 +315,49 @@ export function AutoPilotPlayerDock() {
         </div>
       </div>
 
-      {/* Bottom Row: Compact Effects Waiting Queue (3-5 items, clickable to promote) */}
-      <div className="flex items-center gap-1.5 min-w-0 overflow-hidden pt-1 border-t border-steel/50">
-        <ListMusic className="w-3.5 h-3.5 text-fog shrink-0" />
+      {/* Upcoming Queue: compact 3-item vertical stack (clickable to promote) */}
+      <div className="flex flex-col gap-1 pt-1.5 border-t border-steel/50">
+        <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-fog">
+          <ListMusic className="w-3 h-3 shrink-0" />
+          <span>Up Next</span>
+        </div>
         <div
           data-testid="autopilot-queue-list"
-          className="flex items-center gap-1 overflow-x-auto max-w-full"
+          className="flex flex-col gap-1"
         >
           {upcomingQueue.length === 0 ? (
-            <span className="font-mono text-[10px] text-fog whitespace-nowrap">
+            <span className="font-mono text-[10px] text-fog">
               {autopilotStatus.enabled ? "Single look active" : "Queue idle"}
             </span>
           ) : (
-            upcomingQueue.map((sid, idx) => (
+            upcomingQueue.slice(0, 3).map((sid, idx) => (
               <button
                 key={`${sid}-${idx}`}
                 type="button"
                 data-testid={`autopilot-queue-item-${sid}`}
                 onClick={() => void promoteAutoPilotScene(sid)}
                 title={`Play '${resolveSceneName(sid)}' next`}
-                className="px-2 py-0.5 rounded border border-steel bg-ink hover:border-ember text-mist hover:text-frost font-mono text-[10px] whitespace-nowrap transition-colors shrink-0"
+                className="w-full flex items-center gap-1.5 px-2 py-1 rounded border border-steel/70 bg-ink hover:border-ember text-left text-mist hover:text-frost font-mono text-[10px] transition-colors truncate"
               >
-                <span className="text-fog mr-1">{idx + 1}.</span>
-                {resolveSceneName(sid)}
+                <span className="text-fog shrink-0">{idx + 1}.</span>
+                <span className="truncate">{resolveSceneName(sid)}</span>
               </button>
             ))
           )}
         </div>
+      </div>
+
+      {/* Embedded Live 24-Band FFT Spectrum */}
+      <div
+        data-testid="live-fft-section"
+        className="pt-2 border-t border-steel/50"
+      >
+        <LiveSpectrumDisplay
+          metrics={liveAudioMetrics}
+          tier={liveAudioMetrics.energy_tier ?? autopilotStatus.detected_tier}
+          compact
+          embedded
+        />
       </div>
     </section>
   );

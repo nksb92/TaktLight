@@ -1,15 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  Activity,
   AudioWaveform,
   ChevronDown,
   ChevronUp,
   Crosshair,
+  Grid2x2,
   HelpCircle,
   Keyboard,
   Layers,
   Lightbulb,
   Link2,
   ListOrdered,
+  Orbit,
+  Palette,
   PanelRightClose,
   PanelRightOpen,
   Pause,
@@ -48,7 +52,6 @@ import { ConfirmModal } from "./ConfirmModal";
 import { HazerSafetyPanel } from "./HazerSafetyPanel";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
-import { LiveSpectrumDisplay } from "./LiveSpectrumDisplay";
 import { LiveStagePreview2D } from "./LiveStagePreview2D";
 import { MovingHeadControlPanel } from "./MovingHeadControlPanel";
 import { NumericSlider } from "./NumericSlider";
@@ -155,7 +158,6 @@ export function LiveControlView() {
   const midiStatus = useTaktStore((s) => s.midiStatus);
   const midiLearnTarget = useTaktStore((s) => s.midiLearnTarget);
   const liveAudioConfig = useTaktStore((s) => s.liveAudioConfig);
-  const liveAudioMetrics = useTaktStore((s) => s.liveAudioMetrics);
   const externalSync = useTaktStore((s) => s.externalSync);
   const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
   const hazerRuntime = useTaktStore((s) => s.hazerRuntime);
@@ -758,34 +760,75 @@ export function LiveControlView() {
                         )
                         .filter((b): b is NonNullable<typeof b> => Boolean(b));
                       const isTimeline = Boolean(scene.timeline_ref);
-                      const isSequence = sceneBlocks.some((b) =>
-                        b.elements.some((el) => el.kind === "scene_sequence"),
+                      const allElements = sceneBlocks.flatMap((b) => b.elements);
+                      const isSequence = allElements.some(
+                        (el) => el.kind === "scene_sequence",
                       );
-                      const fxElementCount = sceneBlocks.reduce(
-                        (acc, b) =>
-                          acc +
-                          b.elements.filter((el) => el.kind !== "static_trait")
-                            .length,
-                        0,
+                      const dynamicElements = allElements.filter(
+                        (el) => el.kind !== "static_trait",
                       );
-                      const SceneTypeIcon = isTimeline
-                        ? AudioWaveform
-                        : isSequence
-                          ? ListOrdered
-                          : fxElementCount >= 2 || sceneBlocks.length >= 2
-                            ? Layers
-                            : fxElementCount === 1
-                              ? Sparkles
-                              : Lightbulb;
-                      const sceneTypeTitle = isTimeline
-                        ? "Timeline Super-Scene"
-                        : isSequence
-                          ? "Scene Sequence"
-                          : fxElementCount >= 2 || sceneBlocks.length >= 2
-                            ? `Multi-FX Stack (${Math.max(fxElementCount, sceneBlocks.length)})`
-                            : fxElementCount === 1
-                              ? "Single FX Scene"
-                              : "Static Scene";
+                      const isMultiFx =
+                        dynamicElements.length >= 2 || sceneBlocks.length >= 2;
+                      const singleDyn =
+                        dynamicElements.length === 1
+                          ? dynamicElements[0]
+                          : null;
+                      const isStaticColor =
+                        !isTimeline &&
+                        !isSequence &&
+                        dynamicElements.length === 0 &&
+                        allElements.some(
+                          (el) =>
+                            el.kind === "static_trait" &&
+                            el.trait === "color",
+                        );
+
+                      let SceneTypeIcon = Lightbulb;
+                      let sceneTypeTitle = "Static Dimmer Scene";
+                      let sceneTypeBadgeClass =
+                        "bg-slate border-steel text-mist";
+
+                      if (isTimeline) {
+                        SceneTypeIcon = AudioWaveform;
+                        sceneTypeTitle = "Timeline Super-Scene";
+                        sceneTypeBadgeClass =
+                          "bg-cobalt/25 border-cobalt text-frost";
+                      } else if (isSequence) {
+                        SceneTypeIcon = ListOrdered;
+                        sceneTypeTitle = "Scene Sequence";
+                        sceneTypeBadgeClass =
+                          "bg-plum/25 border-plum text-frost";
+                      } else if (isMultiFx) {
+                        SceneTypeIcon = Layers;
+                        sceneTypeTitle = `Multi-FX Stack (${Math.max(dynamicElements.length, sceneBlocks.length)})`;
+                        sceneTypeBadgeClass =
+                          "bg-ember/25 border-ember text-frost";
+                      } else if (singleDyn?.kind === "curve_1d") {
+                        SceneTypeIcon = Activity;
+                        sceneTypeTitle = "1D Curve FX";
+                        sceneTypeBadgeClass =
+                          "bg-ember/20 border-ember/80 text-ember";
+                      } else if (singleDyn?.kind === "step_chase") {
+                        SceneTypeIcon = Sparkles;
+                        sceneTypeTitle = "Step Chase FX";
+                        sceneTypeBadgeClass =
+                          "bg-pine/25 border-pine text-frost";
+                      } else if (singleDyn?.kind === "spatial_shader_2d") {
+                        SceneTypeIcon = Grid2x2;
+                        sceneTypeTitle = "2D Spatial Shader FX";
+                        sceneTypeBadgeClass =
+                          "bg-cobalt/25 border-cobalt text-frost";
+                      } else if (singleDyn?.kind === "motion_2d") {
+                        SceneTypeIcon = Orbit;
+                        sceneTypeTitle = "Moving Head Motion FX";
+                        sceneTypeBadgeClass =
+                          "bg-plum/25 border-plum text-frost";
+                      } else if (isStaticColor) {
+                        SceneTypeIcon = Palette;
+                        sceneTypeTitle = "Color Look";
+                        sceneTypeBadgeClass =
+                          "bg-plum/20 border-plum/80 text-frost";
+                      }
                       return (
                         <button
                           key={scene.id}
@@ -821,13 +864,13 @@ export function LiveControlView() {
                           }`}
                         >
                           <div className="flex items-start justify-between gap-1.5">
-                            <span className="flex items-start gap-1.5 min-w-0">
+                            <span className="flex items-center gap-2 min-w-0">
                               <span
                                 data-testid={`live-pad-type-icon-${scene.id}`}
                                 title={sceneTypeTitle}
-                                className="mt-0.5 shrink-0 text-fog"
+                                className={`w-6 h-6 rounded border flex items-center justify-center shrink-0 ${sceneTypeBadgeClass}`}
                               >
-                                <SceneTypeIcon className="w-3 h-3" />
+                                <SceneTypeIcon className="w-3.5 h-3.5" />
                               </span>
                               <span
                                 className={`${padSizeSpec.title} font-semibold leading-snug line-clamp-2`}
@@ -1284,18 +1327,8 @@ export function LiveControlView() {
             </div>
           </section>
 
-          {/* Auto-Pilot Player directly below Group Dimmers & Flash */}
+          {/* Auto-Pilot Player (with embedded Live FFT Spectrum) directly below Group Dimmers & Flash */}
           <AutoPilotPlayerDock />
-
-          {/* Live 24-Band FFT Spectrum directly below Auto-Pilot Player */}
-          <div data-testid="live-fft-section" className="shrink-0">
-            <LiveSpectrumDisplay
-              metrics={liveAudioMetrics}
-              tier={
-                liveAudioMetrics.energy_tier ?? autopilotStatus.detected_tier
-              }
-            />
-          </div>
 
           {/* Hardware I/O & Live Performance Tools */}
           <section className="bg-slate-dark border border-steel rounded-panel flex flex-col shrink-0">

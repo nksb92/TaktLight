@@ -38,10 +38,12 @@ export function LiveSpectrumDisplay({
   metrics,
   tier,
   compact = false,
+  embedded = false,
 }: {
   metrics: LiveAudioMetrics;
   tier: EnergyTier;
   compact?: boolean;
+  embedded?: boolean;
 }) {
   const [mode, setMode] = useState<"spectrum" | "classic">(readInitialMode);
 
@@ -75,19 +77,25 @@ export function LiveSpectrumDisplay({
   return (
     <div
       data-testid="live-spectrum-display"
-      className="bg-pitch border border-steel/80 rounded p-2 flex flex-col gap-1.5"
+      className={
+        embedded
+          ? "flex flex-col gap-1.5"
+          : "bg-pitch border border-steel/80 rounded p-2 flex flex-col gap-1.5"
+      }
     >
       <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
         <div className="flex items-center gap-1.5">
           <span className="text-fog uppercase">
             {mode === "spectrum" ? "FFT Spectrum" : "Audio Meters"}
           </span>
-          <span
-            data-testid="live-spectrum-tier-badge"
-            className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold uppercase ${tierBadgeClass(tier)}`}
-          >
-            {formatEnergyTierLabel(tier)}
-          </span>
+          {!embedded && (
+            <span
+              data-testid="live-spectrum-tier-badge"
+              className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold uppercase ${tierBadgeClass(tier)}`}
+            >
+              {formatEnergyTierLabel(tier)}
+            </span>
+          )}
         </div>
         <button
           type="button"

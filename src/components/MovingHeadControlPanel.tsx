@@ -275,21 +275,21 @@ export function MovingHeadControlPanel() {
   return (
     <div
       data-testid="moving-head-control-panel"
-      className="flex flex-col gap-3 min-w-0"
+      className="p-3 flex flex-col gap-3 min-w-0"
     >
       {/* Target & Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-steel/60">
-        <div className="flex items-center gap-2">
-          <Crosshair className="w-4 h-4 text-ember" />
-          <span className="font-sans text-xs font-semibold text-frost">
-            Moving Heads — Live XY &amp; Beam
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Crosshair className="w-3.5 h-3.5 text-ember shrink-0" />
+          <span className="font-sans text-xs font-semibold text-frost truncate">
+            Live XY &amp; Beam
           </span>
           <HelpLink topic="movingHeads" />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
           <label
             htmlFor="mh-target-select"
-            className="font-mono text-[10px] uppercase text-fog"
+            className="font-mono text-[10px] uppercase text-fog shrink-0"
           >
             Target
           </label>
@@ -298,7 +298,7 @@ export function MovingHeadControlPanel() {
             aria-label="Moving Head Target"
             value={target}
             onChange={(e) => setTarget(e.target.value)}
-            className="bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-frost focus:outline-none focus:border-ember"
+            className="max-w-[165px] min-w-0 bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-frost focus:outline-none focus:border-ember truncate"
           >
             <option value="all">All Fixtures</option>
             {showState.groups.map((g) => (

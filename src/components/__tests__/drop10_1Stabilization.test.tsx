@@ -6,6 +6,7 @@ import { DmxMonitor } from "../DmxMonitor";
 import { EnergyAutoPilotPanel } from "../EnergyAutoPilotPanel";
 import { HazerSafetyPanel } from "../HazerSafetyPanel";
 import { LiveControlView } from "../LiveControlView";
+import { LiveSpectrumDisplay } from "../LiveSpectrumDisplay";
 import { MissingAudioModal } from "../MissingAudioModal";
 import { SceneAndFxManager } from "../SceneAndFxManager";
 import { SettingsModal } from "../SettingsModal";
@@ -198,6 +199,102 @@ describe("Drop 10.1 Stabilization & Stage Safety Regressions", () => {
             ],
           },
           {
+            id: "fx_color_1",
+            name: "Color Block",
+            target_group: "all",
+            duration_beats: 4,
+            duration_sec: null,
+            loop_block: true,
+            elements: [
+              {
+                kind: "static_trait",
+                trait: "color",
+                op: "ltp",
+                value_start: null,
+                value_end: null,
+                hex_start: "#FF5500",
+                palette_ref: null,
+                order: "linear",
+              },
+            ],
+          },
+          {
+            id: "fx_chase_1",
+            name: "Chase Block",
+            target_group: "all",
+            duration_beats: 4,
+            duration_sec: null,
+            loop_block: true,
+            elements: [
+              {
+                kind: "step_chase",
+                trait: "dimmer",
+                op: "htp",
+                step_beats: 1,
+                speed_hz: null,
+                rate_cycles: null,
+                active_ratio: 0.25,
+                fade: 0.2,
+                amplitude: 1,
+                palette_ref: null,
+                order: "linear",
+              },
+            ],
+          },
+          {
+            id: "fx_shader_1",
+            name: "Shader Block",
+            target_group: "all",
+            duration_beats: 4,
+            duration_sec: null,
+            loop_block: true,
+            elements: [
+              {
+                kind: "spatial_shader_2d",
+                trait: "color",
+                op: "ltp",
+                shader: "linear_sweep",
+                palette_ref: null,
+                rate_beats: 4,
+                speed_hz: null,
+                rate_cycles: null,
+                spatial_freq: 1,
+                direction_deg: 0,
+                center_x: 0.5,
+                center_y: 0.5,
+              },
+            ],
+          },
+          {
+            id: "fx_motion_1",
+            name: "Motion Block",
+            target_group: "all",
+            duration_beats: 4,
+            duration_sec: null,
+            loop_block: true,
+            elements: [
+              {
+                kind: "motion_2d",
+                op: "ltp",
+                shape: "circle",
+                center_pan: 0.5,
+                center_tilt: 0.5,
+                pan_amplitude: 0.2,
+                tilt_amplitude: 0.2,
+                rate_beats: 4,
+                speed_hz: null,
+                rate_cycles: null,
+                phase_deg: 0,
+                phase_spread_deg: 90,
+                lissajous_ratio_x: 2,
+                lissajous_ratio_y: 3,
+                lissajous_phase_deg: 90,
+                palette_ref: null,
+                order: "linear",
+              },
+            ],
+          },
+          {
             id: "fx_seq_1",
             name: "Seq Block",
             target_group: "all",
@@ -275,6 +372,58 @@ describe("Drop 10.1 Stabilization & Stage Safety Regressions", () => {
             timeline_ref: null,
           },
           {
+            id: "sc_color",
+            name: "Warm Color",
+            bank: "Bank 1",
+            target_group: "all",
+            priority: 1,
+            fade_in_sec: 0,
+            fade_out_sec: 0,
+            duration_value: 4,
+            duration_unit: "beats",
+            block_refs: ["fx_color_1"],
+            timeline_ref: null,
+          },
+          {
+            id: "sc_chase",
+            name: "Chase Scene",
+            bank: "Bank 1",
+            target_group: "all",
+            priority: 1,
+            fade_in_sec: 0,
+            fade_out_sec: 0,
+            duration_value: 4,
+            duration_unit: "beats",
+            block_refs: ["fx_chase_1"],
+            timeline_ref: null,
+          },
+          {
+            id: "sc_shader",
+            name: "Shader Scene",
+            bank: "Bank 1",
+            target_group: "all",
+            priority: 1,
+            fade_in_sec: 0,
+            fade_out_sec: 0,
+            duration_value: 4,
+            duration_unit: "beats",
+            block_refs: ["fx_shader_1"],
+            timeline_ref: null,
+          },
+          {
+            id: "sc_motion",
+            name: "Motion Scene",
+            bank: "Bank 1",
+            target_group: "all",
+            priority: 1,
+            fade_in_sec: 0,
+            fade_out_sec: 0,
+            duration_value: 4,
+            duration_unit: "beats",
+            block_refs: ["fx_motion_1"],
+            timeline_ref: null,
+          },
+          {
             id: "sc_tl",
             name: "My Timeline",
             bank: "Bank 1",
@@ -293,8 +442,12 @@ describe("Drop 10.1 Stabilization & Stage Safety Regressions", () => {
 
     render(<LiveControlView />);
     expect(screen.getByTestId("live-audio-error").textContent).toContain("WASAPI device disconnected");
-    expect(screen.getByTestId("live-pad-type-icon-sc_static").getAttribute("title")).toBe("Static Scene");
-    expect(screen.getByTestId("live-pad-type-icon-sc_fx").getAttribute("title")).toBe("Single FX Scene");
+    expect(screen.getByTestId("live-pad-type-icon-sc_static").getAttribute("title")).toBe("Static Dimmer Scene");
+    expect(screen.getByTestId("live-pad-type-icon-sc_color").getAttribute("title")).toBe("Color Look");
+    expect(screen.getByTestId("live-pad-type-icon-sc_fx").getAttribute("title")).toBe("1D Curve FX");
+    expect(screen.getByTestId("live-pad-type-icon-sc_chase").getAttribute("title")).toBe("Step Chase FX");
+    expect(screen.getByTestId("live-pad-type-icon-sc_shader").getAttribute("title")).toBe("2D Spatial Shader FX");
+    expect(screen.getByTestId("live-pad-type-icon-sc_motion").getAttribute("title")).toBe("Moving Head Motion FX");
     expect(screen.getByTestId("live-pad-type-icon-sc_multi").getAttribute("title")).toContain("Multi-FX Stack");
     expect(screen.getByTestId("live-pad-type-icon-sc_seq").getAttribute("title")).toBe("Scene Sequence");
     expect(screen.getByTestId("live-pad-type-icon-sc_tl").getAttribute("title")).toBe("Timeline Super-Scene");
@@ -741,5 +894,32 @@ describe("Drop 10.1 Stabilization & Stage Safety Regressions", () => {
       fireEvent.click(screen.getByTestId("settings-audio-agc-toggle"));
     });
     expect(useTaktStore.getState().liveAudioConfig.auto_gain).toBe(false);
+
+    // Also cover standalone LiveSpectrumDisplay tier badges (high / medium / low / silence)
+    const { rerender } = render(
+      <LiveSpectrumDisplay
+        metrics={useTaktStore.getState().liveAudioMetrics}
+        tier="high"
+      />,
+    );
+    expect(screen.getByTestId("live-spectrum-tier-badge")).toBeTruthy();
+    rerender(
+      <LiveSpectrumDisplay
+        metrics={useTaktStore.getState().liveAudioMetrics}
+        tier="medium"
+      />,
+    );
+    rerender(
+      <LiveSpectrumDisplay
+        metrics={useTaktStore.getState().liveAudioMetrics}
+        tier="low"
+      />,
+    );
+    rerender(
+      <LiveSpectrumDisplay
+        metrics={useTaktStore.getState().liveAudioMetrics}
+        tier="silence"
+      />,
+    );
   });
 });
