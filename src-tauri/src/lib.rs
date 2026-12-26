@@ -147,6 +147,7 @@ pub struct EngineSnapshotDto {
     pub midi_status: MidiDeviceStatus,
     pub live_audio_config: LiveAudioConfig,
     pub live_audio_metrics: LiveAudioMetrics,
+    pub live_audio_last_error: Option<String>,
     pub external_sync: ExternalSyncStatus,
     pub autopilot_status: EnergyAutoPilotStatus,
     pub show_revision: u64,
@@ -603,6 +604,7 @@ impl AppState {
             enabled: initial_live_io.api_enabled,
             port: initial_live_io.api_port,
             bearer_token: initial_live_io.api_bearer_token.clone(),
+            clear_bearer_token: false,
         };
         let (api_events_tx, _) = tokio::sync::broadcast::channel::<ApiEvent>(128);
         let external_sync_source = Arc::new(RwLock::new(initial_sync_source));
@@ -766,6 +768,7 @@ impl AppState {
                 enabled: false,
                 port: initial_api_cfg.port,
                 bearer_token: initial_api_cfg.bearer_token.clone(),
+                clear_bearer_token: false,
             })),
         }));
         state.sync_midi_bindings_cache();
@@ -965,6 +968,7 @@ impl AppState {
             rt.live_beam_overrides.clear();
         });
         self.audio_clock.publish(None);
+        self.set_output_enabled(false);
         self.autosave_manager.lock().reset_clean(Instant::now());
         self.has_pending_recovery.store(false, Ordering::Release);
         self.seed_default_studio_show();
@@ -1109,16 +1113,17 @@ impl AppState {
         &self,
         cfg: LocalApiConfigDto,
     ) -> Result<LocalApiStatusDto, String> {
-        let status = self.api_server.lock().configure(self.clone(), cfg.clone())?;
+        let (status, effective_cfg) = {
+            let mut srv = self.api_server.lock();
+            let st = srv.configure(self.clone(), cfg.clone())?;
+            (st, srv.config())
+        };
         let file = self.live_io_config_file.lock().clone();
         {
             let mut io_cfg = self.live_io_config.lock();
             io_cfg.api_enabled = status.enabled;
-            io_cfg.api_port = cfg.port;
-            io_cfg.api_bearer_token = cfg
-                .bearer_token
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty());
+            io_cfg.api_port = effective_cfg.port;
+            io_cfg.api_bearer_token = effective_cfg.bearer_token;
             if let Some(ref path) = file {
                 save_local_live_io_config(path, &io_cfg);
             }
@@ -1680,6 +1685,7 @@ impl AppState {
             midi_status,
             live_audio_config,
             live_audio_metrics,
+            live_audio_last_error: self.live_audio_capture.lock().last_error(),
             external_sync,
             autopilot_status,
             show_revision: self.undo_history.lock().revision(),
@@ -2228,11 +2234,17 @@ impl AppState {
                 .chars()
                 .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
                 .collect();
-            let folder_name = if clean_stem.is_empty() {
+            let base_folder = if clean_stem.is_empty() {
                 "imported_bundle".to_string()
             } else {
                 clean_stem
             };
+            let hash_suffix = taktlight_engine::show::xml::compute_file_sha256_hex(bundle_path)
+                .ok()
+                .map(|full| full.chars().take(8).collect::<String>())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "00000000".to_string());
+            let folder_name = format!("{base_folder}_{hash_suffix}");
             if let Some(app_data) = resolve_app_data_dir() {
                 app_data.join("bundles").join(folder_name)
             } else {
@@ -2373,13 +2385,16 @@ impl AppState {
                 .map_err(|e| e.to_string())?
         };
         let mut show = self.show_state.write();
-        for fx in &mut show.patch {
+        let mut candidate_patch = show.patch.clone();
+        for fx in &mut candidate_patch {
             if fx.profile == detail.summary.id {
                 if let Some(mode) = detail.expanded_modes.iter().find(|m| m.name == fx.mode) {
                     fx.channel_count = mode.channel_count as u16;
                 }
             }
         }
+        validate_patch_no_collisions(&candidate_patch).map_err(|e| e.to_string())?;
+        show.patch = candidate_patch;
         let lib = self.fixture_library.read();
         let rev = self.undo_history.lock().revision();
         let compiled = compile_render_plan(rev, &show, &lib).map_err(|e| e.to_string())?;
@@ -2453,17 +2468,30 @@ impl AppState {
     }
 
     pub fn delete_color_palette(&self, id: &str) -> Result<ShowSnapshotDto, String> {
-        let removed = self
-            .show_state
-            .read()
+        let before = self.show_state.read().clone();
+        let removed = before
             .color_palettes
             .iter()
             .find(|p| p.id == id)
             .cloned()
             .ok_or_else(|| format!("color palette '{id}' not found"))?;
         let label = removed.name.clone();
+        let mut after = before.clone();
+        after.color_palettes.retain(|p| p.id != id);
+        taktlight_engine::show::undo::unlink_palette_references(&mut after, id);
+        let refs_changed = after.fx_library != before.fx_library
+            || after.timelines != before.timelines
+            || after.energy_profiles != before.energy_profiles;
+        let cmd = if refs_changed {
+            ShowCommand::ReplaceShowState {
+                before: Box::new(before),
+                after: Box::new(after),
+            }
+        } else {
+            ShowCommand::DeleteColorPalette { removed }
+        };
         let res = self.execute_show_command(
-            ShowCommand::DeleteColorPalette { removed },
+            cmd,
             Some(format!("Deleted color palette {label}")),
             false,
         )?;
@@ -2494,17 +2522,29 @@ impl AppState {
     }
 
     pub fn delete_dimmer_palette(&self, id: &str) -> Result<ShowSnapshotDto, String> {
-        let removed = self
-            .show_state
-            .read()
+        let before = self.show_state.read().clone();
+        let removed = before
             .dimmer_palettes
             .iter()
             .find(|p| p.id == id)
             .cloned()
             .ok_or_else(|| format!("dimmer palette '{id}' not found"))?;
         let label = removed.name.clone();
+        let mut after = before.clone();
+        after.dimmer_palettes.retain(|p| p.id != id);
+        taktlight_engine::show::undo::unlink_palette_references(&mut after, id);
+        let refs_changed =
+            after.fx_library != before.fx_library || after.timelines != before.timelines;
+        let cmd = if refs_changed {
+            ShowCommand::ReplaceShowState {
+                before: Box::new(before),
+                after: Box::new(after),
+            }
+        } else {
+            ShowCommand::DeleteDimmerPalette { removed }
+        };
         self.execute_show_command(
-            ShowCommand::DeleteDimmerPalette { removed },
+            cmd,
             Some(format!("Deleted dimmer palette {label}")),
             false,
         )
@@ -2834,17 +2874,29 @@ impl AppState {
     }
 
     pub fn delete_fx_block(&self, id: &str) -> Result<ShowSnapshotDto, String> {
-        let removed = self
-            .show_state
-            .read()
+        let before = self.show_state.read().clone();
+        let removed = before
             .fx_library
             .iter()
             .find(|b| b.id == id)
             .cloned()
             .ok_or_else(|| format!("fx block '{id}' not found"))?;
         let label = removed.name.clone();
+        let mut after = before.clone();
+        after.fx_library.retain(|b| b.id != id);
+        taktlight_engine::show::undo::unlink_fx_block_references(&mut after, id);
+        let refs_changed =
+            after.scenes != before.scenes || after.timelines != before.timelines;
+        let cmd = if refs_changed {
+            ShowCommand::ReplaceShowState {
+                before: Box::new(before),
+                after: Box::new(after),
+            }
+        } else {
+            ShowCommand::DeleteFxBlock { removed }
+        };
         self.execute_show_command(
-            ShowCommand::DeleteFxBlock { removed },
+            cmd,
             Some(format!("Deleted FX block {label}")),
             false,
         )
@@ -3477,18 +3529,68 @@ impl AppState {
         lane.max_burst_sec = lane.max_burst_sec.clamp(1.0, 60.0);
         lane.cooldown_sec = lane.cooldown_sec.clamp(0.0, 120.0);
 
-        let before = self
-            .show_state
-            .read()
-            .hazer_lanes
-            .iter()
-            .find(|h| h.id == lane.id)
-            .cloned();
-        self.execute_show_command(
+        let (before, missing_universe) = {
+            let show = self.show_state.read();
+            let prev = show
+                .hazer_lanes
+                .iter()
+                .find(|h| h.id == lane.id)
+                .cloned();
+            let needs_uni = !show
+                .network_outputs
+                .universes
+                .iter()
+                .any(|u| u.id == lane.universe);
+            let uni_cfg = if needs_uni {
+                let template = show
+                    .network_outputs
+                    .universes
+                    .iter()
+                    .filter(|u| u.id < lane.universe)
+                    .max_by_key(|u| u.id)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        UniverseConfig::new(
+                            1,
+                            taktlight_engine::state::plan::ProtocolKind::ArtNet {
+                                mode: taktlight_engine::state::plan::ArtNetOutputMode::Broadcast,
+                                net: 0,
+                                subnet: 0,
+                                uni: 0,
+                            },
+                        )
+                    });
+                Some(taktlight_engine::show::patch::inherit_next_universe(
+                    &template,
+                    lane.universe,
+                ))
+            } else {
+                None
+            };
+            (prev, uni_cfg)
+        };
+        let cmd = if let Some(new_uni) = missing_universe {
+            ShowCommand::Batch {
+                label: format!("Upsert hazer lane {} (auto-create U{})", lane.name, lane.universe),
+                commands: vec![
+                    ShowCommand::ConfigureUniverse {
+                        before: None,
+                        after: new_uni,
+                    },
+                    ShowCommand::UpsertHazerLane {
+                        before,
+                        after: lane,
+                    },
+                ],
+            }
+        } else {
             ShowCommand::UpsertHazerLane {
                 before,
                 after: lane,
-            },
+            }
+        };
+        self.execute_show_command(
+            cmd,
             Some("Updated hazer safety lane".to_string()),
             false,
         )
@@ -5018,7 +5120,7 @@ fn save_user_fixture(
 
 #[tauri::command]
 fn delete_user_fixture(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.fixture_library.write().delete_user_fixture(&id)
+    state.delete_user_fixture(&id)
 }
 
 #[tauri::command]

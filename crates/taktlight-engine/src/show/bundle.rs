@@ -548,30 +548,41 @@ pub fn import_show_bundle_bytes(
     let mut verified_count = 1usize; // show.takt.xml already verified
     let mut warnings = manifest.warnings.clone();
 
-    // 1. Install bundled custom OFL fixture profiles
-    let mut fixtures_imported = Vec::new();
+    // 1. Parse & validate show.takt.xml BEFORE mutating local FixtureLibrary or extracting audio
+    let show_bytes = read_zip_entry_bytes(&mut archive, &manifest.show_xml_path)?;
+    let show_xml_str = String::from_utf8(show_bytes)
+        .map_err(|e| BundleError::ShowXml(format!("invalid UTF-8 in show.takt.xml: {e}")))?;
+    let mut show = deserialize_show_xml(&show_xml_str)
+        .map_err(|e| BundleError::ShowXml(e.to_string()))?;
+
+    // 2. Read & validate all bundled OFL fixture payloads in memory before writing to disk
+    let mut staged_fixtures: Vec<(String, String)> = Vec::with_capacity(manifest.fixtures.len());
     for fx in &manifest.fixtures {
         let raw = read_zip_entry_bytes(&mut archive, &fx.archive_path)?;
         let raw_str = String::from_utf8(raw).map_err(|e| BundleError::InvalidFixture {
             profile_id: fx.profile_id.clone(),
             reason: format!("UTF-8 error: {e}"),
         })?;
-        library
-            .import_fixture_with_id(&fx.profile_id, &raw_str)
-            .map_err(|e| BundleError::InvalidFixture {
+        serde_json::from_str::<crate::ofl::model::OflFixtureDefinition>(&raw_str).map_err(|e| {
+            BundleError::InvalidFixture {
                 profile_id: fx.profile_id.clone(),
                 reason: e.to_string(),
-            })?;
-        fixtures_imported.push(fx.profile_id.clone());
-        verified_count += 1;
+            }
+        })?;
+        staged_fixtures.push((fx.profile_id.clone(), raw_str));
     }
 
-    // 2. Parse show.takt.xml
-    let show_bytes = read_zip_entry_bytes(&mut archive, &manifest.show_xml_path)?;
-    let show_xml_str = String::from_utf8(show_bytes)
-        .map_err(|e| BundleError::ShowXml(format!("invalid UTF-8 in show.takt.xml: {e}")))?;
-    let mut show = deserialize_show_xml(&show_xml_str)
-        .map_err(|e| BundleError::ShowXml(e.to_string()))?;
+    let mut fixtures_imported = Vec::new();
+    for (profile_id, raw_str) in staged_fixtures {
+        library
+            .import_fixture_with_id(&profile_id, &raw_str)
+            .map_err(|e| BundleError::InvalidFixture {
+                profile_id: profile_id.clone(),
+                reason: e.to_string(),
+            })?;
+        fixtures_imported.push(profile_id);
+        verified_count += 1;
+    }
 
     // 3. Extract verified audio tracks and rewrite show paths
     let mut extracted_path_by_archive: HashMap<String, PathBuf> = HashMap::new();

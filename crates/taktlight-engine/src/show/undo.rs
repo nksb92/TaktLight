@@ -13,7 +13,7 @@ use super::patch::{
 use super::spatial::GridPos;
 use super::xml::{
     serialize_show_xml, BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef,
-    FxBlockDef, HazerLaneDef, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
+    FxBlockDef, FxElementDef, HazerLaneDef, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
 use super::ShowError;
 
@@ -170,6 +170,70 @@ pub enum ShowCommand {
         label: String,
         commands: Vec<ShowCommand>,
     },
+}
+
+/// Clears dangling `palette_ref`, `palette_override`, and energy-profile palette IDs
+/// referencing `palette_id` so saved `.takt.xml` files never fail deserialization.
+pub fn unlink_palette_references(state: &mut ShowState, palette_id: &str) {
+    let clear_el = |el: &mut FxElementDef| {
+        let pref = match el {
+            FxElementDef::StaticTrait { palette_ref, .. }
+            | FxElementDef::Curve1D { palette_ref, .. }
+            | FxElementDef::StepChase { palette_ref, .. }
+            | FxElementDef::SpatialShader2D { palette_ref, .. }
+            | FxElementDef::Motion2D { palette_ref, .. } => Some(palette_ref),
+            FxElementDef::SceneSequence { .. } => None,
+        };
+        if let Some(slot) = pref {
+            if slot.as_deref() == Some(palette_id) {
+                *slot = None;
+            }
+        }
+    };
+    for block in &mut state.fx_library {
+        for el in &mut block.elements {
+            clear_el(el);
+        }
+    }
+    for tl in &mut state.timelines {
+        for tr in &mut tl.tracks {
+            for clip in &mut tr.clips {
+                if clip.palette_override.as_deref() == Some(palette_id) {
+                    clip.palette_override = None;
+                }
+                for el in &mut clip.inline_fx {
+                    clear_el(el);
+                }
+            }
+        }
+    }
+    for prof in &mut state.energy_profiles {
+        for rule in [
+            &mut prof.silence,
+            &mut prof.low,
+            &mut prof.medium,
+            &mut prof.high,
+        ] {
+            rule.palette_ids.retain(|id| id != palette_id);
+        }
+    }
+}
+
+/// Clears dangling `scenes[].block_refs` and `timelines[].tracks[].clips[].ref_block`
+/// referencing `block_id` so saved `.takt.xml` files never fail deserialization.
+pub fn unlink_fx_block_references(state: &mut ShowState, block_id: &str) {
+    for scene in &mut state.scenes {
+        scene.block_refs.retain(|r| r != block_id);
+    }
+    for tl in &mut state.timelines {
+        for tr in &mut tl.tracks {
+            for clip in &mut tr.clips {
+                if clip.ref_block.as_deref() == Some(block_id) {
+                    clip.ref_block = None;
+                }
+            }
+        }
+    }
 }
 
 impl ShowCommand {
@@ -429,6 +493,7 @@ impl ShowCommand {
             }
             Self::DeleteColorPalette { removed } => {
                 state.color_palettes.retain(|p| p.id != removed.id);
+                unlink_palette_references(state, &removed.id);
                 Ok(())
             }
             Self::UpsertDimmerPalette { after, .. } => {
@@ -441,6 +506,7 @@ impl ShowCommand {
             }
             Self::DeleteDimmerPalette { removed } => {
                 state.dimmer_palettes.retain(|p| p.id != removed.id);
+                unlink_palette_references(state, &removed.id);
                 Ok(())
             }
             Self::UpsertPositionPalette { after, .. } => {
@@ -457,6 +523,7 @@ impl ShowCommand {
             }
             Self::DeletePositionPalette { removed } => {
                 state.position_palettes.retain(|p| p.id != removed.id);
+                unlink_palette_references(state, &removed.id);
                 Ok(())
             }
             Self::UpsertBeamPalette { after, .. } => {
@@ -469,6 +536,7 @@ impl ShowCommand {
             }
             Self::DeleteBeamPalette { removed } => {
                 state.beam_palettes.retain(|p| p.id != removed.id);
+                unlink_palette_references(state, &removed.id);
                 Ok(())
             }
             Self::UpsertFxBlock { after, .. } => {
@@ -481,6 +549,7 @@ impl ShowCommand {
             }
             Self::DeleteFxBlock { removed } => {
                 state.fx_library.retain(|b| b.id != removed.id);
+                unlink_fx_block_references(state, &removed.id);
                 Ok(())
             }
             Self::UpsertScene { after, .. } => {

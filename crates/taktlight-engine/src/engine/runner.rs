@@ -217,10 +217,29 @@ struct PendingSacnTermination {
     next_index: usize,
 }
 
+#[derive(Debug, Clone)]
+struct ActiveArtNetStream {
+    net: u8,
+    subnet: u8,
+    uni: u8,
+    target: SocketAddr,
+}
+
+struct PendingArtNetClear {
+    uni_id: u16,
+    net: u8,
+    subnet: u8,
+    uni: u8,
+    target: SocketAddr,
+    remaining_frames: u8,
+}
+
 pub struct TickTransmitter {
     cid: [u8; 16],
     source_name: String,
     artnet_sequences: HashMap<u16, u8>,
+    active_artnet_streams: HashMap<u16, ActiveArtNetStream>,
+    pending_artnet_clears: Vec<PendingArtNetClear>,
     sacn_streams: HashMap<u16, ActiveSacnStream>,
     pending_sacn_terminations: Vec<PendingSacnTermination>,
     last_artpoll_sec: Option<f64>,
@@ -245,6 +264,13 @@ fn universe_has_active_output(
     if has_fixture {
         return true;
     }
+    let has_hazer_lane = plan
+        .hazer_lanes
+        .iter()
+        .any(|lane| lane.universe_index == Some(uni_idx));
+    if has_hazer_lane {
+        return true;
+    }
     let has_base_dmx = plan
         .base_dmx
         .get(uni_idx)
@@ -258,6 +284,8 @@ impl TickTransmitter {
             cid,
             source_name: source_name.into(),
             artnet_sequences: HashMap::new(),
+            active_artnet_streams: HashMap::new(),
+            pending_artnet_clears: Vec::new(),
             sacn_streams: HashMap::new(),
             pending_sacn_terminations: Vec::new(),
             last_artpoll_sec: None,
@@ -353,6 +381,85 @@ impl TickTransmitter {
 
     /// Runs Art-Net node discovery (`ArtPoll` / `ArtPollReply`) and flushes any
     /// queued non-blocking sACN stream termination packets without transmitting DMX.
+    fn flush_one_pending_artnet_clear_tick(
+        &mut self,
+        sink: &mut dyn PacketSink,
+    ) -> Result<(), ProtocolError> {
+        let mut idx = 0;
+        while idx < self.pending_artnet_clears.len() {
+            let entry = &mut self.pending_artnet_clears[idx];
+            if entry.remaining_frames > 0 {
+                let prev_seq = self.artnet_sequences.get(&entry.uni_id).copied().unwrap_or(0);
+                let seq = next_artnet_sequence(prev_seq);
+                self.artnet_sequences.insert(entry.uni_id, seq);
+                let pkt = build_artdmx_packet(
+                    seq,
+                    0,
+                    entry.net,
+                    entry.subnet,
+                    entry.uni,
+                    &[0u8; 512],
+                );
+                sink.send_to(SinkChannel::ArtNet, &pkt, entry.target)?;
+                entry.remaining_frames -= 1;
+            }
+            if entry.remaining_frames == 0 {
+                self.pending_artnet_clears.swap_remove(idx);
+            } else {
+                idx += 1;
+            }
+        }
+        Ok(())
+    }
+
+    fn enqueue_or_send_artnet_clear(
+        &mut self,
+        uni_id: u16,
+        stream: &ActiveArtNetStream,
+        sink: &mut dyn PacketSink,
+        nonblocking_paced: bool,
+    ) -> Result<(), ProtocolError> {
+        const CLEAR_FRAMES: u8 = 3;
+        if nonblocking_paced {
+            let prev_seq = self.artnet_sequences.get(&uni_id).copied().unwrap_or(0);
+            let seq = next_artnet_sequence(prev_seq);
+            self.artnet_sequences.insert(uni_id, seq);
+            let pkt = build_artdmx_packet(
+                seq,
+                0,
+                stream.net,
+                stream.subnet,
+                stream.uni,
+                &[0u8; 512],
+            );
+            sink.send_to(SinkChannel::ArtNet, &pkt, stream.target)?;
+            self.pending_artnet_clears.push(PendingArtNetClear {
+                uni_id,
+                net: stream.net,
+                subnet: stream.subnet,
+                uni: stream.uni,
+                target: stream.target,
+                remaining_frames: CLEAR_FRAMES - 1,
+            });
+        } else {
+            for _ in 0..CLEAR_FRAMES {
+                let prev_seq = self.artnet_sequences.get(&uni_id).copied().unwrap_or(0);
+                let seq = next_artnet_sequence(prev_seq);
+                self.artnet_sequences.insert(uni_id, seq);
+                let pkt = build_artdmx_packet(
+                    seq,
+                    0,
+                    stream.net,
+                    stream.subnet,
+                    stream.uni,
+                    &[0u8; 512],
+                );
+                sink.send_to(SinkChannel::ArtNet, &pkt, stream.target)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn poll_discovery_and_flush(
         &mut self,
         t_sec: f64,
@@ -361,6 +468,7 @@ impl TickTransmitter {
         self.poll_incoming_artnet(t_sec, sink);
         self.discovery_tracker.refresh_status(t_sec);
         self.flush_one_pending_termination_tick(sink)?;
+        self.flush_one_pending_artnet_clear_tick(sink)?;
         self.flush_rdm_tx_tick(sink)?;
 
         let broadcast_ip = sink
@@ -427,10 +535,11 @@ impl TickTransmitter {
         sink: &mut dyn PacketSink,
         termination_gap: Option<Duration>,
     ) -> Result<(), ProtocolError> {
-        // 1. Poll ArtPollReply / ArtTimeCode / ArtTodData / ArtRdm packets, refresh discovery timeout status, and advance any queued sACN terminations
+        // 1. Poll ArtPollReply / ArtTimeCode / ArtTodData / ArtRdm packets, refresh discovery timeout status, and advance any queued sACN terminations / Art-Net clearing frames
         self.poll_incoming_artnet(frame.t_sec, sink);
         self.discovery_tracker.refresh_status(frame.t_sec);
         self.flush_one_pending_termination_tick(sink)?;
+        self.flush_one_pending_artnet_clear_tick(sink)?;
         self.flush_rdm_tx_tick(sink)?;
 
         let broadcast_ip = sink
@@ -463,6 +572,41 @@ impl TickTransmitter {
         for removed_id in removed_sacn_ids {
             if let Some(stream) = self.sacn_streams.remove(&removed_id) {
                 self.enqueue_or_send_termination(&stream, sink, nonblocking_paced)?;
+            }
+        }
+
+        // Flush clearing [0; 512] ArtDmx frames to any previously-active Art-Net universe that went all-zero / inactive
+        // so Hold-Last-Look Art-Net nodes never leave hazers or unparked channels stuck on.
+        if !self.active_artnet_streams.is_empty() {
+            let current_active_artnet_ids: HashSet<u16> = plan
+                .universes
+                .iter()
+                .zip(frame.universes.iter())
+                .enumerate()
+                .filter_map(|(idx, (u, eval_uni))| match u.protocol {
+                    ProtocolKind::ArtNet { .. }
+                        if universe_has_active_output(plan, idx, u.id, &eval_uni.dmx) =>
+                    {
+                        Some(u.id)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let inactive_artnet_ids: Vec<u16> = self
+                .active_artnet_streams
+                .keys()
+                .copied()
+                .filter(|id| !current_active_artnet_ids.contains(id))
+                .collect();
+            for cleared_id in inactive_artnet_ids {
+                if let Some(stream) = self.active_artnet_streams.remove(&cleared_id) {
+                    self.enqueue_or_send_artnet_clear(
+                        cleared_id,
+                        &stream,
+                        sink,
+                        nonblocking_paced,
+                    )?;
+                }
             }
         }
 
@@ -531,6 +675,16 @@ impl TickTransmitter {
                     };
                     let target = SocketAddr::V4(SocketAddrV4::new(target_ip, ARTNET_PORT));
                     sink.send_to(SinkChannel::ArtNet, &pkt, target)?;
+                    self.pending_artnet_clears.retain(|c| c.uni_id != uni_cfg.id);
+                    self.active_artnet_streams.insert(
+                        uni_cfg.id,
+                        ActiveArtNetStream {
+                            net: *net,
+                            subnet: *subnet,
+                            uni: *uni,
+                            target,
+                        },
+                    );
                     sent_any_artnet = true;
                 }
                 ProtocolKind::Sacn {
@@ -1798,6 +1952,72 @@ mod tests {
         assert_eq!(dev.dmx_footprint, Some(16));
         assert_eq!(dev.current_personality, Some(2));
         assert_eq!(dev.personality_count, Some(3));
+    }
+
+    #[test]
+    fn artnet_sends_clearing_zero_frames_when_unpatched_universe_goes_to_zero() {
+        let mut plan = RenderPlan::default();
+        plan.universes = vec![UniverseConfig::new(
+            1,
+            ProtocolKind::ArtNet {
+                mode: ArtNetOutputMode::Broadcast,
+                net: 0,
+                subnet: 0,
+                uni: 0,
+            },
+        )];
+        plan.base_dmx = vec![[0u8; 512]];
+        plan.artsync_enabled = false;
+
+        let mut tx = TickTransmitter::new([0x22; 16], "TaktLight-ClearTest");
+        let mut sink = MockPacketSink::new();
+
+        // Tick 1: unpatched Art-Net universe has a non-zero parked/hazer byte
+        let mut active_dmx = [0u8; 512];
+        active_dmx[499] = 200;
+        let frame_active = EvaluatedFrame {
+            t_sec: 1.0,
+            revision: 1,
+            universes: vec![crate::engine::evaluator::EvaluatedUniverse {
+                universe_id: 1,
+                dmx: active_dmx,
+            }],
+            cell_preview_rgbd: Vec::new(),
+        };
+        tx.transmit_frame(&plan, &frame_active, &mut sink, None)
+            .unwrap();
+        let artdmx_tick1: Vec<&Vec<u8>> = sink
+            .sent
+            .iter()
+            .map(|(_, _, pkt)| pkt)
+            .filter(|pkt| pkt.len() >= 18 + 512 && u16::from_le_bytes([pkt[8], pkt[9]]) == 0x5000)
+            .collect();
+        assert_eq!(artdmx_tick1.len(), 1);
+        assert_eq!(artdmx_tick1[0][18 + 499], 200);
+
+        // Tick 2: transitions to all-zero (E-STOP / Unpark) -> must emit 3 clearing [0; 512] ArtDmx frames
+        sink.sent.clear();
+        let frame_zero = EvaluatedFrame {
+            t_sec: 1.023,
+            revision: 1,
+            universes: vec![crate::engine::evaluator::EvaluatedUniverse {
+                universe_id: 1,
+                dmx: [0u8; 512],
+            }],
+            cell_preview_rgbd: Vec::new(),
+        };
+        tx.transmit_frame(&plan, &frame_zero, &mut sink, None)
+            .unwrap();
+        let artdmx_tick2: Vec<&Vec<u8>> = sink
+            .sent
+            .iter()
+            .map(|(_, _, pkt)| pkt)
+            .filter(|pkt| pkt.len() >= 18 + 512 && u16::from_le_bytes([pkt[8], pkt[9]]) == 0x5000)
+            .collect();
+        assert_eq!(artdmx_tick2.len(), 3);
+        for pkt in &artdmx_tick2 {
+            assert_eq!(pkt[18 + 499], 0);
+        }
     }
 
     #[cfg(target_os = "linux")]

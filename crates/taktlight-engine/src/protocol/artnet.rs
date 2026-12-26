@@ -150,7 +150,8 @@ pub fn parse_artpoll_reply(buf: &[u8]) -> Result<ArtPollReplyNode, ProtocolError
     let num_ports = u16::from_be_bytes([buf[172], buf[173]]).min(4) as u8;
     let sw_out = [buf[190], buf[191], buf[192], buf[193]];
     let mac = [buf[201], buf[202], buf[203], buf[204], buf[205], buf[206]];
-    let bind_index = if buf.len() >= 208 { buf[207] } else { 0 };
+    // Per Art-Net 4 spec: Mac[6] = 201..=206, BindIp[4] = 207..=210, BindIndex = 211
+    let bind_index = if buf.len() >= 212 { buf[211] } else { 0 };
 
     Ok(ArtPollReplyNode {
         ip,
@@ -425,5 +426,19 @@ mod tests {
         assert_eq!(tracker.nodes().len(), 2);
         assert_eq!(tracker.nodes()[0].node.bind_index, 1);
         assert_eq!(tracker.nodes()[1].node.bind_index, 2);
+    }
+
+    #[test]
+    fn parse_artpoll_reply_reads_bind_index_from_byte_211_not_bind_ip_207() {
+        let mut pkt = vec![0u8; 239];
+        pkt[0..8].copy_from_slice(ARTNET_HEADER);
+        pkt[8..10].copy_from_slice(&OPCODE_ARTPOLL_REPLY.to_le_bytes());
+        pkt[10..14].copy_from_slice(&[192, 168, 1, 50]);
+        pkt[14..16].copy_from_slice(&ARTNET_PORT.to_le_bytes());
+        // BindIp[4] at 207..=210 (e.g., 192.168.1.50), BindIndex at 211 (e.g., 3)
+        pkt[207..211].copy_from_slice(&[192, 168, 1, 50]);
+        pkt[211] = 3;
+        let parsed = parse_artpoll_reply(&pkt).expect("valid ArtPollReply");
+        assert_eq!(parsed.bind_index, 3);
     }
 }

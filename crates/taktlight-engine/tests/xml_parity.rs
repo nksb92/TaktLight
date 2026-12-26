@@ -288,7 +288,16 @@ fn kick_flash_overlays_without_washing_out_fx_and_fx_speed_mod_accelerates_phase
         "Kick Flash overlay should preserve chase contrast (min_dim={min_dim}, max_dim={max_dim})"
     );
 
-    // Enable fx_speed_mod_depth with high RMS/bass energy: chase phase must advance ahead of base_frame
+    // Enable fx_speed_mod_depth with high RMS/bass energy:
+    // At the exact same timestamp (dt=0), integrated phase must NOT teleport;
+    // advancing forward in time must accelerate phase ahead of an unmodulated run.
+    let mut qs_base = qs.clone();
+    let base_next = Engine::evaluate_frame(
+        &plan,
+        &ClockInput { t_sec: 1.05, frame_index: 3 },
+        &rt,
+        &mut qs_base,
+    );
     rt.set_audio_reactive_runtime(AudioReactiveRuntime {
         enabled: true,
         fx_speed_mod_depth: 1.0,
@@ -296,15 +305,25 @@ fn kick_flash_overlays_without_washing_out_fx_and_fx_speed_mod_accelerates_phase
         bass_energy: 1.0,
         ..Default::default()
     });
-    let mod_frame = Engine::evaluate_frame(
+    let mod_same_t = Engine::evaluate_frame(
         &plan,
         &ClockInput { t_sec: 1.0, frame_index: 3 },
         &rt,
         &mut qs,
     );
+    assert_eq!(
+        base_frame.universes[0].dmx, mod_same_t.universes[0].dmx,
+        "fx_speed_mod_depth must integrate smoothly without teleporting at dt=0"
+    );
+    let mod_next = Engine::evaluate_frame(
+        &plan,
+        &ClockInput { t_sec: 1.05, frame_index: 4 },
+        &rt,
+        &mut qs,
+    );
     assert_ne!(
-        base_frame.universes[0].dmx, mod_frame.universes[0].dmx,
-        "fx_speed_mod_depth must modulate live FX phase"
+        base_next.universes[0].dmx, mod_next.universes[0].dmx,
+        "fx_speed_mod_depth must accelerate live FX phase as time advances"
     );
 }
 

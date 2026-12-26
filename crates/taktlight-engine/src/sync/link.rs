@@ -261,6 +261,8 @@ impl AbletonLinkService {
         let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))
             .map_err(|e| format!("Ableton Link UDP socket init failed: {e}"))?;
         let _ = socket.set_reuse_address(true);
+        #[cfg(unix)]
+        let _ = socket.set_reuse_port(true);
         let bind_addr = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, ABLETON_LINK_PORT);
         if socket.bind(&bind_addr.into()).is_err() {
             // Fallback to ephemeral port if another Link process exclusively holds 20808
@@ -300,17 +302,21 @@ impl AbletonLinkService {
                     unix_now_us(),
                 );
                 let epoch = Instant::now();
-                let mut last_announce = Instant::now() - Duration::from_secs(10);
+                let mut last_announce = Instant::now()
+                    .checked_sub(Duration::from_secs(10))
+                    .unwrap_or(epoch);
+                let mut first_announce_sent = false;
                 let mut recv_buf = [0u8; 1024];
 
                 while !stop_flag.load(Ordering::Relaxed) {
                     let now_sec = epoch.elapsed().as_secs_f64();
                     let now_us = unix_now_us();
 
-                    if last_announce.elapsed() >= Duration::from_secs(1) {
+                    if !first_announce_sent || last_announce.elapsed() >= Duration::from_secs(1) {
                         let beacon = encode_link_beacon(&tracker.build_local_alive_beacon());
                         let _ = udp.send_to(&beacon, multicast_dest);
                         last_announce = Instant::now();
+                        first_announce_sent = true;
                     }
 
                     loop {

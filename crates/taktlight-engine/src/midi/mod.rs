@@ -27,9 +27,13 @@ pub enum MidiTarget {
     SpeedFreeze,
     GroupDimmer { group_id: String },
     SceneTrigger { scene_id: String },
+    #[serde(rename = "autopilot_toggle", alias = "auto_pilot_toggle")]
     AutoPilotToggle,
+    #[serde(rename = "autopilot_lock_tier", alias = "auto_pilot_lock_tier")]
     AutoPilotLockTier,
+    #[serde(rename = "autopilot_next_scene", alias = "auto_pilot_next_scene")]
     AutoPilotNextScene,
+    #[serde(rename = "autopilot_next_color", alias = "auto_pilot_next_color")]
     AutoPilotNextColor,
     MidiBankPrev,
     MidiBankNext,

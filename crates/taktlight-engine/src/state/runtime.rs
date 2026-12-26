@@ -92,6 +92,27 @@ impl HazerLaneRuntime {
             .clamp(0.1, max_burst_sec.clamp(1.0, 60.0)) as f64;
         ((start + dur) - t_now_sec).max(0.0) as f32
     }
+
+    /// Returns the effective end timestamp of the most recent burst, accounting for
+    /// natural expiry (`start + duration`) even when `stop_hazer_burst()` was never called.
+    pub fn effective_last_burst_end_t_sec(&self, t_now_sec: f64, max_burst_sec: f32) -> Option<f64> {
+        let mut latest = self.last_burst_end_t_sec;
+        if self.burst_active {
+            if let Some(start) = self.burst_start_t_sec {
+                let dur = self
+                    .burst_duration_sec
+                    .clamp(0.1, max_burst_sec.clamp(1.0, 60.0)) as f64;
+                let natural_end = start + dur;
+                if t_now_sec >= natural_end {
+                    latest = Some(match latest {
+                        Some(prev) => prev.max(natural_end),
+                        None => natural_end,
+                    });
+                }
+            }
+        }
+        latest
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -628,6 +649,7 @@ impl RuntimeControl {
             }
             entry.burst_active = false;
             entry.burst_start_t_sec = None;
+            entry.output_level = 0.0;
         }
     }
 
@@ -671,6 +693,19 @@ impl RuntimeControl {
             .ok_or_else(|| format!("Hazer lane '{key}' is disarmed"))?;
         if !entry.armed {
             return Err(format!("Hazer lane '{key}' must be armed before bursting"));
+        }
+        if entry.is_burst_active_at(t_now_sec, max_burst_sec) {
+            let rem = entry.burst_remaining_sec_at(t_now_sec, max_burst_sec);
+            return Err(format!(
+                "Hazer lane '{key}' already has an active burst ({rem:.1}s remaining)"
+            ));
+        }
+        if entry.burst_active {
+            // Burst expired naturally; settle last_burst_end_t_sec before cooldown check
+            entry.last_burst_end_t_sec =
+                entry.effective_last_burst_end_t_sec(t_now_sec, max_burst_sec);
+            entry.burst_active = false;
+            entry.burst_start_t_sec = None;
         }
         if cooldown_sec > 0.0 {
             if let Some(last_end) = entry.last_burst_end_t_sec {
@@ -845,5 +880,39 @@ mod tests {
         c_std.nudge_external_pll_ex(120.0, 0.40, 0.9, 0.15, false, 0.10);
         c_kick.nudge_external_pll_ex(120.0, 0.40, 0.9, 0.15, true, 0.10);
         assert!(c_kick.beat_at(0.10) > c_std.beat_at(0.10));
+    }
+
+    #[test]
+    fn hazer_enforces_active_burst_rejection_natural_expiry_cooldown_and_disarm_zero() {
+        let mut rt = RuntimeControl::new();
+        rt.set_hazer_armed("hz_main", true, 10.0);
+        rt.set_hazer_levels("hz_main", Some(0.8), Some(0.6));
+
+        // Trigger 3s burst at t = 10.0s with 5s cooldown
+        rt.trigger_hazer_burst("hz_main", 3.0, 10.0, 5.0, 1.0, 10.0)
+            .expect("initial burst must succeed");
+
+        // Re-triggering while active at t = 11.5s must fail (cannot bypass max_burst_sec)
+        let err_active = rt
+            .trigger_hazer_burst("hz_main", 3.0, 10.0, 5.0, 1.0, 11.5)
+            .unwrap_err();
+        assert!(err_active.contains("active burst"));
+
+        // At t = 15.0s, burst expired naturally at 13.0s -> still in 5s cooldown (until 18.0s)
+        let err_cd = rt
+            .trigger_hazer_burst("hz_main", 3.0, 10.0, 5.0, 1.0, 15.0)
+            .unwrap_err();
+        assert!(err_cd.contains("cooldown"));
+
+        // At t = 18.2s, cooldown has elapsed -> new burst allowed
+        rt.trigger_hazer_burst("hz_main", 3.0, 10.0, 5.0, 1.0, 18.2)
+            .expect("burst after cooldown must succeed");
+
+        // Per-lane disarm must reset output_level to 0.0
+        rt.set_hazer_armed("hz_main", false, 19.0);
+        let entry = rt.hazer_lanes.get("hz_main").unwrap();
+        assert!(!entry.armed);
+        assert!(!entry.burst_active);
+        assert_eq!(entry.output_level, 0.0);
     }
 }

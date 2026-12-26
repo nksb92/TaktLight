@@ -1927,12 +1927,20 @@ impl LiveAudioCapture {
             }
             Ok(Err(err)) => {
                 let _ = handle.join();
+                let mut disabled = (**self.config.load()).clone();
+                disabled.enabled = false;
+                self.config.store(Arc::new(disabled));
+                self.active_device.store(Arc::new(None));
                 self.last_error.store(Arc::new(Some(err.clone())));
                 Err(err)
             }
             Err(_) => {
                 self.stop_flag.store(true, Ordering::SeqCst);
                 let _ = handle.join();
+                let mut disabled = (**self.config.load()).clone();
+                disabled.enabled = false;
+                self.config.store(Arc::new(disabled));
+                self.active_device.store(Arc::new(None));
                 let err = "Timed out initializing live audio capture".to_string();
                 self.last_error.store(Arc::new(Some(err.clone())));
                 Err(err)
@@ -2013,9 +2021,26 @@ fn open_linux_pulse_monitor_stream(
         .arg("--latency-msec=20")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Failed to launch parec for '{source_name}': {e}"))?;
+
+    // Briefly probe whether parec exited immediately (e.g. invalid source or missing PulseAudio/PipeWire daemon)
+    // so open_capture_stream can fall back to cpal instead of infinitely respawning parec every 1s.
+    std::thread::sleep(Duration::from_millis(60));
+    if let Ok(Some(status)) = child.try_wait() {
+        let mut stderr_buf = String::new();
+        if let Some(mut err_pipe) = child.stderr.take() {
+            let _ = err_pipe.read_to_string(&mut stderr_buf);
+        }
+        let detail = stderr_buf.trim();
+        let msg = if detail.is_empty() {
+            format!("parec exited immediately ({status}) for source '{source_name}'")
+        } else {
+            format!("parec failed for source '{source_name}': {detail}")
+        };
+        return Err(msg);
+    }
 
     let mut stdout = child
         .stdout

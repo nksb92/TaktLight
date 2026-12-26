@@ -20,6 +20,7 @@
         "minHeight": 700,
         "backgroundColor": "#0A0F18",
         "dragDropEnabled": false,
+        "zoomHotkeysEnabled": false,
         "visible": false
       },
       {
