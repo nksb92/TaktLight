@@ -5,7 +5,9 @@ import {
   ChevronDown,
   Copy,
   Layers,
+  Lightbulb,
   Link2,
+  ListOrdered,
   Pause,
   Pencil,
   Play,
@@ -1910,17 +1912,59 @@ export function SceneAndFxManager({
                 className="w-full px-1 py-0.5 rounded bg-pitch border border-ember font-sans text-xs font-semibold text-frost outline-none"
               />
             ) : (
-              <span
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  setRenamingSceneId(scene.id);
-                  setRenameSceneValue(scene.name);
-                }}
-                title="Double-click to rename scene"
-                className="font-sans text-xs font-semibold text-frost truncate"
-              >
-                {scene.name}
-              </span>
+              (() => {
+                const tileBlocks = scene.block_refs
+                  .map((id) => showState.fx_library.find((b) => b.id === id))
+                  .filter((b): b is NonNullable<typeof b> => Boolean(b));
+                const isTileTimeline = Boolean(scene.timeline_ref);
+                const isTileSequence = tileBlocks.some((b) =>
+                  b.elements.some((el) => el.kind === "scene_sequence"),
+                );
+                const tileFxCount = tileBlocks.reduce(
+                  (acc, b) =>
+                    acc +
+                    b.elements.filter((el) => el.kind !== "static_trait").length,
+                  0,
+                );
+                const TileTypeIcon = isTileTimeline
+                  ? AudioWaveform
+                  : isTileSequence
+                    ? ListOrdered
+                    : tileFxCount >= 2 || tileBlocks.length >= 2
+                      ? Layers
+                      : tileFxCount === 1
+                        ? Sparkles
+                        : Lightbulb;
+                const tileTypeTitle = isTileTimeline
+                  ? "Timeline Super-Scene"
+                  : isTileSequence
+                    ? "Scene Sequence"
+                    : tileFxCount >= 2 || tileBlocks.length >= 2
+                      ? `Multi-FX Stack (${Math.max(tileFxCount, tileBlocks.length)})`
+                      : tileFxCount === 1
+                        ? "Single FX Scene"
+                        : "Static Scene";
+                return (
+                  <span
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setRenamingSceneId(scene.id);
+                      setRenameSceneValue(scene.name);
+                    }}
+                    title="Double-click to rename scene"
+                    className="flex items-center gap-1 min-w-0 font-sans text-xs font-semibold text-frost"
+                  >
+                    <span
+                      data-testid={`studio-tile-type-icon-${scene.id}`}
+                      title={tileTypeTitle}
+                      className="shrink-0 text-fog"
+                    >
+                      <TileTypeIcon className="w-3 h-3" />
+                    </span>
+                    <span className="truncate">{scene.name}</span>
+                  </span>
+                );
+              })()
             )}
             {((mappingOverlayMode !== "off" && (keyBind || midiBind)) ||
               keyBind) && (
@@ -2662,8 +2706,12 @@ export function SceneAndFxManager({
                 </div>
               </div>
 
-              {/* Always-Visible Scene Target Selector (hidden for Timeline Super-Scenes, whose child scenes handle targets) */}
-              {selectedScene && !selectedScene.timeline_ref && (
+              {/* Always-Visible Scene Target Selector (hidden for Timeline Super-Scenes & Scene Sequences, whose child scenes handle targets) */}
+              {selectedScene &&
+                !selectedScene.timeline_ref &&
+                !selectedScenePrimaryBlock?.elements.some(
+                  (el) => el.kind === "scene_sequence",
+                ) && (
                 <div
                   data-testid="scene-target-bar"
                   className="shrink-0 bg-pitch border-b border-steel/70 px-2.5 py-1 flex items-center justify-between gap-2 font-mono text-[10px]"

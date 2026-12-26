@@ -418,9 +418,11 @@ describe("TaktLight Slice 5 Scenes & FX Engine UI", () => {
 
     // Tempo controls live in Live Control
     fireEvent.click(screen.getByRole("button", { name: /^Live$/i }));
-    fireEvent.change(screen.getByLabelText("Live Console BPM"), {
+    const bpmInput = screen.getByLabelText("Live Console BPM");
+    fireEvent.change(bpmInput, {
       target: { value: "140" },
     });
+    fireEvent.blur(bpmInput);
     await Promise.resolve();
     expect(useTaktStore.getState().liveBpm).toBe(140);
 

@@ -114,9 +114,13 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
     expect(saved).toBeDefined();
     expect(saved!.modes.length).toBeGreaterThanOrEqual(2);
 
-    // Delete the custom user fixture cleanly
+    // Delete the custom user fixture cleanly (confirmed via ConfirmModal)
     await act(async () => {
       fireEvent.click(screen.getByLabelText("Delete Custom Dual Mode Bar"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Delete Profile$/i }));
       await Promise.resolve();
     });
     expect(

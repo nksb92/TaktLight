@@ -127,6 +127,9 @@ export function AutoTimelinePanel({
   const handleGenerate = async () => {
     setErrorMsg(null);
     try {
+      if (!hasLoopRegion && settings.scope === "loop_region") {
+        await updateAutoTimelineSettings(timelineId, { scope: "full" });
+      }
       await generateAutoTimeline(timelineId);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -460,7 +463,7 @@ export function AutoTimelinePanel({
                       value="loop_region"
                       aria-label="Loop Region Scope"
                       disabled={!hasLoopRegion}
-                      checked={settings.scope === "loop_region"}
+                      checked={hasLoopRegion && settings.scope === "loop_region"}
                       onChange={() => patchSettings({ scope: "loop_region" })}
                     />
                     <span>Loop Region</span>

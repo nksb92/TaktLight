@@ -159,7 +159,6 @@ export function TopStatusBar() {
   const setUiScalePct = useTaktStore((s) => s.setUiScalePct);
   const setShortcutsModalOpen = useTaktStore((s) => s.setShortcutsModalOpen);
   const exportShowBundle = useTaktStore((s) => s.exportShowBundle);
-  const importShowBundle = useTaktStore((s) => s.importShowBundle);
   const configureEnergyAutoPilot = useTaktStore(
     (s) => s.configureEnergyAutoPilot,
   );
@@ -584,7 +583,7 @@ export function TopStatusBar() {
                   data-testid="menu-file-import-bundle"
                   onClick={() => {
                     setOpenMenu(null);
-                    void importShowBundle();
+                    void requestProjectAction({ type: "import_bundle" });
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >

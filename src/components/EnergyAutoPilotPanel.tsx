@@ -128,7 +128,8 @@ function DraftNumberInput({
       return;
     }
     const parsed = Number.parseFloat(trimmed);
-    if (Number.isFinite(parsed)) {
+    // Avoid prematurely committing out-of-range intermediates (e.g. typing "0" before "0.5" or "16")
+    if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
       onCommit(clampScaled(parsed));
     }
   };
@@ -1141,6 +1142,12 @@ export function EnergyAutoPilotPanel({
                     <option value={DEFAULT_AUTOPILOT_BANK}>
                       Isolated Auto-Pilot Bank
                     </option>
+                    {activeProfile.target_bank !== DEFAULT_AUTOPILOT_BANK &&
+                      !existingBanks.includes(activeProfile.target_bank) && (
+                        <option value={activeProfile.target_bank}>
+                          Bank: {activeProfile.target_bank} (empty)
+                        </option>
+                      )}
                     {existingBanks.map((b) => (
                       <option key={b} value={b}>
                         Bank: {b}
@@ -1178,7 +1185,17 @@ export function EnergyAutoPilotPanel({
                     displayMultiplier={100}
                     unit="%"
                     precision={0}
-                    onChange={(v) => updateProfile({ low_to_med_threshold: v })}
+                    onChange={(v) => {
+                      const nextLow = Math.min(v, 0.75);
+                      const nextHigh = Math.max(
+                        activeProfile.med_to_high_threshold,
+                        Math.min(0.95, Number((nextLow + 0.05).toFixed(2))),
+                      );
+                      updateProfile({
+                        low_to_med_threshold: nextLow,
+                        med_to_high_threshold: nextHigh,
+                      });
+                    }}
                     className="flex-1 min-w-0"
                   />
                 </div>
@@ -1195,9 +1212,17 @@ export function EnergyAutoPilotPanel({
                     displayMultiplier={100}
                     unit="%"
                     precision={0}
-                    onChange={(v) =>
-                      updateProfile({ med_to_high_threshold: v })
-                    }
+                    onChange={(v) => {
+                      const nextHigh = Math.max(v, 0.3);
+                      const nextLow = Math.min(
+                        activeProfile.low_to_med_threshold,
+                        Math.max(0.1, Number((nextHigh - 0.05).toFixed(2))),
+                      );
+                      updateProfile({
+                        low_to_med_threshold: nextLow,
+                        med_to_high_threshold: nextHigh,
+                      });
+                    }}
                     className="flex-1 min-w-0"
                   />
                 </div>

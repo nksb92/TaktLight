@@ -14,7 +14,6 @@ import {
   evaluateAutomationCurve,
   getClipAutomationCurve,
   presetBezierHandles,
-  SPEED_LANE_MAX,
   SPEED_VALUE_MAX,
   upsertClipAutomationCurve,
 } from "../lib/automationLogic";
@@ -104,7 +103,7 @@ export function ClipAutomationDrawer({
   const safeBpm = Math.max(20, bpm || 120);
   const secPerBeat = 60 / safeBpm;
   const clipDur = Math.max(0.05, clip?.duration_sec ?? 4.0);
-  const yMax = target === "dimmer" ? DIMMER_LANE_MAX : SPEED_LANE_MAX;
+  const yMax = target === "dimmer" ? DIMMER_LANE_MAX : SPEED_VALUE_MAX;
   const accentColor = target === "dimmer" ? "#38bdf8" : "#f59e0b";
   const accentFill =
     target === "dimmer" ? "rgba(56, 189, 248, 0.14)" : "rgba(245, 158, 11, 0.14)";
@@ -262,8 +261,10 @@ export function ClipAutomationDrawer({
     const nextKfs: AutomationKeyframeDef[] =
       keyframes.length === 0
         ? [
-            { time_sec: 0, value: 1.0, interpolation: "linear" },
-            { time_sec: timeSec, value, interpolation: "linear" },
+            ...(timeSec > 0.02
+              ? [{ time_sec: 0, value: 1.0, interpolation: "linear" as const }]
+              : []),
+            { time_sec: timeSec, value, interpolation: "linear" as const },
             ...(Math.abs(timeSec - clipDur) > 0.05
               ? [{ time_sec: Number(clipDur.toFixed(3)), value: 1.0, interpolation: "linear" as const }]
               : []),

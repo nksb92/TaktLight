@@ -659,11 +659,13 @@ export function TimelineRightInspector({
                         }
                         className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
                       >
-                        {showState.scenes.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
+                        {showState.scenes
+                          .filter((s) => !s.timeline_ref)
+                          .map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
                       </select>
                     </label>
                   ) : (
@@ -779,15 +781,15 @@ export function TimelineRightInspector({
                   <input
                     aria-label="Selected Clip Duration Sec"
                     type="number"
-                    min={timelineTimeUnit === "beats" ? 1 : 0.1}
-                    step={timelineTimeUnit === "beats" ? 1 : 0.05}
+                    min={timelineTimeUnit === "beats" ? 0.125 : 0.1}
+                    step={timelineTimeUnit === "beats" ? 0.25 : 0.05}
                     value={
                       timelineTimeUnit === "beats"
-                        ? Math.max(
-                            1,
-                            Math.round(
+                        ? Number(
+                            Math.max(
+                              0.125,
                               secToDurBeats(resolvedClip.clip.duration_sec),
-                            ),
+                            ).toFixed(3),
                           )
                         : Number(resolvedClip.clip.duration_sec.toFixed(3))
                     }
@@ -795,8 +797,8 @@ export function TimelineRightInspector({
                       const parsed = Number(e.target.value);
                       const raw =
                         timelineTimeUnit === "beats"
-                          ? Math.max(1, Math.round(parsed || 1))
-                          : Math.max(0.1, parsed || 0.1);
+                          ? Math.max(0.125, Number.isFinite(parsed) && parsed > 0 ? parsed : 0.25)
+                          : Math.max(0.1, Number.isFinite(parsed) && parsed > 0 ? parsed : 0.1);
                       const nextSec =
                         timelineTimeUnit === "beats" ? durBeatsToSec(raw) : raw;
                       updateSelectedClip((c) => ({

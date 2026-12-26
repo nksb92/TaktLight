@@ -494,12 +494,146 @@ export function parseOflJsonToDraft(rawJson: string): FixtureBuilderDraft | null
         ? "before"
         : "after";
 
-    const includeMasterDimmer = Object.keys(avail).some((k) =>
-      k.toLowerCase().includes("dimmer"),
+    const dimmerKey = Object.keys(avail).find((k) => {
+      const cap = (avail[k] as { capability?: { type?: string } })?.capability;
+      return cap?.type === "Intensity" || k.toLowerCase().includes("dimmer");
+    });
+    const includeMasterDimmer = Boolean(dimmerKey);
+    const dimmerDef = dimmerKey ? avail[dimmerKey] : undefined;
+    const dimmer16Bit = Boolean(
+      dimmerDef &&
+        Array.isArray((dimmerDef as { fineChannelAliases?: unknown[] }).fineChannelAliases) &&
+        ((dimmerDef as { fineChannelAliases?: unknown[] }).fineChannelAliases?.length ?? 0) > 0,
     );
-    const includeStrobe = Object.keys(avail).some(
+
+    const dimmerModeIdx = dimmerKey
+      ? firstModeChannels.findIndex((c) => c === dimmerKey)
+      : -1;
+    const firstMatrixOrColorIdx = firstModeChannels.findIndex((c) => {
+      if (typeof c === "object" && c && (c as { insert?: string }).insert === "matrixChannels") {
+        return true;
+      }
+      return typeof c === "string" && extractColorFromDef(avail[c]) !== null;
+    });
+    const dimmerPosition: FixtureBuilderDraft["dimmerPosition"] =
+      dimmerModeIdx >= 0 && firstMatrixOrColorIdx >= 0 && dimmerModeIdx > firstMatrixOrColorIdx
+        ? "end"
+        : "start";
+
+    const strobeKey = Object.keys(avail).find(
       (k) => k.toLowerCase().includes("strobe") || k.toLowerCase().includes("shutter"),
     );
+    const includeStrobe = Boolean(strobeKey);
+    let strobeMinHz = base.strobeMinHz;
+    let strobeMaxHz = base.strobeMaxHz;
+    let strobeRandom = base.strobeRandom;
+    if (strobeKey) {
+      const caps = Array.isArray((avail[strobeKey] as { capabilities?: unknown[] })?.capabilities)
+        ? ((avail[strobeKey] as { capabilities?: Record<string, unknown>[] }).capabilities ?? [])
+        : [];
+      for (const cap of caps) {
+        if (cap.type !== "ShutterStrobe") continue;
+        if (cap.randomTiming === true) strobeRandom = true;
+        const parseHz = (v: unknown): number | null => {
+          if (typeof v !== "string") return null;
+          const m = v.match(/([0-9]+(?:\.[0-9]+)?)\s*hz/i);
+          return m ? Number(m[1]) : null;
+        };
+        const s0 = parseHz(cap.speedStart);
+        const s1 = parseHz(cap.speedEnd);
+        if (s0 !== null && Number.isFinite(s0)) strobeMinHz = s0;
+        if (s1 !== null && Number.isFinite(s1)) strobeMaxHz = s1;
+      }
+    }
+
+    // Preserve matrix channelOrder ("perPixel" | "perChannel")
+    let channelOrder: FixtureBuilderDraft["channelOrder"] = base.channelOrder;
+    for (const entry of firstModeChannels) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        (entry as { insert?: string }).insert === "matrixChannels"
+      ) {
+        const ord = (entry as { channelOrder?: string }).channelOrder;
+        if (ord === "perChannel" || ord === "perPixel") {
+          channelOrder = ord;
+        }
+      }
+    }
+
+    // Preserve Color Wheel slots if defined
+    let wheelSlots = base.wheelSlots;
+    const wheelsObj = parsed.wheels as Record<string, { slots?: Record<string, unknown>[] }> | undefined;
+    const wheelChKey = Object.keys(avail).find((k) => k.toLowerCase().includes("wheel"));
+    if (wheelsObj && wheelChKey) {
+      const firstWheel = Object.values(wheelsObj)[0];
+      const rawCaps = Array.isArray((avail[wheelChKey] as { capabilities?: unknown[] })?.capabilities)
+        ? ((avail[wheelChKey] as { capabilities?: Record<string, unknown>[] }).capabilities ?? [])
+        : [];
+      const parsedSlots: WheelSlotDraft[] = [];
+      for (const cap of rawCaps) {
+        if (cap.type !== "WheelSlot") continue;
+        const slotNum = typeof cap.slotNumber === "number" ? cap.slotNumber : parsedSlots.length + 1;
+        const slotMeta = firstWheel?.slots?.[slotNum - 1];
+        const slotName =
+          typeof slotMeta?.name === "string" && slotMeta.name.trim()
+            ? slotMeta.name
+            : `Slot ${slotNum}`;
+        const slotColors = Array.isArray(slotMeta?.colors) ? slotMeta.colors : [];
+        const hex =
+          typeof slotColors[0] === "string" && slotColors[0].startsWith("#")
+            ? slotColors[0]
+            : slotName.toLowerCase().includes("open")
+              ? "#FFFFFF"
+              : "#FFFFFF";
+        const isOpen =
+          slotMeta?.type === "Open" || slotName.toLowerCase().includes("open");
+        parsedSlots.push({
+          type: isOpen ? "Open" : "Color",
+          name: slotName,
+          colorHex: hex,
+        });
+      }
+      if (parsedSlots.length > 0) {
+        wheelSlots = parsedSlots;
+      }
+    }
+
+    // Preserve custom/unmapped channels (e.g. Macros, Speed, Control)
+    const knownStandardKeys = new Set<string>();
+    if (dimmerKey) knownStandardKeys.add(dimmerKey);
+    if (strobeKey) knownStandardKeys.add(strobeKey);
+    if (wheelChKey) knownStandardKeys.add(wheelChKey);
+    const customChannels: CustomMacroChannelDraft[] = [];
+    for (const [chName, chDef] of Object.entries(avail)) {
+      if (knownStandardKeys.has(chName)) continue;
+      if (extractColorFromDef(chDef) !== null) continue;
+      const cap = (chDef as { capability?: { type?: string } })?.capability;
+      const capType = cap?.type ?? "";
+      if (
+        capType === "Pan" ||
+        capType === "Tilt" ||
+        capType === "Zoom" ||
+        capType === "Focus" ||
+        capType === "Iris" ||
+        capType === "Frost" ||
+        capType === "Prism" ||
+        capType === "PrismRotation" ||
+        capType === "WheelRotation" ||
+        capType === "WheelSlot"
+      ) {
+        continue;
+      }
+      const defValRaw = (chDef as { defaultValue?: unknown })?.defaultValue;
+      const defaultValue =
+        typeof defValRaw === "number" && Number.isFinite(defValRaw)
+          ? Math.max(0, Math.min(255, Math.round(defValRaw)))
+          : 0;
+      customChannels.push({
+        name: chName,
+        defaultValue,
+      });
+    }
 
     const categories = Array.isArray(parsed.categories) ? parsed.categories : [];
     const meta = parsed.meta as { authors?: string[] } | undefined;
@@ -518,11 +652,19 @@ export function parseOflJsonToDraft(rawJson: string): FixtureBuilderDraft | null
           : base.author,
       modeName: modes[0]?.name ?? base.modeName,
       includeMasterDimmer,
+      dimmer16Bit,
+      dimmerPosition,
       includeStrobe,
+      strobeMinHz,
+      strobeMaxHz,
+      strobeRandom,
       colorMode,
       rgbOrder,
       whiteMode,
       whitePosition,
+      wheelSlots,
+      channelOrder,
+      customChannels,
       isMatrix,
       pixelCountX: isMatrix ? derivedX : 1,
       pixelCountY: isMatrix ? derivedY : 1,

@@ -131,6 +131,7 @@ export function DmxMonitor() {
   const selectedChannel = useTaktStore((s) => s.selectedChannel);
   const histogramOpen = useTaktStore((s) => s.histogramOpen);
   const patch = useTaktStore((s) => s.showState.patch);
+  const hazerLanes = useTaktStore((s) => s.showState.hazer_lanes);
   const fixtureDetailsCache = useTaktStore((s) => s.fixtureDetailsCache);
   const usbDmxBindings = useTaktStore((s) => s.usbDmxBindings);
 
@@ -160,8 +161,29 @@ export function DmxMonitor() {
         });
       }
     }
+    for (const lane of hazerLanes ?? []) {
+      if (lane.universe !== selectedUniverseId) continue;
+      if (lane.output_channel >= 1 && lane.output_channel <= 512) {
+        map.set(lane.output_channel, {
+          fixtureId: lane.id,
+          fixtureName: `${lane.name} (Hazer)`,
+          channelName: "Haze Output",
+        });
+      }
+      if (
+        lane.fan_channel != null &&
+        lane.fan_channel >= 1 &&
+        lane.fan_channel <= 512
+      ) {
+        map.set(lane.fan_channel, {
+          fixtureId: lane.id,
+          fixtureName: `${lane.name} (Hazer)`,
+          channelName: "Haze Fan",
+        });
+      }
+    }
     return map;
-  }, [fixtureDetailsCache, patch, selectedUniverseId]);
+  }, [fixtureDetailsCache, hazerLanes, patch, selectedUniverseId]);
 
   const dmx = dmxByUniverse[selectedUniverseId] ?? new Uint8Array(512);
   const selectedOwner =
@@ -172,6 +194,14 @@ export function DmxMonitor() {
   const currentUsbBinding = usbDmxBindings.find(
     (b) => b.universe_id === selectedUniverseId,
   );
+  const parkedInUniverseKeys = useMemo(
+    () =>
+      Object.keys(parkedChannels).filter((key) =>
+        key.startsWith(`${selectedUniverseId}:`),
+      ),
+    [parkedChannels, selectedUniverseId],
+  );
+  const universeParkedCount = parkedInUniverseKeys.length;
   const totalParkedCount = Object.keys(parkedChannels).length;
 
   const selectedValue =
@@ -319,15 +349,24 @@ export function DmxMonitor() {
             </div>
           </HelpTooltip>
 
-          {/* Clear Parked */}
+          {/* Clear Parked (scoped to selected universe) */}
           <button
             type="button"
-            disabled={totalParkedCount === 0}
+            disabled={universeParkedCount === 0 && totalParkedCount === 0}
             onClick={() => {
-              void clearAllParked();
+              if (universeParkedCount > 0) {
+                for (const key of parkedInUniverseKeys) {
+                  const chNum = Number.parseInt(key.split(":")[1] ?? "", 10);
+                  if (Number.isFinite(chNum) && chNum >= 1 && chNum <= 512) {
+                    void setChannelPark(selectedUniverseId, chNum, null);
+                  }
+                }
+              } else {
+                void clearAllParked();
+              }
             }}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-mono text-xs border transition-colors ${
-              totalParkedCount > 0
+              universeParkedCount > 0 || totalParkedCount > 0
                 ? "bg-signal/20 border-signal text-frost hover:bg-signal/35 cursor-pointer"
                 : "bg-ink border-steel text-fog opacity-50 cursor-not-allowed"
             }`}
@@ -335,7 +374,11 @@ export function DmxMonitor() {
             <Unlock className="w-3.5 h-3.5" />
             <span>
               Clear Parked
-              {totalParkedCount > 0 ? ` (${totalParkedCount})` : ""}
+              {universeParkedCount > 0
+                ? ` (U${selectedUniverseId}: ${universeParkedCount})`
+                : totalParkedCount > 0
+                  ? ` (${totalParkedCount})`
+                  : ""}
             </span>
           </button>
         </div>
@@ -460,6 +503,14 @@ export function DmxMonitor() {
                       Math.round(val),
                     );
                   }}
+                  onReset={() => {
+                    void setChannelPark(
+                      selectedUniverseId,
+                      selectedChannel,
+                      null,
+                    );
+                  }}
+                  resetTitle="Unpark channel"
                   sliderClassName="accent-signal cursor-pointer"
                 />
               </div>

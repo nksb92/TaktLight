@@ -91,12 +91,18 @@ export function StudioWorkspace() {
 
       if (mappingOverlayMode === "key" && selectedMappingTarget) {
         e.preventDefault();
+        if (e.key === "Escape") {
+          useTaktStore.getState().setSelectedMappingTarget(null);
+          return;
+        }
         const keyLabel = e.key.length === 1 ? e.key.toUpperCase() : e.key;
         bindKeyToTarget(selectedMappingTarget, keyLabel);
         return;
       }
 
       if (mappingOverlayMode === "off") {
+        // Ignore scene hotkeys when Shift/Ctrl/Meta/Alt is held or a modal dialog is open
+        if (e.shiftKey || document.querySelector('[role="dialog"]')) return;
         const pressed = e.key.length === 1 ? e.key.toUpperCase() : e.key;
         const matchedEntry = Object.entries(keyBindings).find(
           ([, k]) => k.toUpperCase() === pressed,

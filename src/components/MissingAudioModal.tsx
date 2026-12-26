@@ -58,6 +58,9 @@ export function MissingAudioModal() {
           ? `Relinked ${matched} audio file${matched === 1 ? "" : "s"} from folder.`
           : "No matching audio files found in selected folder.",
       );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setStatusMessage(`Failed to relink folder: ${msg}`);
     } finally {
       setBusy(false);
     }
@@ -76,6 +79,9 @@ export function MissingAudioModal() {
           ? `${res.message} Save the project to keep the updated path.`
           : res.message,
       );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setStatusMessage(`Failed to scan folder: ${msg}`);
     } finally {
       setBusy(false);
     }
@@ -97,6 +103,9 @@ export function MissingAudioModal() {
           ? `${res.message} Save the project to keep the updated path.`
           : res.message,
       );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setStatusMessage(`Failed to relink audio file: ${msg}`);
     } finally {
       setBusy(false);
     }
@@ -114,6 +123,9 @@ export function MissingAudioModal() {
           ? `${res.message} Save the project to keep the updated path.`
           : res.message,
       );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setStatusMessage(`Failed to scan folder path: ${msg}`);
     } finally {
       setBusy(false);
     }
@@ -131,6 +143,9 @@ export function MissingAudioModal() {
     try {
       await relinkMissingAudioWithFile(originalKey, file);
       setStatusMessage(`Relinked ${file.name}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setStatusMessage(`Failed to decode ${file.name}: ${msg}`);
     } finally {
       setBusy(false);
     }

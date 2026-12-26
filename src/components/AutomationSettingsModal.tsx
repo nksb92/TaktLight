@@ -53,16 +53,25 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
     }, 1500);
   };
 
-  const applyApiSettings = async (nextEnabled?: boolean) => {
+  const applyApiSettings = async (
+    nextEnabled?: boolean,
+    clearBearerToken = false,
+  ) => {
     const portNum = Number.parseInt(portDraft.trim(), 10);
     if (validateApiPort(portNum)) return;
     setBusy(true);
     try {
+      const trimmedToken = tokenDraft.trim();
       await configureLocalApi({
         enabled: nextEnabled ?? enabledDraft,
         port: portNum,
-        bearer_token: tokenDraft.trim().length > 0 ? tokenDraft.trim() : null,
+        bearer_token:
+          !clearBearerToken && trimmedToken.length > 0 ? trimmedToken : null,
+        clear_bearer_token: clearBearerToken,
       });
+      if (clearBearerToken || trimmedToken.length > 0) {
+        setTokenDraft("");
+      }
     } finally {
       setBusy(false);
     }
@@ -182,6 +191,18 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                       </button>
+                      {apiStatus.auth_required && (
+                        <button
+                          type="button"
+                          data-testid="local-api-clear-token-btn"
+                          title="Remove bearer token authentication"
+                          disabled={busy || portError !== null}
+                          onClick={() => void applyApiSettings(undefined, true)}
+                          className="px-2 py-1.5 rounded border border-signal/70 bg-signal/15 text-frost hover:bg-signal/30 text-[10px] font-semibold shrink-0 disabled:opacity-40"
+                        >
+                          Clear
+                        </button>
+                      )}
                     </div>
                   </label>
                 </div>

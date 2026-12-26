@@ -2,13 +2,17 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   Activity,
   AudioLines,
+  AudioWaveform,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Crosshair,
   HelpCircle,
   Keyboard,
+  Layers,
+  Lightbulb,
   Link2,
+  ListOrdered,
   Mic,
   PanelRightClose,
   PanelRightOpen,
@@ -159,6 +163,7 @@ export function LiveControlView() {
   const midiLearnTarget = useTaktStore((s) => s.midiLearnTarget);
   const liveAudioConfig = useTaktStore((s) => s.liveAudioConfig);
   const liveAudioMetrics = useTaktStore((s) => s.liveAudioMetrics);
+  const liveAudioLastError = useTaktStore((s) => s.liveAudioLastError);
   const audioInputDevices = useTaktStore((s) => s.audioInputDevices);
   const externalSync = useTaktStore((s) => s.externalSync);
   const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
@@ -299,7 +304,12 @@ export function LiveControlView() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [ioTab, setMidiBank, tapTempo]);
 
-  // Poll live audio meters, Energy Auto-Pilot status, MIDI learn/input & external sync status while active in Tauri
+  const anyHazerActive = useMemo(
+    () => Object.values(hazerRuntime).some((h) => h.armed || h.burst_active),
+    [hazerRuntime],
+  );
+
+  // Poll live audio meters, Energy Auto-Pilot status, MIDI learn/input, hazers & external sync status while active in Tauri
   useEffect(() => {
     if (!isTauriEnvironment()) return;
     if (
@@ -307,7 +317,8 @@ export function LiveControlView() {
       !autopilotStatus.enabled &&
       externalSync.source === "internal" &&
       midiStatus.connected_input === null &&
-      midiLearnTarget === null
+      midiLearnTarget === null &&
+      !anyHazerActive
     )
       return;
     const timer = window.setInterval(() => {
@@ -322,6 +333,7 @@ export function LiveControlView() {
     externalSync.source,
     midiStatus.connected_input,
     midiLearnTarget,
+    anyHazerActive,
     applyEngineSnapshot,
   ]);
 
@@ -753,6 +765,40 @@ export function LiveControlView() {
                       const hotkey = keyBindings[scene.id];
                       const midiSummary = midiSummaryBySceneId[scene.id];
                       const isFlash = Boolean(flashSceneIds[scene.id]);
+                      const sceneBlocks = scene.block_refs
+                        .map((id) =>
+                          showState.fx_library.find((b) => b.id === id),
+                        )
+                        .filter((b): b is NonNullable<typeof b> => Boolean(b));
+                      const isTimeline = Boolean(scene.timeline_ref);
+                      const isSequence = sceneBlocks.some((b) =>
+                        b.elements.some((el) => el.kind === "scene_sequence"),
+                      );
+                      const fxElementCount = sceneBlocks.reduce(
+                        (acc, b) =>
+                          acc +
+                          b.elements.filter((el) => el.kind !== "static_trait")
+                            .length,
+                        0,
+                      );
+                      const SceneTypeIcon = isTimeline
+                        ? AudioWaveform
+                        : isSequence
+                          ? ListOrdered
+                          : fxElementCount >= 2 || sceneBlocks.length >= 2
+                            ? Layers
+                            : fxElementCount === 1
+                              ? Sparkles
+                              : Lightbulb;
+                      const sceneTypeTitle = isTimeline
+                        ? "Timeline Super-Scene"
+                        : isSequence
+                          ? "Scene Sequence"
+                          : fxElementCount >= 2 || sceneBlocks.length >= 2
+                            ? `Multi-FX Stack (${Math.max(fxElementCount, sceneBlocks.length)})`
+                            : fxElementCount === 1
+                              ? "Single FX Scene"
+                              : "Static Scene";
                       return (
                         <button
                           key={scene.id}
@@ -788,10 +834,19 @@ export function LiveControlView() {
                           }`}
                         >
                           <div className="flex items-start justify-between gap-1.5">
-                            <span
-                              className={`${padSizeSpec.title} font-semibold leading-snug line-clamp-2`}
-                            >
-                              {scene.name}
+                            <span className="flex items-start gap-1.5 min-w-0">
+                              <span
+                                data-testid={`live-pad-type-icon-${scene.id}`}
+                                title={sceneTypeTitle}
+                                className="mt-0.5 shrink-0 text-fog"
+                              >
+                                <SceneTypeIcon className="w-3 h-3" />
+                              </span>
+                              <span
+                                className={`${padSizeSpec.title} font-semibold leading-snug line-clamp-2`}
+                              >
+                                {scene.name}
+                              </span>
                             </span>
                             <span
                               className={`w-2 h-2 rounded-full shrink-0 mt-1 ${
@@ -1013,12 +1068,7 @@ export function LiveControlView() {
                     e.currentTarget.select();
                   }}
                   onChange={(e) => {
-                    const raw = e.target.value;
-                    setBpmDraft(raw);
-                    const parsed = Number.parseFloat(raw.trim());
-                    if (!Number.isNaN(parsed) && parsed >= 20 && parsed <= 300) {
-                      void setLiveBpm(parsed);
-                    }
+                    setBpmDraft(e.target.value);
                   }}
                   onBlur={commitBpmDraft}
                   onKeyDown={(e) => {
@@ -1387,6 +1437,14 @@ export function LiveControlView() {
             className="p-3 flex flex-col gap-2.5"
             data-testid="live-midi-panel"
           >
+            {midiStatus.last_error && (
+              <div
+                data-testid="live-midi-error"
+                className="rounded border border-signal/70 bg-signal/15 px-2.5 py-1.5 font-mono text-[11px] text-frost"
+              >
+                MIDI Error: {midiStatus.last_error}
+              </div>
+            )}
             {/* Hardware Controller Preset + Bank Switcher + Soft-Takeover Strip */}
             <div className="bg-pitch border border-steel/70 rounded p-2 flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -1656,6 +1714,7 @@ export function LiveControlView() {
                       midiLearnTarget,
                       sceneNames,
                       groupNames,
+                      hazerNames,
                     )}
                   </strong>
                   {" — move a fader or press a pad."}
@@ -1772,6 +1831,15 @@ export function LiveControlView() {
                   {liveAudioConfig.enabled ? "CAPTURE ACTIVE" : "ENABLE CAPTURE"}
                 </button>
               </div>
+
+              {liveAudioLastError && (
+                <div
+                  data-testid="live-audio-error"
+                  className="rounded border border-signal/70 bg-signal/15 px-2.5 py-1.5 font-mono text-[11px] text-frost"
+                >
+                  Audio Capture Error: {liveAudioLastError}
+                </div>
+              )}
 
               <div className="flex items-center gap-1.5 min-w-0">
                 <select
@@ -2157,6 +2225,14 @@ export function LiveControlView() {
             className="p-3 flex flex-col gap-3"
             data-testid="live-sync-panel"
           >
+            {externalSync.last_error && (
+              <div
+                data-testid="live-sync-error"
+                className="rounded border border-signal/70 bg-signal/15 px-2.5 py-1.5 font-mono text-[11px] text-frost"
+              >
+                Sync Error: {externalSync.last_error}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               {(
                 [

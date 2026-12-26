@@ -439,6 +439,14 @@ export function PalettesAndControls({
     const existing = liveLayers.find(
       (l) => l.trait_spec.trait_kind === "shutter",
     );
+    // Turning Strobe back to Open should remove the temporary live shutter layer
+    // rather than leaving a Priority-3 Open override trapped on the console.
+    if (nextState.kind === "open") {
+      if (existing) {
+        void setLiveLayers(liveLayers.filter((l) => l.id !== existing.id));
+      }
+      return;
+    }
     if (existing) {
       void setLiveLayers(
         liveLayers.map((l) =>
