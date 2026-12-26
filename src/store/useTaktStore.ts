@@ -240,6 +240,7 @@ const SHOW_HELP_TOOLTIPS_STORAGE_KEY = "taktlight.showHelpTooltips";
 
 export type SettingsTabId =
   | "appearance"
+  | "workspace"
   | "project"
   | "io"
   | "autopilot"

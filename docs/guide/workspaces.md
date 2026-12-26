@@ -155,6 +155,7 @@ Open **Settings** (**`⚙`** in the Top Status Bar or **`Ctrl+,`**) to configure
 ![Automation, Local HTTP/WebSocket API and MCP Settings Modal](../assets/screenshots/automation-api-modal.png)
 
 * **Appearance & Help / Project & Safety / Updates:** Configure persistent **UI Scale** (`90%–130%` or `Ctrl++` / `Ctrl+-` / `Ctrl+0`), toggle **Show Help Tooltips**, manage **Autosave**, and run read-only GitHub release checks inside a consistent fixed-height Settings modal.
+* **Workspace & View (Interactive Layout Mini-Map):** Toggle **FX Inspector**, **2D Grid & Dock**, and **Key Mapping Overlay** using switches or by clicking regions directly on the abstract workspace mini-map preview, trigger **Snapshot Live**, or click **Reset Layout** to restore default Studio splits.
 * **Audio / MIDI / Net:** Configure the Network DMX interface, USB-DMX adapters, MIDI Soft-Takeover, and full **Live Audio Input & Reactive Settings** (`cpal` microphone / line-in / system loopback, Auto-Gain AGC, Beat Sync, Kick Flash, Input Gain, Sensitivity, Reaction Speed, Phase Lead, RMS Dimmer Mod, and FX Speed Mod).
 * **Auto-Pilot:** Tune 4-tier Music Energy Auto-Pilot (`Silence`, `Low`, `Medium`, `High`), named Mood Profiles, Tier Rules (Auto/Hold/Fixed rotation & per-tier modifiers), Managed Bank, and Detector Tuning sliders (`Silence Gate`, `Low to Med`, `Med to High`, `Drop Attack`, `Breakdown Hold`, `AGC Window`, `Palette Fade`, `Style Adapt`).
 * **Automation & API (Local HTTP / WebSocket Server):** Disabled by default and bound strictly to `127.0.0.1`. Configure port (default `8765`), generate or rotate an optional **Bearer Token**, and copy URLs for the offline interactive API Explorer (`/docs`), OpenAPI 3.1 spec (`/openapi.json`), and WebSocket endpoint (`/api/v1/ws`).
@@ -190,4 +191,4 @@ Press **`?`** anywhere in TaktLight (or open **Help → Keyboard Shortcuts**) to
 | **Timeline** | `Delete` | Delete selected clip |
 | **Timeline** | `Alt+Drag` | Duplicate clip while dragging |
 
-*(Custom scene trigger keys can also be assigned per show via **View → Key Mapping Overlay**.)*
+*(Custom scene trigger keys can also be assigned per show via **Settings → Workspace & View → Key Map Overlay**.)*

@@ -1,8 +1,12 @@
 import {
   AudioLines,
+  Camera,
+  CheckCircle2,
   HelpCircle,
   History,
   Keyboard,
+  LayoutGrid,
+  Lock,
   Mic,
   Monitor,
   Plug,
@@ -30,6 +34,7 @@ const SETTINGS_TABS: ReadonlyArray<{
   icon: typeof Monitor;
 }> = [
   { id: "appearance", label: "Appearance & Help", icon: Monitor },
+  { id: "workspace", label: "Workspace & View", icon: LayoutGrid },
   { id: "project", label: "Project & Safety", icon: History },
   { id: "io", label: "Audio / MIDI / Net", icon: AudioLines },
   { id: "autopilot", label: "Auto-Pilot", icon: Sparkles },
@@ -77,7 +82,14 @@ export function SettingsModal() {
   const setUiScalePct = useTaktStore((s) => s.setUiScalePct);
   const showHelpTooltips = useTaktStore((s) => s.showHelpTooltips);
   const setShowHelpTooltips = useTaktStore((s) => s.setShowHelpTooltips);
+  const studioLayout = useTaktStore((s) => s.studioLayout);
+  const setStudioLayout = useTaktStore((s) => s.setStudioLayout);
   const resetStudioLayout = useTaktStore((s) => s.resetStudioLayout);
+  const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
+  const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
+  const captureLiveSnapshotToScene = useTaktStore(
+    (s) => s.captureLiveSnapshotToScene,
+  );
 
   const autosaveEnabled = useTaktStore((s) => s.autosaveEnabled);
   const setAutosaveEnabled = useTaktStore((s) => s.setAutosaveEnabled);
@@ -280,26 +292,308 @@ export function SettingsModal() {
                     )}
                   </div>
                 </div>
+              </div>
+            )}
 
-                {/* Workspace Layout Reset */}
-                <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
+            {tab === "workspace" && (
+              <div
+                data-testid="settings-panel-workspace"
+                className="p-4 flex flex-col gap-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-col">
-                    <span className="font-sans text-xs font-semibold text-frost">
-                      Workspace Layout
+                    <span className="font-sans text-sm font-semibold text-frost">
+                      Workspace Customizer
                     </span>
                     <span className="font-mono text-[10px] text-fog">
-                      Restore default Studio split ratios and visible docks
+                      Toggle Studio panels &amp; overlays — click switches or preview regions directly
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    data-testid="settings-reset-layout-btn"
-                    onClick={() => resetStudioLayout()}
-                    className="min-h-[30px] px-3 py-1 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost font-mono text-xs flex items-center gap-1.5"
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="snapshot-live-scene-btn"
+                      onClick={() => {
+                        void captureLiveSnapshotToScene();
+                        closeSettingsModal();
+                      }}
+                      className="min-h-[30px] px-2.5 py-1 rounded border border-cobalt/70 bg-cobalt/15 text-frost hover:bg-cobalt/25 font-mono text-[11px] font-semibold flex items-center gap-1.5 transition-colors"
+                    >
+                      <Camera className="w-3.5 h-3.5 text-cobalt" />
+                      <span>Snapshot Live</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="settings-reset-layout-btn"
+                      onClick={() => resetStudioLayout()}
+                      className="min-h-[30px] px-2.5 py-1 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost font-mono text-[11px] flex items-center gap-1.5 transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-fog" />
+                      <span>Reset Layout</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Split: Left Panel Toggles | Right Interactive Abstract Mini-Map */}
+                <div className="grid grid-cols-1 lg:grid-cols-[245px_1fr] gap-3">
+                  {/* Left: Panels & Overlays Switches */}
+                  <div className="rounded-md border border-steel bg-slate-dark p-3 flex flex-col gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-fog font-semibold">
+                      Panels &amp; Overlays
+                    </span>
+
+                    <div className="flex items-center justify-between gap-2 rounded border border-steel/60 bg-pitch px-2.5 py-1.5">
+                      <span className="font-sans text-xs text-mist flex items-center gap-1.5 truncate">
+                        <Lock className="w-3 h-3 text-fog shrink-0" />
+                        <span className="truncate">Top Status Bar</span>
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded border border-steel/60 bg-ink font-mono text-[9px] text-fog shrink-0">
+                        Core
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 rounded border border-steel/60 bg-pitch px-2.5 py-1.5">
+                      <span className="font-sans text-xs text-mist flex items-center gap-1.5 truncate">
+                        <Lock className="w-3 h-3 text-fog shrink-0" />
+                        <span className="truncate">Scene &amp; FX Browser</span>
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded border border-steel/60 bg-ink font-mono text-[9px] text-fog shrink-0">
+                        Core
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 rounded border border-steel bg-pitch px-2.5 py-1.5">
+                      <span className="font-sans text-xs text-frost flex items-center gap-1.5 truncate">
+                        <LayoutGrid className="w-3.5 h-3.5 text-cobalt shrink-0" />
+                        <span className="truncate">FX Inspector</span>
+                      </span>
+                      <SettingsSwitch
+                        checked={studioLayout.showInspector}
+                        onToggle={() =>
+                          setStudioLayout({
+                            showInspector: !studioLayout.showInspector,
+                          })
+                        }
+                        testId="settings-view-toggle-inspector"
+                        ariaLabel="Toggle FX Inspector"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 rounded border border-steel bg-pitch px-2.5 py-1.5">
+                      <span className="font-sans text-xs text-frost flex items-center gap-1.5 truncate">
+                        <LayoutGrid className="w-3.5 h-3.5 text-plum shrink-0" />
+                        <span className="truncate">2D Grid &amp; Dock</span>
+                      </span>
+                      <SettingsSwitch
+                        checked={studioLayout.showBottomDock}
+                        onToggle={() =>
+                          setStudioLayout({
+                            showBottomDock: !studioLayout.showBottomDock,
+                          })
+                        }
+                        testId="settings-view-toggle-bottom-dock"
+                        ariaLabel="Toggle 2D Grid & Dock"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 rounded border border-steel bg-pitch px-2.5 py-1.5">
+                      <span className="font-sans text-xs text-frost flex items-center gap-1.5 truncate">
+                        <Keyboard className="w-3.5 h-3.5 text-ember shrink-0" />
+                        <span className="truncate">Key Map Overlay</span>
+                      </span>
+                      <SettingsSwitch
+                        checked={mappingOverlayMode === "key"}
+                        onToggle={() =>
+                          setMappingOverlayMode(
+                            mappingOverlayMode === "key" ? "off" : "key",
+                          )
+                        }
+                        testId="toggle-key-map-overlay"
+                        ariaLabel="Toggle Key Mapping Overlay"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 rounded border border-steel/60 bg-pitch px-2.5 py-1.5">
+                      <span className="font-sans text-xs text-mist flex items-center gap-1.5 truncate">
+                        <Lock className="w-3 h-3 text-fog shrink-0" />
+                        <span className="truncate">Bottom Nav Dock</span>
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded border border-steel/60 bg-ink font-mono text-[9px] text-fog shrink-0">
+                        Core
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Right: Interactive Abstract Workspace Mini-Map */}
+                  <div
+                    data-testid="workspace-layout-minimap"
+                    className="rounded-md border border-steel bg-slate-dark p-3 flex flex-col gap-2"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-fog" />
-                    <span>Reset Layout</span>
-                  </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-fog font-semibold">
+                        Layout Preview
+                      </span>
+                      <span className="font-mono text-[10px] text-fog">
+                        Abstract mini-map of workspace geometry
+                      </span>
+                    </div>
+
+                    {/* Abstract Window Frame */}
+                    <div
+                      className="flex-1 rounded-md border border-steel/80 bg-void p-2.5 flex flex-col gap-2 min-h-[290px]"
+                      style={{
+                        backgroundImage:
+                          "radial-gradient(rgba(136,152,168,0.14) 1px, transparent 1px)",
+                        backgroundSize: "12px 12px",
+                      }}
+                    >
+                      {/* Window Chrome Dots */}
+                      <div className="flex items-center gap-1 px-0.5">
+                        <span className="w-2 h-2 rounded-full bg-steel/70" />
+                        <span className="w-2 h-2 rounded-full bg-steel/70" />
+                        <span className="w-2 h-2 rounded-full bg-steel/70" />
+                        <span className="ml-auto font-mono text-[9px] text-fog">
+                          TAKTLIGHT STUDIO
+                        </span>
+                      </div>
+
+                      {/* Top Status Bar (Core) */}
+                      <div className="rounded border border-cobalt/60 bg-cobalt/15 px-2.5 py-1.5 flex items-center justify-between font-mono text-[10px]">
+                        <span className="text-frost font-semibold">
+                          Top Status Bar
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-cobalt/25 border border-cobalt/60 text-frost text-[9px]">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          ON
+                        </span>
+                      </div>
+
+                      {/* Middle Row: Scene & FX Browser (Core) + Toggleable FX Inspector */}
+                      <div className="flex-1 grid grid-cols-[1.15fr_1fr] gap-2 min-h-[110px]">
+                        <div className="rounded border border-steel/80 bg-slate-dark/90 p-2 flex flex-col items-center justify-center gap-1 text-center">
+                          <Lock className="w-3.5 h-3.5 text-fog" />
+                          <span className="font-sans text-[11px] font-semibold text-frost">
+                            Scene &amp; FX Browser
+                          </span>
+                          <span className="font-mono text-[9px] text-fog">
+                            Core Area (Always Visible)
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          data-testid="minimap-region-inspector"
+                          onClick={() =>
+                            setStudioLayout({
+                              showInspector: !studioLayout.showInspector,
+                            })
+                          }
+                          className={`rounded p-2 flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer ${
+                            studioLayout.showInspector
+                              ? "border border-cobalt bg-cobalt/15 hover:bg-cobalt/25 text-frost"
+                              : "border border-dashed border-steel/80 bg-pitch/60 hover:border-fog text-fog"
+                          }`}
+                        >
+                          <span className="font-sans text-[11px] font-semibold">
+                            FX Inspector
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[9px] border ${
+                              studioLayout.showInspector
+                                ? "bg-cobalt/25 border-cobalt text-frost"
+                                : "bg-ink border-steel/70 text-fog"
+                            }`}
+                          >
+                            {studioLayout.showInspector ? (
+                              <>
+                                <CheckCircle2 className="w-2.5 h-2.5" />
+                                ON
+                              </>
+                            ) : (
+                              "OFF / Hidden"
+                            )}
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* Lower Dock: Toggleable 2D Grid & Dock */}
+                      <button
+                        type="button"
+                        data-testid="minimap-region-bottom-dock"
+                        onClick={() =>
+                          setStudioLayout({
+                            showBottomDock: !studioLayout.showBottomDock,
+                          })
+                        }
+                        className={`rounded px-3 py-3 flex items-center justify-between transition-all cursor-pointer ${
+                          studioLayout.showBottomDock
+                            ? "border border-plum bg-plum/15 hover:bg-plum/25 text-frost"
+                            : "border border-dashed border-steel/80 bg-pitch/60 hover:border-fog text-fog"
+                        }`}
+                      >
+                        <div className="flex flex-col text-left">
+                          <span className="font-sans text-[11px] font-semibold">
+                            2D Stage Grid &amp; Timeline Dock
+                          </span>
+                          <span className="font-mono text-[9px] opacity-80">
+                            Fixture positioning, spatial gizmos &amp; timeline
+                          </span>
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[9px] border shrink-0 ${
+                            studioLayout.showBottomDock
+                              ? "bg-plum/25 border-plum text-frost"
+                              : "bg-ink border-steel/70 text-fog"
+                          }`}
+                        >
+                          {studioLayout.showBottomDock ? (
+                            <>
+                              <CheckCircle2 className="w-2.5 h-2.5" />
+                              ON
+                            </>
+                          ) : (
+                            "OFF / Hidden"
+                          )}
+                        </span>
+                      </button>
+
+                      {/* Overlay Strip: Key Mapping Overlay */}
+                      <button
+                        type="button"
+                        data-testid="minimap-region-key-map"
+                        onClick={() =>
+                          setMappingOverlayMode(
+                            mappingOverlayMode === "key" ? "off" : "key",
+                          )
+                        }
+                        className={`rounded px-2.5 py-1.5 flex items-center justify-between font-mono text-[10px] transition-all cursor-pointer ${
+                          mappingOverlayMode === "key"
+                            ? "border border-ember bg-ember/15 hover:bg-ember/25 text-frost"
+                            : "border border-dashed border-steel/70 bg-pitch/50 hover:border-fog text-fog"
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <Keyboard className="w-3 h-3" />
+                          <span>Key Mapping Overlay</span>
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded border text-[9px] ${
+                            mappingOverlayMode === "key"
+                              ? "bg-ember/25 border-ember text-frost"
+                              : "bg-ink border-steel/70 text-fog"
+                          }`}
+                        >
+                          {mappingOverlayMode === "key" ? "ON" : "OFF / Hidden"}
+                        </span>
+                      </button>
+
+                      {/* Bottom Navigation Dock (Core) */}
+                      <div className="rounded border border-steel/80 bg-ink px-2.5 py-1 flex items-center justify-between font-mono text-[9px] text-mist">
+                        <span>Bottom Navigation Dock (Patch · Studio · Live · Fixtures · Monitor)</span>
+                        <span className="text-pine font-semibold">ON</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

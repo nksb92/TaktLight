@@ -102,6 +102,7 @@ describe("Drop 9.5 Phase 2 — Unified Settings Modal, UI Scale & Tooltips", () 
     expect(useTaktStore.getState().uiScalePct).toBe(100);
     expect(document.documentElement.style.fontSize).toBe("16px");
 
+    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("settings-reset-layout-btn"));
     fireEvent.click(screen.getByTestId("settings-modal-close"));
   });

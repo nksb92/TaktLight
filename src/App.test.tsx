@@ -928,15 +928,19 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     fireEvent.click(screen.getByTestId("trait-tab-color"));
     expect(screen.getByTestId("color-hs-square")).toBeInTheDocument();
 
-    // 4. Key Mapping via View menu
-    fireEvent.click(screen.getByTestId("menu-view-btn"));
+    // 4. Key Mapping via Settings -> Workspace & View
+    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
+    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
+    fireEvent.click(screen.getByTestId("settings-modal-close"));
     expect(screen.getByTestId("mapping-overlay-banner")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_new_1"));
     fireEvent.keyDown(window, { key: "k" });
     expect(useTaktStore.getState().keyBindings["sc_new_1"]).toBe("K");
-    fireEvent.click(screen.getByTestId("menu-view-btn"));
+    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
+    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
+    fireEvent.click(screen.getByTestId("settings-modal-close"));
 
     // 5. Timeline Super-Scene Dock & Layering Color Scene + Effect Scene onto Tracks
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));

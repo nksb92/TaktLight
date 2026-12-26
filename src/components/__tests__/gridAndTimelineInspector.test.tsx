@@ -147,15 +147,19 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
     });
     expect(screen.queryByTestId("topbar-unsaved-dot")).not.toBeInTheDocument();
 
-    // Assign key binding 'M' to sc_new_1 via View > Key Mapping Overlay and trigger it via keyboard press
+    // Assign key binding 'M' to sc_new_1 via Settings > Workspace & View > Key Mapping Overlay
     fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
-    fireEvent.click(screen.getByTestId("menu-view-btn"));
+    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
+    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
+    fireEvent.click(screen.getByTestId("settings-modal-close"));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_new_1"));
     fireEvent.keyDown(window, { key: "m" });
     expect(useTaktStore.getState().keyBindings["sc_new_1"]).toBe("M");
-    fireEvent.click(screen.getByTestId("menu-view-btn"));
-    fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
+    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
+    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
+    fireEvent.click(screen.getByTestId("minimap-region-key-map"));
+    fireEvent.click(screen.getByTestId("settings-modal-close"));
 
     await act(async () => {
       fireEvent.keyDown(window, { key: "m" });
