@@ -63,6 +63,7 @@ The **Studio** workspace is TaktLight's main show-authoring environment combinin
 
 ### Palettes & Controls
 * Create named **Color Palettes** (multi-stop OKLAB gradients via the visual Color Palette Builder) and **Dimmer Palettes** (`0.0..1.0`) alongside quick **`0% / 50% / 100%`** dimmer presets.
+* **Moving Heads (`POSITION` Tab):** Author 16-bit **2D Pan/Tilt XY** positions, save/recall **Position & Beam Palettes**, tune **Beam & Optics** (`Zoom`, `Focus`, `Iris`, `Frost`, `Prism`, `Prism Rot`, `Gobo Rot`, and `Gobo Wheel` slots), and generate **Motion FX Oscillator** scenes (`Circle`, `Figure-8`, `Lissajous` with group phase spread) ready to trigger in Live just like any other scene or effect.
 * Editing a palette automatically updates every FX block, scene, and timeline clip that references it.
 * Manage **Fixture Groups** and 1D spatial ordering (`Linear`, `Reverse`, `Center Out`, `Mirror`, `Odd/Even`, `Blocks`).
 
@@ -90,7 +91,6 @@ Open **Live** from the bottom dock for hands-on busking, tempo synchronization, 
   * **MIDI (`midir`):** Connect USB-MIDI input/output ports, apply one-click hardware presets (**Akai APC Mini mk2**, **Novation Launchpad**, **Behringer X-Touch Mini** — with confirmation when overwriting existing mappings), switch **Banks 1–8** (keys `1`–`8`), enable **Fader Pickup / Soft-Takeover** so non-motorized faders never jump DMX levels on bank changes, map controls via **MIDI Learn**, and stream outgoing LED feedback.
   * **Sync:** Lock BPM, beat phase, or timeline playhead to **Ableton Link**, **MIDI Clock (`24 PPQN`)**, or **Art-Net Timecode (`ArtTimeCode`)**.
   * **Atmo (Hazer / Fogger Safety Lanes):** Configure and edit atmospheric DMX lanes with explicit `SAFE` / `ARMED` interlocks (disarming resets output to `0%` and locks sliders), bounded `max_burst_sec` auto-cutoff timers, `cooldown_sec` safety cooldowns, `Max DMX` caps, confirmation before deleting an armed lane, `E-STOP ALL` (with 3-frame Art-Net zero-clearing bursts), and strict immunity from global Blackout, Grand Master, Flash/Strobe, and Energy Auto-Pilot.
-  * **Moving Heads:** Live high-resolution square 16-bit **2D Pan/Tilt XY Pad** (pointer + keyboard arrows), quick **Position & Beam Palette** recall, and live **Beam & Optics** sliders (`Zoom`, `Focus`, `Iris`, `Frost`, `Prism`, `Prism Rot`, `Gobo Rot`, and `Gobo Wheel` slots), with **Preset Authoring & Motion FX Generator** (`Circle`, `Figure-8`, `Lissajous`) tucked behind a collapsible setup drawer.
 
 ---
 

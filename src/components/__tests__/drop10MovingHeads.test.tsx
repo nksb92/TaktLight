@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MovingHeadControlPanel } from "../MovingHeadControlPanel";
+import { PalettesAndControls } from "../PalettesAndControls";
 import { ArtNetRdmPanel, StageBoundsInspector } from "../RdmAndStageBoundsPanel";
 import { LiveControlView } from "../LiveControlView";
 import { FixtureBuilder } from "../FixtureBuilder";
@@ -70,10 +71,7 @@ describe("Drop 10 — Moving Heads UI, Stage Bounds, RDM & Fixture Builder", () 
     expect(useTaktStore.getState().livePositionOverrides.all.pan).toBeCloseTo(0.76);
     expect(useTaktStore.getState().livePositionOverrides.all.tilt).toBeCloseTo(0.76);
 
-    // Expand collapsible Preset Authoring & Motion FX drawer
-    fireEvent.click(screen.getByTestId("mh-setup-toggle-btn"));
-
-    // Save Position Palette, Center, Recall, Delete
+    // Save Position Palette, Center, Recall, Delete (authoring drawer open by default in Studio)
     fireEvent.change(screen.getByLabelText("Position Palette Name"), {
       target: { value: "Crowd Hit" },
     });
@@ -280,9 +278,13 @@ describe("Drop 10 — Moving Heads UI, Stage Bounds, RDM & Fixture Builder", () 
     ).toBe(true);
   });
 
-  it("opens the Moving Heads sub-tab in LiveControlView and toggles Moving Head optics in FixtureBuilder", async () => {
-    const { unmount } = render(<LiveControlView />);
-    fireEvent.click(screen.getByTestId("live-subtab-moving-heads"));
+  it("opens the Moving Heads POSITION tab in Studio PalettesAndControls (not Live) and toggles Moving Head optics in FixtureBuilder", async () => {
+    const { unmount: unmountLive } = render(<LiveControlView />);
+    expect(screen.queryByTestId("live-subtab-moving-heads")).toBeNull();
+    unmountLive();
+
+    const { unmount } = render(<PalettesAndControls daslightDock />);
+    fireEvent.click(screen.getByTestId("trait-tab-position"));
     expect(screen.getByTestId("moving-head-control-panel")).toBeInTheDocument();
     unmount();
 

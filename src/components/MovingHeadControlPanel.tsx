@@ -61,7 +61,7 @@ export function MovingHeadControlPanel() {
   const triggerScene = useTaktStore((s) => s.triggerScene);
 
   const [target, setTarget] = useState<string>("all");
-  const [setupOpen, setSetupOpen] = useState<boolean>(false);
+  const [setupOpen, setSetupOpen] = useState<boolean>(true);
   const [posName, setPosName] = useState<string>("Center Stage");
   const [beamName, setBeamName] = useState<string>("Sharp Prism");
   const [motionShape, setMotionShape] = useState<MotionShape2D>("circle");
@@ -282,7 +282,7 @@ export function MovingHeadControlPanel() {
         <div className="flex items-center gap-1.5 min-w-0">
           <Crosshair className="w-3.5 h-3.5 text-ember shrink-0" />
           <span className="font-sans text-xs font-semibold text-frost truncate">
-            Live XY &amp; Beam
+            Moving Heads — Position, Beam &amp; Motion FX
           </span>
           <HelpLink topic="movingHeads" />
         </div>

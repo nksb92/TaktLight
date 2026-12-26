@@ -923,8 +923,8 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
       0,
     );
 
-    // Verify 2D Hue-Sat Color Picker inside COLOR trait tab (and no moving-light tabs)
-    expect(screen.queryByTestId("trait-tab-position")).not.toBeInTheDocument();
+    // Verify POSITION tab is present in Studio & 2D Hue-Sat Color Picker works inside COLOR tab
+    expect(screen.getByTestId("trait-tab-position")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("trait-tab-color"));
     expect(screen.getByTestId("color-hs-square")).toBeInTheDocument();
 

@@ -4,7 +4,6 @@ import {
   AudioWaveform,
   ChevronDown,
   ChevronUp,
-  Crosshair,
   Grid2x2,
   HelpCircle,
   Keyboard,
@@ -53,7 +52,6 @@ import { HazerSafetyPanel } from "./HazerSafetyPanel";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { LiveStagePreview2D } from "./LiveStagePreview2D";
-import { MovingHeadControlPanel } from "./MovingHeadControlPanel";
 import { NumericSlider } from "./NumericSlider";
 import { SplitHandle } from "./SplitHandle";
 
@@ -163,7 +161,11 @@ export function LiveControlView() {
   const hazerRuntime = useTaktStore((s) => s.hazerRuntime);
   const rawIoTab = useTaktStore((s) => s.liveIoSubTab);
   const ioTab =
-    rawIoTab === "audio" || rawIoTab === "autopilot" ? "midi" : rawIoTab;
+    rawIoTab === "audio" ||
+    rawIoTab === "autopilot" ||
+    rawIoTab === "moving_heads"
+      ? "midi"
+      : rawIoTab;
   const setIoTab = useTaktStore((s) => s.setLiveIoSubTab);
 
   const setLiveBpm = useTaktStore((s) => s.setLiveBpm);
@@ -1396,21 +1398,6 @@ export function LiveControlView() {
                 <span className="w-1.5 h-1.5 rounded-full bg-ember animate-pulse" />
               )}
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={ioTab === "moving_heads"}
-              data-testid="live-subtab-moving-heads"
-              onClick={() => setIoTab("moving_heads")}
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
-                ioTab === "moving_heads"
-                  ? "bg-ember/25 border border-ember text-frost font-semibold"
-                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
-              }`}
-            >
-              <Crosshair className="w-3.5 h-3.5" />
-              <span>Moving Heads</span>
-            </button>
           </div>
 
           <div className="font-mono text-[11px] text-fog">
@@ -1912,11 +1899,8 @@ export function LiveControlView() {
           </div>
         )}
 
-        {/* Sub-Tab 5: Atmospheric Hazer / Fogger Safety Lanes */}
+        {/* Sub-Tab 3: Atmospheric Hazer / Fogger Safety Lanes */}
         {ioTab === "hazer" && <HazerSafetyPanel />}
-
-        {/* Sub-Tab 6: Moving Heads (XY Pad, Position/Beam Palettes & Motion FX) */}
-        {ioTab === "moving_heads" && <MovingHeadControlPanel />}
       </section>
             </div>
           </>

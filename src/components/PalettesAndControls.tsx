@@ -14,9 +14,10 @@ import {
 import type { OrderRuleStr } from "../lib/patchLogic";
 import { useTaktStore } from "../store/useTaktStore";
 import { ColorPaletteBuilderModal } from "./ColorPaletteBuilderModal";
+import { MovingHeadControlPanel } from "./MovingHeadControlPanel";
 import { NumericSlider } from "./NumericSlider";
 
-type TraitCategory = "dimmer" | "color" | "beam" | "fader";
+type TraitCategory = "dimmer" | "color" | "position" | "beam" | "fader";
 
 function slugId(prefix: string, name: string, existingIds: string[]): string {
   const clean = name
@@ -657,15 +658,16 @@ export function PalettesAndControls({
 
       {/* BODY: EDIT Trait Dock */}
       <div className="flex-1 min-h-0 flex items-stretch overflow-hidden">
-          {/* Left Vertical Trait Category Rail (Moving Lights omitted) */}
+          {/* Left Vertical Trait Category Rail */}
           <nav
             aria-label="Trait Categories"
-            className="w-20 shrink-0 bg-slate border-r border-steel flex flex-col py-1 font-mono text-[10px]"
+            className="w-24 shrink-0 bg-slate border-r border-steel flex flex-col py-1 font-mono text-[10px]"
           >
             {(
               [
                 { id: "dimmer", label: "DIMMER" },
                 { id: "color", label: "COLOR" },
+                { id: "position", label: "POSITION" },
                 { id: "beam", label: "BEAM" },
                 { id: "fader", label: "FADER" },
               ] as const
@@ -676,7 +678,7 @@ export function PalettesAndControls({
                 data-testid={`trait-tab-${cat.id}`}
                 aria-pressed={traitCategory === cat.id}
                 onClick={() => setTraitCategory(cat.id)}
-                className={`px-2.5 py-2 text-left transition-colors ${
+                className={`h-8 px-2.5 text-left inline-flex items-center transition-colors ${
                   traitCategory === cat.id
                     ? "bg-pitch text-frost font-semibold border-l-2 border-ember"
                     : "text-fog hover:text-mist"
@@ -1088,7 +1090,14 @@ export function PalettesAndControls({
               </div>
             )}
 
-            {/* CATEGORY 3: BEAM (Shutter / Strobe) */}
+            {/* CATEGORY 3: POSITION & MOVING HEADS (16-Bit XY Pad, Position/Beam Palettes & Motion FX) */}
+            {traitCategory === "position" && (
+              <div className="flex-1 min-w-0 overflow-y-auto">
+                <MovingHeadControlPanel />
+              </div>
+            )}
+
+            {/* CATEGORY 4: BEAM (Shutter / Strobe) */}
             {traitCategory === "beam" && (
               <div className="flex items-stretch gap-2">
                 <div className="w-28 bg-slate-dark border border-steel rounded p-2 flex flex-col items-center justify-between gap-1.5 font-mono text-[10px]">
