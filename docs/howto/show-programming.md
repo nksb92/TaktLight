@@ -83,11 +83,11 @@ Structure your **Scene & FX Manager** into clean, color-coded banks that mirror 
 
 ### Workflow: Capturing a Live Mix (`Snapshot Live Output`)
 When you dial in a great combination of stacked scenes, live group dimmers, and hue shifts:
-1. Open **View → Snapshot Live Output** in the Top Status Bar.
+1. Open **Settings (`Ctrl+,`) → Workspace & View → Snapshot Live Output**.
 2. TaktLight captures the current evaluated live state into a new authored scene in one undoable step so you can recall that exact look later from a single pad or MIDI button.
 
 ### Workflow: Binding Keyboard Shortcuts (`Key Mapping Overlay`)
-1. Open **View → Key Mapping Overlay** in the Top Status Bar.
+1. Open **Settings (`Ctrl+,`) → Workspace & View → Key Mapping Overlay** (click **Done** or press `Esc` on the Studio banner to exit).
 2. Click any scene tile in Studio, then press a keyboard key to bind it (stored in `.takt.xml` `<KeyBindings>`).
 3. Close the overlay when finished; press **`?`** anytime to view built-in Global, Live Control, and Timeline shortcuts.
 
@@ -113,7 +113,7 @@ Switch to the **Live** workspace in the bottom dock (`Alt+3`) when running a sho
 5. **Ride Speed & Intensity Dynamically:**
    * Click global **Speed Master** presets (**`0.25x`**, **`0.5x`**, **`1x`**, **`2x`**, **`4x`**, **`Freeze`**) to cut a drop to half-time or double a chase during a build — changes take effect lock-free via `RuntimeControl` without dirtying `.takt.xml`.
    * Hold momentary **Flash / Strobe** for impact accents.
-   * Use **Group Mixer Strips** to ride per-group **Dimmer**, **Hue Shift**, **Saturation**, **Strobe**, **`Full` / `Excl Full`**, **`Flash` / `Excl Flash`**, or group **Blackout**.
+   * Use **Group Dimmers & Flash** in the Live right sidebar to ride per-group **Dimmer** levels (`0–100%`) and hold **`FLASH / STROBE`** for momentary full-white strobe accents.
 6. **Keep Emergency Controls Accessible:** Top-bar **Grand Master**, **`Shift+B`** global **BLACKOUT**, and **Live → Atmo** (`E-STOP ALL` for hazers) are always one click or keystroke away.
 
 ---
@@ -137,7 +137,7 @@ Switch to the **Live** workspace in the bottom dock (`Alt+3`) when running a sho
    * Optionally tune per-tier speed multiplier, fade time, dimmer ceiling, and kick flash intensity.
 5. **Step 5 — Engage & Operate Live:**
    * Click the **`AUTO`** pill in the Top Status Bar to engage Auto-Pilot globally (automatically enabling live audio and beat sync).
-   * Need a specific look right now? Trigger any scene manually — Auto-Pilot pauses cleanly (**`AUTO · PAUSED`**) so your manual look takes over without fighting you. Click **`AUTO`** again to resume smoothly on the next musical boundary.
+   * Need a specific look right now? Trigger a scene manually in the managed Auto-Pilot bank to pause FX Auto-Pilot (**`AUTO · PAUSED`**), or trigger a scene in your `Colors` bank to hold that color manually (**`Color Manual`**) while FX Auto-Pilot keeps running. Click **`AUTO`** (or **`Next Color`**) to resume smoothly on the next musical boundary.
    * Use **Lock Tier** to hold the room at `Low` during speeches/transitions, or click **Next Scene** / **Next Color** to cycle looks manually on demand.
 
 For full DSP details (AGC, 4-band log-spectral-flux, tempogram PLL, beatless ambient handling, hysteresis dwell), see [ENERGY_AUTOPILOT_SPEC.md](../ENERGY_AUTOPILOT_SPEC.md).
@@ -217,7 +217,7 @@ TaktLight natively loads **Open Fixture Library (OFL) `.json`** profiles and val
    * **Color Wheels & Strobes:** Use `WheelSlot` with hex color values so TaktLight's OKLAB matcher selects the closest physical wheel slot automatically, and `ShutterStrobe` with `Open` / `Closed` / `Strobe` slots so hardware strobe takes precedence over the `11 Hz` software fallback.
    * **Multi-Cell Pixel Bars / Matrices:** Configure `matrix.pixelCount` (e.g., `[8, 1, 1]`), `pixelGroups`, and `templateChannels` (`Red $pixelKey`, `Green $pixelKey`, `Blue $pixelKey`) so TaktLight expands every individual pixel cell onto the 2D Stage Grid.
    * **Modes:** List each DMX channel mode supported by your fixture hardware (for example, `4ch RGBD` and `25ch 8-Segment`).
-4. Click **Validate** to verify zero schema errors, then **Save** to store it under `fixtures/user/<slug>.json`.
+4. Verify the live **`Valid OFL Schema`** badge shows zero schema errors, then click **Save** to store it under `fixtures/user/<slug>.json`.
 
 ![OFL Fixture Builder — Multi-Cell Pixel Layout and Schema Validation](../assets/screenshots/fixture-builder.png)
 
@@ -320,7 +320,7 @@ TaktLight supports automated moving heads with **16-bit Pan/Tilt**, **Beam & Opt
 3. Clamp **Pan Min / Max (`0–100%`)** and **Tilt Min / Max (`0–100%`)** so physical motor travel stays safely on stage and away from walls, ceilings, or audience blind spots. TaktLight applies `Swap → Invert → Min/Max Clamp` in `f64` precision before 16-bit coarse/fine quantization.
 
 ### 3. Live 2D XY Pad, Position/Beam Palettes & Motion FX
-1. Open **Live → Moving Heads** and select a target (`All Fixtures`, a Group, or a single moving head).
+1. Open **Studio → Scene Controls → `POSITION`** and select a target (`All Fixtures`, a Group, or a single moving head — synced automatically with your active Studio selection).
 2. Drag the **2D Pan / Tilt XY Pad** (or focus it and nudge with Arrow keys; hold `Shift` for 5% steps) and click **Save** under Position Palettes to store reusable `<PositionPalette>` presets. Click **Release** to hand control back to scenes.
 3. Dial **Zoom**, **Focus**, **Iris**, **Frost**, **Prism**, **Prism Rot**, **Gobo Rot**, and **Gobo Wheel Slot** (`Open`, `G1..G6`) and save reusable `<BeamPalette>` presets.
 4. Use **Motion FX Oscillator** to pick **Circle**, **Figure-8**, or **Lissajous** (`Ratio X` / `Ratio Y`), set beat rate, pan/tilt amplitude, and `0°–360°` phase spread across the group, and click **Create & Trigger Motion Scene** to save an undoable `<Motion2D>` scene directly into the `Motion` bank.
