@@ -4106,6 +4106,10 @@ impl EnergyAutoPilotController {
                                 .cloned();
                             self.current_color_scene_id = Some(next_col_scene.clone());
                             decision.trigger_color_scene_id = Some(next_col_scene);
+                            if decision.release_manual_color_banks.is_empty() {
+                                decision.release_manual_color_banks =
+                                    profile.color_bank_names.clone();
+                            }
                             any_color_picked = true;
                         } else if self.current_color_scene_id.is_some() {
                             self.current_color_scene_id = None;
@@ -5684,6 +5688,44 @@ mod tests {
         assert_eq!(
             ctrl.status(Some(&prof)).current_scene_id.as_deref(),
             Some(target_promote)
+        );
+    }
+
+    #[test]
+    fn autopilot_color_pick_releases_manual_color_bank_scenes() {
+        let mut prof = sample_profile();
+        prof.color_bank_names = vec!["Colors".to_string()];
+        prof.color_scene_ids = vec!["sc_col_sunset".to_string(), "sc_col_cyber".to_string()];
+        let valid_scenes = vec![
+            "sc_low_1".to_string(),
+            "sc_med_1".to_string(),
+            "sc_high_1".to_string(),
+            "sc_col_sunset".to_string(),
+            "sc_col_cyber".to_string(),
+        ];
+        let valid_pals = vec!["pal_warm".to_string(), "pal_neon".to_string()];
+
+        let mut ctrl = EnergyAutoPilotController::new(42);
+        let init = ctrl.configure(
+            EnergyAutoPilotConfig {
+                enabled: true,
+                profile_id: Some(prof.id.clone()),
+                tier_locked: true,
+                forced_tier: Some(EnergyTier::High),
+                resume_if_paused: true,
+            },
+            1.0,
+            false,
+            Some(&prof),
+            &valid_scenes,
+            &valid_pals,
+            0.0,
+        );
+        assert!(init.trigger_color_scene_id.is_some());
+        assert_eq!(
+            init.release_manual_color_banks,
+            vec!["Colors".to_string()],
+            "starting Auto-Pilot with a Studio Color bank must release any previously active manual scene in that exclusive bank"
         );
     }
 }
