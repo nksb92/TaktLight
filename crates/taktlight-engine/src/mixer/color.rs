@@ -222,7 +222,7 @@ pub fn resolve_named_css_color_to_oklab(name: &str) -> Option<[f32; 3]> {
         "red" => [255, 0, 0],
         "green" => [0, 255, 0],
         "blue" => [0, 0, 255],
-        "white" | "openwhite" => [255, 255, 255],
+        "white" | "openwhite" | "open" => [255, 255, 255],
         "warmwhite" => [255, 224, 178],
         "coldwhite" | "coolwhite" => [216, 236, 255],
         "amber" => [255, 191, 0],

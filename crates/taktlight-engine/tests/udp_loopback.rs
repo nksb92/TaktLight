@@ -173,7 +173,7 @@ fn loopback_udp_transmits_artnet_dmx_artsync_and_sacn_with_termination_burst() {
     assert_eq!(sacn_data[126], 150, "U2 CH1 DMX value on wire");
     assert_eq!(sacn_data[112] & 0x40, 0, "Stream_Terminated flag must be 0 during active stream");
 
-    // Now clear all output on both universes -> Art-Net suppressed, sACN emits 3 Stream_Terminated packets
+    // Now clear all output on both universes -> Art-Net emits 3 clearing [0; 512] frames, sACN emits 3 Stream_Terminated packets
     plan.base_dmx = vec![[0u8; 512], [0u8; 512]];
     let frame2 = Engine::evaluate_frame(
         &plan,
@@ -187,10 +187,35 @@ fn loopback_udp_transmits_artnet_dmx_artsync_and_sacn_with_termination_burst() {
     tx.transmit_frame(&plan, &frame2, &mut sink, None).unwrap();
 
     let artnet_after = recv_all_packets(&artnet_rx);
-    let has_artdmx_after = artnet_after
+    let artdmx_clear_pkts: Vec<&Vec<u8>> = artnet_after
+        .iter()
+        .filter(|p| p.len() >= 18 + 512 && u16::from_le_bytes([p[8], p[9]]) == 0x5000)
+        .collect();
+    assert_eq!(
+        artdmx_clear_pkts.len(),
+        3,
+        "transitioning active Art-Net universe to zero must emit 3 clearing ArtDmx frames"
+    );
+    for pkt in &artdmx_clear_pkts {
+        assert_eq!(pkt[18], 0, "clearing ArtDmx frame must zero U1 CH1");
+    }
+
+    // Subsequent idle tick must not transmit further ArtDmx frames for the empty universe
+    let frame3 = Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 0.075,
+            frame_index: 3,
+        },
+        &runtime,
+        &mut qstate,
+    );
+    tx.transmit_frame(&plan, &frame3, &mut sink, None).unwrap();
+    let artnet_idle = recv_all_packets(&artnet_rx);
+    let has_artdmx_idle = artnet_idle
         .iter()
         .any(|p| p.len() >= 18 && u16::from_le_bytes([p[8], p[9]]) == 0x5000);
-    assert!(!has_artdmx_after, "empty Art-Net universe must not transmit ArtDmx");
+    assert!(!has_artdmx_idle, "already-cleared empty Art-Net universe must not transmit ArtDmx");
 
     let sacn_after = recv_all_packets(&sacn_rx);
     let term_pkts: Vec<&Vec<u8>> = sacn_after

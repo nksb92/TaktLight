@@ -209,6 +209,7 @@ export type PendingUnsavedAction =
   | { type: "new_project" }
   | { type: "close_project" }
   | { type: "open_project" }
+  | { type: "import_bundle" }
   | { type: "open_recent"; path: string };
 
 export interface StudioLayoutState {
@@ -239,8 +240,10 @@ const SHOW_HELP_TOOLTIPS_STORAGE_KEY = "taktlight.showHelpTooltips";
 
 export type SettingsTabId =
   | "appearance"
+  | "workspace"
   | "project"
   | "io"
+  | "autopilot"
   | "automation"
   | "updates";
 
@@ -607,6 +610,7 @@ export interface EngineSnapshotDto {
   midi_status?: MidiDeviceStatus;
   live_audio_config?: LiveAudioConfig;
   live_audio_metrics?: LiveAudioMetrics;
+  live_audio_last_error?: string | null;
   external_sync?: ExternalSyncStatus;
   autopilot_status?: EnergyAutoPilotStatus;
   show_revision?: number;
@@ -911,6 +915,7 @@ function createInitialState() {
     midiLearnTarget: null as MidiTarget | null,
     liveAudioConfig: { ...DEFAULT_LIVE_AUDIO_CONFIG } as LiveAudioConfig,
     liveAudioMetrics: { ...DEFAULT_LIVE_AUDIO_METRICS } as LiveAudioMetrics,
+    liveAudioLastError: null as string | null,
     audioInputDevices: [] as AudioInputDeviceInfo[],
     externalSync: { ...DEFAULT_EXTERNAL_SYNC_STATUS } as ExternalSyncStatus,
     autopilotStatus: { ...DEFAULT_AUTOPILOT_STATUS } as EnergyAutoPilotStatus,
@@ -3424,6 +3429,7 @@ export interface TaktStoreState {
   midiLearnTarget: MidiTarget | null;
   liveAudioConfig: LiveAudioConfig;
   liveAudioMetrics: LiveAudioMetrics;
+  liveAudioLastError: string | null;
   audioInputDevices: AudioInputDeviceInfo[];
   externalSync: ExternalSyncStatus;
   autopilotStatus: EnergyAutoPilotStatus;
@@ -4168,6 +4174,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
           : state.midiStatus,
         liveAudioConfig: snapshot.live_audio_config ?? state.liveAudioConfig,
         liveAudioMetrics: snapshot.live_audio_metrics ?? state.liveAudioMetrics,
+        liveAudioLastError:
+          snapshot.live_audio_last_error !== undefined
+            ? snapshot.live_audio_last_error
+            : state.liveAudioLastError,
         externalSync: snapshot.external_sync ?? state.externalSync,
         autopilotStatus: snapshot.autopilot_status ?? state.autopilotStatus,
         localApiStatus: snapshot.local_api ?? state.localApiStatus,
@@ -4497,6 +4507,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
           return false;
         }
       }
+      case "import_bundle": {
+        const res = await get().importShowBundle();
+        return res !== null;
+      }
       case "open_recent":
         if (action.path) {
           return await get().openRecentProject(action.path);
@@ -4661,16 +4675,22 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       : `${cleanName}.takt.xml`;
 
     if (isTauriEnvironment()) {
-      const saved = await invoke<boolean>("save_project_file_command", {
-        suggestedName: fileName,
-      });
-      if (saved) {
-        get().markShowSaved();
-        await get().loadRecentProjects();
-        const latest = get().recentProjects[0];
-        if (latest) set({ currentProjectPath: latest.path });
+      try {
+        const saved = await invoke<boolean>("save_project_file_command", {
+          suggestedName: fileName,
+        });
+        if (saved) {
+          get().markShowSaved();
+          await get().loadRecentProjects();
+          const latest = get().recentProjects[0];
+          if (latest) set({ currentProjectPath: latest.path });
+        }
+        return saved;
+      } catch (err) {
+        const msg = formatErrorMessage(err);
+        set({ patchToast: `Failed to save project: ${msg}` });
+        return false;
       }
-      return saved;
     }
 
     if (typeof window !== "undefined") {
@@ -4764,16 +4784,22 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       : `${cleanName}.takt.xml`;
 
     if (isTauriEnvironment()) {
-      const saved = await invoke<boolean>("save_project_as_command", {
-        suggestedName: fileName,
-      });
-      if (saved) {
-        get().markShowSaved();
-        await get().loadRecentProjects();
-        const latest = get().recentProjects[0];
-        if (latest) set({ currentProjectPath: latest.path });
+      try {
+        const saved = await invoke<boolean>("save_project_as_command", {
+          suggestedName: fileName,
+        });
+        if (saved) {
+          get().markShowSaved();
+          await get().loadRecentProjects();
+          const latest = get().recentProjects[0];
+          if (latest) set({ currentProjectPath: latest.path });
+        }
+        return saved;
+      } catch (err) {
+        const msg = formatErrorMessage(err);
+        set({ patchToast: `Failed to save project: ${msg}` });
+        return false;
       }
-      return saved;
     }
 
     savedProjectFileHandle = null;
@@ -4940,7 +4966,12 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       }
     }
 
-    const authRequired = Boolean(config.bearer_token && config.bearer_token.trim().length > 0);
+    const trimmedToken = config.bearer_token?.trim() ?? "";
+    const authRequired = config.clear_bearer_token
+      ? false
+      : trimmedToken.length > 0
+        ? true
+        : get().localApiStatus.auth_required;
     const simulated = buildLocalApiStatus(
       config.port,
       config.enabled,
@@ -5012,8 +5043,10 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
           "import_show_bundle_command",
         );
         if (!res) return null;
-        get().applyShowSnapshot(res.snapshot, { markClean: true });
+        savedProjectFileHandle = null;
+        get().applyShowSnapshot(res.snapshot, { markClean: true, replaceBanks: true });
         await get().loadFixtures();
+        void get().checkShowAudioFiles();
         const summaryText = `Verified ${res.summary.verified_sha256_count} SHA-256 digest(s), imported ${res.summary.fixtures_imported.length} fixture(s), extracted ${res.summary.audio_extracted.length} audio file(s)`;
         set({
           currentProjectPath: null,
@@ -8463,6 +8496,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       nextPaletteId = null;
     }
     const shouldAutoAudio = config.enabled && config.forced_tier === null;
+    const shouldAutoStopAudio = !config.enabled && prev.enabled;
     set((state) => ({
       liveAudioConfig: shouldAutoAudio
         ? {
@@ -8471,7 +8505,12 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
             auto_gain: true,
             beat_sync_enabled: state.externalSync.source === "internal",
           }
-        : state.liveAudioConfig,
+        : shouldAutoStopAudio
+          ? {
+              ...state.liveAudioConfig,
+              enabled: false,
+            }
+          : state.liveAudioConfig,
       autopilotStatus: {
         ...prev,
         enabled: config.enabled,
@@ -8850,6 +8889,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
           [laneId]: {
             ...prev,
             armed,
+            output_level: armed ? prev.output_level : 0,
             burst_active: armed ? prev.burst_active : false,
             burst_remaining_sec: armed ? prev.burst_remaining_sec : 0,
           },

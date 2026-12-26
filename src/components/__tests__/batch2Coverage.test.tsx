@@ -91,7 +91,7 @@ describe("Batch 2 Coverage — FixtureBuilder", () => {
     fireEvent.change(numInputs[0], { target: { value: "4" } });
     fireEvent.change(numInputs[1], { target: { value: "2" } });
     fireEvent.change(numInputs[2], { target: { value: "2" } });
-    fireEvent.change(screen.getByDisplayValue("perPixel"), {
+    fireEvent.change(screen.getByDisplayValue(/Per Pixel/i), {
       target: { value: "perChannel" },
     });
 

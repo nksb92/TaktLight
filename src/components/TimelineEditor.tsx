@@ -773,6 +773,7 @@ export function TimelineEditor({
     top: number;
   } | null>(null);
   const kicksBtnRef = useRef<HTMLButtonElement | null>(null);
+  const toolsPopoverRef = useRef<HTMLDivElement | null>(null);
   const toolsBtnRef = useRef<HTMLButtonElement | null>(null);
   const [kicksSelectedBlockId, setKicksSelectedBlockId] = useState<string>("");
   const [kicksTriggerBand, setKicksTriggerBand] = useState<
@@ -1359,26 +1360,52 @@ export function TimelineEditor({
       setClipContextMenu(null);
       setTransitionContextMenu(null);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
     window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [trackContextMenu, clipContextMenu, transitionContextMenu]);
 
   const getClipNaturalCycleSec = useCallback(
     (clip: ClipDef): number => {
-      if (!clip.ref_block) return 0;
-      const blk = showState.fx_library.find((b) => b.id === clip.ref_block);
-      if (!blk) return 0;
-      const seqEl = blk.elements.find(
-        (el): el is Extract<FxElementDef, { kind: "scene_sequence" }> =>
-          el.kind === "scene_sequence",
-      );
-      if (seqEl && seqEl.steps.length > 0) {
-        return computeSceneSequenceDurationSec(seqEl.steps, effectiveBpm);
+      const resolveBlockCycleSec = (blockId: string): number => {
+        const blk = showState.fx_library.find((b) => b.id === blockId);
+        if (!blk) return 0;
+        const seqEl = blk.elements.find(
+          (el): el is Extract<FxElementDef, { kind: "scene_sequence" }> =>
+            el.kind === "scene_sequence",
+        );
+        if (seqEl && seqEl.steps.length > 0) {
+          return computeSceneSequenceDurationSec(seqEl.steps, effectiveBpm);
+        }
+        if (blk.duration_sec && blk.duration_sec > 0.05) return blk.duration_sec;
+        return ((blk.duration_beats || 4) * 60) / Math.max(20, effectiveBpm);
+      };
+      if (clip.ref_block) {
+        return resolveBlockCycleSec(clip.ref_block);
       }
-      if (blk.duration_sec && blk.duration_sec > 0.05) return blk.duration_sec;
-      return ((blk.duration_beats || 4) * 60) / Math.max(20, effectiveBpm);
+      if (clip.ref_scene) {
+        const sc = showState.scenes.find((s) => s.id === clip.ref_scene);
+        if (!sc) return 0;
+        let maxBlockSec = 0;
+        for (const bid of sc.block_refs) {
+          maxBlockSec = Math.max(maxBlockSec, resolveBlockCycleSec(bid));
+        }
+        if (maxBlockSec > 0.05) return maxBlockSec;
+        if (sc.duration_value && sc.duration_value > 0.05) {
+          return sc.duration_unit === "seconds"
+            ? sc.duration_value
+            : (sc.duration_value * 60) / Math.max(20, effectiveBpm);
+        }
+      }
+      return 0;
     },
-    [effectiveBpm, showState.fx_library],
+    [effectiveBpm, showState.fx_library, showState.scenes],
   );
 
   const getClipEffectiveCycleSec = useCallback(
@@ -2974,13 +3001,34 @@ export function TimelineEditor({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setKicksPopoverOpen(false);
     };
-    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("mousedown", onPointerDown, true);
     window.addEventListener("keydown", onKey);
     return () => {
-      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("mousedown", onPointerDown, true);
       window.removeEventListener("keydown", onKey);
     };
   }, [kicksPopoverOpen]);
+
+  useEffect(() => {
+    if (!toolsPopoverOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        toolsPopoverRef.current &&
+        !toolsPopoverRef.current.contains(e.target as Node)
+      ) {
+        setToolsPopoverOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setToolsPopoverOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [toolsPopoverOpen]);
 
   const autoFillSceneOptions = useMemo(() => {
     const opts: Array<{ blockId: string; label: string }> = [];
@@ -3239,9 +3287,41 @@ export function TimelineEditor({
       requestZoomChange((prevZoom) => prevZoom * factor, cursorOffsetX);
     };
 
+    // Forward WebKitGTK / Safari trackpad pinch gestures (gesturestart/gesturechange) to Timeline zoom
+    let gestureBaseZoom = 1;
+    let gestureLastScale = 1;
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      gestureBaseZoom = timelineZoomRef.current;
+      gestureLastScale = 1;
+    };
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      const scale = (e as unknown as { scale?: number }).scale;
+      if (typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0) {
+        return;
+      }
+      const delta = scale / Math.max(0.01, gestureLastScale);
+      gestureLastScale = scale;
+      if (Math.abs(delta - 1) < 0.002) return;
+      const rect = scroller.getBoundingClientRect();
+      const headerWidth = trackHeaderColRef.current?.offsetWidth ?? 0;
+      const visibleLanesW = Math.max(0, scroller.clientWidth - headerWidth);
+      const clientX = (e as unknown as { clientX?: number }).clientX;
+      const cursorOffsetX =
+        typeof clientX === "number" && Number.isFinite(clientX)
+          ? clientX - (rect.left + headerWidth)
+          : visibleLanesW / 2;
+      requestZoomChange(() => gestureBaseZoom * scale, cursorOffsetX);
+    };
+
     scroller.addEventListener("wheel", onWheel, { passive: false });
+    scroller.addEventListener("gesturestart", onGestureStart, { passive: false });
+    scroller.addEventListener("gesturechange", onGestureChange, { passive: false });
     return () => {
       scroller.removeEventListener("wheel", onWheel);
+      scroller.removeEventListener("gesturestart", onGestureStart);
+      scroller.removeEventListener("gesturechange", onGestureChange);
     };
   }, [hasCurrentTimeline, requestZoomChange]);
 
@@ -3453,18 +3533,13 @@ export function TimelineEditor({
 
             <button
               type="button"
-              data-testid="timeline-curves-drawer-toggle"
-              aria-pressed={automationDrawerOpen}
-              onClick={() => setAutomationDrawerOpen(!automationDrawerOpen)}
-              title="Toggle Speed & Dimmer Keyframe Curve Editor"
-              className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
-                automationDrawerOpen
-                  ? "border-amber-400 bg-amber-500/20 text-amber-200 font-semibold"
-                  : "border-steel bg-ink text-fog hover:text-mist hover:border-amber-400/60"
-              }`}
+              data-testid="timeline-add-music-btn"
+              onClick={() => void handleAddMusicClick()}
+              title="Add Music Track from Audio File (or drag and drop MP3/WAV/OGG/FLAC onto any track)"
+              className="flex items-center gap-1 px-1.5 py-1 rounded border border-steel bg-ink hover:border-cobalt font-mono text-[10px] text-frost"
             >
-              <Activity className="w-3 h-3 text-amber-400" />
-              <span>Curves</span>
+              <Music className="w-3 h-3 text-cobalt" />
+              <span>Music</span>
             </button>
 
             <button
@@ -3476,7 +3551,7 @@ export function TimelineEditor({
                 setAutoPanelOpen(next);
                 if (next) setExpandedInspectorOpen(false);
               }}
-              title="Toggle Auto Timeline Generator"
+              title="Auto Timeline: analyze song, detect musical zones, and generate editable Color, FX, and Accent tracks"
               className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
                 autoPanelOpen
                   ? "border-ember bg-ember/25 text-frost font-semibold"
@@ -3485,17 +3560,6 @@ export function TimelineEditor({
             >
               <Sparkles className="w-3 h-3 text-ember" />
               <span>Auto Timeline</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="timeline-split-clip-btn"
-              onClick={() => void handleSplitClipAtPlayhead()}
-              title="Split selected or hovered clip at the playhead"
-              className="flex items-center gap-1 px-1.5 py-1 rounded bg-ink border border-steel hover:border-ember font-mono text-[10px] text-frost"
-            >
-              <Scissors className="w-3 h-3 text-ember" />
-              <span>Split</span>
             </button>
 
             {/* Kicks / Auto-Fill Popover */}
@@ -3781,13 +3845,29 @@ export function TimelineEditor({
             />
             <button
               type="button"
-              data-testid="timeline-add-music-btn"
-              onClick={() => void handleAddMusicClick()}
-              title="Add Music Track from Audio File (or drag and drop MP3/WAV/OGG/FLAC onto any track)"
-              className="flex items-center gap-1 px-1.5 py-1 rounded border border-steel bg-ink hover:border-cobalt font-mono text-[10px] text-frost"
+              data-testid="timeline-split-clip-btn"
+              onClick={() => void handleSplitClipAtPlayhead()}
+              title="Split selected or hovered clip at the playhead (S)"
+              className="flex items-center gap-1 px-1.5 py-1 rounded bg-ink border border-steel hover:border-ember font-mono text-[10px] text-frost"
             >
-              <Music className="w-3 h-3 text-cobalt" />
-              <span>Music</span>
+              <Scissors className="w-3 h-3 text-ember" />
+              <span>Split</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="timeline-curves-drawer-toggle"
+              aria-pressed={automationDrawerOpen}
+              onClick={() => setAutomationDrawerOpen(!automationDrawerOpen)}
+              title="Curves: animate Speed or Dimmer over time inside a selected FX clip"
+              className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+                automationDrawerOpen
+                  ? "border-amber-400 bg-amber-500/20 text-amber-200 font-semibold"
+                  : "border-steel bg-ink text-fog hover:text-mist hover:border-amber-400/60"
+              }`}
+            >
+              <Activity className="w-3 h-3 text-amber-400" />
+              <span>Curves</span>
             </button>
 
             <button
@@ -3808,7 +3888,7 @@ export function TimelineEditor({
             </button>
 
             {/* Compact Tools Popover: Snap, Guides, Stretch, Duplicate, A/B Loop, Markers */}
-            <div className="relative">
+            <div ref={toolsPopoverRef} className="relative">
               <button
                 ref={toolsBtnRef}
                 type="button"
@@ -5025,6 +5105,17 @@ export function TimelineEditor({
                       return;
                     }
 
+                    const isExternalFileDrag =
+                      e.dataTransfer?.types?.includes("Files") ||
+                      e.dataTransfer?.types?.includes("text/uri-list");
+                    if (isExternalFileDrag) {
+                      setDraggingSceneId(null);
+                      setTimelineNotice(
+                        "Unsupported file drop. Drop an audio file (MP3, WAV, OGG, FLAC).",
+                      );
+                      return;
+                    }
+
                     const sid =
                       e.dataTransfer?.getData("text/takt-scene-id") ||
                       e.dataTransfer?.getData("text/plain") ||
@@ -6017,6 +6108,37 @@ export function TimelineEditor({
                   if (droppedFile) {
                     setDraggingSceneId(null);
                     void dropAudioFileToTrack(droppedFile, "__new__", dropSec);
+                    return;
+                  }
+                  const droppedAudioPaths = extractDroppedAudioPaths(e.dataTransfer);
+                  if (droppedAudioPaths.length > 0) {
+                    setDraggingSceneId(null);
+                    void (async () => {
+                      try {
+                        setTimelineNotice(null);
+                        const { asset, analysis } = await loadAudioFileFromPath(
+                          droppedAudioPaths[0],
+                          sensitivity,
+                        );
+                        await insertDecodedAudioClip(asset, analysis, "__new__", dropSec);
+                      } catch (err) {
+                        setTimelineNotice(
+                          err instanceof Error
+                            ? `Failed to load dropped audio file: ${err.message}`
+                            : "Failed to load dropped audio file.",
+                        );
+                      }
+                    })();
+                    return;
+                  }
+                  const isExternalFileDrag =
+                    e.dataTransfer?.types?.includes("Files") ||
+                    e.dataTransfer?.types?.includes("text/uri-list");
+                  if (isExternalFileDrag) {
+                    setDraggingSceneId(null);
+                    setTimelineNotice(
+                      "Unsupported file drop. Drop an audio file (MP3, WAV, OGG, FLAC).",
+                    );
                     return;
                   }
                   const sid =

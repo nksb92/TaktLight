@@ -1,15 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
   Activity,
-  AudioLines,
+  AudioWaveform,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
-  Crosshair,
+  Grid2x2,
   HelpCircle,
   Keyboard,
+  Layers,
+  Lightbulb,
   Link2,
-  Mic,
+  ListOrdered,
+  Orbit,
+  Palette,
   PanelRightClose,
   PanelRightOpen,
   Pause,
@@ -26,7 +29,6 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type ExternalSyncSource,
-  formatEnergyTierLabel,
   formatExternalSyncLabel,
   formatMidiBindingSummary,
   formatMidiTargetLabel,
@@ -37,7 +39,6 @@ import {
   type MidiControllerPresetId,
   type MidiTarget,
   SPEED_MULTIPLIER_PRESETS,
-  TEMPO_LOCK_CONFIDENCE,
 } from "../lib/liveControlLogic";
 import { useLiveBeatPhase } from "../lib/useLiveBeatPhase";
 import {
@@ -47,13 +48,10 @@ import {
 } from "../store/useTaktStore";
 import { AutoPilotPlayerDock } from "./AutoPilotPlayerDock";
 import { ConfirmModal } from "./ConfirmModal";
-import { EnergyAutoPilotPanel } from "./EnergyAutoPilotPanel";
 import { HazerSafetyPanel } from "./HazerSafetyPanel";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
-import { LiveSpectrumDisplay } from "./LiveSpectrumDisplay";
 import { LiveStagePreview2D } from "./LiveStagePreview2D";
-import { MovingHeadControlPanel } from "./MovingHeadControlPanel";
 import { NumericSlider } from "./NumericSlider";
 import { SplitHandle } from "./SplitHandle";
 
@@ -158,12 +156,16 @@ export function LiveControlView() {
   const midiStatus = useTaktStore((s) => s.midiStatus);
   const midiLearnTarget = useTaktStore((s) => s.midiLearnTarget);
   const liveAudioConfig = useTaktStore((s) => s.liveAudioConfig);
-  const liveAudioMetrics = useTaktStore((s) => s.liveAudioMetrics);
-  const audioInputDevices = useTaktStore((s) => s.audioInputDevices);
   const externalSync = useTaktStore((s) => s.externalSync);
   const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
   const hazerRuntime = useTaktStore((s) => s.hazerRuntime);
-  const ioTab = useTaktStore((s) => s.liveIoSubTab);
+  const rawIoTab = useTaktStore((s) => s.liveIoSubTab);
+  const ioTab =
+    rawIoTab === "audio" ||
+    rawIoTab === "autopilot" ||
+    rawIoTab === "moving_heads"
+      ? "midi"
+      : rawIoTab;
   const setIoTab = useTaktStore((s) => s.setLiveIoSubTab);
 
   const setLiveBpm = useTaktStore((s) => s.setLiveBpm);
@@ -187,10 +189,6 @@ export function LiveControlView() {
   const applyMidiPreset = useTaktStore((s) => s.applyMidiPreset);
   const setMidiBank = useTaktStore((s) => s.setMidiBank);
   const setMidiSoftTakeover = useTaktStore((s) => s.setMidiSoftTakeover);
-  const refreshAudioInputDevices = useTaktStore(
-    (s) => s.refreshAudioInputDevices,
-  );
-  const configureLiveAudio = useTaktStore((s) => s.configureLiveAudio);
   const setExternalSyncSource = useTaktStore((s) => s.setExternalSyncSource);
   const applyEngineSnapshot = useTaktStore((s) => s.applyEngineSnapshot);
 
@@ -202,7 +200,6 @@ export function LiveControlView() {
   const [selectedPresetId, setSelectedPresetId] =
     useState<MidiControllerPresetId>("akai_apc_mini_mk2");
   const [padBankFilter, setPadBankFilter] = useState<string>("__all__");
-  const [advancedAudioOpen, setAdvancedAudioOpen] = useState(false);
   const [pendingMidiPresetOverwrite, setPendingMidiPresetOverwrite] =
     useState<MidiControllerPresetId | null>(null);
   const [liveLayout, setLiveLayout] = useState<LiveLayoutPrefs>(
@@ -255,8 +252,7 @@ export function LiveControlView() {
 
   useEffect(() => {
     void refreshMidiPorts();
-    void refreshAudioInputDevices();
-  }, [refreshMidiPorts, refreshAudioInputDevices]);
+  }, [refreshMidiPorts]);
 
   // Live operator keyboard shortcuts: T = Tap/Sync Tempo, 1-8 = MIDI bank (on MIDI tab)
   useEffect(() => {
@@ -299,7 +295,12 @@ export function LiveControlView() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [ioTab, setMidiBank, tapTempo]);
 
-  // Poll live audio meters, Energy Auto-Pilot status, MIDI learn/input & external sync status while active in Tauri
+  const anyHazerActive = useMemo(
+    () => Object.values(hazerRuntime).some((h) => h.armed || h.burst_active),
+    [hazerRuntime],
+  );
+
+  // Poll live audio meters, Energy Auto-Pilot status, MIDI learn/input, hazers & external sync status while active in Tauri
   useEffect(() => {
     if (!isTauriEnvironment()) return;
     if (
@@ -307,7 +308,8 @@ export function LiveControlView() {
       !autopilotStatus.enabled &&
       externalSync.source === "internal" &&
       midiStatus.connected_input === null &&
-      midiLearnTarget === null
+      midiLearnTarget === null &&
+      !anyHazerActive
     )
       return;
     const timer = window.setInterval(() => {
@@ -322,6 +324,7 @@ export function LiveControlView() {
     externalSync.source,
     midiStatus.connected_input,
     midiLearnTarget,
+    anyHazerActive,
     applyEngineSnapshot,
   ]);
 
@@ -567,7 +570,7 @@ export function LiveControlView() {
                 disabled={activeSceneIdSet.size === 0}
                 onClick={() => void releaseAllScenes()}
                 title="Release all active live scenes"
-                className="px-2 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] font-semibold uppercase text-mist hover:border-ember hover:text-frost disabled:opacity-40 flex items-center gap-1 transition-colors"
+                className="h-7 px-2.5 rounded border border-steel bg-ink font-mono text-[10px] font-semibold uppercase text-mist hover:border-ember hover:text-frost disabled:opacity-40 inline-flex items-center gap-1 transition-colors"
               >
                 <Square className="w-2.5 h-2.5 fill-current" />
                 <span>Stop All</span>
@@ -588,7 +591,7 @@ export function LiveControlView() {
                     ? "Show Live Controls & I/O Sidebar"
                     : "Collapse Right Sidebar for Full-Screen Scene Pads"
                 }
-                className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost font-mono text-[10px] flex items-center gap-1 transition-colors"
+                className="h-7 px-2 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost font-mono text-[10px] inline-flex items-center gap-1 transition-colors"
               >
                 {liveLayout.rightSidebarCollapsed ? (
                   <>
@@ -753,6 +756,81 @@ export function LiveControlView() {
                       const hotkey = keyBindings[scene.id];
                       const midiSummary = midiSummaryBySceneId[scene.id];
                       const isFlash = Boolean(flashSceneIds[scene.id]);
+                      const sceneBlocks = scene.block_refs
+                        .map((id) =>
+                          showState.fx_library.find((b) => b.id === id),
+                        )
+                        .filter((b): b is NonNullable<typeof b> => Boolean(b));
+                      const isTimeline = Boolean(scene.timeline_ref);
+                      const allElements = sceneBlocks.flatMap((b) => b.elements);
+                      const isSequence = allElements.some(
+                        (el) => el.kind === "scene_sequence",
+                      );
+                      const dynamicElements = allElements.filter(
+                        (el) => el.kind !== "static_trait",
+                      );
+                      const isMultiFx =
+                        dynamicElements.length >= 2 || sceneBlocks.length >= 2;
+                      const singleDyn =
+                        dynamicElements.length === 1
+                          ? dynamicElements[0]
+                          : null;
+                      const isStaticColor =
+                        !isTimeline &&
+                        !isSequence &&
+                        dynamicElements.length === 0 &&
+                        allElements.some(
+                          (el) =>
+                            el.kind === "static_trait" &&
+                            el.trait === "color",
+                        );
+
+                      let SceneTypeIcon = Lightbulb;
+                      let sceneTypeTitle = "Static Dimmer Scene";
+                      let sceneTypeBadgeClass =
+                        "bg-slate border-steel text-mist";
+
+                      if (isTimeline) {
+                        SceneTypeIcon = AudioWaveform;
+                        sceneTypeTitle = "Timeline Super-Scene";
+                        sceneTypeBadgeClass =
+                          "bg-cobalt/25 border-cobalt text-frost";
+                      } else if (isSequence) {
+                        SceneTypeIcon = ListOrdered;
+                        sceneTypeTitle = "Scene Sequence";
+                        sceneTypeBadgeClass =
+                          "bg-plum/25 border-plum text-frost";
+                      } else if (isMultiFx) {
+                        SceneTypeIcon = Layers;
+                        sceneTypeTitle = `Multi-FX Stack (${Math.max(dynamicElements.length, sceneBlocks.length)})`;
+                        sceneTypeBadgeClass =
+                          "bg-ember/25 border-ember text-frost";
+                      } else if (singleDyn?.kind === "curve_1d") {
+                        SceneTypeIcon = Activity;
+                        sceneTypeTitle = "1D Curve FX";
+                        sceneTypeBadgeClass =
+                          "bg-ember/20 border-ember/80 text-ember";
+                      } else if (singleDyn?.kind === "step_chase") {
+                        SceneTypeIcon = Sparkles;
+                        sceneTypeTitle = "Step Chase FX";
+                        sceneTypeBadgeClass =
+                          "bg-pine/25 border-pine text-frost";
+                      } else if (singleDyn?.kind === "spatial_shader_2d") {
+                        SceneTypeIcon = Grid2x2;
+                        sceneTypeTitle = "2D Spatial Shader FX";
+                        sceneTypeBadgeClass =
+                          "bg-cobalt/25 border-cobalt text-frost";
+                      } else if (singleDyn?.kind === "motion_2d") {
+                        SceneTypeIcon = Orbit;
+                        sceneTypeTitle = "Moving Head Motion FX";
+                        sceneTypeBadgeClass =
+                          "bg-plum/25 border-plum text-frost";
+                      } else if (isStaticColor) {
+                        SceneTypeIcon = Palette;
+                        sceneTypeTitle = "Color Look";
+                        sceneTypeBadgeClass =
+                          "bg-plum/20 border-plum/80 text-frost";
+                      }
                       return (
                         <button
                           key={scene.id}
@@ -788,10 +866,19 @@ export function LiveControlView() {
                           }`}
                         >
                           <div className="flex items-start justify-between gap-1.5">
-                            <span
-                              className={`${padSizeSpec.title} font-semibold leading-snug line-clamp-2`}
-                            >
-                              {scene.name}
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span
+                                data-testid={`live-pad-type-icon-${scene.id}`}
+                                title={sceneTypeTitle}
+                                className={`w-6 h-6 rounded border flex items-center justify-center shrink-0 ${sceneTypeBadgeClass}`}
+                              >
+                                <SceneTypeIcon className="w-3.5 h-3.5" />
+                              </span>
+                              <span
+                                className={`${padSizeSpec.title} font-semibold leading-snug line-clamp-2`}
+                              >
+                                {scene.name}
+                              </span>
                             </span>
                             <span
                               className={`w-2 h-2 rounded-full shrink-0 mt-1 ${
@@ -1013,12 +1100,7 @@ export function LiveControlView() {
                     e.currentTarget.select();
                   }}
                   onChange={(e) => {
-                    const raw = e.target.value;
-                    setBpmDraft(raw);
-                    const parsed = Number.parseFloat(raw.trim());
-                    if (!Number.isNaN(parsed) && parsed >= 20 && parsed <= 300) {
-                      void setLiveBpm(parsed);
-                    }
+                    setBpmDraft(e.target.value);
                   }}
                   onBlur={commitBpmDraft}
                   onKeyDown={(e) => {
@@ -1247,7 +1329,10 @@ export function LiveControlView() {
             </div>
           </section>
 
-          {/* Hardware I/O & Sync Dock directly under Group Dimmers & Flash */}
+          {/* Auto-Pilot Player (with embedded Live FFT Spectrum) directly below Group Dimmers & Flash */}
+          <AutoPilotPlayerDock />
+
+          {/* Hardware I/O & Live Performance Tools */}
           <section className="bg-slate-dark border border-steel rounded-panel flex flex-col shrink-0">
             <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-steel px-3 py-2 shrink-0">
           <div className="flex flex-wrap items-center gap-1" role="tablist">
@@ -1257,7 +1342,7 @@ export function LiveControlView() {
               aria-selected={ioTab === "midi"}
               data-testid="live-subtab-midi"
               onClick={() => setIoTab("midi")}
-              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "midi"
                   ? "bg-plum/25 border border-plum text-frost font-semibold"
                   : "bg-ink border border-steel/60 text-mist hover:border-fog"
@@ -1275,52 +1360,10 @@ export function LiveControlView() {
             <button
               type="button"
               role="tab"
-              aria-selected={ioTab === "audio"}
-              data-testid="live-subtab-audio"
-              onClick={() => setIoTab("audio")}
-              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
-                ioTab === "audio"
-                  ? "bg-pine/25 border border-pine text-frost font-semibold"
-                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
-              }`}
-            >
-              <AudioLines className="w-3.5 h-3.5" />
-              <span>Audio</span>
-              {liveAudioConfig.enabled && (
-                <span className="w-1.5 h-1.5 rounded-full bg-pine" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={ioTab === "autopilot"}
-              data-testid="live-subtab-autopilot"
-              onClick={() => setIoTab("autopilot")}
-              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
-                ioTab === "autopilot"
-                  ? "bg-ember/25 border border-ember text-frost font-semibold"
-                  : "bg-ink border border-steel/60 text-mist hover:border-fog"
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Auto-Pilot</span>
-              {autopilotStatus.enabled && (
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    autopilotStatus.paused_by_manual ? "bg-plum" : "bg-ember"
-                  }`}
-                />
-              )}
-            </button>
-
-            <button
-              type="button"
-              role="tab"
               aria-selected={ioTab === "sync"}
               data-testid="live-subtab-sync"
               onClick={() => setIoTab("sync")}
-              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "sync"
                   ? "bg-cobalt/25 border border-cobalt text-frost font-semibold"
                   : "bg-ink border border-steel/60 text-mist hover:border-fog"
@@ -1343,7 +1386,7 @@ export function LiveControlView() {
               aria-selected={ioTab === "hazer"}
               data-testid="live-subtab-hazer"
               onClick={() => setIoTab("hazer")}
-              className={`min-h-[30px] flex items-center gap-1.5 px-2.5 py-1.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded font-mono text-xs whitespace-nowrap transition-colors ${
                 ioTab === "hazer"
                   ? "bg-ember/25 border border-ember text-frost font-semibold"
                   : "bg-ink border border-steel/60 text-mist hover:border-fog"
@@ -1354,21 +1397,6 @@ export function LiveControlView() {
               {anyHazerArmed && (
                 <span className="w-1.5 h-1.5 rounded-full bg-ember animate-pulse" />
               )}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={ioTab === "moving_heads"}
-              data-testid="live-subtab-moving-heads"
-              onClick={() => setIoTab("moving_heads")}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-xs whitespace-nowrap transition-colors ${
-                ioTab === "moving_heads"
-                  ? "bg-ember/25 border border-ember text-frost font-semibold"
-                  : "text-fog hover:text-mist border border-transparent"
-              }`}
-            >
-              <Crosshair className="w-3.5 h-3.5" />
-              <span>Moving Heads</span>
             </button>
           </div>
 
@@ -1387,6 +1415,14 @@ export function LiveControlView() {
             className="p-3 flex flex-col gap-2.5"
             data-testid="live-midi-panel"
           >
+            {midiStatus.last_error && (
+              <div
+                data-testid="live-midi-error"
+                className="rounded border border-signal/70 bg-signal/15 px-2.5 py-1.5 font-mono text-[11px] text-frost"
+              >
+                MIDI Error: {midiStatus.last_error}
+              </div>
+            )}
             {/* Hardware Controller Preset + Bank Switcher + Soft-Takeover Strip */}
             <div className="bg-pitch border border-steel/70 rounded p-2 flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -1656,6 +1692,7 @@ export function LiveControlView() {
                       midiLearnTarget,
                       sceneNames,
                       groupNames,
+                      hazerNames,
                     )}
                   </strong>
                   {" — move a fader or press a pad."}
@@ -1740,423 +1777,20 @@ export function LiveControlView() {
           </div>
         )}
 
-        {/* Sub-Tab 2: Live Audio-Reactive */}
-        {ioTab === "audio" && (
-          <div
-            className="p-3 flex flex-col gap-3"
-            data-testid="live-audio-panel"
-          >
-            <div className="flex flex-col gap-2.5 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Mic className="w-4 h-4 text-pine" />
-                  <span className="font-mono text-xs font-semibold text-frost">
-                    Audio Input Capture
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  data-testid="live-audio-enable-btn"
-                  aria-pressed={liveAudioConfig.enabled}
-                  onClick={() =>
-                    void configureLiveAudio({
-                      enabled: !liveAudioConfig.enabled,
-                    })
-                  }
-                  className={`px-3 py-1 rounded border font-mono text-xs font-semibold transition-colors ${
-                    liveAudioConfig.enabled
-                      ? "bg-pine border-frost text-frost"
-                      : "bg-ink border-steel text-mist hover:border-pine"
-                  }`}
-                >
-                  {liveAudioConfig.enabled ? "CAPTURE ACTIVE" : "ENABLE CAPTURE"}
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5 min-w-0">
-                <select
-                  aria-label="Audio Input Device"
-                  data-testid="live-audio-device-select"
-                  value={`${liveAudioConfig.loopback ? "loopback" : "input"}::${liveAudioConfig.device_name ?? ""}`}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const [mode, ...rest] = val.split("::");
-                    const name = rest.join("::");
-                    void configureLiveAudio({
-                      device_name: name ? name : null,
-                      loopback: mode === "loopback",
-                    });
-                  }}
-                  className="flex-1 min-w-0 bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
-                >
-                  <option value="input::">System Default Input</option>
-                  <option value="loopback::">System Default Output [Loopback]</option>
-                  {audioInputDevices.map((dev) => (
-                    <option
-                      key={`${dev.is_loopback ? "lb" : "in"}-${dev.name}`}
-                      value={`${dev.is_loopback ? "loopback" : "input"}::${dev.name}`}
-                    >
-                      {dev.name}
-                      {dev.is_loopback ? " [Loopback]" : ""}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  aria-label="Refresh Audio Devices"
-                  onClick={() => void refreshAudioInputDevices()}
-                  className="p-1.5 shrink-0 rounded border border-steel bg-ink text-mist hover:border-pine"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Real-Time Loopback 24-Band FFT Spectrum Display (immediately visible above fold) */}
-              <LiveSpectrumDisplay
-                metrics={liveAudioMetrics}
-                tier={
-                  liveAudioMetrics.energy_tier ?? autopilotStatus.detected_tier
-                }
-              />
-
-              <div className="flex flex-col gap-2 bg-pitch border border-steel/70 rounded p-2.5 min-w-0">
-                <div className="flex items-center justify-between gap-2 min-w-0">
-                  <HelpTooltip text="Automatic pre-FFT level normalization for quiet line-in or hot signals. When AUTO is ON, the slider acts as a 1.00x trim multiplier.">
-                    <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
-                      <span>Input Gain</span>
-                      <HelpCircle className="w-3 h-3 text-fog" />
-                    </span>
-                  </HelpTooltip>
-                  <button
-                    type="button"
-                    data-testid="live-audio-auto-gain-toggle"
-                    aria-pressed={liveAudioConfig.auto_gain ?? true}
-                    onClick={() =>
-                      void configureLiveAudio({
-                        auto_gain: !(liveAudioConfig.auto_gain ?? true),
-                      })
-                    }
-                    className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-semibold shrink-0 transition-colors ${
-                      (liveAudioConfig.auto_gain ?? true)
-                        ? "bg-pine/25 border-pine text-frost"
-                        : "bg-ink border-steel text-fog hover:text-mist"
-                    }`}
-                  >
-                    AUTO {(liveAudioConfig.auto_gain ?? true) ? "ON" : "OFF"}
-                  </button>
-                  <NumericSlider
-                    ariaLabel="Live Audio Gain"
-                    value={liveAudioConfig.gain}
-                    defaultValue={1}
-                    min={0.1}
-                    max={4}
-                    step={0.05}
-                    unit="x"
-                    precision={2}
-                    onChange={(v) => void configureLiveAudio({ gain: v })}
-                    className={`flex-1 min-w-0 ${
-                      (liveAudioConfig.auto_gain ?? true) ? "opacity-75" : ""
-                    }`}
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2 min-w-0">
-                  <HelpTooltip
-                    testId="live-audio-sensitivity-help"
-                    text="Self-calibrated transient threshold trim around 50%. Automatically scales to each track's crest factor; lower values (20–40%) fire only on heavy impacts, while higher values (60–90%) catch subtle percussion."
-                  >
-                    <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
-                      <span>Sensitivity</span>
-                      <HelpCircle className="w-3 h-3 text-fog" />
-                    </span>
-                  </HelpTooltip>
-                  <NumericSlider
-                    ariaLabel="Transient Sensitivity"
-                    value={liveAudioConfig.sensitivity}
-                    defaultValue={0.55}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    displayMultiplier={100}
-                    unit="%"
-                    precision={0}
-                    onChange={(v) =>
-                      void configureLiveAudio({ sensitivity: v })
-                    }
-                    className="flex-1 min-w-0"
-                  />
-                </div>
-                <button
-                  type="button"
-                  data-testid="live-audio-advanced-toggle"
-                  aria-expanded={advancedAudioOpen}
-                  onClick={() => setAdvancedAudioOpen((v) => !v)}
-                  className="self-start flex items-center gap-1 font-mono text-[10px] text-fog hover:text-mist pt-0.5"
-                >
-                  {advancedAudioOpen ? (
-                    <ChevronDown className="w-3 h-3" />
-                  ) : (
-                    <ChevronRight className="w-3 h-3" />
-                  )}
-                  <span>Advanced Tuning (Reaction &amp; Phase Lead)</span>
-                </button>
-                {advancedAudioOpen && (
-                  <>
-                    <div className="flex items-center justify-between gap-2 min-w-0">
-                      <HelpTooltip
-                        testId="live-audio-reaction-speed-help"
-                        text="Controls envelope smoothness, flash/accent decay speed, and tempo tracking responsiveness across hardware buffer sizes. Fast genres keep full onset resolution even at low Reaction values."
-                      >
-                        <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
-                          <span>Reaction</span>
-                          <HelpCircle className="w-3 h-3 text-fog" />
-                        </span>
-                      </HelpTooltip>
-                      <NumericSlider
-                        ariaLabel="Audio Reaction Speed"
-                        value={liveAudioConfig.reaction_speed}
-                        defaultValue={0.35}
-                        min={0.05}
-                        max={1}
-                        step={0.01}
-                        displayMultiplier={100}
-                        unit="%"
-                        precision={0}
-                        onChange={(v) =>
-                          void configureLiveAudio({ reaction_speed: v })
-                        }
-                        className="flex-1 min-w-0"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-2 min-w-0">
-                      <HelpTooltip
-                        testId="live-audio-phase-offset-help"
-                        text="Beat phase lead/lag offset in milliseconds on top of automatic FFT group-delay compensation. Positive values fire DMX earlier to offset capture buffer or wireless DMX latency; negative values delay lights for Bluetooth/DSP speakers."
-                      >
-                        <span className="font-mono text-xs text-fog w-24 shrink-0 inline-flex items-center gap-1 cursor-help">
-                          <span>Phase Lead</span>
-                          <HelpCircle className="w-3 h-3 text-fog" />
-                        </span>
-                      </HelpTooltip>
-                      <NumericSlider
-                        ariaLabel="Audio Phase Lead"
-                        value={liveAudioConfig.phase_offset_ms ?? 0}
-                        defaultValue={0}
-                        min={-150}
-                        max={150}
-                        step={1}
-                        unit=" ms"
-                        precision={0}
-                        onChange={(v) =>
-                          void configureLiveAudio({ phase_offset_ms: v })
-                        }
-                        className="flex-1 min-w-0"
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Real-time Audio Meters */}
-              <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1.5 font-mono text-[11px]">
-                <div className="flex items-center justify-between">
-                  <span className="text-fog">RMS Level</span>
-                  <span className="text-mist">
-                    {Math.round(liveAudioMetrics.rms_level * 100)}%
-                  </span>
-                </div>
-                <div className="h-2 rounded bg-ink overflow-hidden">
-                  <div
-                    className="h-full bg-pine transition-all duration-75"
-                    style={{
-                      width: `${Math.round(liveAudioMetrics.rms_level * 100)}%`,
-                    }}
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <span
-                    className={`px-2 py-0.5 rounded border ${
-                      liveAudioMetrics.kick_pulse > 0.3
-                        ? "bg-ember border-frost text-frost"
-                        : "bg-ink border-steel text-fog"
-                    }`}
-                  >
-                    KICK
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded border ${
-                      liveAudioMetrics.snare_pulse > 0.3
-                        ? "bg-cobalt border-frost text-frost"
-                        : "bg-ink border-steel text-fog"
-                    }`}
-                  >
-                    SNARE
-                  </span>
-                  {(liveAudioMetrics.downbeat_confidence ?? 0) >= 0.55 && (
-                    <span
-                      data-testid="live-audio-downbeat-badge"
-                      className="px-2 py-0.5 rounded border border-pine/70 bg-pine/20 text-frost"
-                      title="Automatic 4-beat downbeat tracker locked (override anytime with Sync Tap)"
-                    >
-                      BAR {((liveAudioMetrics.bar_beat_index ?? 0) % 4) + 1}/4
-                    </span>
-                  )}
-                  <span
-                    className="text-mist ml-auto"
-                    title={`Tempo lock confidence: ${Math.round((liveAudioMetrics.tempo_confidence ?? 0) * 100)}%`}
-                  >
-                    Detected BPM:{" "}
-                    {liveAudioMetrics.estimated_bpm
-                      ? liveAudioMetrics.estimated_bpm.toFixed(1)
-                      : "--"}{" "}
-                    <span
-                      className={
-                        (liveAudioMetrics.tempo_confidence ?? 0) >=
-                        TEMPO_LOCK_CONFIDENCE
-                          ? "text-pine"
-                          : "text-fog"
-                      }
-                    >
-                      {(liveAudioMetrics.tempo_confidence ?? 0) >=
-                      TEMPO_LOCK_CONFIDENCE
-                        ? `(${Math.round((liveAudioMetrics.tempo_confidence ?? 0) * 100)}%)`
-                        : "(search)"}
-                    </span>
-                  </span>
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-steel/50">
-                  <span className="text-fog">Music Energy Tier</span>
-                  <span className="text-frost font-semibold uppercase">
-                    {formatEnergyTierLabel(
-                      liveAudioMetrics.energy_tier ??
-                        autopilotStatus.detected_tier,
-                    )}{" "}
-                    ({Math.round((liveAudioMetrics.normalized_energy ?? 0) * 100)}%)
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Reactive Routing Controls — Hover tooltips for target explanations */}
-            <div className="flex flex-col gap-2 min-w-0">
-              <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-ember" />
-                <span className="font-mono text-xs font-semibold text-frost">
-                  Reactive Targets
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <HelpTooltip text="Locks global Live BPM & beat phase to detected kicks, driving all BPM-synced scenes and FX.">
-                  <button
-                    type="button"
-                    data-testid="live-audio-beat-sync-toggle"
-                    aria-pressed={liveAudioConfig.beat_sync_enabled}
-                    onClick={() =>
-                      void configureLiveAudio({
-                        beat_sync_enabled: !liveAudioConfig.beat_sync_enabled,
-                      })
-                    }
-                    className={`w-full px-2.5 py-2 rounded border font-mono text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors ${
-                      liveAudioConfig.beat_sync_enabled
-                        ? "bg-cobalt/25 border-cobalt text-frost"
-                        : "bg-ink border-steel text-fog hover:text-mist"
-                    }`}
-                  >
-                    <span className="truncate">
-                      Live Beat Sync:{" "}
-                      {liveAudioConfig.beat_sync_enabled ? "ON" : "OFF"}
-                    </span>
-                    <HelpCircle className="w-3 h-3 shrink-0 opacity-70" />
-                  </button>
-                </HelpTooltip>
-
-                <HelpTooltip text="Fires an HTP white brightness flash pulse across all patched fixtures on every detected kick hit.">
-                  <button
-                    type="button"
-                    data-testid="live-audio-kick-flash-toggle"
-                    aria-pressed={liveAudioConfig.kick_flash_enabled}
-                    onClick={() =>
-                      void configureLiveAudio({
-                        kick_flash_enabled: !liveAudioConfig.kick_flash_enabled,
-                      })
-                    }
-                    className={`w-full px-2.5 py-2 rounded border font-mono text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors ${
-                      liveAudioConfig.kick_flash_enabled
-                        ? "bg-ember/25 border-ember text-frost"
-                        : "bg-ink border-steel text-fog hover:text-mist"
-                    }`}
-                  >
-                    <span className="truncate">
-                      Kick Flash:{" "}
-                      {liveAudioConfig.kick_flash_enabled ? "ON" : "OFF"}
-                    </span>
-                    <HelpCircle className="w-3 h-3 shrink-0 opacity-70" />
-                  </button>
-                </HelpTooltip>
-              </div>
-
-              <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-2 min-w-0">
-                <div className="flex items-center justify-between gap-2 min-w-0">
-                  <HelpTooltip text="Scales the master brightness of all running scenes & layers in real time with the audio RMS loudness.">
-                    <span className="font-mono text-xs text-mist w-28 shrink-0 inline-flex items-center gap-1 cursor-help">
-                      <span>Dimmer Mod</span>
-                      <HelpCircle className="w-3 h-3 text-fog" />
-                    </span>
-                  </HelpTooltip>
-                  <NumericSlider
-                    ariaLabel="Audio Dimmer Modulation"
-                    value={liveAudioConfig.dimmer_mod_depth}
-                    defaultValue={0}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    displayMultiplier={100}
-                    unit="%"
-                    precision={0}
-                    onChange={(v) =>
-                      void configureLiveAudio({ dimmer_mod_depth: v })
-                    }
-                    className="flex-1 min-w-0"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-2 min-w-0">
-                  <HelpTooltip text="Accelerates BPM-synced scene FX playback dynamically during louder bass and drop passages.">
-                    <span className="font-mono text-xs text-mist w-28 shrink-0 inline-flex items-center gap-1 cursor-help">
-                      <span>FX Speed Mod</span>
-                      <HelpCircle className="w-3 h-3 text-fog" />
-                    </span>
-                  </HelpTooltip>
-                  <NumericSlider
-                    ariaLabel="Audio FX Speed Modulation"
-                    value={liveAudioConfig.fx_speed_mod_depth}
-                    defaultValue={0}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    displayMultiplier={100}
-                    unit="%"
-                    precision={0}
-                    onChange={(v) =>
-                      void configureLiveAudio({ fx_speed_mod_depth: v })
-                    }
-                    className="flex-1 min-w-0"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Sub-Tab 3: Energy Auto-Pilot (Config & Tier Tuning; Transport owned by Player Dock) */}
-        {ioTab === "autopilot" && <EnergyAutoPilotPanel hideTransport />}
-
-        {/* Sub-Tab 4: External Clock & Timecode Sync */}
+        {/* Sub-Tab 2: External Clock & Timecode Sync */}
         {ioTab === "sync" && (
           <div
             className="p-3 flex flex-col gap-3"
             data-testid="live-sync-panel"
           >
+            {externalSync.last_error && (
+              <div
+                data-testid="live-sync-error"
+                className="rounded border border-signal/70 bg-signal/15 px-2.5 py-1.5 font-mono text-[11px] text-frost"
+              >
+                Sync Error: {externalSync.last_error}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
@@ -2265,19 +1899,13 @@ export function LiveControlView() {
           </div>
         )}
 
-        {/* Sub-Tab 5: Atmospheric Hazer / Fogger Safety Lanes */}
+        {/* Sub-Tab 3: Atmospheric Hazer / Fogger Safety Lanes */}
         {ioTab === "hazer" && <HazerSafetyPanel />}
-
-        {/* Sub-Tab 6: Moving Heads (XY Pad, Position/Beam Palettes & Motion FX) */}
-        {ioTab === "moving_heads" && <MovingHeadControlPanel />}
       </section>
             </div>
           </>
         )}
       </div>
-
-      {/* Persistent Standalone Auto-Pilot Music-Player Dock */}
-      <AutoPilotPlayerDock />
 
       <ConfirmModal
         open={pendingMidiPresetOverwrite !== null}

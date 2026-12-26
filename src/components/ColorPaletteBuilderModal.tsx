@@ -100,7 +100,13 @@ export function ColorPaletteBuilderModal({
       setErrorMsg("Palette name cannot be empty.");
       return;
     }
-    const cleanStops = stops.length > 0 ? stops : ["#FF5500", "#2255AA"];
+    const rawStops = stops.length > 0 ? stops : ["#FF5500", "#2255AA"];
+    const invalidStop = rawStops.find((s) => !/^#[0-9a-fA-F]{6}$/.test(s.trim()));
+    if (invalidStop !== undefined) {
+      setErrorMsg(`Invalid hex color "${invalidStop}". Use #RRGGBB format (e.g. #FF5500).`);
+      return;
+    }
+    const cleanStops = rawStops.map((s) => s.trim().toUpperCase());
     const id =
       editingId ??
       slugPaletteId(

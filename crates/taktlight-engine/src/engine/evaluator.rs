@@ -1,4 +1,4 @@
-use crate::fx::scene::evaluate_scenes_and_live_layers_with_audio_clock;
+use crate::fx::scene::evaluate_scenes_and_live_layers_with_state;
 use crate::mixer::color::{linear_rgb_to_srgb_u8, oklab_to_linear_rgb};
 use crate::mixer::quantizer::{
     quantize_fixture_to_dmx, resolve_slot_oklab, software_strobe_gate,
@@ -105,11 +105,12 @@ impl Engine {
                 || !runtime.live_layers.is_empty())
         {
             let (mut fx_states, mut cell_states) =
-                evaluate_scenes_and_live_layers_with_audio_clock(
+                evaluate_scenes_and_live_layers_with_state(
                     plan,
                     clock,
                     runtime,
                     audio_clock_playhead_sec,
+                    Some(quantizer_state),
                 );
 
             // Benchtop Locate / Identify override: force target fixture to 100% open white

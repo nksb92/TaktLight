@@ -32,6 +32,7 @@ import {
   WhiteChannelPosition,
 } from "../lib/oflBuilder";
 import { useTaktStore } from "../store/useTaktStore";
+import { ConfirmModal } from "./ConfirmModal";
 import { HelpLink } from "./HelpLink";
 
 const CATEGORIES = [
@@ -86,6 +87,12 @@ export function FixtureBuilder() {
   const fixtureSummaries = useTaktStore((s) => s.fixtureSummaries);
   const fixtureDetailsCache = useTaktStore((s) => s.fixtureDetailsCache);
   const selectedFixtureId = useTaktStore((s) => s.selectedFixtureId);
+  const patchedFixtures = useTaktStore((s) => s.showState.patch);
+  const [pendingDeleteFixture, setPendingDeleteFixture] = useState<{
+    id: string;
+    name: string;
+    patchedCount: number;
+  } | null>(null);
 
   const loadFixtures = useTaktStore((s) => s.loadFixtures);
   const selectFixture = useTaktStore((s) => s.selectFixture);
@@ -501,13 +508,16 @@ export function FixtureBuilder() {
       const nz = Math.max(1, Number(pc[2]) || 1);
       const totalPx = nx * ny * nz;
 
+      const activeAxes = (nx > 1 ? 1 : 0) + (ny > 1 ? 1 : 0) + (nz > 1 ? 1 : 0);
       const allKeys: string[] = [];
+      let linearIdx = 1;
       for (let z = 0; z < nz; z += 1) {
         for (let y = 0; y < ny; y += 1) {
           for (let x = 0; x < nx; x += 1) {
-            if (ny === 1 && nz === 1) allKeys.push(`${x + 1}`);
+            if (activeAxes <= 1) allKeys.push(`${linearIdx}`);
             else if (nz === 1) allKeys.push(`${x + 1}-${y + 1}`);
             else allKeys.push(`${x + 1}-${y + 1}-${z + 1}`);
+            linearIdx += 1;
           }
         }
       }
@@ -728,7 +738,14 @@ export function FixtureBuilder() {
                         type="button"
                         aria-label={`Delete ${item.name}`}
                         onClick={() => {
-                          void deleteUserFixture(item.id);
+                          const patchedCount = patchedFixtures.filter(
+                            (fx) => fx.profile === item.id,
+                          ).length;
+                          setPendingDeleteFixture({
+                            id: item.id,
+                            name: item.name,
+                            patchedCount,
+                          });
                         }}
                         className="p-1 text-fog hover:text-signal transition-colors shrink-0"
                       >
@@ -998,12 +1015,15 @@ export function FixtureBuilder() {
                         min={1}
                         max={128}
                         value={draft.pixelCountX}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const raw = Number.parseInt(e.target.value, 10);
                           updateDraft((d) => ({
                             ...d,
-                            pixelCountX: Math.max(1, Number(e.target.value)),
-                          }))
-                        }
+                            pixelCountX: Number.isFinite(raw)
+                              ? Math.max(1, Math.min(128, raw))
+                              : 1,
+                          }));
+                        }}
                         className="bg-ink border border-steel rounded px-2.5 py-1.5 font-mono text-sm text-frost"
                       />
                     </label>
@@ -1014,12 +1034,15 @@ export function FixtureBuilder() {
                         min={1}
                         max={64}
                         value={draft.pixelCountY}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const raw = Number.parseInt(e.target.value, 10);
                           updateDraft((d) => ({
                             ...d,
-                            pixelCountY: Math.max(1, Number(e.target.value)),
-                          }))
-                        }
+                            pixelCountY: Number.isFinite(raw)
+                              ? Math.max(1, Math.min(64, raw))
+                              : 1,
+                          }));
+                        }}
                         className="bg-ink border border-steel rounded px-2.5 py-1.5 font-mono text-sm text-frost"
                       />
                     </label>
@@ -1030,12 +1053,15 @@ export function FixtureBuilder() {
                         min={1}
                         max={16}
                         value={draft.pixelCountZ}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const raw = Number.parseInt(e.target.value, 10);
                           updateDraft((d) => ({
                             ...d,
-                            pixelCountZ: Math.max(1, Number(e.target.value)),
-                          }))
-                        }
+                            pixelCountZ: Number.isFinite(raw)
+                              ? Math.max(1, Math.min(16, raw))
+                              : 1,
+                          }));
+                        }}
                         className="bg-ink border border-steel rounded px-2.5 py-1.5 font-mono text-sm text-frost"
                       />
                     </label>
@@ -1053,8 +1079,12 @@ export function FixtureBuilder() {
                         }
                         className="bg-ink border border-steel rounded px-2 py-1.5 font-mono text-sm text-frost"
                       >
-                        <option value="perPixel">perPixel</option>
-                        <option value="perChannel">perChannel</option>
+                        <option value="perPixel">
+                          Per Pixel (R1,G1,B1, R2,G2,B2...)
+                        </option>
+                        <option value="perChannel">
+                          Per Channel (R1..Rn, G1..Gn, B1..Bn)
+                        </option>
                       </select>
                     </label>
                   </div>
@@ -1945,6 +1975,27 @@ export function FixtureBuilder() {
           )}
         </div>
       </section>
+
+      <ConfirmModal
+        open={pendingDeleteFixture !== null}
+        title="Delete User Fixture Profile?"
+        message={
+          pendingDeleteFixture
+            ? pendingDeleteFixture.patchedCount > 0
+              ? `"${pendingDeleteFixture.name}" is currently patched ${pendingDeleteFixture.patchedCount} time(s) in this show. Deleting its local OFL JSON file will leave those fixtures without a profile until re-imported.`
+              : `Permanently delete user fixture profile "${pendingDeleteFixture.name}" from fixtures/user/?`
+            : ""
+        }
+        confirmLabel="Delete Profile"
+        destructive
+        onCancel={() => setPendingDeleteFixture(null)}
+        onConfirm={() => {
+          if (pendingDeleteFixture) {
+            void deleteUserFixture(pendingDeleteFixture.id);
+          }
+          setPendingDeleteFixture(null);
+        }}
+      />
     </div>
   );
 }

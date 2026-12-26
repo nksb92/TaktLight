@@ -863,20 +863,103 @@ fn fold_scene_sequence_into_states(
             if prev_i != active_idx {
                 let cur_weight = (step_local_t / fade_sec).clamp(0.0, 1.0) as f32;
                 let prev_weight = 1.0 - cur_weight;
+                // Evaluate both steps into isolated buffers at full alpha and linearly crossfade
+                // so HTP two-step transitions do not dip to 50% brightness at midpoint.
+                let mut prev_fx = vec![FixtureTraitState::default(); fixture_states.len()];
+                let mut prev_cells = vec![CellTraitState::default(); cell_states.len()];
                 eval_step(
                     prev_i,
-                    scene_alpha * prev_weight,
+                    1.0,
                     step_durs[prev_i] + step_local_t,
-                    fixture_states,
-                    cell_states,
+                    &mut prev_fx,
+                    &mut prev_cells,
                 );
+                let mut cur_fx = vec![FixtureTraitState::default(); fixture_states.len()];
+                let mut cur_cells = vec![CellTraitState::default(); cell_states.len()];
                 eval_step(
                     active_idx,
-                    scene_alpha * cur_weight,
+                    1.0,
                     step_local_t,
-                    fixture_states,
-                    cell_states,
+                    &mut cur_fx,
+                    &mut cur_cells,
                 );
+                for i in 0..fixture_states.len() {
+                    let p = &prev_fx[i];
+                    let c = &cur_fx[i];
+                    if p.master_dimmer_touched || c.master_dimmer_touched {
+                        let pv = if p.master_dimmer_touched { p.master_dimmer } else { 0.0 };
+                        let cv = if c.master_dimmer_touched { c.master_dimmer } else { 0.0 };
+                        let blended = pv * prev_weight + cv * cur_weight;
+                        let delta = FixtureTraitDelta {
+                            master_dimmer: Some((MergeOp::Htp, blended)),
+                            ..FixtureTraitDelta::default()
+                        };
+                        fixture_states[i].apply_fixture_delta(&delta, scene_alpha);
+                    }
+                    if p.pan_touched || c.pan_touched {
+                        let pv = if p.pan_touched { p.pan } else { c.pan };
+                        let cv = if c.pan_touched { c.pan } else { p.pan };
+                        let delta = FixtureTraitDelta {
+                            pan: Some((MergeOp::Ltp, pv * prev_weight + cv * cur_weight)),
+                            ..FixtureTraitDelta::default()
+                        };
+                        fixture_states[i].apply_fixture_delta(&delta, scene_alpha);
+                    }
+                    if p.tilt_touched || c.tilt_touched {
+                        let pv = if p.tilt_touched { p.tilt } else { c.tilt };
+                        let cv = if c.tilt_touched { c.tilt } else { p.tilt };
+                        let delta = FixtureTraitDelta {
+                            tilt: Some((MergeOp::Ltp, pv * prev_weight + cv * cur_weight)),
+                            ..FixtureTraitDelta::default()
+                        };
+                        fixture_states[i].apply_fixture_delta(&delta, scene_alpha);
+                    }
+                    if p.any_cell_touched || c.any_cell_touched {
+                        fixture_states[i].any_cell_touched = true;
+                    }
+                    if p.any_cell_dimmer_touched || c.any_cell_dimmer_touched {
+                        fixture_states[i].any_cell_dimmer_touched = true;
+                    }
+                }
+                for i in 0..cell_states.len() {
+                    let p = &prev_cells[i];
+                    let c = &cur_cells[i];
+                    let dim_opt = if p.dimmer_touched || c.dimmer_touched {
+                        let pv = if p.dimmer_touched { p.dimmer } else { 0.0 };
+                        let cv = if c.dimmer_touched { c.dimmer } else { 0.0 };
+                        Some((MergeOp::Htp, pv * prev_weight + cv * cur_weight))
+                    } else {
+                        None
+                    };
+                    let col_opt = if p.color_touched || c.color_touched {
+                        let pc = if p.color_touched { p.color } else { [0.0; 3] };
+                        let cc = if c.color_touched { c.color } else { [0.0; 3] };
+                        Some((
+                            MergeOp::Ltp,
+                            [
+                                pc[0] * prev_weight + cc[0] * cur_weight,
+                                pc[1] * prev_weight + cc[1] * cur_weight,
+                                pc[2] * prev_weight + cc[2] * cur_weight,
+                            ],
+                        ))
+                    } else {
+                        None
+                    };
+                    if dim_opt.is_some() || col_opt.is_some() {
+                        let delta = CellTraitDelta {
+                            dimmer: dim_opt,
+                            color: col_opt,
+                        };
+                        if cell_states[i].apply_cell_delta(&delta, scene_alpha) {
+                            if let Some(&fx_idx) = cell_to_fixture.get(i) {
+                                fixture_states[fx_idx].any_cell_touched = true;
+                                if dim_opt.is_some() {
+                                    fixture_states[fx_idx].any_cell_dimmer_touched = true;
+                                }
+                            }
+                        }
+                    }
+                }
                 return;
             }
         }
@@ -1119,16 +1202,16 @@ fn fold_fx_block_into_states(
                             Some(p) => p.sample_dimmer(u),
                             None => v0 + u * (v1 - v0),
                         };
-                        let delta = CellTraitDelta {
-                            dimmer: Some((parsed_op, val)),
-                            color: None,
-                        };
-                        if cell_states[cell_idx].apply_cell_delta(&delta, scene_alpha) {
-                            if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
-                                fixture_states[fx_idx].any_cell_touched = true;
-                                fixture_states[fx_idx].any_cell_dimmer_touched = true;
-                            }
-                        }
+                        apply_scalar_trait_to_cell(
+                            trait_name,
+                            parsed_op,
+                            cell_idx,
+                            val,
+                            scene_alpha,
+                            cell_to_fixture,
+                            fixture_states,
+                            cell_states,
+                        );
                     }
                 }
             }
@@ -1175,22 +1258,28 @@ fn fold_fx_block_into_states(
                 );
                 if trait_name == "master_dimmer" {
                     let is_bipolar = parsed_op == MergeOp::Add;
-                    let val = evaluate_curve_1d_phase(
-                        parsed_wf,
-                        base_phase,
-                        0.0,
-                        *phase_deg,
-                        *phase_spread_deg,
-                        *duty,
-                        *amplitude,
-                        *offset,
-                        is_bipolar,
-                    );
-                    let delta = FixtureTraitDelta {
-                        master_dimmer: Some((parsed_op, val)),
-                        ..FixtureTraitDelta::default()
-                    };
-                    for fx_idx in target_fixtures {
+                    let total = target_fixtures.len();
+                    for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
+                        let u = if total > 1 {
+                            (pos as f32) / ((total - 1) as f32)
+                        } else {
+                            0.0
+                        };
+                        let val = evaluate_curve_1d_phase(
+                            parsed_wf,
+                            base_phase,
+                            u,
+                            *phase_deg,
+                            *phase_spread_deg,
+                            *duty,
+                            *amplitude,
+                            *offset,
+                            is_bipolar,
+                        );
+                        let delta = FixtureTraitDelta {
+                            master_dimmer: Some((parsed_op, val)),
+                            ..FixtureTraitDelta::default()
+                        };
                         fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
                     }
                 } else if matches!(
@@ -1372,21 +1461,27 @@ fn fold_fx_block_into_states(
                     cell_count,
                 );
                 if trait_name == "master_dimmer" {
-                    let val = evaluate_step_chase_phase(
-                        base_phase,
-                        0.0,
-                        target_fixtures.len().max(1),
-                        *active_ratio,
-                        *pixels_on,
-                        *one_way,
-                        *fade,
-                        *amplitude,
-                    );
-                    let delta = FixtureTraitDelta {
-                        master_dimmer: Some((parsed_op, val)),
-                        ..FixtureTraitDelta::default()
-                    };
-                    for fx_idx in target_fixtures {
+                    let total = target_fixtures.len();
+                    for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
+                        let u = if total > 1 {
+                            (pos as f32) / ((total - 1) as f32)
+                        } else {
+                            0.0
+                        };
+                        let val = evaluate_step_chase_phase(
+                            base_phase,
+                            u,
+                            total.max(1),
+                            *active_ratio,
+                            *pixels_on,
+                            *one_way,
+                            *fade,
+                            *amplitude,
+                        );
+                        let delta = FixtureTraitDelta {
+                            master_dimmer: Some((parsed_op, val)),
+                            ..FixtureTraitDelta::default()
+                        };
                         fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
                     }
                 } else {
@@ -1510,6 +1605,8 @@ fn fold_fx_block_into_states(
                 );
                 let (box_half_x, box_half_y) =
                     resolve_gizmo_half_extents(*spatial_freq, *box_half_x, *box_half_y);
+                let mut touched_master_fx: std::collections::HashSet<usize> =
+                    std::collections::HashSet::new();
                 for (cell_idx, _) in target_cells {
                     let canvas_xy = plan
                         .cells
@@ -1564,12 +1661,14 @@ fn fold_fx_block_into_states(
                         };
                         if trait_name == "master_dimmer" {
                             if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
-                                let delta = FixtureTraitDelta {
-                                    master_dimmer: Some((parsed_op, val)),
-                                    ..FixtureTraitDelta::default()
-                                };
-                                fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
-                                fixture_states[fx_idx].any_cell_touched = true;
+                                if touched_master_fx.insert(fx_idx) {
+                                    let delta = FixtureTraitDelta {
+                                        master_dimmer: Some((parsed_op, val)),
+                                        ..FixtureTraitDelta::default()
+                                    };
+                                    fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
+                                    fixture_states[fx_idx].any_cell_touched = true;
+                                }
                             }
                         } else {
                             apply_scalar_trait_to_cell(
@@ -1911,6 +2010,22 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
     clock: &ClockInput,
     runtime: &RuntimeControl,
     audio_clock_playhead_sec: Option<f64>,
+) -> (Vec<FixtureTraitState>, Vec<CellTraitState>) {
+    evaluate_scenes_and_live_layers_with_state(
+        plan,
+        clock,
+        runtime,
+        audio_clock_playhead_sec,
+        None,
+    )
+}
+
+pub fn evaluate_scenes_and_live_layers_with_state(
+    plan: &RenderPlan,
+    clock: &ClockInput,
+    runtime: &RuntimeControl,
+    audio_clock_playhead_sec: Option<f64>,
+    mut quantizer_state: Option<&mut crate::mixer::quantizer::QuantizerState>,
 ) -> (Vec<FixtureTraitState>, Vec<CellTraitState>) {
     let cell_count = plan.cell_count as usize;
     let mut fixture_states = vec![FixtureTraitState::default(); plan.fixtures.len()];
@@ -2514,9 +2629,32 @@ pub fn evaluate_scenes_and_live_layers_with_audio_clock(
     } else {
         1.0
     };
+    let dt_beats_audio = if let Some(ref mut qs) = quantizer_state {
+        let dt = qs
+            .audio_speed_last_b
+            .map(|prev_b| (b_now - prev_b).clamp(0.0, 4.0))
+            .unwrap_or(0.0);
+        qs.audio_speed_last_b = Some(b_now);
+        // Prune scenes no longer active
+        qs.audio_speed_scene_beats
+            .retain(|sid, _| active_with_def.iter().any(|(inst, _, _)| inst.scene_id == *sid));
+        Some(dt)
+    } else {
+        None
+    };
+
     for (inst, def, alpha) in active_with_def {
         let t_local = (clock.t_sec - inst.trigger_t_sec).max(0.0);
-        let b_local = (b_now - inst.trigger_beat).max(0.0) * audio_fx_speed_scale;
+        let b_local = if let (Some(dt_b), Some(qs)) = (dt_beats_audio, quantizer_state.as_deref_mut()) {
+            let entry = qs
+                .audio_speed_scene_beats
+                .entry(inst.scene_id.clone())
+                .or_insert_with(|| (b_now - inst.trigger_beat).max(0.0));
+            *entry += dt_b * audio_fx_speed_scale;
+            *entry
+        } else {
+            (b_now - inst.trigger_beat).max(0.0) * audio_fx_speed_scale
+        };
         let is_autopilot_color = RuntimeControl::is_autopilot_color_bank(inst.bank.as_deref());
 
         let resolved_palette_ov: Option<ResolvedPaletteOverride<'_>> =

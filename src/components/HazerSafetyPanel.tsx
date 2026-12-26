@@ -1,6 +1,7 @@
 import {
   Flame,
   Lock,
+  Pencil,
   Plus,
   ShieldAlert,
   ShieldCheck,
@@ -10,7 +11,8 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { HazerLaneDef } from "../lib/liveControlLogic";
-import { useTaktStore } from "../store/useTaktStore";
+import { isTauriEnvironment, useTaktStore } from "../store/useTaktStore";
+import { ConfirmModal } from "./ConfirmModal";
 import { HelpLink } from "./HelpLink";
 import { NumericSlider } from "./NumericSlider";
 
@@ -29,17 +31,20 @@ export function HazerSafetyPanel() {
   const anyArmed = lanes.some((l) => hazerRuntime[l.id]?.armed);
 
   const [addOpen, setAddOpen] = useState(false);
+  const [editingLaneId, setEditingLaneId] = useState<string | null>(null);
+  const [pendingDeleteLane, setPendingDeleteLane] = useState<HazerLaneDef | null>(null);
   const [name, setName] = useState("Stage Hazer");
-  const [universe, setUniverse] = useState(1);
-  const [outputChannel, setOutputChannel] = useState(500);
+  const [universeDraft, setUniverseDraft] = useState("1");
+  const [outputChannelDraft, setOutputChannelDraft] = useState("500");
   const [fanChannel, setFanChannel] = useState<string>("501");
-  const [maxOutputDmx, setMaxOutputDmx] = useState(230);
-  const [maxBurstSec, setMaxBurstSec] = useState(10);
+  const [maxOutputDmxDraft, setMaxOutputDmxDraft] = useState("230");
+  const [maxBurstSecDraft, setMaxBurstSecDraft] = useState("10");
+  const [cooldownSecDraft, setCooldownSecDraft] = useState("0");
 
-  // Tick local countdown in Web Simulation mode when any lane is bursting
+  // Tick local countdown in Web Simulation mode only (Tauri streams 66ms backend snapshots)
   const anyBursting = lanes.some((l) => hazerRuntime[l.id]?.burst_active);
   useEffect(() => {
-    if (!anyBursting) return;
+    if (!anyBursting || isTauriEnvironment()) return;
     const id = window.setInterval(() => {
       useTaktStore.setState((state) => {
         let changed = false;
@@ -60,35 +65,83 @@ export function HazerSafetyPanel() {
     return () => window.clearInterval(id);
   }, [anyBursting]);
 
-  const handleCreateLane = async () => {
+  const openAddForm = () => {
+    setEditingLaneId(null);
+    setName("Stage Hazer");
+    setUniverseDraft("1");
+    setOutputChannelDraft("500");
+    setFanChannel("501");
+    setMaxOutputDmxDraft("230");
+    setMaxBurstSecDraft("10");
+    setCooldownSecDraft("0");
+    setAddOpen(true);
+  };
+
+  const openEditForm = (lane: HazerLaneDef) => {
+    setEditingLaneId(lane.id);
+    setName(lane.name);
+    setUniverseDraft(String(lane.universe));
+    setOutputChannelDraft(String(lane.output_channel));
+    setFanChannel(lane.fan_channel != null ? String(lane.fan_channel) : "");
+    setMaxOutputDmxDraft(String(lane.max_output_dmx));
+    setMaxBurstSecDraft(String(lane.max_burst_sec));
+    setCooldownSecDraft(String(lane.cooldown_sec ?? 0));
+    setAddOpen(true);
+  };
+
+  const handleSaveLane = async () => {
     const cleanName = name.trim() || `Hazer ${lanes.length + 1}`;
-    const slug = cleanName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_+|_+$/g, "");
-    const baseId = `hz_${slug || "lane"}`;
-    let id = baseId;
-    let suffix = 2;
-    while (lanes.some((l) => l.id === id)) {
-      id = `${baseId}_${suffix++}`;
+    let id = editingLaneId;
+    if (!id) {
+      const slug = cleanName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+      const baseId = `hz_${slug || "lane"}`;
+      id = baseId;
+      let suffix = 2;
+      while (lanes.some((l) => l.id === id)) {
+        id = `${baseId}_${suffix++}`;
+      }
     }
+    const parsedUni = Number.parseInt(universeDraft.trim(), 10);
+    const parsedOut = Number.parseInt(outputChannelDraft.trim(), 10);
     const parsedFan = Number.parseInt(fanChannel.trim(), 10);
+    const parsedMaxDmx = Number.parseInt(maxOutputDmxDraft.trim(), 10);
+    const parsedMaxBurst = Number.parseFloat(maxBurstSecDraft.trim());
+    const parsedCooldown = Number.parseFloat(cooldownSecDraft.trim());
+    const existing = editingLaneId
+      ? lanes.find((l) => l.id === editingLaneId)
+      : undefined;
     const lane: HazerLaneDef = {
       id,
       name: cleanName,
-      universe: Math.max(1, Math.round(universe) || 1),
-      output_channel: Math.max(1, Math.min(512, Math.round(outputChannel) || 500)),
+      universe: Math.max(1, Number.isFinite(parsedUni) ? parsedUni : 1),
+      output_channel: Math.max(
+        1,
+        Math.min(512, Number.isFinite(parsedOut) ? parsedOut : 500),
+      ),
       fan_channel:
         Number.isFinite(parsedFan) && parsedFan >= 1 && parsedFan <= 512
           ? parsedFan
           : null,
-      max_output_dmx: Math.max(1, Math.min(255, Math.round(maxOutputDmx) || 255)),
-      max_burst_sec: Math.max(1, Math.min(60, Number(maxBurstSec) || 10)),
-      cooldown_sec: 0,
-      fixture_id: null,
+      max_output_dmx: Math.max(
+        1,
+        Math.min(255, Number.isFinite(parsedMaxDmx) ? parsedMaxDmx : 255),
+      ),
+      max_burst_sec: Math.max(
+        1,
+        Math.min(60, Number.isFinite(parsedMaxBurst) ? parsedMaxBurst : 10),
+      ),
+      cooldown_sec: Math.max(
+        0,
+        Math.min(120, Number.isFinite(parsedCooldown) ? parsedCooldown : 0),
+      ),
+      fixture_id: existing?.fixture_id ?? null,
     };
     await upsertHazerLane(lane);
     setAddOpen(false);
+    setEditingLaneId(null);
   };
 
   return (
@@ -127,7 +180,13 @@ export function HazerSafetyPanel() {
             type="button"
             data-testid="hazer-add-toggle-btn"
             aria-expanded={addOpen}
-            onClick={() => setAddOpen((v) => !v)}
+            onClick={() => {
+              if (addOpen && !editingLaneId) {
+                setAddOpen(false);
+              } else {
+                openAddForm();
+              }
+            }}
             className="px-2 py-1 rounded border border-steel bg-ink font-mono text-[10px] font-semibold text-mist hover:border-cobalt hover:text-frost flex items-center gap-1 transition-colors"
           >
             <Plus className="w-3 h-3 text-cobalt" />
@@ -159,8 +218,8 @@ export function HazerSafetyPanel() {
                 aria-label="Hazer Universe"
                 type="number"
                 min={1}
-                value={universe}
-                onChange={(e) => setUniverse(Number(e.target.value) || 1)}
+                value={universeDraft}
+                onChange={(e) => setUniverseDraft(e.target.value)}
                 className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
               />
             </label>
@@ -171,8 +230,8 @@ export function HazerSafetyPanel() {
                 type="number"
                 min={1}
                 max={512}
-                value={outputChannel}
-                onChange={(e) => setOutputChannel(Number(e.target.value) || 1)}
+                value={outputChannelDraft}
+                onChange={(e) => setOutputChannelDraft(e.target.value)}
                 className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
               />
             </label>
@@ -194,8 +253,8 @@ export function HazerSafetyPanel() {
                 type="number"
                 min={1}
                 max={255}
-                value={maxOutputDmx}
-                onChange={(e) => setMaxOutputDmx(Number(e.target.value) || 255)}
+                value={maxOutputDmxDraft}
+                onChange={(e) => setMaxOutputDmxDraft(e.target.value)}
                 className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
               />
             </label>
@@ -206,8 +265,20 @@ export function HazerSafetyPanel() {
                 type="number"
                 min={1}
                 max={60}
-                value={maxBurstSec}
-                onChange={(e) => setMaxBurstSec(Number(e.target.value) || 10)}
+                value={maxBurstSecDraft}
+                onChange={(e) => setMaxBurstSecDraft(e.target.value)}
+                className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+              />
+            </label>
+            <label className="flex flex-col gap-0.5">
+              <span className="text-[10px] uppercase text-fog">Cooldown (s)</span>
+              <input
+                aria-label="Hazer Cooldown Seconds"
+                type="number"
+                min={0}
+                max={120}
+                value={cooldownSecDraft}
+                onChange={(e) => setCooldownSecDraft(e.target.value)}
                 className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
               />
             </label>
@@ -215,7 +286,10 @@ export function HazerSafetyPanel() {
           <div className="flex justify-end gap-1.5">
             <button
               type="button"
-              onClick={() => setAddOpen(false)}
+              onClick={() => {
+                setAddOpen(false);
+                setEditingLaneId(null);
+              }}
               className="px-2.5 py-1 rounded border border-steel bg-ink text-fog hover:text-mist text-[11px]"
             >
               Cancel
@@ -223,10 +297,10 @@ export function HazerSafetyPanel() {
             <button
               type="button"
               data-testid="hazer-save-lane-btn"
-              onClick={() => void handleCreateLane()}
+              onClick={() => void handleSaveLane()}
               className="px-3 py-1 rounded border border-cobalt bg-cobalt/25 text-frost font-semibold hover:bg-cobalt/40 text-[11px]"
             >
-              Save Lane
+              {editingLaneId ? "Update Lane" : "Save Lane"}
             </button>
           </div>
         </div>
@@ -276,6 +350,7 @@ export function HazerSafetyPanel() {
                       U{lane.universe}·Ch {lane.output_channel}
                       {lane.fan_channel ? ` / Fan ${lane.fan_channel}` : ""} · Cap{" "}
                       {lane.max_output_dmx} · ≤{lane.max_burst_sec}s
+                      {lane.cooldown_sec > 0 ? ` · CD ${lane.cooldown_sec}s` : ""}
                     </span>
                   </div>
 
@@ -339,8 +414,23 @@ export function HazerSafetyPanel() {
 
                     <button
                       type="button"
+                      aria-label={`Edit hazer lane ${lane.name}`}
+                      onClick={() => openEditForm(lane)}
+                      className="p-1 rounded border border-steel text-fog hover:border-cobalt hover:text-frost"
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
+
+                    <button
+                      type="button"
                       aria-label={`Delete hazer lane ${lane.name}`}
-                      onClick={() => void deleteHazerLane(lane.id)}
+                      onClick={() => {
+                        if (rt.armed || rt.burst_active) {
+                          setPendingDeleteLane(lane);
+                        } else {
+                          void deleteHazerLane(lane.id);
+                        }
+                      }}
                       className="p-1 rounded border border-steel text-fog hover:border-signal hover:text-signal"
                     >
                       <Trash2 className="w-3 h-3" />
@@ -376,6 +466,7 @@ export function HazerSafetyPanel() {
                       displayMultiplier={100}
                       unit="%"
                       precision={0}
+                      disabled={!rt.armed}
                       onChange={(v) => void setHazerLevels(lane.id, v, null)}
                       className="flex-1 min-w-0"
                     />
@@ -395,6 +486,7 @@ export function HazerSafetyPanel() {
                         displayMultiplier={100}
                         unit="%"
                         precision={0}
+                        disabled={!rt.armed}
                         onChange={(v) => void setHazerLevels(lane.id, null, v)}
                         className="flex-1 min-w-0"
                       />
@@ -406,6 +498,24 @@ export function HazerSafetyPanel() {
           })}
         </div>
       )}
+      <ConfirmModal
+        open={pendingDeleteLane !== null}
+        title="Delete Armed Hazer Lane?"
+        message={
+          pendingDeleteLane
+            ? `"${pendingDeleteLane.name}" is currently ARMED. Deleting it will immediately disarm and stop atmospheric output on U${pendingDeleteLane.universe}·Ch ${pendingDeleteLane.output_channel}.`
+            : ""
+        }
+        confirmLabel="Disarm & Delete"
+        destructive
+        onCancel={() => setPendingDeleteLane(null)}
+        onConfirm={() => {
+          if (pendingDeleteLane) {
+            void deleteHazerLane(pendingDeleteLane.id);
+          }
+          setPendingDeleteLane(null);
+        }}
+      />
     </div>
   );
 }

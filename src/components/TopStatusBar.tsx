@@ -1,7 +1,6 @@
 import {
   Archive,
   BookOpen,
-  Camera,
   ChevronDown,
   ChevronRight,
   Cpu,
@@ -18,7 +17,6 @@ import {
   Power,
   Redo2,
   RefreshCw,
-  RotateCcw,
   Save,
   Settings,
   Sparkles,
@@ -93,7 +91,7 @@ const EngineTelemetryPill = memo(function EngineTelemetryPill({
         type="button"
         data-testid="topbar-telemetry-pill"
         onClick={onOpenMonitor}
-        className={`flex items-center gap-1.5 px-2 py-1 rounded-md border font-mono text-[11px] transition-colors ${
+        className={`h-7 inline-flex items-center gap-1.5 px-2 rounded-md border font-mono text-[11px] transition-colors ${
           timingHealthy
             ? "bg-pitch border-pine/70 text-mist hover:border-pine"
             : "bg-pitch border-signal text-frost"
@@ -141,8 +139,6 @@ export function TopStatusBar() {
   const isDirty = useTaktStore((s) => s.isDirty);
   const autosaveEnabled = useTaktStore((s) => s.autosaveEnabled);
   const recentProjects = useTaktStore((s) => s.recentProjects);
-  const studioLayout = useTaktStore((s) => s.studioLayout);
-  const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
   const canUndo = useTaktStore((s) => s.canUndo);
   const canRedo = useTaktStore((s) => s.canRedo);
   const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
@@ -150,7 +146,6 @@ export function TopStatusBar() {
   const releaseCheckStatus = useTaktStore((s) => s.releaseCheckStatus);
 
   const setActiveTab = useTaktStore((s) => s.setActiveTab);
-  const setAutomationModalOpen = useTaktStore((s) => s.setAutomationModalOpen);
   const setReleaseCheckModalOpen = useTaktStore(
     (s) => s.setReleaseCheckModalOpen,
   );
@@ -159,7 +154,6 @@ export function TopStatusBar() {
   const setUiScalePct = useTaktStore((s) => s.setUiScalePct);
   const setShortcutsModalOpen = useTaktStore((s) => s.setShortcutsModalOpen);
   const exportShowBundle = useTaktStore((s) => s.exportShowBundle);
-  const importShowBundle = useTaktStore((s) => s.importShowBundle);
   const configureEnergyAutoPilot = useTaktStore(
     (s) => s.configureEnergyAutoPilot,
   );
@@ -168,27 +162,19 @@ export function TopStatusBar() {
   const setNetworkAdapter = useTaktStore((s) => s.setNetworkAdapter);
   const setOutputEnabled = useTaktStore((s) => s.setOutputEnabled);
   const setAutosaveEnabled = useTaktStore((s) => s.setAutosaveEnabled);
-  const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
-  const captureLiveSnapshotToScene = useTaktStore(
-    (s) => s.captureLiveSnapshotToScene,
-  );
   const undoShow = useTaktStore((s) => s.undoShow);
   const redoShow = useTaktStore((s) => s.redoShow);
   const requestProjectAction = useTaktStore((s) => s.requestProjectAction);
   const saveProjectToFile = useTaktStore((s) => s.saveProjectToFile);
   const saveProjectAsFile = useTaktStore((s) => s.saveProjectAsFile);
   const importShowXml = useTaktStore((s) => s.importShowXml);
-  const setStudioLayout = useTaktStore((s) => s.setStudioLayout);
-  const resetStudioLayout = useTaktStore((s) => s.resetStudioLayout);
   const fohShowLock = useTaktStore((s) => s.fohShowLock);
   const setFohShowLock = useTaktStore((s) => s.setFohShowLock);
 
   const openFileInputRef = useRef<HTMLInputElement | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const usbContainerRef = useRef<HTMLDivElement | null>(null);
-  const [openMenu, setOpenMenu] = useState<"file" | "view" | "help" | null>(
-    null,
-  );
+  const [openMenu, setOpenMenu] = useState<"file" | "help" | null>(null);
   const [recentSubmenuOpen, setRecentSubmenuOpen] = useState(false);
 
   const handleOpenProject = async () => {
@@ -431,7 +417,7 @@ export function TopStatusBar() {
               onClick={() =>
                 setOpenMenu((cur) => (cur === "file" ? null : "file"))
               }
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={`h-7 inline-flex items-center gap-1 px-2 rounded-md border font-mono text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                 openMenu === "file"
                   ? "bg-slate border-ember text-frost"
                   : "bg-ink border-steel text-mist hover:border-fog"
@@ -584,7 +570,7 @@ export function TopStatusBar() {
                   data-testid="menu-file-import-bundle"
                   onClick={() => {
                     setOpenMenu(null);
-                    void importShowBundle();
+                    void requestProjectAction({ type: "import_bundle" });
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
@@ -654,177 +640,12 @@ export function TopStatusBar() {
           <div className="relative">
             <button
               type="button"
-              data-testid="menu-view-btn"
-              aria-expanded={openMenu === "view"}
-              onClick={() =>
-                setOpenMenu((cur) => (cur === "view" ? null : "view"))
-              }
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-xs transition-colors ${
-                openMenu === "view"
-                  ? "bg-slate border-ember text-frost"
-                  : "bg-ink border-steel text-mist hover:border-fog"
-              }`}
-            >
-              <span>View</span>
-              <ChevronDown className="w-3 h-3 text-fog" />
-            </button>
-
-            {openMenu === "view" && (
-              <div
-                role="menu"
-                data-testid="menu-view-dropdown"
-                className="absolute left-0 top-full mt-1 z-50 min-w-[220px] rounded-md border border-steel bg-slate-dark py-1 shadow-2xl font-mono text-xs flex flex-col"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="menu-view-toggle-inspector"
-                  onClick={() => {
-                    setStudioLayout({
-                      showInspector: !studioLayout.showInspector,
-                    });
-                    setOpenMenu(null);
-                  }}
-                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
-                >
-                  <span className="flex items-center gap-2">
-                    <LayoutGrid className="w-3.5 h-3.5 text-cobalt" />
-                    <span>FX Inspector</span>
-                  </span>
-                  <span className="text-[10px] text-ember">
-                    {studioLayout.showInspector ? "ON" : "OFF"}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="menu-view-toggle-bottom-dock"
-                  onClick={() => {
-                    setStudioLayout({
-                      showBottomDock: !studioLayout.showBottomDock,
-                    });
-                    setOpenMenu(null);
-                  }}
-                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
-                >
-                  <span className="flex items-center gap-2">
-                    <LayoutGrid className="w-3.5 h-3.5 text-plum" />
-                    <span>2D Grid &amp; Dock</span>
-                  </span>
-                  <span className="text-[10px] text-ember">
-                    {studioLayout.showBottomDock ? "ON" : "OFF"}
-                  </span>
-                </button>
-
-                <div className="my-1 border-t border-steel/70" />
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="toggle-key-map-overlay"
-                  aria-pressed={mappingOverlayMode === "key"}
-                  onClick={() => {
-                    setMappingOverlayMode(
-                      mappingOverlayMode === "key" ? "off" : "key",
-                    );
-                    setOpenMenu(null);
-                  }}
-                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
-                >
-                  <span className="flex items-center gap-2">
-                    <Keyboard className="w-3.5 h-3.5 text-signal" />
-                    <span>Key Mapping Overlay</span>
-                  </span>
-                  <span className="text-[10px] text-ember">
-                    {mappingOverlayMode === "key" ? "ON" : "OFF"}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="snapshot-live-scene-btn"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    void captureLiveSnapshotToScene();
-                  }}
-                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
-                >
-                  <Camera className="w-3.5 h-3.5 text-cobalt" />
-                  <span>Snapshot Live Output</span>
-                </button>
-
-                <div className="my-1 border-t border-steel/70" />
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="menu-view-automation-api"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setAutomationModalOpen(true);
-                  }}
-                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
-                >
-                  <span className="flex items-center gap-2">
-                    <Plug className="w-3.5 h-3.5 text-fog" />
-                    <span>Automation &amp; API...</span>
-                  </span>
-                  <span
-                    className={`text-[10px] font-semibold ${
-                      localApiStatus.running ? "text-pine" : "text-fog"
-                    }`}
-                  >
-                    {localApiStatus.running ? `:${localApiStatus.port}` : "OFF"}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="menu-view-settings"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    openSettingsModal("appearance");
-                  }}
-                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
-                >
-                  <span className="flex items-center gap-2">
-                    <Settings className="w-3.5 h-3.5 text-fog" />
-                    <span>Settings...</span>
-                  </span>
-                  <span className="text-[10px] text-fog">Ctrl+,</span>
-                </button>
-
-                <div className="my-1 border-t border-steel/70" />
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="menu-reset-layout-btn"
-                  onClick={() => {
-                    resetStudioLayout();
-                    setOpenMenu(null);
-                  }}
-                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-fog" />
-                  <span>Reset Layout</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="relative">
-            <button
-              type="button"
               data-testid="menu-help-btn"
               aria-expanded={openMenu === "help"}
               onClick={() =>
                 setOpenMenu((cur) => (cur === "help" ? null : "help"))
               }
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-xs transition-colors ${
+              className={`h-7 inline-flex items-center gap-1 px-2 rounded-md border font-mono text-xs transition-colors ${
                 openMenu === "help"
                   ? "bg-slate border-ember text-frost"
                   : "bg-ink border-steel text-mist hover:border-fog"
@@ -996,7 +817,7 @@ export function TopStatusBar() {
               data-testid="topbar-save-project-btn"
               aria-label="Save Project"
               onClick={() => void handleSaveProject()}
-              className={`relative p-1.5 rounded-md bg-ink border text-mist hover:border-ember hover:text-frost transition-colors ${
+              className={`relative h-7 w-7 inline-flex items-center justify-center rounded-md bg-ink border text-mist hover:border-ember hover:text-frost transition-colors ${
                 isDirty ? "border-ember" : "border-steel"
               }`}
             >
@@ -1016,7 +837,7 @@ export function TopStatusBar() {
               aria-label="Open Settings"
               disabled={fohShowLock}
               onClick={() => openSettingsModal()}
-              className="p-1.5 rounded-md bg-ink border border-steel text-mist hover:border-fog hover:text-frost transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className="h-7 w-7 inline-flex items-center justify-center rounded-md bg-ink border border-steel text-mist hover:border-fog hover:text-frost transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Settings className="w-3.5 h-3.5" />
             </button>
@@ -1033,7 +854,7 @@ export function TopStatusBar() {
               data-testid="topbar-foh-lock-btn"
               aria-pressed={fohShowLock}
               onClick={() => setFohShowLock(!fohShowLock)}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
+              className={`h-7 inline-flex items-center gap-1 px-2 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
                 fohShowLock
                   ? "bg-ember/25 border-ember text-frost"
                   : "bg-ink border-steel text-mist hover:border-fog hover:text-frost"
@@ -1058,7 +879,7 @@ export function TopStatusBar() {
               type="button"
               data-testid="topbar-local-api-pill"
               onClick={() => openSettingsModal("automation")}
-              className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-pine/70 bg-pitch text-frost font-mono text-[11px] hover:border-ember transition-colors"
+              className="h-7 inline-flex items-center gap-1.5 px-2 rounded-md border border-pine/70 bg-pitch text-frost font-mono text-[11px] hover:border-ember transition-colors"
             >
               <Plug className="w-3 h-3 text-pine" />
               <span>API :{localApiStatus.port}</span>
@@ -1095,7 +916,7 @@ export function TopStatusBar() {
                     resume_if_paused: true,
                   })
                 }
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
+                className={`h-7 inline-flex items-center gap-1.5 px-2 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
                   autopilotStatus.enabled
                     ? activeClass
                     : "bg-ink border-steel text-mist hover:border-ember"
@@ -1125,7 +946,7 @@ export function TopStatusBar() {
             onClick={() => void undoShow()}
             aria-label="Undo"
             title="Undo (Ctrl+Z)"
-            className="p-1.5 rounded-md border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
+            className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
           >
             <Undo2 className="w-3.5 h-3.5" />
           </button>
@@ -1135,7 +956,7 @@ export function TopStatusBar() {
             onClick={() => void redoShow()}
             aria-label="Redo"
             title="Redo (Ctrl+Y)"
-            className="p-1.5 rounded-md border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
+            className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-steel bg-ink text-mist hover:border-ember disabled:opacity-40"
           >
             <Redo2 className="w-3.5 h-3.5" />
           </button>

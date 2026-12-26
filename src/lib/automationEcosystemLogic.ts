@@ -2,6 +2,7 @@ export interface LocalApiConfigDto {
   enabled: boolean;
   port: number;
   bearer_token: string | null;
+  clear_bearer_token?: boolean;
 }
 
 export interface LocalApiStatusDto {

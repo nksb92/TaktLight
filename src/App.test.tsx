@@ -418,9 +418,11 @@ describe("TaktLight Slice 5 Scenes & FX Engine UI", () => {
 
     // Tempo controls live in Live Control
     fireEvent.click(screen.getByRole("button", { name: /^Live$/i }));
-    fireEvent.change(screen.getByLabelText("Live Console BPM"), {
+    const bpmInput = screen.getByLabelText("Live Console BPM");
+    fireEvent.change(bpmInput, {
       target: { value: "140" },
     });
+    fireEvent.blur(bpmInput);
     await Promise.resolve();
     expect(useTaktStore.getState().liveBpm).toBe(140);
 
@@ -921,20 +923,24 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
       0,
     );
 
-    // Verify 2D Hue-Sat Color Picker inside COLOR trait tab (and no moving-light tabs)
-    expect(screen.queryByTestId("trait-tab-position")).not.toBeInTheDocument();
+    // Verify POSITION tab is present in Studio & 2D Hue-Sat Color Picker works inside COLOR tab
+    expect(screen.getByTestId("trait-tab-position")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("trait-tab-color"));
     expect(screen.getByTestId("color-hs-square")).toBeInTheDocument();
 
-    // 4. Key Mapping via View menu
-    fireEvent.click(screen.getByTestId("menu-view-btn"));
+    // 4. Key Mapping via Settings -> Workspace & View
+    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
+    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
+    fireEvent.click(screen.getByTestId("settings-modal-close"));
     expect(screen.getByTestId("mapping-overlay-banner")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_new_1"));
     fireEvent.keyDown(window, { key: "k" });
     expect(useTaktStore.getState().keyBindings["sc_new_1"]).toBe("K");
-    fireEvent.click(screen.getByTestId("menu-view-btn"));
+    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
+    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
+    fireEvent.click(screen.getByTestId("settings-modal-close"));
 
     // 5. Timeline Super-Scene Dock & Layering Color Scene + Effect Scene onto Tracks
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));

@@ -387,9 +387,6 @@ describe("Batch 5 Component Coverage", () => {
     const expSpy = vi
       .spyOn(useTaktStore.getState(), "exportShowBundle")
       .mockResolvedValue(null);
-    const impSpy = vi
-      .spyOn(useTaktStore.getState(), "importShowBundle")
-      .mockResolvedValue(null);
     const autoSpy = vi
       .spyOn(useTaktStore.getState(), "setAutosaveEnabled")
       .mockResolvedValue();
@@ -431,7 +428,7 @@ describe("Batch 5 Component Coverage", () => {
 
     fireEvent.click(screen.getByTestId("menu-file-btn"));
     fireEvent.click(screen.getByTestId("menu-file-import-bundle"));
-    expect(impSpy).toHaveBeenCalled();
+    expect(reqSpy).toHaveBeenCalledWith({ type: "import_bundle" });
   });
 
   it("LiveControlView covers Flash/Strobe keyboard, pointerCancel, blur, and Group Dimmer sliders", () => {

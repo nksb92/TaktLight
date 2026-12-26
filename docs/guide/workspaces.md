@@ -63,11 +63,12 @@ The **Studio** workspace is TaktLight's main show-authoring environment combinin
 
 ### Palettes & Controls
 * Create named **Color Palettes** (multi-stop OKLAB gradients via the visual Color Palette Builder) and **Dimmer Palettes** (`0.0..1.0`) alongside quick **`0% / 50% / 100%`** dimmer presets.
+* **Moving Heads (`POSITION` Tab):** Author 16-bit **2D Pan/Tilt XY** positions, save/recall **Position & Beam Palettes**, tune **Beam & Optics** (`Zoom`, `Focus`, `Iris`, `Frost`, `Prism`, `Prism Rot`, `Gobo Rot`, and `Gobo Wheel` slots), and generate **Motion FX Oscillator** scenes (`Circle`, `Figure-8`, `Lissajous` with group phase spread) ready to trigger in Live just like any other scene or effect.
 * Editing a palette automatically updates every FX block, scene, and timeline clip that references it.
 * Manage **Fixture Groups** and 1D spatial ordering (`Linear`, `Reverse`, `Center Out`, `Mirror`, `Odd/Even`, `Blocks`).
 
 ### Scene & FX Manager
-* Organize scenes into color-coded **Banks** with exclusive (within-bank) or stacked (cross-bank) playback, per-scene `Fade In` / `Fade Out` times, Studio **`BLIND`** local preview toggle, honest inline Dark-Output Hint (`[+ Set White]` / `[+ Set Dimmer 100%]`), and **`+ Timeline`** / Drag-Song-to-Studio timeline creation.
+* Organize scenes into color-coded **Banks** with exclusive (within-bank) or stacked (cross-bank) playback, per-scene `Fade In` / `Fade Out` times, **Scene Type icons** (Static, Single FX, Multi-FX Stack, Scene Sequence, Timeline), Studio **`BLIND`** local preview toggle, honest inline Dark-Output Hint (`[+ Set White]` / `[+ Set Dimmer 100%]`), and **`+ Timeline`** / Drag-Song-to-Studio timeline creation.
 * Compose scenes from the unified 4-tile FX Rack — **`COLOR FX`** (`2D Stage | 1D Order`), **`DIMMER WAVE`** (`2D Stage | 1D Order`), **`STEP CHASER`** (with Trait-Space Chase Color & Background Color), and **`DIMMER STEP`** — with compact **`FX`** badges on modulated channel strips, or build multi-step **Scene Sequences** (`Loop`, `One-Shot`, `Bounce`, seeded deterministic **`Random`**, and optional **Random Next-Scene Jump**).
 * Tag Studio Banks with Auto-Pilot roles (`Idle`, `Low`, `Medium`, `High`, `Color`) for deterministic Energy Auto-Pilot and Auto Timeline selection. Deleting a non-empty Bank opens a confirmation dialog.
 
@@ -79,8 +80,8 @@ Open **Live** from the bottom dock for hands-on busking, tempo synchronization, 
 
 ![Live Control Workspace — Scene Pads, 2D Stage Preview, Speed Master and Auto-Pilot](../assets/screenshots/live-control.png)
 
-* **Collapsible Full-Screen Live Console & Scene Pads:** Collapse or resize the Right Sidebar and `LIVE 2D STAGE PREVIEW` (retaining a slim `BPM / Tap / Speed` header strip when collapsed) so Scene Pads expand up to full screen. Switch pad sizes (**`S / M / L / XL`**), filter by **Bank Filter** pills, see Hotkey/MIDI/Flash badges, override fades globally (**`Scene | Snap 0s | 0.5s | 2s | 4s`**), tap the 8-swatch **Live Quick-Color Bar**, and clear pads with **Stop All**. Press **`T`** for Tap/Sync Tempo and **`Shift+B`** for global Blackout.
-* **Standalone Auto-Pilot Player Dock:** Persistent full-width bottom player bar displaying active role icons, OKLAB palette swatch, Energy Tier badge, **Play / Pause / Prev / Next / Next Color** transport, beat-phrase progress bar, and a clickable **3–5 item upcoming effects queue**.
+* **Collapsible Full-Screen Live Console & Scene Pads:** Collapse or resize the Right Sidebar and `LIVE 2D STAGE PREVIEW` (retaining a slim `BPM / Tap / Speed` header strip when collapsed) so Scene Pads expand up to full screen. Switch pad sizes (**`S / M / L / XL`**), filter by **Bank Filter** pills, spot **Scene Type icons** alongside Hotkey/MIDI/Flash badges, override fades globally (**`Scene | Snap 0s | 0.5s | 2s | 4s`**), tap the 8-swatch **Live Quick-Color Bar**, and clear pads with **Stop All**. Press **`T`** for Tap/Sync Tempo and **`Shift+B`** for global Blackout.
+* **Right-Sidebar Auto-Pilot Player & Live FFT Spectrum:** Directly below **Group Dimmers & Flash**, the compact **Auto-Pilot Player** features the highlighted orange **START / STOP** button (which automatically starts and stops Live Audio Capture alongside Auto-Pilot), an inline **Audio** capture toggle, a Settings gear shortcut (`Settings → Auto-Pilot`), active role/OKLAB palette readout, **Prev / Next / Color** controls, and a clickable upcoming queue. Directly beneath it sits the real-time **24-Band FFT Spectrum Display** (`Classic` / meter toggle + Energy Tier badge).
 * **Switchable Tempo Tap / Sync Tap:**
   * **Tempo Tap:** Tap consecutive beats to calculate a new BPM and align phase.
   * **Sync Tap:** Keep a fixed numeric BPM locked (for example, `128.0 BPM` from a DJ deck) and tap to re-zero downbeat phase immediately without changing the BPM.
@@ -88,11 +89,8 @@ Open **Live** from the bottom dock for hands-on busking, tempo synchronization, 
 * **Group Live Mixer Strips:** Per-group live overrides for **Dimmer**, **Hue Shift**, **Saturation**, **Strobe**, **`Full` / `Excl Full`**, **`Flash` / `Excl Flash`**, and group **Blackout**.
 * **Live I/O & Safety Sub-Tabs:**
   * **MIDI (`midir`):** Connect USB-MIDI input/output ports, apply one-click hardware presets (**Akai APC Mini mk2**, **Novation Launchpad**, **Behringer X-Touch Mini** — with confirmation when overwriting existing mappings), switch **Banks 1–8** (keys `1`–`8`), enable **Fader Pickup / Soft-Takeover** so non-motorized faders never jump DMX levels on bank changes, map controls via **MIDI Learn**, and stream outgoing LED feedback.
-  * **Audio (`cpal`):** View the **24-Band Real-Time FFT Spectrum Display** (with Energy Tier badge and classic meter toggle), select microphone, line-in, or system audio loopback (Windows WASAPI / Linux PipeWire & PulseAudio `*.monitor`) with Auto-Gain (AGC), kick/snare detection, live beat sync, kick flash, RMS dimmer/speed modulation, and collapsible **Advanced Tuning** (`Reaction` & `Phase Lead`).
-  * **Auto-Pilot:** Tune 4-tier Music Energy Auto-Pilot (`Silence`, `Low`, `Medium`, `High`), named Mood Profiles, Auto/Hold/Fixed rotation rules, lock/override tiers, and per-tier modifiers (transport & upcoming queue live canonically in the bottom **Auto-Pilot Player Dock**).
   * **Sync:** Lock BPM, beat phase, or timeline playhead to **Ableton Link**, **MIDI Clock (`24 PPQN`)**, or **Art-Net Timecode (`ArtTimeCode`)**.
-  * **Atmo (Hazer / Fogger Safety Lanes):** Configure atmospheric DMX lanes with explicit `SAFE` / `ARMED` interlocks, bounded `max_burst_sec` auto-cutoff timers, `Max DMX` caps, `E-STOP ALL`, and strict immunity from global Blackout, Grand Master, Flash/Strobe, and Energy Auto-Pilot.
-  * **Moving Heads:** Live 16-bit **2D Pan/Tilt XY Pad** (pointer + keyboard arrows), **Position & Beam Palettes**, **Beam & Optics** sliders (`Zoom`, `Focus`, `Iris`, `Frost`, `Prism`, `Prism Rot`, `Gobo Rot`, and `Gobo Wheel` slots), and a **Motion FX Oscillator** generator (`Circle`, `Figure-8`, `Lissajous` with group phase spread).
+  * **Atmo (Hazer / Fogger Safety Lanes):** Configure and edit atmospheric DMX lanes with explicit `SAFE` / `ARMED` interlocks (disarming resets output to `0%` and locks sliders), bounded `max_burst_sec` auto-cutoff timers, `cooldown_sec` safety cooldowns, `Max DMX` caps, confirmation before deleting an armed lane, `E-STOP ALL` (with 3-frame Art-Net zero-clearing bursts), and strict immunity from global Blackout, Grand Master, Flash/Strobe, and Energy Auto-Pilot.
 
 ---
 
@@ -107,7 +105,8 @@ Access the **Multi-Track Timeline** docked inside Studio (or expand it to full w
 * **Timeline Inspector (Right Panel):** Adjust BPM scaling (`×0.5` / `×2`), beat-grid downbeat shift (`−1` / `+1 beat`), fine grid nudge (`−10` / `+10 ms`), per-machine **Latency Offset** (`-500 ms` to `+500 ms`), selected clip properties, and centered abutting clip crossfades (`transition_in_sec`).
 * **Offline Transient & Beat Detection:** Streaming dual-band FFT spectral-flux detector marks kicks (`40–140 Hz`) and snares (`1.5–8 kHz`), estimates BPM, aligns the beat grid, and supports one-click **`Kicks`** auto-fill.
 * **NLE Clip Editing:** Drag scenes or FX blocks onto `Color` or `Effect` tracks with non-overlapping overwrite/trim/split, `Alt+Drag` duplication, fade-in/fade-out handles, centered abutting clip crossfades, time-stretch scaling, and magnetic snap to beats, transients, markers, and edges.
-* **Keyframe Automation Drawer (Speed & Dimmer):** Open the curve editor on any clip to draw **Speed** (`0.0x` freeze to `4.0x` lane / `8.0x` numeric, integrated via precomputed cumulative phase LUTs) and **Dimmer** (`0%–100%`) envelopes with `Linear`, `Ease In`, `Ease Out`, `Ease In-Out`, cubic `Bezier` handles, and one-click presets (`Build Up`, `Ease Down`, `Freeze Dip`, `Swell`, `Ramp In`, `Duck Mid`).
+* **Workflow-Ordered Toolbar & Popovers:** Toolbar buttons follow the left-to-right build order — **`Music` → `Auto Timeline` → `Kicks ▾` → `Split` → `Curves` → `3-Band` → `Tools ▾`** — and both **`Kicks ▾`** and **`Tools ▾`** popovers close cleanly on click-outside or **`Escape`**.
+* **Keyframe Automation Drawer (Speed & Dimmer):** Open the curve editor on any clip to draw **Speed** (`0.0x` freeze up to `8.0x`, integrated via precomputed cumulative phase LUTs) and **Dimmer** (`0%–100%`) envelopes with `Linear`, `Ease In`, `Ease Out`, `Ease In-Out`, cubic `Bezier` handles, and one-click presets (`Build Up`, `Ease Down`, `Freeze Dip`, `Swell`, `Ramp In`, `Duck Mid`).
 * **A/B Loop Regions & Section Markers:** Set loop brackets (`I` / `O` or ruler drag) to rehearse drops continuously, and place color-coded section markers (`M` to add, `[` / `]` to jump).
 * **Missing-Audio Relinking:** If an audio file moves between machines, the Missing Audio dialog scans folders and verifies matches by SHA-256 hash.
 
@@ -155,7 +154,10 @@ Open **Settings** (**`⚙`** in the Top Status Bar or **`Ctrl+,`**) to configure
 
 ![Automation, Local HTTP/WebSocket API and MCP Settings Modal](../assets/screenshots/automation-api-modal.png)
 
-* **Appearance & Help / Project & Safety / I/O Defaults / Updates:** Configure persistent **UI Scale** (`90%–130%` or `Ctrl++` / `Ctrl+-` / `Ctrl+0`), toggle **Show Help Tooltips**, manage **Autosave**, inspect default Audio/MIDI/Network preferences, and run read-only GitHub release checks.
+* **Appearance & Help / Project & Safety / Updates:** Configure persistent **UI Scale** (`90%–130%` or `Ctrl++` / `Ctrl+-` / `Ctrl+0`), toggle **Show Help Tooltips**, manage **Autosave**, and run read-only GitHub release checks inside a consistent fixed-height Settings modal.
+* **Workspace & View (Interactive Layout Mini-Map):** Toggle **FX Inspector**, **2D Grid & Dock**, and **Key Mapping Overlay** using switches or by clicking regions directly on the abstract workspace mini-map preview, trigger **Snapshot Live**, or click **Reset Layout** to restore default Studio splits.
+* **Audio / MIDI / Net:** Configure the Network DMX interface, USB-DMX adapters, MIDI Soft-Takeover, and full **Live Audio Input & Reactive Settings** (`cpal` microphone / line-in / system loopback, Auto-Gain AGC, Beat Sync, Kick Flash, Input Gain, Sensitivity, Reaction Speed, Phase Lead, RMS Dimmer Mod, and FX Speed Mod).
+* **Auto-Pilot:** Tune 4-tier Music Energy Auto-Pilot (`Silence`, `Low`, `Medium`, `High`), named Mood Profiles, Tier Rules (Auto/Hold/Fixed rotation & per-tier modifiers), Managed Bank, and Detector Tuning sliders (`Silence Gate`, `Low to Med`, `Med to High`, `Drop Attack`, `Breakdown Hold`, `AGC Window`, `Palette Fade`, `Style Adapt`).
 * **Automation & API (Local HTTP / WebSocket Server):** Disabled by default and bound strictly to `127.0.0.1`. Configure port (default `8765`), generate or rotate an optional **Bearer Token**, and copy URLs for the offline interactive API Explorer (`/docs`), OpenAPI 3.1 spec (`/openapi.json`), and WebSocket endpoint (`/api/v1/ws`).
 * **MCP Client Configs:** Copy ready-to-paste JSON configurations for **Claude Desktop** (`taktlight-mcp` stdio), **Cursor** (Streamable HTTP), **Antigravity** (Streamable HTTP), and generic MCP hosts.
 * **User Data Directory:**
@@ -189,4 +191,4 @@ Press **`?`** anywhere in TaktLight (or open **Help → Keyboard Shortcuts**) to
 | **Timeline** | `Delete` | Delete selected clip |
 | **Timeline** | `Alt+Drag` | Duplicate clip while dragging |
 
-*(Custom scene trigger keys can also be assigned per show via **View → Key Mapping Overlay**.)*
+*(Custom scene trigger keys can also be assigned per show via **Settings → Workspace & View → Key Map Overlay**.)*

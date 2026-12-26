@@ -327,9 +327,9 @@ describe("Drop 9.5 Phase 4 — Pro Live Console, Auto-Pilot Player Dock, FOH Loc
     });
     expect(useTaktStore.getState().quickColorOverrideHex).toBeNull();
 
-    // Real-Time FFT Spectrum Display + Classic Meter toggle
+    // Real-Time FFT Spectrum Display embedded in Auto-Pilot card + Classic Meter toggle
     expect(screen.getByTestId("live-spectrum-bars")).toBeInTheDocument();
-    expect(screen.getByTestId("live-spectrum-tier-badge")).toHaveTextContent(/high/i);
+    expect(screen.getByTestId("autopilot-player-dock")).toHaveTextContent(/high/i);
     fireEvent.click(screen.getByTestId("live-spectrum-mode-toggle"));
     expect(screen.getByTestId("live-classic-meters")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("live-spectrum-mode-toggle"));

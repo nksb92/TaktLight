@@ -113,6 +113,9 @@ impl PacketSink for MockPacketSink {
 pub struct UdpSocketSink {
     interface: NetworkInterfaceInfo,
     artnet_socket: UdpSocket,
+    /// Optional 0.0.0.0:6454 RX socket so Linux/macOS/BSD receive UDP broadcast
+    /// `ArtPollReply` and `ArtTimeCode` packets while `artnet_socket` keeps directed NIC TX.
+    artnet_rx_socket: Option<UdpSocket>,
     sacn_socket: UdpSocket,
     discovery_available: bool,
 }
@@ -126,13 +129,35 @@ impl UdpSocketSink {
         interface: NetworkInterfaceInfo,
         artnet_port: u16,
     ) -> Result<Self, ProtocolError> {
-        let (artnet_socket, discovery_available) =
+        #[cfg(unix)]
+        let (artnet_socket, artnet_rx_socket, discovery_available) = if artnet_port != 0 {
+            match Self::bind_artnet_socket(std::net::Ipv4Addr::UNSPECIFIED, artnet_port, true) {
+                Ok(rx_sock) => {
+                    // Bind TX socket to the selected NIC's IPv4 so outbound Art-Net stays directed
+                    let tx_sock = Self::bind_artnet_socket(interface.ipv4, 0, false)?;
+                    (tx_sock, Some(rx_sock), true)
+                }
+                Err(_) => match Self::bind_artnet_socket(interface.ipv4, artnet_port, true) {
+                    Ok(sock) => (sock, None, true),
+                    Err(_) => {
+                        let sock = Self::bind_artnet_socket(interface.ipv4, 0, false)?;
+                        (sock, None, false)
+                    }
+                },
+            }
+        } else {
+            let sock = Self::bind_artnet_socket(interface.ipv4, 0, true)?;
+            (sock, None, true)
+        };
+
+        #[cfg(not(unix))]
+        let (artnet_socket, artnet_rx_socket, discovery_available) =
             match Self::bind_artnet_socket(interface.ipv4, artnet_port, true) {
-                Ok(sock) => (sock, true),
+                Ok(sock) => (sock, None, true),
                 Err(_) => {
                     // Fallback to ephemeral port send-only if 6454 is exclusively held
                     let sock = Self::bind_artnet_socket(interface.ipv4, 0, false)?;
-                    (sock, false)
+                    (sock, None, false)
                 }
             };
 
@@ -141,6 +166,7 @@ impl UdpSocketSink {
         Ok(Self {
             interface,
             artnet_socket,
+            artnet_rx_socket,
             sacn_socket,
             discovery_available,
         })
@@ -154,6 +180,8 @@ impl UdpSocketSink {
         let sock = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
         if reuse_addr {
             sock.set_reuse_address(true)?;
+            #[cfg(unix)]
+            let _ = sock.set_reuse_port(true);
         }
         sock.set_nonblocking(true)?;
         sock.set_broadcast(true)?;
@@ -194,13 +222,21 @@ impl PacketSink for UdpSocketSink {
         }
         let mut replies = Vec::new();
         let mut buf = [0u8; 1024];
-        loop {
-            match self.artnet_socket.recv_from(&mut buf) {
-                Ok((len, addr)) => {
-                    replies.push((addr, buf[..len].to_vec()));
+        let rx_sockets: [&UdpSocket; 2] = if let Some(ref rx) = self.artnet_rx_socket {
+            [rx, &self.artnet_socket]
+        } else {
+            [&self.artnet_socket, &self.artnet_socket]
+        };
+        let count = if self.artnet_rx_socket.is_some() { 2 } else { 1 };
+        for sock in rx_sockets.into_iter().take(count) {
+            loop {
+                match sock.recv_from(&mut buf) {
+                    Ok((len, addr)) => {
+                        replies.push((addr, buf[..len].to_vec()));
+                    }
+                    Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+                    Err(_) => break,
                 }
-                Err(err) if err.kind() == ErrorKind::WouldBlock => break,
-                Err(_) => break,
             }
         }
         replies

@@ -658,11 +658,9 @@ describe("Batch 7 Final Coverage — Pushing Components Above 95%", () => {
     fireEvent.click(screen.getByTestId("menu-file-btn"));
     fireEvent.mouseDown(document.body);
 
-    // Open View menu -> toggle FX Inspector and 2D Grid & Dock
-    fireEvent.click(screen.getByTestId("menu-view-btn"));
-    fireEvent.click(screen.getByTestId("menu-view-toggle-inspector"));
-    fireEvent.click(screen.getByTestId("menu-view-btn"));
-    fireEvent.click(screen.getByTestId("menu-view-toggle-bottom-dock"));
+    // Settings button opens unified Settings modal
+    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
+    expect(useTaktStore.getState().settingsModalOpen).toBe(true);
   });
 
   it("SceneAndFxManager covers make-fx-block-unique and inspector-gizmo-fit in color_anim and effect modes", () => {

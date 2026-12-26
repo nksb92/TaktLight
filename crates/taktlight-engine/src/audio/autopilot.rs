@@ -3123,6 +3123,10 @@ impl EnergyAutoPilotController {
             let role_color_releases = self.drain_role_color_release_actions();
             let prev_palette = self.current_palette_id.take();
             let fade_sec = profile.map(|p| p.palette_fade_sec).unwrap_or(0.8);
+            let restore_speed = self.speed_override_active;
+            let restore_kick = self.kick_flash_override_active;
+            self.speed_override_active = false;
+            self.kick_flash_override_active = false;
             return Some(AutoPilotDecision {
                 managed_bank: target_bank.to_string(),
                 role_lane_actions: role_releases,
@@ -3133,6 +3137,21 @@ impl EnergyAutoPilotController {
                 active_palette_id: None,
                 prev_palette_id: prev_palette,
                 palette_fade_sec: fade_sec,
+                speed_multiplier: if restore_speed {
+                    self.saved_speed_multiplier.take()
+                } else {
+                    None
+                },
+                speed_frozen: if restore_speed {
+                    self.saved_speed_frozen.take()
+                } else {
+                    None
+                },
+                kick_flash_enabled: if restore_kick {
+                    self.saved_kick_flash_enabled.take()
+                } else {
+                    None
+                },
                 dimmer_ceiling: None,
                 restore_manual_modifiers: true,
                 ..Default::default()
@@ -3192,6 +3211,12 @@ impl EnergyAutoPilotController {
         valid_palette_ids: &[String],
         beat_pos: f64,
     ) -> AutoPilotDecision {
+        if !self.enabled {
+            return AutoPilotDecision {
+                noop: true,
+                ..Default::default()
+            };
+        }
         if kind == AutoPilotNextKind::PrevScene {
             while let Some(prev_id) = self.scene_history.pop() {
                 if valid_scene_ids.contains(&prev_id)

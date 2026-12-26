@@ -585,11 +585,11 @@ fn ensure_universe_cfg(
     universe_map: &mut HashMap<u16, UniverseConfig>,
     created: &mut Vec<UniverseConfig>,
 ) -> UniverseConfig {
+    let target_id = target_id.max(1);
     if let Some(existing) = universe_map.get(&target_id) {
         return existing.clone();
     }
-    let max_existing = universe_map.keys().copied().max().unwrap_or(0);
-    if max_existing == 0 {
+    if !universe_map.contains_key(&1) {
         let mut base = UniverseConfig::new(
             1,
             ProtocolKind::ArtNet {
@@ -604,17 +604,32 @@ fn ensure_universe_cfg(
         created.push(base);
     }
 
-    let mut cur = universe_map.keys().copied().max().unwrap_or(1);
-    while cur < target_id {
-        let prev = universe_map.get(&cur).unwrap().clone();
-        let next_id = cur + 1;
-        let next_cfg = inherit_next_universe(&prev, next_id);
-        universe_map.insert(next_id, next_cfg.clone());
-        created.push(next_cfg);
-        cur = next_id;
+    for id in 2..=target_id {
+        if !universe_map.contains_key(&id) {
+            let prev = universe_map
+                .get(&(id - 1))
+                .cloned()
+                .unwrap_or_else(|| {
+                    UniverseConfig::new(
+                        id - 1,
+                        ProtocolKind::ArtNet {
+                            mode: ArtNetOutputMode::Broadcast,
+                            net: 0,
+                            subnet: 0,
+                            uni: 0,
+                        },
+                    )
+                });
+            let next_cfg = inherit_next_universe(&prev, id);
+            universe_map.insert(id, next_cfg.clone());
+            created.push(next_cfg);
+        }
     }
 
-    universe_map.get(&target_id).unwrap().clone()
+    universe_map
+        .get(&target_id)
+        .cloned()
+        .expect("target_id inserted above")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1100,5 +1115,34 @@ mod tests {
         let s = weird.sanitized();
         assert!((s.pan_min - 0.3).abs() < 1e-6 && (s.pan_max - 0.9).abs() < 1e-6);
         assert!((s.tilt_min - 0.0).abs() < 1e-6 && (s.tilt_max - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn find_placement_into_non_contiguous_universe_gap_does_not_panic() {
+        let universes = vec![
+            UniverseConfig::new(
+                1,
+                ProtocolKind::ArtNet {
+                    mode: ArtNetOutputMode::Broadcast,
+                    net: 0,
+                    subnet: 0,
+                    uni: 0,
+                },
+            ),
+            UniverseConfig::new(
+                3,
+                ProtocolKind::ArtNet {
+                    mode: ArtNetOutputMode::Broadcast,
+                    net: 0,
+                    subnet: 0,
+                    uni: 2,
+                },
+            ),
+        ];
+        let outcome = find_placement(&[], &universes, "Gap Wash", 2, 1, 4, false, None)
+            .expect("patching into universe gap 2 must succeed without panicking");
+        assert_eq!(outcome.universe, 2);
+        assert_eq!(outcome.address, 1);
+        assert!(outcome.auto_create_universes.iter().any(|u| u.id == 2));
     }
 }

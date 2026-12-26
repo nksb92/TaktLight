@@ -21,6 +21,11 @@ pub const WHEEL_HYSTERESIS_OKLAB: f32 = 0.03;
 pub struct QuantizerState {
     pub prev_t_sec: Option<f64>,
     pub wheel_slot_cache: HashMap<(usize, usize), usize>,
+    /// Last monotonic beat position observed for live audio speed-mod phase integration.
+    pub audio_speed_last_b: Option<f64>,
+    /// Per-scene integrated beat accumulator (`scene_id -> integrated_beats`) so fluctuating
+    /// `audio_reactive.fx_speed_mod_depth` advances smoothly without phase teleportation.
+    pub audio_speed_scene_beats: HashMap<String, f64>,
 }
 
 impl QuantizerState {
@@ -30,6 +35,8 @@ impl QuantizerState {
             .map_or(true, |prev| (t_sec - prev).abs() > 0.1);
         if is_jump {
             self.wheel_slot_cache.clear();
+            self.audio_speed_last_b = None;
+            self.audio_speed_scene_beats.clear();
         }
     }
 

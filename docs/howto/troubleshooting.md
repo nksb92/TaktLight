@@ -137,7 +137,11 @@ If timeline clips or Auto Timeline zones drift off the beat:
 * **MIDI Fader Does Not Move DMX Level Immediately After Bank Switch:**
   * This is **Fader Pickup / Soft-Takeover** protecting your live show from abrupt dimmer jumps. Move the physical fader in the direction shown by the `Pickup ↑/↓` indicator in **Live → MIDI** until it passes the current software value to latch smoothly (or toggle **Pickup: OFF** if using motorized faders).
 * **Hazer / Fogger `BURST` Button Is Disabled or Returns Error:**
-  * Every `<HazerLane>` starts **SAFE (disarmed)** for venue safety. Open **Live → Atmo** and explicitly arm the lane (**SAFE → ARMED**) before setting output levels or triggering a bounded burst.
+  * Every `<HazerLane>` starts **SAFE (disarmed)** for venue safety, and disarming resets output to `0%` and locks sliders so re-arming cannot trigger an unexpected haze blast. Open **Live → Atmo** and explicitly arm the lane (**SAFE → ARMED**) before setting output levels or triggering a bounded burst.
+  * If a burst is already active or the lane's **`Cooldown (s)`** window has not elapsed since the previous burst ended, re-triggering is intentionally rejected by the Rust safety runtime.
+  * When disarming or pressing **E-STOP ALL**, TaktLight emits 3 clearing `[0; 512]` `ArtDmx` frames so Art-Net Hold-Last-Look nodes immediately zero physical hazer channels.
+* **Ableton Link or Linux Art-Net Broadcast Discovery Not Seeing Peers:**
+  * On Linux/Unix, TaktLight binds Art-Net RX to `0.0.0.0:6454` (keeping directed NIC TX) and enables `SO_REUSEPORT` on Ableton Link (`UDP 20808`) so broadcast `ArtPollReply`/`ArtTimeCode` packets arrive and Link co-exists cleanly with DAWs on the same machine. Verify `ufw`/`firewalld` allows `6454/udp` and `20808/udp`.
 
 ---
 

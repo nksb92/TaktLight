@@ -25,6 +25,8 @@ pub struct LocalApiConfigDto {
     pub port: u16,
     #[serde(default)]
     pub bearer_token: Option<String>,
+    #[serde(default)]
+    pub clear_bearer_token: bool,
 }
 
 impl Default for LocalApiConfigDto {
@@ -33,6 +35,7 @@ impl Default for LocalApiConfigDto {
             enabled: false,
             port: DEFAULT_LOCAL_API_PORT,
             bearer_token: None,
+            clear_bearer_token: false,
         }
     }
 }
@@ -200,10 +203,19 @@ impl LocalApiManager {
         app: AppState,
         mut next_cfg: LocalApiConfigDto,
     ) -> Result<LocalApiStatusDto, String> {
-        next_cfg.bearer_token = next_cfg
+        let trimmed_token = next_cfg
             .bearer_token
+            .take()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        next_cfg.bearer_token = if next_cfg.clear_bearer_token {
+            None
+        } else if trimmed_token.is_some() {
+            trimmed_token
+        } else {
+            self.config.bearer_token.clone()
+        };
+        next_cfg.clear_bearer_token = false;
 
         if next_cfg.port != 0 && next_cfg.port < 1024 {
             let err = format!(
@@ -360,6 +372,7 @@ mod tests {
                 enabled: true,
                 port: 80,
                 bearer_token: None,
+                clear_bearer_token: false,
             })
             .unwrap_err();
         assert!(err.contains("1024..=65535"));
@@ -604,6 +617,7 @@ mod tests {
                 enabled: true,
                 port: 0, // ephemeral localhost port for parallel test safety
                 bearer_token: None,
+                clear_bearer_token: false,
             })
             .unwrap();
         assert!(status.running);
@@ -650,6 +664,7 @@ mod tests {
                 enabled: false,
                 port: status.port,
                 bearer_token: None,
+                clear_bearer_token: false,
             })
             .unwrap();
         assert!(!stopped.running);

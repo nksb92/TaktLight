@@ -184,6 +184,28 @@ export function App() {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
 
+  // Prevent native WebView pinch-to-zoom (WebKitGTK/Safari gesturestart/gesturechange) and unhandled Ctrl+Wheel page zoom
+  useEffect(() => {
+    const preventGesture = (e: Event) => {
+      e.preventDefault();
+    };
+    const preventCtrlWheelZoom = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("gesturestart", preventGesture, { passive: false });
+    window.addEventListener("gesturechange", preventGesture, { passive: false });
+    window.addEventListener("gestureend", preventGesture, { passive: false });
+    window.addEventListener("wheel", preventCtrlWheelZoom, { passive: false });
+    return () => {
+      window.removeEventListener("gesturestart", preventGesture);
+      window.removeEventListener("gesturechange", preventGesture);
+      window.removeEventListener("gestureend", preventGesture);
+      window.removeEventListener("wheel", preventCtrlWheelZoom);
+    };
+  }, []);
+
   const unsavedActionType = pendingUnsavedAction?.type ?? "close_window";
   const outputCloseWarningActive =
     outputEnabled &&

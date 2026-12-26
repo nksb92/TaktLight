@@ -25,14 +25,12 @@ describe("Drop 4 — Automation, Local API, MCP & Portable Show Bundles UI", () 
     expect(screen.queryByTestId("topbar-local-api-pill")).toBeNull();
     expect(screen.queryByTestId("automation-settings-modal")).toBeNull();
 
-    // Open View -> Automation & API...
-    fireEvent.click(screen.getByTestId("menu-view-btn"));
-    fireEvent.click(screen.getByTestId("menu-view-automation-api"));
+    // Open Settings -> Automation & API
+    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
+    fireEvent.click(screen.getByTestId("settings-tab-automation"));
 
-    expect(screen.getByTestId("automation-settings-modal")).toBeInTheDocument();
-    expect(screen.getByTestId("automation-modal-status-badge")).toHaveTextContent(
-      "API STOPPED",
-    );
+    expect(screen.getByTestId("settings-panel-automation")).toBeInTheDocument();
+    expect(useTaktStore.getState().localApiStatus.running).toBe(false);
 
     // Reject privileged port validation
     expect(validateApiPort(80)).not.toBeNull();
@@ -49,11 +47,8 @@ describe("Drop 4 — Automation, Local API, MCP & Portable Show Bundles UI", () 
     fireEvent.click(screen.getByTestId("local-api-enable-toggle"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("automation-modal-status-badge")).toHaveTextContent(
-        "LISTENING 127.0.0.1:9090",
-      );
+      expect(screen.getByTestId("topbar-local-api-pill")).toHaveTextContent("API :9090");
     });
-    expect(screen.getByTestId("topbar-local-api-pill")).toHaveTextContent("API :9090");
 
     // MCP tab reflects updated port and auth header across all 4 clients
     fireEvent.click(screen.getByTestId("automation-tab-mcp"));
