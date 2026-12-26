@@ -25,6 +25,7 @@ import { EnergyAutoPilotPanel } from "./EnergyAutoPilotPanel";
 import { HelpLink } from "./HelpLink";
 import { NumericSlider } from "./NumericSlider";
 import { ReleaseCheckContent } from "./ReleaseCheckModal";
+import { Switch } from "./Switch";
 
 const UI_SCALE_PRESETS = [90, 100, 110, 120, 130] as const;
 
@@ -54,21 +55,14 @@ function SettingsSwitch({
   ariaLabel: string;
 }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={ariaLabel}
-      data-testid={testId}
-      onClick={onToggle}
-      className={`h-8 px-3 rounded border font-mono text-xs font-semibold inline-flex items-center justify-center transition-colors ${
-        checked
-          ? "bg-pine/25 border-pine text-frost"
-          : "bg-ink border-steel text-fog hover:text-mist hover:border-fog"
-      }`}
-    >
-      {checked ? "ON" : "OFF"}
-    </button>
+    <Switch
+      checked={checked}
+      onChange={() => onToggle()}
+      testId={testId}
+      ariaLabel={ariaLabel}
+      size="md"
+      accent="ember"
+    />
   );
 }
 
@@ -915,7 +909,7 @@ export function SettingsModal() {
                 data-testid="settings-panel-autopilot"
                 className="flex flex-col flex-1 min-h-0"
               >
-                <EnergyAutoPilotPanel />
+                <EnergyAutoPilotPanel hideTransport />
               </div>
             )}
 

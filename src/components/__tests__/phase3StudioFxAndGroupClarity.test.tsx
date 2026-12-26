@@ -61,7 +61,7 @@ describe("Drop 9.5 Phase 3 — 4-Tile FX, StepChase Color, Blind/Dark Hint, Grou
 
     // Switch back to picker and pick STEP CHASER -> enable Trait-Space Color Mode
     await act(async () => {
-      fireEvent.click(screen.getByTitle("Remove FX & Back to FX Choice Matrix"));
+      fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
       await Promise.resolve();
     });
     await act(async () => {
@@ -112,7 +112,7 @@ describe("Drop 9.5 Phase 3 — 4-Tile FX, StepChase Color, Blind/Dark Hint, Grou
 
     // Also test DIMMER WAVE 2D <-> 1D switcher & COLOR FX 2D return
     await act(async () => {
-      fireEvent.click(screen.getByTitle("Remove FX & Back to FX Choice Matrix"));
+      fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
       await Promise.resolve();
     });
     await act(async () => {

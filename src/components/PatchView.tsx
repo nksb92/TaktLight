@@ -1046,6 +1046,64 @@ export function PatchView() {
                     {config.protocol.protocol === "art_net" ? (
                       <>
                         <label className="flex items-center gap-1 text-fog">
+                          <span>Mode</span>
+                          <select
+                            aria-label={`Universe ${uniId} ArtNet Mode`}
+                            value={config.protocol.mode.mode}
+                            onChange={(e) => {
+                              if (config.protocol.protocol !== "art_net") return;
+                              const nextMode = e.target.value;
+                              void configureUniverse({
+                                ...config,
+                                review_output: false,
+                                protocol: {
+                                  ...config.protocol,
+                                  mode:
+                                    nextMode === "unicast"
+                                      ? {
+                                          mode: "unicast",
+                                          target_ip:
+                                            config.protocol.mode.mode === "unicast"
+                                              ? config.protocol.mode.target_ip
+                                              : "192.168.1.100",
+                                        }
+                                      : { mode: "broadcast" },
+                                },
+                              });
+                            }}
+                            className="bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                          >
+                            <option value="broadcast">Broadcast</option>
+                            <option value="unicast">Unicast</option>
+                          </select>
+                        </label>
+                        {config.protocol.mode.mode === "unicast" && (
+                          <label className="flex items-center gap-1 text-fog">
+                            <span>Target IP</span>
+                            <input
+                              aria-label={`Universe ${uniId} ArtNet Unicast IP`}
+                              type="text"
+                              placeholder="192.168.1.100"
+                              value={config.protocol.mode.target_ip}
+                              onChange={(e) => {
+                                if (config.protocol.protocol !== "art_net") return;
+                                void configureUniverse({
+                                  ...config,
+                                  review_output: false,
+                                  protocol: {
+                                    ...config.protocol,
+                                    mode: {
+                                      mode: "unicast",
+                                      target_ip: e.target.value.trim(),
+                                    },
+                                  },
+                                });
+                              }}
+                              className="w-28 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                            />
+                          </label>
+                        )}
+                        <label className="flex items-center gap-1 text-fog">
                           <span>Net</span>
                           <input
                             aria-label={`Universe ${uniId} ArtNet Net`}
@@ -1123,6 +1181,64 @@ export function PatchView() {
                       </>
                     ) : config.protocol.protocol === "sacn" ? (
                       <>
+                        <label className="flex items-center gap-1 text-fog">
+                          <span>Mode</span>
+                          <select
+                            aria-label={`Universe ${uniId} sACN Mode`}
+                            value={config.protocol.mode.mode}
+                            onChange={(e) => {
+                              if (config.protocol.protocol !== "sacn") return;
+                              const nextMode = e.target.value;
+                              void configureUniverse({
+                                ...config,
+                                review_output: false,
+                                protocol: {
+                                  ...config.protocol,
+                                  mode:
+                                    nextMode === "unicast"
+                                      ? {
+                                          mode: "unicast",
+                                          target_ip:
+                                            config.protocol.mode.mode === "unicast"
+                                              ? config.protocol.mode.target_ip
+                                              : "192.168.1.100",
+                                        }
+                                      : { mode: "multicast" },
+                                },
+                              });
+                            }}
+                            className="bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                          >
+                            <option value="multicast">Multicast</option>
+                            <option value="unicast">Unicast</option>
+                          </select>
+                        </label>
+                        {config.protocol.mode.mode === "unicast" && (
+                          <label className="flex items-center gap-1 text-fog">
+                            <span>Target IP</span>
+                            <input
+                              aria-label={`Universe ${uniId} sACN Unicast IP`}
+                              type="text"
+                              placeholder="192.168.1.100"
+                              value={config.protocol.mode.target_ip}
+                              onChange={(e) => {
+                                if (config.protocol.protocol !== "sacn") return;
+                                void configureUniverse({
+                                  ...config,
+                                  review_output: false,
+                                  protocol: {
+                                    ...config.protocol,
+                                    mode: {
+                                      mode: "unicast",
+                                      target_ip: e.target.value.trim(),
+                                    },
+                                  },
+                                });
+                              }}
+                              className="w-28 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                            />
+                          </label>
+                        )}
                         <label className="flex items-center gap-1 text-fog">
                           <span>sACN Uni</span>
                           <input
@@ -1940,7 +2056,22 @@ export function PatchView() {
                 />
               </div>
               </div>
-              <StageBoundsInspector fixture={selectedFixture} />
+              {(() => {
+                const detail = fixtureDetailsCache[selectedFixture.profile];
+                const mode = detail?.expanded_modes.find(
+                  (m) => m.name === selectedFixture.mode,
+                );
+                const hasPanTilt =
+                  Boolean(selectedFixture.stage_bounds) ||
+                  (mode?.channels.some((ch) => {
+                    const n = ch.name.toLowerCase();
+                    return n.includes("pan") || n.includes("tilt");
+                  }) ??
+                    false);
+                return hasPanTilt ? (
+                  <StageBoundsInspector fixture={selectedFixture} />
+                ) : null;
+              })()}
             </div>
           )}
         </div>

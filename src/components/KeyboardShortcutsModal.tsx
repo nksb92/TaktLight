@@ -11,7 +11,7 @@ const SHORTCUT_GROUPS: ReadonlyArray<{
     items: [
       { keys: "Alt+1 … Alt+5", action: "Switch workspace (Patch, Studio, Live, Fixtures, Monitor)" },
       { keys: "Ctrl+,", action: "Open unified Settings modal" },
-      { keys: "Ctrl++ / Ctrl+- / Ctrl+0", action: "Adjust / reset UI Scale (90%–130%)" },
+      { keys: "Ctrl + / - / 0", action: "Adjust / reset UI Scale (90%–130%)" },
       { keys: "Ctrl+Z / Ctrl+Y", action: "Undo / Redo show edits" },
       { keys: "Ctrl+S", action: "Save project (.takt.xml)" },
       { keys: "Shift+B", action: "Toggle global Blackout" },
@@ -84,7 +84,9 @@ export function KeyboardShortcutsModal() {
             <div
               key={group.title}
               className={`bg-pitch border border-steel/70 rounded p-3 flex flex-col gap-2 ${
-                group.title === "Timeline" ? "sm:col-span-2" : ""
+                group.title === "Timeline" || group.title === "Global"
+                  ? "sm:col-span-2"
+                  : ""
               }`}
             >
               <h3 className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ember">

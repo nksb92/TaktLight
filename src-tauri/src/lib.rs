@@ -447,8 +447,10 @@ fn apply_autopilot_decision(
             });
         }
     }
-    if let Some(mult) = dec.speed_multiplier {
-        rt.set_speed_multiplier(mult, t_now);
+    if dec.restore_manual_modifiers {
+        rt.set_autopilot_speed_multiplier(1.0, t_now);
+    } else if let Some(mult) = dec.speed_multiplier {
+        rt.set_autopilot_speed_multiplier(mult, t_now);
     }
     if let Some(frozen) = dec.speed_frozen {
         rt.set_speed_frozen(frozen, t_now);
@@ -3284,7 +3286,6 @@ impl AppState {
         let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
         self.update_runtime(|rt| {
             rt.set_speed_multiplier(multiplier, t_now);
-            self.autopilot.lock().notify_manual_speed_multiplier(multiplier);
         });
         self.refresh_midi_feedback();
         self.snapshot()
@@ -3951,9 +3952,6 @@ impl AppState {
                     MidiAction::SetFlashStrobe { active } => next.set_flash_strobe(*active),
                     MidiAction::SetSpeedMultiplier { multiplier } => {
                         next.set_speed_multiplier(*multiplier, t_now);
-                        autopilot_ctrl
-                            .lock()
-                            .notify_manual_speed_multiplier(*multiplier);
                     }
                     MidiAction::ToggleSpeedFreeze => {
                         let frozen = !next.beat_clock.frozen;
@@ -4100,7 +4098,7 @@ impl AppState {
                                         forced_tier: st.forced_tier,
                                         resume_if_paused: true,
                                     },
-                                    next.beat_clock.speed_multiplier,
+                                    next.beat_clock.autopilot_speed_multiplier,
                                     next.beat_clock.frozen,
                                     next.audio_reactive.kick_flash_enabled,
                                     active_prof.as_ref(),
@@ -4120,7 +4118,7 @@ impl AppState {
                                         forced_tier: st.forced_tier,
                                         resume_if_paused: false,
                                     },
-                                    next.beat_clock.speed_multiplier,
+                                    next.beat_clock.autopilot_speed_multiplier,
                                     next.beat_clock.frozen,
                                     next.audio_reactive.kick_flash_enabled,
                                     active_prof.as_ref(),
@@ -4366,6 +4364,7 @@ impl AppState {
             let active_sync_source = *sync_source.read();
             if live_cfg.beat_sync_enabled
                 && active_sync_source == ExternalSyncSource::Internal
+                && next.tap_sync_mode != TapSyncMode::SyncTap
                 && m.tempo_confidence >= TEMPO_LOCK_CONFIDENCE
             {
                 if let Some(est_bpm) = m.estimated_bpm {
@@ -4626,7 +4625,7 @@ impl AppState {
             let mut ap = self.autopilot.lock();
             let dec = ap.configure_with_frozen(
                 cfg.clone(),
-                rt.beat_clock.speed_multiplier,
+                rt.beat_clock.autopilot_speed_multiplier,
                 rt.beat_clock.frozen,
                 rt.audio_reactive.kick_flash_enabled,
                 target_profile.as_ref(),
@@ -5406,6 +5405,7 @@ fn export_show_xml_command(state: State<'_, AppState>) -> Result<String, String>
     state.export_show_xml_with_embedded()
 }
 
+#[cfg(any(debug_assertions, test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DebugDialogOverride {
     Path(PathBuf),
@@ -5446,15 +5446,11 @@ fn take_debug_dialog_override() -> Option<DebugDialogOverride> {
     None
 }
 
-#[cfg(not(debug_assertions))]
-fn take_debug_dialog_override() -> Option<DebugDialogOverride> {
-    None
-}
-
 async fn run_file_dialog<F>(dialog_fn: F, error_context: &str) -> Result<Option<PathBuf>, String>
 where
     F: FnOnce() -> Option<PathBuf> + Send + 'static,
 {
+    #[cfg(debug_assertions)]
     if let Some(override_choice) = take_debug_dialog_override() {
         return Ok(match override_choice {
             DebugDialogOverride::Path(path) => Some(path),

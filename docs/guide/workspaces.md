@@ -63,12 +63,14 @@ The **Studio** workspace is TaktLight's main show-authoring environment combinin
 
 ### Palettes & Controls
 * Create named **Color Palettes** (multi-stop OKLAB gradients via the visual Color Palette Builder) and **Dimmer Palettes** (`0.0..1.0`) alongside quick **`0% / 50% / 100%`** dimmer presets.
-* **Moving Heads (`POSITION` Tab):** Author 16-bit **2D Pan/Tilt XY** positions, save/recall **Position & Beam Palettes**, tune **Beam & Optics** (`Zoom`, `Focus`, `Iris`, `Frost`, `Prism`, `Prism Rot`, `Gobo Rot`, and `Gobo Wheel` slots), and generate **Motion FX Oscillator** scenes (`Circle`, `Figure-8`, `Lissajous` with group phase spread) ready to trigger in Live just like any other scene or effect.
+* **Moving Heads (`POSITION` Tab):** Author 16-bit **2D Pan/Tilt XY** positions (synced automatically with your active Studio selection), save/recall **Position & Beam Palettes**, tune **Beam & Optics** (`Zoom`, `Focus`, `Iris`, `Frost`, `Prism`, `Prism Rot`, `Gobo Rot`, and `Gobo Wheel` slots), and generate **Motion FX Oscillator** scenes (`Circle`, `Figure-8`, `Lissajous` with group phase spread) ready to trigger in Live just like any other scene or effect.
+* **Shutter & Strobe (`BEAM` Tab):** Configure hardware or software strobe rates (`1–25 Hz`) scoped to the active scene.
+* **Manual Override Layers & Dimmer Palettes (`FADER` Tab):** Stack manual dimmer/color/shutter override layers and create or delete reusable **Dimmer Palettes** (`0.0..1.0`).
 * Editing a palette automatically updates every FX block, scene, and timeline clip that references it.
 * Manage **Fixture Groups** and 1D spatial ordering (`Linear`, `Reverse`, `Center Out`, `Mirror`, `Odd/Even`, `Blocks`).
 
 ### Scene & FX Manager
-* Organize scenes into color-coded **Banks** with exclusive (within-bank) or stacked (cross-bank) playback, per-scene `Fade In` / `Fade Out` times, **Scene Type icons** (Static, Single FX, Multi-FX Stack, Scene Sequence, Timeline), Studio **`BLIND`** local preview toggle, honest inline Dark-Output Hint (`[+ Set White]` / `[+ Set Dimmer 100%]`), and **`+ Timeline`** / Drag-Song-to-Studio timeline creation.
+* Organize scenes into color-coded **Banks** with exclusive (within-bank) or stacked (cross-bank) playback, per-scene `Fade` times, **Scene Type icons** (Static, Single FX, Multi-FX Stack, Scene Sequence, Timeline), Studio **`BLIND`** local preview toggle (with a canvas-level `BLIND PREVIEW` banner), honest inline Dark-Output Hint (`[+ Set White]` / `[+ Set Dimmer 100%]`), and **`+ Timeline`** / Drag-Song-to-Studio timeline creation.
 * Compose scenes from the unified 4-tile FX Rack — **`COLOR FX`** (`2D Stage | 1D Order`), **`DIMMER WAVE`** (`2D Stage | 1D Order`), **`STEP CHASER`** (with Trait-Space Chase Color & Background Color), and **`DIMMER STEP`** — with compact **`FX`** badges on modulated channel strips, or build multi-step **Scene Sequences** (`Loop`, `One-Shot`, `Bounce`, seeded deterministic **`Random`**, and optional **Random Next-Scene Jump**).
 * Tag Studio Banks with Auto-Pilot roles (`Idle`, `Low`, `Medium`, `High`, `Color`) for deterministic Energy Auto-Pilot and Auto Timeline selection. Deleting a non-empty Bank opens a confirmation dialog.
 
@@ -86,7 +88,7 @@ Open **Live** from the bottom dock for hands-on busking, tempo synchronization, 
   * **Tempo Tap:** Tap consecutive beats to calculate a new BPM and align phase.
   * **Sync Tap:** Keep a fixed numeric BPM locked (for example, `128.0 BPM` from a DJ deck) and tap to re-zero downbeat phase immediately without changing the BPM.
 * **Busking Speed Master & Flash/Strobe:** Global rate multipliers (`0.25x`, `0.5x`, `1x`, `2x`, `4x`, `Freeze`) and momentary `Flash / Strobe` applied lock-free via `RuntimeControl`.
-* **Group Live Mixer Strips:** Per-group live overrides for **Dimmer**, **Hue Shift**, **Saturation**, **Strobe**, **`Full` / `Excl Full`**, **`Flash` / `Excl Flash`**, and group **Blackout**.
+* **Group Dimmers & Flash:** Ride per-group live **Dimmer** overrides (`0–100%`) alongside the momentary **`FLASH / STROBE`** pad, applied lock-free via `RuntimeControl`.
 * **Live I/O & Safety Sub-Tabs:**
   * **MIDI (`midir`):** Connect USB-MIDI input/output ports, apply one-click hardware presets (**Akai APC Mini mk2**, **Novation Launchpad**, **Behringer X-Touch Mini** — with confirmation when overwriting existing mappings), switch **Banks 1–8** (keys `1`–`8`), enable **Fader Pickup / Soft-Takeover** so non-motorized faders never jump DMX levels on bank changes, map controls via **MIDI Learn**, and stream outgoing LED feedback.
   * **Sync:** Lock BPM, beat phase, or timeline playhead to **Ableton Link**, **MIDI Clock (`24 PPQN`)**, or **Art-Net Timecode (`ArtTimeCode`)**.

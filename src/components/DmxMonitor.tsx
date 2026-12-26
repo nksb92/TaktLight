@@ -1,5 +1,5 @@
 import { Activity, ChevronLeft, ChevronRight, Lock, Unlock, X } from "lucide-react";
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { resolveUniverseDisplayConfig } from "../lib/patchLogic";
 import {
   DisplayFormat,
@@ -141,6 +141,7 @@ export function DmxMonitor() {
   const setChannelPark = useTaktStore((s) => s.setChannelPark);
   const clearAllParked = useTaktStore((s) => s.clearAllParked);
   const toggleHistogram = useTaktStore((s) => s.toggleHistogram);
+  const [parkDraftValue, setParkDraftValue] = useState<number>(0);
 
   const channelOwnership = useMemo(() => {
     const map = new Map<number, ChannelOwnerInfo>();
@@ -210,6 +211,10 @@ export function DmxMonitor() {
     selectedChannel !== null
       ? parkedChannels[parkKey(selectedUniverseId, selectedChannel)]
       : undefined;
+
+  useEffect(() => {
+    setParkDraftValue(selectedParkedValue ?? selectedValue);
+  }, [selectedUniverseId, selectedChannel, selectedParkedValue]);
 
   return (
     <section className="bg-slate border-[1.5px] border-steel rounded-panel p-4 flex flex-col gap-4">
@@ -490,25 +495,32 @@ export function DmxMonitor() {
                 </div>
                 <NumericSlider
                   ariaLabel="Park Channel Value"
-                  value={selectedParkedValue ?? selectedValue}
+                  value={selectedParkedValue ?? parkDraftValue}
                   defaultValue={0}
                   min={0}
                   max={255}
                   step={1}
                   precision={0}
                   onChange={(val) => {
-                    void setChannelPark(
-                      selectedUniverseId,
-                      selectedChannel,
-                      Math.round(val),
-                    );
+                    const rounded = Math.round(val);
+                    setParkDraftValue(rounded);
+                    if (selectedParkedValue !== undefined) {
+                      void setChannelPark(
+                        selectedUniverseId,
+                        selectedChannel,
+                        rounded,
+                      );
+                    }
                   }}
                   onReset={() => {
-                    void setChannelPark(
-                      selectedUniverseId,
-                      selectedChannel,
-                      null,
-                    );
+                    setParkDraftValue(0);
+                    if (selectedParkedValue !== undefined) {
+                      void setChannelPark(
+                        selectedUniverseId,
+                        selectedChannel,
+                        null,
+                      );
+                    }
                   }}
                   resetTitle="Unpark channel"
                   sliderClassName="accent-signal cursor-pointer"
@@ -521,13 +533,14 @@ export function DmxMonitor() {
                     key={preset}
                     type="button"
                     onClick={() => {
+                      setParkDraftValue(preset);
                       void setChannelPark(
                         selectedUniverseId,
                         selectedChannel,
                         preset,
                       );
                     }}
-                    className={`py-1 rounded font-mono text-xs border transition-colors ${
+                    className={`h-7 inline-flex items-center justify-center rounded font-mono text-xs border transition-colors ${
                       selectedParkedValue === preset
                         ? "bg-signal border-frost text-frost font-semibold"
                         : "bg-pitch border-steel text-mist hover:border-ember"
@@ -546,10 +559,10 @@ export function DmxMonitor() {
                       void setChannelPark(
                         selectedUniverseId,
                         selectedChannel,
-                        selectedValue,
+                        Math.round(parkDraftValue),
                       );
                     }}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md bg-ember hover:bg-burnt text-frost font-mono text-xs font-medium transition-colors"
+                    className="flex-1 h-8 flex items-center justify-center gap-1.5 rounded-md bg-ember hover:bg-burnt text-frost font-mono text-xs font-medium transition-colors"
                   >
                     <Lock className="w-3.5 h-3.5" />
                     <span>Park</span>
@@ -564,7 +577,7 @@ export function DmxMonitor() {
                         null,
                       );
                     }}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md border bg-pitch border-steel text-mist hover:border-fog font-mono text-xs transition-colors"
+                    className="flex-1 h-8 flex items-center justify-center gap-1.5 rounded-md border bg-pitch border-steel text-mist hover:border-fog font-mono text-xs transition-colors"
                   >
                     <Unlock className="w-3.5 h-3.5" />
                     <span>Unpark</span>

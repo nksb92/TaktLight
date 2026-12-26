@@ -219,7 +219,7 @@ describe("Drop 1: Timeline Pro UI & Regression Tests", () => {
     fireEvent.click(screen.getByTestId("automation-add-keyframe"));
 
     // Remaining speed presets
-    fireEvent.click(screen.getByText("Ease 3→0.5x"));
+    fireEvent.click(screen.getByTestId("automation-preset-ease"));
     fireEvent.click(screen.getByText("Freeze Dip"));
 
     // Right-click keyframe deletes it

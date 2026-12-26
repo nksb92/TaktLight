@@ -50,6 +50,8 @@ pub struct BeatClockAnchor {
     pub musical_beat_anchor: f64,
     #[serde(default = "default_speed_multiplier")]
     pub speed_multiplier: f32,
+    #[serde(default = "default_speed_multiplier")]
+    pub autopilot_speed_multiplier: f32,
     #[serde(default)]
     pub frozen: bool,
     #[serde(default)]
@@ -70,6 +72,7 @@ impl BeatClockAnchor {
             beat_anchor: 0.0,
             musical_beat_anchor: 0.0,
             speed_multiplier: 1.0,
+            autopilot_speed_multiplier: 1.0,
             frozen: false,
             manual_downbeat_locked: false,
         }
@@ -79,7 +82,9 @@ impl BeatClockAnchor {
         if self.frozen {
             0.0
         } else {
-            (self.bpm as f64) * (self.speed_multiplier.clamp(0.0, 8.0) as f64)
+            let combined = (self.speed_multiplier.clamp(0.0, 8.0) as f64)
+                * (self.autopilot_speed_multiplier.clamp(0.0, 8.0) as f64);
+            (self.bpm as f64) * combined.clamp(0.0, 8.0)
         }
     }
 
@@ -126,6 +131,22 @@ impl BeatClockAnchor {
         if self.speed_multiplier > 0.0 {
             self.frozen = false;
         }
+    }
+
+    /// Updates the Auto-Pilot tier speed multiplier independently of the operator's
+    /// busking `speed_multiplier`, preserving phase continuity.
+    pub fn set_autopilot_speed_multiplier_phase_continuous(
+        &mut self,
+        new_multiplier: f32,
+        t_now_sec: f64,
+    ) {
+        if new_multiplier.is_nan() {
+            return;
+        }
+        self.beat_anchor = self.beat_at(t_now_sec);
+        self.musical_beat_anchor = self.musical_beat_at(t_now_sec);
+        self.t_anchor_sec = t_now_sec;
+        self.autopilot_speed_multiplier = new_multiplier.clamp(0.0, 8.0);
     }
 
     /// Freezes or resumes BPM-synced FX clock cleanly while preserving the current phase.
@@ -4368,5 +4389,25 @@ mod tests {
             clock.beat_at(10.0),
             clock.musical_beat_at(10.0)
         );
+    }
+
+    #[test]
+    fn autopilot_speed_multiplier_composes_without_overwriting_operator_speed_master() {
+        let mut clock = BeatClockAnchor::new(128.0);
+        clock.set_speed_multiplier_phase_continuous(2.0, 1.0);
+        assert!((clock.effective_bpm() - 256.0).abs() < 1e-6);
+
+        // Auto-Pilot applies 0.5x half-time: effective BPM is 128, operator speed_multiplier stays 2.0
+        let b_before = clock.beat_at(2.0);
+        clock.set_autopilot_speed_multiplier_phase_continuous(0.5, 2.0);
+        assert!((clock.speed_multiplier - 2.0).abs() < 1e-6);
+        assert!((clock.autopilot_speed_multiplier - 0.5).abs() < 1e-6);
+        assert!((clock.effective_bpm() - 128.0).abs() < 1e-6);
+        assert!((clock.beat_at(2.0) - b_before).abs() < 1e-9);
+
+        // Restoring Auto-Pilot multiplier to 1.0 returns effective BPM to 256 without touching operator 2.0x
+        clock.set_autopilot_speed_multiplier_phase_continuous(1.0, 3.0);
+        assert!((clock.speed_multiplier - 2.0).abs() < 1e-6);
+        assert!((clock.effective_bpm() - 256.0).abs() < 1e-6);
     }
 }

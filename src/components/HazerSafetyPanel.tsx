@@ -308,10 +308,12 @@ export function HazerSafetyPanel() {
 
       {/* Lanes List */}
       {lanes.length === 0 ? (
-        <div className="bg-pitch border border-steel/70 rounded p-3 text-center font-mono text-xs text-fog">
-          No hazer or fogger safety lanes configured. Add a lane for explicit
-          arming interlocks, max-burst cutoffs, and Blackout immunity.
-        </div>
+        !addOpen && (
+          <div className="bg-pitch border border-steel/70 rounded p-3 text-center font-mono text-xs text-fog">
+            No hazer or fogger safety lanes configured. Add a lane for explicit
+            arming interlocks, max-burst cutoffs, and Blackout immunity.
+          </div>
+        )
       ) : (
         <div className="flex flex-col gap-2 max-h-60 overflow-y-auto pr-0.5">
           {lanes.map((lane) => {

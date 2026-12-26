@@ -482,6 +482,11 @@ impl RuntimeControl {
             .set_speed_multiplier_phase_continuous(multiplier, t_now_sec);
     }
 
+    pub fn set_autopilot_speed_multiplier(&mut self, multiplier: f32, t_now_sec: f64) {
+        self.beat_clock
+            .set_autopilot_speed_multiplier_phase_continuous(multiplier, t_now_sec);
+    }
+
     pub fn set_speed_frozen(&mut self, frozen: bool, t_now_sec: f64) {
         self.beat_clock
             .set_frozen_phase_continuous(frozen, t_now_sec);

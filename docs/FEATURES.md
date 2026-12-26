@@ -75,7 +75,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Updating any palette propagates automatically to every referencing FX block, scene, and timeline clip without manual re-programming.
 * **Unified 4-Tile Studio FX Picker & Trait-Space Generators:**
   * **4-Tile FX Picker:** **`COLOR FX`** (`[2D Stage | 1D Order]`), **`DIMMER WAVE`** (`[2D Stage | 1D Order]`), **`STEP CHASER`** (with normalized Trait-Space **Chase Color / Background Color** mode working across RGB, RGB+Dimmer, RGBW, and pixel bars), and **`DIMMER STEP`**, plus static trait fanning and compact **`FX`** badges on modulated channel strips.
-  * **2D Moving Head Motion Oscillators (`<Motion2D>`):** Procedural `Circle`, `Figure-8`, and `Lissajous` (`ratio_x`, `ratio_y`, `phase_deg`) Pan/Tilt motion generators with `0° to 360°` group phase spread, paired with the live **2D XY Pad** in **Live → Moving Heads**.
+  * **2D Moving Head Motion Oscillators (`<Motion2D>`):** Procedural `Circle`, `Figure-8`, and `Lissajous` (`ratio_x`, `ratio_y`, `phase_deg`) Pan/Tilt motion generators with `0° to 360°` group phase spread, paired with the live **2D XY Pad** in **Studio → Scene Controls → `POSITION`**.
   * **Studio `BLIND` Mode & Honest WYSIWYG Dark-Output Hint:** Auto-plays selected scenes in Studio when `TX OFF` or when Studio **`BLIND`** preview is active, and surfaces an inline quick-fix banner (`[+ Set White]` / `[+ Set Dimmer 100%]`) whenever a playing scene evaluates dark — never fabricating non-WYSIWYG preview light.
   * **Dual Timing Modes:** Lock effect rates to musical tempo (`BPM` / `Beats`) or absolute time (`Hz` / `Seconds`).
 * **Layering & Precedence:** Combine independent color, dimmer, and modulation FX blocks cleanly using `HTP` (dimmer), `LTP` (color/base), and `Relative` (`Add`) blend modes.
@@ -86,8 +86,8 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 
 * **Bank-Organized Scenes & Live Snapshots:**
   * Organize scenes into color-coded Studio **Banks** (`Exclusive` within a bank with smooth crossfades, `Overlay` stacking across different banks by priority and trigger order) with per-scene `Fade In` / `Fade Out` envelopes and continuous mid-fade release transitions.
-  * **`View → Snapshot Live Output`** captures the currently mixed live DMX look into a new authored scene in one click.
-  * **`View → Key Mapping Overlay`** lets you inspect and bind keyboard shortcuts directly on scene tiles (`<KeyBindings>`).
+  * **`Settings → Workspace & View → Snapshot Live Output`** captures the currently mixed live DMX look into a new authored scene in one click.
+  * **`Settings → Workspace & View → Key Mapping Overlay`** lets you inspect and bind keyboard shortcuts directly on scene tiles (`<KeyBindings>`), with one-click **Done** or `Esc` dismissal.
 * **Multi-Step Scene Sequences & Direct Timeline Entry:** Build beat-synced or time-synced playlists of existing scenes with sequence-level defaults, compact 1-line draggable steps, `Loop`, `One-Shot`, `Bounce`, seeded deterministic **`Random`** step order, and optional **Random Next-Scene Jump** at sequence completion. Click **`+ Timeline`** or drag an audio file directly onto Studio to create and open a Timeline Super-Scene immediately.
 * **Pro Live Control Busking Console (`Live`):**
   * **Standalone Auto-Pilot Player Dock:** Persistent full-width bottom bar with active role icons, OKLAB palette swatch, Energy Tier badge, **Play / Pause / Prev / Next / Next Color** transport, beat-phrase progress bar, and a clickable **3–5 item upcoming effects queue** backed by deterministic shuffle-bag lookahead in Rust.
@@ -111,7 +111,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
     1. Explicit Studio Bank roles (`Idle`, `Low`, `Medium`, `High`, `Color`) or curated `<EnergyProfile>` pools.
     2. Heuristic auto-classification of untagged show scenes.
     3. Zero-config procedural `__auto_*` scenes and OKLAB palettes synthesized directly into `RenderPlan` for newly patched rigs.
-  * Supports concurrent per-`FixtureRole` lanes (`Wash`, `Pixel Bar`, `Blinder`, `Strobe`), per-field **Auto / Hold / Fixed** phrase-quantized shuffle-bag rotation (`Auto` adapts `8–64` beat FX phrases and ~2× Color phrases to BPM and musical texture), automatic half-time (`0.5x`) scaling above `152 BPM` on breakbeats, beatless fade widening with strobe suppression, isolated `__autopilot_color__` bed layering beneath FX scenes, **Soft Manual Override** (`AUTO · PAUSED` when you manually trigger a scene), manual `Lock Tier` / `Next Scene` / `Next Color` controls, and clean project-switch resets.
+  * Supports concurrent per-`FixtureRole` lanes (`Wash`, `Pixel Bar`, `Blinder`, `Strobe`), per-field **Auto / Hold / Fixed** phrase-quantized shuffle-bag rotation (`Auto` adapts `8–64` beat FX phrases and ~2× Color phrases to BPM and musical texture), automatic half-time (`0.5x`) scaling above `152 BPM` on breakbeats (composed independently from the operator's busking `Speed Master` while honoring `Sync Tap` BPM lock), beatless fade widening with strobe suppression, isolated `__autopilot_color__` bed layering beneath FX scenes with exclusive `Colors` bank release, **Soft Manual Override** (`AUTO · PAUSED` on managed-bank takeover, `Color Manual` cue when overriding only the `Colors` bank), manual `Lock Tier` / `Next Scene` / `Next Color` controls in the Live Player Dock, and clean project-switch resets.
 * **External Clock & Timecode Sync (`Live → Sync`):**
   * **Ableton Link:** Pure-Rust UDP multicast (`224.76.78.75:20808`) peer discovery and beat-phase lock.
   * **MIDI Clock (`24 PPQN`):** Locks live tempo to incoming `0xF8` clock ticks from DAWs, drum machines, or DJ mixers.

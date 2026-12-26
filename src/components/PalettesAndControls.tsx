@@ -16,6 +16,7 @@ import { useTaktStore } from "../store/useTaktStore";
 import { ColorPaletteBuilderModal } from "./ColorPaletteBuilderModal";
 import { MovingHeadControlPanel } from "./MovingHeadControlPanel";
 import { NumericSlider } from "./NumericSlider";
+import { Switch } from "./Switch";
 
 type TraitCategory = "dimmer" | "color" | "position" | "beam" | "fader";
 
@@ -111,16 +112,14 @@ export function PalettesAndControls({
   const activeGroupFilterId = useTaktStore((s) => s.activeGroupFilterId);
   const selectedSceneId = useTaktStore((s) => s.selectedSceneId);
 
-  const upsertColorPalette = useTaktStore((s) => s.upsertColorPalette);
   const upsertDimmerPalette = useTaktStore((s) => s.upsertDimmerPalette);
   const deleteDimmerPalette = useTaktStore((s) => s.deleteDimmerPalette);
   const setLiveLayers = useTaktStore((s) => s.setLiveLayers);
 
   const [traitCategory, setTraitCategory] = useState<TraitCategory>("dimmer");
 
-  const [colorName, setColorName] = useState("Neon Sunset");
   const [colorStartHex, setColorStartHex] = useState("#FF5500");
-  const [colorEndHex, setColorEndHex] = useState("#2255AA");
+  const [, setColorEndHex] = useState("#2255AA");
 
   const [dimmerName, setDimmerName] = useState("Studio 75%");
   const [dimmerStart, setDimmerStart] = useState(0.75);
@@ -497,20 +496,6 @@ export function PalettesAndControls({
     }
     return opts;
   }, [showState.groups, showState.patch]);
-
-  const handleSaveColorPalette = async () => {
-    const id = slugId(
-      "pal",
-      colorName,
-      showState.color_palettes.map((p) => p.id),
-    );
-    await upsertColorPalette({
-      id,
-      name: colorName.trim() || "Color Palette",
-      hex_start: colorStartHex,
-      hex_end: colorEndHex,
-    });
-  };
 
   const handleSaveDimmerPalette = async () => {
     const id = slugId(
@@ -983,7 +968,7 @@ export function PalettesAndControls({
                           type="button"
                           onClick={() => setSceneStaticColorHex(hex)}
                           title={hex}
-                          className="w-3.5 h-3.5 rounded-sm border border-steel"
+                          className="w-5 h-5 rounded-sm border border-steel hover:border-frost transition-colors"
                           style={{ backgroundColor: hex }}
                         />
                       ))}
@@ -999,12 +984,14 @@ export function PalettesAndControls({
                             data-testid={`link-palette-${pal.id}`}
                             onClick={() => setSceneColorPalette(pal.id)}
                             title={`Use palette ${pal.name}`}
-                            className="h-3.5 px-1 rounded-sm border border-steel font-mono text-[8px] text-frost"
+                            className="h-5 px-2 rounded-sm border border-steel font-mono text-[9px] font-semibold text-frost [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]"
                             style={{
                               background: `linear-gradient(90deg, ${stops})`,
                             }}
                           >
-                            {pal.name.slice(0, 4)}
+                            {pal.name.length > 10
+                              ? `${pal.name.slice(0, 10)}…`
+                              : pal.name}
                           </button>
                         );
                       })}
@@ -1013,7 +1000,7 @@ export function PalettesAndControls({
                         data-testid="open-palette-builder-dock-btn"
                         onClick={() => setPaletteBuilderOpen(true)}
                         title="Open Color Palette Builder"
-                        className="h-3.5 px-1.5 rounded-sm border border-steel bg-ink hover:border-ember font-mono text-[8px] text-mist hover:text-frost"
+                        className="h-5 px-2 rounded-sm border border-steel bg-ink hover:border-ember font-mono text-[9px] text-mist hover:text-frost"
                       >
                         + Palette
                       </button>
@@ -1092,8 +1079,14 @@ export function PalettesAndControls({
 
             {/* CATEGORY 3: POSITION & MOVING HEADS (16-Bit XY Pad, Position/Beam Palettes & Motion FX) */}
             {traitCategory === "position" && (
-              <div className="flex-1 min-w-0 overflow-y-auto">
-                <MovingHeadControlPanel />
+              <div className="flex-1 min-w-0 min-h-[300px] overflow-y-auto">
+                <MovingHeadControlPanel
+                  syncedTarget={
+                    activeGroupFilterId !== "all"
+                      ? activeGroupFilterId
+                      : (selectedScene?.target_group ?? "all")
+                  }
+                />
               </div>
             )}
 
@@ -1207,16 +1200,15 @@ export function PalettesAndControls({
                       return (
                         <div
                           key={layer.id}
-                          className="bg-slate-dark border border-steel rounded p-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-mono"
+                          className="bg-slate-dark border border-steel rounded p-1.5 flex items-center gap-1.5 text-[10px] font-mono overflow-x-auto"
                         >
-                          <input
-                            type="checkbox"
-                            aria-label={`Layer ${num} Enabled`}
+                          <Switch
+                            ariaLabel={`Layer ${num} Enabled`}
                             checked={layer.enabled}
-                            onChange={(e) =>
+                            onChange={(checked) =>
                               updateLayer(layer.id, (l) => ({
                                 ...l,
-                                enabled: e.target.checked,
+                                enabled: checked,
                               }))
                             }
                           />
@@ -1390,72 +1382,49 @@ export function PalettesAndControls({
                   </div>
                 )}
 
-                {/* Quick Color & Dimmer Palette Creators */}
-                <div className="bg-slate-dark border border-steel rounded p-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                  <span className="text-fog">Color Palette:</span>
-                  <input
-                    aria-label="Color Palette Name"
-                    type="text"
-                    value={colorName}
-                    onChange={(e) => setColorName(e.target.value)}
-                    className="w-24 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
-                  />
-                  <input
-                    aria-label="Color Start Hex"
-                    type="text"
-                    value={colorStartHex}
-                    onChange={(e) => setColorStartHex(e.target.value)}
-                    className="w-20 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
-                  />
-                  <input
-                    aria-label="Color End Hex"
-                    type="text"
-                    value={colorEndHex}
-                    onChange={(e) => setColorEndHex(e.target.value)}
-                    className="w-20 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveColorPalette()}
-                    className="px-2 py-0.5 rounded bg-ember text-frost font-semibold"
-                  >
-                    Save Color Palette
-                  </button>
-                </div>
-
-                <div className="bg-slate-dark border border-steel rounded p-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                  <span className="text-fog">Dimmer Palette:</span>
-                  <input
-                    aria-label="Dimmer Palette Name"
-                    type="text"
-                    value={dimmerName}
-                    onChange={(e) => setDimmerName(e.target.value)}
-                    className="w-24 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
-                  />
-                  <input
-                    aria-label="Dimmer Start Value"
-                    type="number"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={dimmerStart}
-                    onChange={(e) => setDimmerStart(Number(e.target.value) || 0)}
-                    className="w-16 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
-                  />
-                  <input
-                    aria-label="Dimmer End Value"
-                    type="number"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={dimmerEnd}
-                    onChange={(e) => setDimmerEnd(Number(e.target.value) || 0)}
-                    className="w-16 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
-                  />
+                {/* Dimmer Palette Creator (Color Palettes are authored in the OKLAB Builder on the COLOR tab) */}
+                <div className="bg-slate-dark border border-steel rounded p-2 flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                  <span className="text-fog font-semibold">Dimmer Palette:</span>
+                  <label className="flex items-center gap-1 text-fog">
+                    <span>Name</span>
+                    <input
+                      aria-label="Dimmer Palette Name"
+                      type="text"
+                      value={dimmerName}
+                      onChange={(e) => setDimmerName(e.target.value)}
+                      className="w-28 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1 text-fog">
+                    <span>Start</span>
+                    <input
+                      aria-label="Dimmer Start Value"
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={dimmerStart}
+                      onChange={(e) => setDimmerStart(Number(e.target.value) || 0)}
+                      className="w-16 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1 text-fog">
+                    <span>End</span>
+                    <input
+                      aria-label="Dimmer End Value"
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={dimmerEnd}
+                      onChange={(e) => setDimmerEnd(Number(e.target.value) || 0)}
+                      className="w-16 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                    />
+                  </label>
                   <button
                     type="button"
                     onClick={() => void handleSaveDimmerPalette()}
-                    className="px-2 py-0.5 rounded bg-cobalt text-frost font-semibold"
+                    className="h-7 inline-flex items-center justify-center px-2.5 rounded bg-ember hover:bg-burnt text-frost font-semibold"
                   >
                     Save Dimmer Palette
                   </button>

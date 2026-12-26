@@ -68,6 +68,7 @@ const BANK_COLOR_ROLE_BADGE =
 import { ConfirmModal } from "./ConfirmModal";
 import { HelpTooltip } from "./HelpTooltip";
 import { SplitHandle } from "./SplitHandle";
+import { Switch } from "./Switch";
 
 const BANK_COLOR_PRESETS = [
   "#FBBF24", // Amber
@@ -583,8 +584,18 @@ export function SceneAndFxManager({
       setBankContextMenu(null);
       setSceneContextMenu(null);
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+      }
+    };
     window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [bankContextMenu, sceneContextMenu]);
 
   useEffect(() => {
@@ -1440,15 +1451,21 @@ export function SceneAndFxManager({
         selectedScene,
         fxDurationBeats,
       );
+      const resolvedTargetGroup =
+        selectedScene.target_group?.trim() ||
+        selectedScenePrimaryBlock?.target_group?.trim() ||
+        fxTargetGroup ||
+        "all";
       const updatedBlk: FxBlockDef = {
         id: targetBlockId,
         name: blockName,
-        target_group: fxTargetGroup,
+        target_group: resolvedTargetGroup,
         duration_beats: durFields.duration_beats,
         duration_sec: durFields.duration_sec,
         loop_block: fxLoop,
         elements: [...preservedStatic, elem],
       };
+      setFxTargetGroup(resolvedTargetGroup);
       await upsertFxBlock(updatedBlk);
       if (!selectedScene.block_refs.includes(targetBlockId)) {
         await upsertScene({
@@ -2599,7 +2616,10 @@ export function SceneAndFxManager({
                       <button
                         type="button"
                         data-testid={`quick-add-scene-${bName}`}
-                        onClick={() => void createQuickSceneInBank(bName)}
+                        onClick={() => {
+                          setInspectorRailTab("fx");
+                          void createQuickSceneInBank(bName);
+                        }}
                         title={`Add Scene to ${bName}`}
                         className="p-0.5 rounded text-fog hover:text-ember hover:bg-ink"
                       >
@@ -3182,15 +3202,12 @@ export function SceneAndFxManager({
                           <button
                             type="button"
                             data-testid="toggle-fx-picker-btn"
-                            aria-label="Remove FX"
+                            aria-label="Back to FX Picker"
                             onClick={() => {
-                              void (async () => {
-                                await removeActiveFxElement();
-                                setFxAppendMode(false);
-                                setFxPickerMode(true);
-                              })();
+                              setFxAppendMode(false);
+                              setFxPickerMode(true);
                             }}
-                            title="Remove FX & Back to FX Choice Matrix"
+                            title="Back to FX Choice Matrix (keeps current FX layer; use trash button below to delete)"
                             className="p-1 rounded text-fog hover:text-frost hover:bg-ink shrink-0"
                           >
                             <X className="w-3.5 h-3.5" />
@@ -3447,22 +3464,19 @@ export function SceneAndFxManager({
                               );
                             })()}
 
-                            <label className="flex items-center justify-between gap-2">
+                            <div className="flex items-center justify-between gap-2">
                               <span className="text-fog">Grayscale</span>
-                              <input
-                                type="checkbox"
-                                aria-label="Grayscale"
+                              <Switch
+                                ariaLabel="Grayscale"
                                 checked={fxGrayscale}
-                                onChange={(e) => {
-                                  const gs = e.target.checked;
+                                onChange={(gs) => {
                                   setFxGrayscale(gs);
                                   void syncSelectedSceneBlock({
                                     grayscale: gs,
                                   });
                                 }}
-                                className="accent-cobalt"
                               />
-                            </label>
+                            </div>
 
                             {activeSubmenu === "color_fx" && (
                               <>
@@ -3911,37 +3925,32 @@ export function SceneAndFxManager({
                               )}
                             </div>
 
-                            <label className="flex items-center justify-between gap-2">
+                            <div className="flex items-center justify-between gap-2">
                               <span className="text-fog">One Way Only</span>
-                              <input
-                                type="checkbox"
-                                aria-label="One Way Only"
+                              <Switch
+                                ariaLabel="One Way Only"
                                 checked={fxOneWay}
-                                onChange={(e) => {
-                                  const ow = e.target.checked;
+                                onChange={(ow) => {
                                   setFxOneWay(ow);
                                   void syncSelectedSceneBlock({ oneWay: ow });
                                 }}
-                                className="accent-ember"
                               />
-                            </label>
+                            </div>
 
-                            <label className="flex items-center justify-between gap-2">
+                            <div className="flex items-center justify-between gap-2">
                               <span className="text-fog">Fading</span>
-                              <input
-                                type="checkbox"
-                                aria-label="Chaser Fading"
+                              <Switch
+                                ariaLabel="Chaser Fading"
                                 checked={fxFade > 0}
-                                onChange={(e) => {
-                                  const nextFade = e.target.checked ? 0.5 : 0;
+                                onChange={(checked) => {
+                                  const nextFade = checked ? 0.5 : 0;
                                   setFxFade(nextFade);
                                   void syncSelectedSceneBlock({
                                     fade: nextFade,
                                   });
                                 }}
-                                className="accent-cobalt"
                               />
-                            </label>
+                            </div>
 
                             {fxFade > 0 && (
                               <NumericSlider
@@ -5691,26 +5700,24 @@ export function SceneAndFxManager({
           style={{ left: bankContextMenu.x, top: bankContextMenu.y }}
           className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[220px] font-mono text-xs"
         >
-          <button
-            type="button"
+          <div
             data-testid={`bank-ctx-stackable-${bankContextMenu.bank}`}
             onClick={() => {
               toggleBankStackable(bankContextMenu.bank);
               setBankContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 text-mist hover:bg-ink"
+            className="w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 text-mist hover:bg-ink cursor-pointer"
           >
             <span>Allow Multiple / Stackable</span>
-            <span
-              className={`px-1.5 py-0.2 rounded text-[10px] ${
-                stackableBanks[bankContextMenu.bank]
-                  ? "bg-plum text-frost"
-                  : "bg-pitch text-fog"
-              }`}
-            >
-              {stackableBanks[bankContextMenu.bank] ? "ON" : "OFF"}
-            </span>
-          </button>
+            <Switch
+              ariaLabel={`Allow Multiple / Stackable for ${bankContextMenu.bank}`}
+              checked={Boolean(stackableBanks[bankContextMenu.bank])}
+              onChange={() => {
+                toggleBankStackable(bankContextMenu.bank);
+                setBankContextMenu(null);
+              }}
+            />
+          </div>
           <button
             type="button"
             onClick={() => {

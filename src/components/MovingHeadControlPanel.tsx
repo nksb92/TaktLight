@@ -10,7 +10,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { type KeyboardEvent, type PointerEvent, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   type BeamPaletteDef,
   formatPanTiltDegrees,
@@ -44,7 +44,11 @@ function slugId(prefix: string, name: string, existing: string[]): string {
   return `${base}_${n}`;
 }
 
-export function MovingHeadControlPanel() {
+export function MovingHeadControlPanel({
+  syncedTarget,
+}: {
+  syncedTarget?: string;
+} = {}) {
   const showState = useTaktStore((s) => s.showState);
   const livePositionOverrides = useTaktStore((s) => s.livePositionOverrides);
   const liveBeamOverrides = useTaktStore((s) => s.liveBeamOverrides);
@@ -60,7 +64,12 @@ export function MovingHeadControlPanel() {
   const upsertScene = useTaktStore((s) => s.upsertScene);
   const triggerScene = useTaktStore((s) => s.triggerScene);
 
-  const [target, setTarget] = useState<string>("all");
+  const [target, setTarget] = useState<string>(syncedTarget || "all");
+  useEffect(() => {
+    if (syncedTarget && syncedTarget.trim()) {
+      setTarget(syncedTarget);
+    }
+  }, [syncedTarget]);
   const [setupOpen, setSetupOpen] = useState<boolean>(true);
   const [posName, setPosName] = useState<string>("Center Stage");
   const [beamName, setBeamName] = useState<string>("Sharp Prism");
