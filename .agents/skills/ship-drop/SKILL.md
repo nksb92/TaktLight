@@ -24,7 +24,6 @@ Use this runbook to take a TaktLight roadmap Drop (from `docs/ROADMAP.md`), phas
    git checkout -b feat/drop-<N>-<short-slug>
    ```
 2. **Decompose multi-phase drops into sequential vertical phases** (e.g., Phase 1 -> Phase N). Complete the full **Implement -> Automated Gates -> Real-App Test & Iterate -> Commit & Push** loop for each phase before starting the next phase so regressions stay isolated and bisect-friendly.
-3. **Never bump CalVer versions** (`Cargo.toml`, `package.json`, `src-tauri/tauri.conf.json`) during feature drop work unless explicitly cutting a release (use `release-prep` for releases).
 
 ---
 
