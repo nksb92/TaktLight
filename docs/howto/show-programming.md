@@ -101,7 +101,7 @@ Use a **Scene Sequence** when you want automated multi-look progression without 
 
 ## Live Busking Workflow
 
-Switch to the **Live** workspace in the bottom dock (`Alt+3`) when running a show hands-on alongside a DJ, band, or live stream.
+Switch to the **Live** workspace in the bottom dock (`Alt+4`) when running a show hands-on alongside a DJ, band, or live stream.
 
 ### Step-by-Step Live Busking Setup
 1. **Maximize Pad Real Estate & Enable FOH Show Lock:** Collapse or drag the Right Sidebar and `LIVE 2D STAGE PREVIEW` splitters (retaining a slim `BPM / Tap / Speed` header strip when collapsed), pick pad sizing (**`S / M / L / XL`**), use **Bank Filter** pills (`All Banks` or a single bank), and engage **FOH Lock** in the Top Bar during live gigs so accidental clicks cannot switch away from `Live` or open destructive menus.
@@ -206,20 +206,20 @@ Use the docked **Timeline** inside **Studio** (click the expand icon for full-wi
 
 ## Custom OFL Fixtures
 
-TaktLight natively loads **Open Fixture Library (OFL) `.json`** profiles and validates them offline against compile-time embedded OFL schemas.
+TaktLight ships with **2,221 bundled offline fixture profiles** (`567` Open Fixture Library + `1,654` deduplicated QLC+ `.qxf` profiles) alongside built-in `RLCV3` and 5 Generic profiles, supports instant drag-and-drop **`.json` (OFL)**, **`.qxf` (QLC+)**, and **`.gdtf` (DIN SPEC 15800)** conversion in Rust, and provides a lossless **Rust-backed OFL-Style Fixture Creator** validated offline against compile-time embedded OFL schemas.
 
-### Creating or Importing a Profile
-1. Open the **Fixtures** tab in the bottom navigation dock.
-2. Click **New Fixture** (Visual Builder) or **Import OFL JSON...** to load a profile downloaded from [open-fixture-library.org](https://open-fixture-library.org/).
-3. Define:
-   * **Available Channels:** Map each DMX channel to its OFL capability (`Intensity`, `ColorIntensity` for `Red`/`Green`/`Blue`/`White`/`Warm White`/`Cold White`/`Amber`/`Cyan`/`Magenta`/`Yellow`, `ShutterStrobe`, `WheelSlot`, or `NoFunction`).
-   * **16-Bit Fine Dimmer:** Add a `fineChannelAliases` entry (e.g., `["Dimmer fine"]`) on the `Intensity` channel and list both `"Dimmer"` and `"Dimmer fine"` in your mode's `channels` array for automatic 16-bit dimming.
-   * **Color Wheels & Strobes:** Use `WheelSlot` with hex color values so TaktLight's OKLAB matcher selects the closest physical wheel slot automatically, and `ShutterStrobe` with `Open` / `Closed` / `Strobe` slots so hardware strobe takes precedence over the `11 Hz` software fallback.
-   * **Multi-Cell Pixel Bars / Matrices:** Configure `matrix.pixelCount` (e.g., `[8, 1, 1]`), `pixelGroups`, and `templateChannels` (`Red $pixelKey`, `Green $pixelKey`, `Blue $pixelKey`) so TaktLight expands every individual pixel cell onto the 2D Stage Grid.
-   * **Modes:** List each DMX channel mode supported by your fixture hardware (for example, `4ch RGBD` and `25ch 8-Segment`).
-4. Verify the live **`Valid OFL Schema`** badge shows zero schema errors, then click **Save** to store it under `fixtures/user/<slug>.json`.
+### Browsing, Importing, or Creating a Profile
+1. Open the **Fixtures** tab (`Alt+1`) in the bottom navigation dock.
+2. Search the **Unified Fixture Database** (`All`, `OFL`, `QLC+`, `Project`, **`★ My Rig`**) — or drag and drop a local `.json`, `.qxf`, or `.gdtf` file anywhere onto the workspace.
+3. Click any result to inspect its DMX mode tabs and `Ch 1..N` channel map in the right column, optionally fill **Alias Prefix** and **Default Group**, and click **Add to Project & Patch →** (or **Edit as Template** to fork a non-destructive custom copy).
+4. To author from scratch, click **`+ Create Custom Fixture`**, pick a **Quick-Start Template** (such as `RGBW Wash / Par`, `8-Cell RGBW Pixel Bar`, or `Moving Head Spot (16-bit)`), and configure:
+   * **Channels:** Drag-and-drop reorderable channels with trait roles (`Intensity`, `ColorIntensity`, `ShutterStrobe`, `Color Wheel`, `Gobo Wheel`, `Pan`/`Tilt`, `Zoom`/`Focus`/`Iris`/`Frost`/`Prism`), default DMX bytes, **16-bit (`16b`)** coarse/fine pairing, and expandable DMX `[0..255]` **Capability Ranges**.
+   * **Color / Gobo Wheels:** Add or edit wheel slots with hex color pickers for OKLAB color-wheel matching.
+   * **Multi-Cell Matrix:** Enable **Multi-Cell Matrix**, set `Pixels X × Y` (`Z` under *Advanced*), choose `Per Pixel` vs. `Per Channel` grouping, and mark per-cell channels with `Px` (`$pixelKey`).
+   * **DMX Modes & Raw JSON:** Assemble multiple operating modes combining direct channels and matrix blocks, or toggle **Raw OFL JSON** for direct JSON authoring.
+5. Verify the live **`OFL VALID`** badge and Rust **Live DMX Channel Map** show zero schema issues, then click **Save to Project** to store it under `fixtures/user/<slug>.json`.
 
-![OFL Fixture Builder — Multi-Cell Pixel Layout and Schema Validation](../assets/screenshots/fixture-builder.png)
+![Fixtures Workspace — Unified Offline Database and DMX Mode Inspector](../assets/screenshots/fixture-builder.png)
 
 ### Example 1: Minimal 4-Channel RGB + Dimmer Wash
 ```json
@@ -308,11 +308,10 @@ TaktLight natively loads **Open Fixture Library (OFL) `.json`** profiles and val
 
 TaktLight supports automated moving heads with **16-bit Pan/Tilt**, **Beam & Optical traits** (`Zoom`, `Focus`, `Iris`, `Frost`, `Gobo Wheel` + `Gobo Rotation`, `Prism` + `Prism Rotation`), **Extended Color Mixing** (`Amber`, `Lime`, `UV`, and subtractive `CMY`), **Virtual Dimmer**, per-fixture **Stage Bounds**, and procedural **2D Motion FX**.
 
-### 1. Authoring or Importing a Moving Head OFL Profile
-1. Open **Fixtures → New** and switch to **2. Channels**.
-2. Choose **RGB Mixing** (with optional `+ Amber (A)`, `+ Lime (L)`, `+ UV` channels) or **CMY Subtractive** (for discharge moving heads).
-3. Under **Moving Head Pan/Tilt & Beam Optics**, enable **Pan & Tilt**, **16-Bit Fine Pan/Tilt**, and any optical channels (`Zoom`, `Focus`, `Iris`, `Gobo Wheel + Rot`, `Prism + Rot`, `Frost`).
-4. Save to your local user library and patch the fixtures in **Patch**. Fixtures without a hardware master dimmer channel automatically use TaktLight's **Virtual Dimmer** in Stage 4.
+### 1. Finding, Importing, or Authoring a Moving Head Profile
+1. Open **Fixtures** (`Alt+1`) and search the offline database (e.g., `Stairville`, `Chauvet`, `Robe`, `Moving Head`) or drag-and-drop a `.gdtf` / `.qxf` / `.json` file directly onto the workspace.
+2. To build a custom moving head, click **`+ Create Custom Fixture`** and pick the **`Moving Head Spot (16-bit)`** template to pre-wire 16-bit `Pan`/`Tilt`, `Dimmer`, `Shutter`, `Color Wheel`, `Gobo Wheel`, `Zoom`, `Focus`, and `Prism` (plus optional extended `Amber`/`Lime`/`UV` or `CMY` channels).
+3. Save to your local user library and patch the fixtures in **Patch** (`Alt+2`). Fixtures without a hardware master dimmer channel automatically use TaktLight's **Virtual Dimmer** in Stage 4.
 
 ### 2. Calibrating Per-Fixture Stage Bounds (`<StageBounds>`)
 1. Select any patched moving head in **Patch** to expand the **Stage Bounds (Pan / Tilt Limits)** inspector.

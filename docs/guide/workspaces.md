@@ -1,6 +1,6 @@
 # Workspace Reference
 
-TaktLight organizes show design and live operation into a fixed **Top Status Bar**, a centered **Bottom Navigation Dock** (`Patch`, `Studio`, `Live`, `Fixtures`, `Monitor`), and contextual panels (including the docked/expandable **Timeline** and **Auto Timeline** inside Studio). This reference documents every workspace view, primary control, and keyboard shortcut.
+TaktLight organizes show design and live operation into a fixed **Top Status Bar**, a centered **Bottom Navigation Dock** (`Fixtures`, `Patch`, `Studio`, `Live`, `Monitor`), and contextual panels (including the docked/expandable **Timeline** and **Auto Timeline** inside Studio). This reference documents every workspace view, primary control, and keyboard shortcut.
 
 ---
 
@@ -127,13 +127,15 @@ Open the **Auto Timeline** panel inside the Timeline workspace to generate an ed
 
 ## Fixtures
 
-Open **Fixtures** from the bottom dock to browse, inspect, import, export, and author **Open Fixture Library (OFL) `.json`** profiles.
+Open **Fixtures** (`Alt+1`) from the bottom dock to search the bundled offline fixture database, import `.json` / `.qxf` / `.gdtf` profiles, and author custom fixtures with the Rust-backed Creator.
 
-![Fixture Builder — Visual OFL Editor and Schema Validation](../assets/screenshots/fixture-builder.png)
+![Fixtures Workspace — 3-Column Unified Offline Database and DMX Mode Inspector](../assets/screenshots/fixture-builder.png)
 
-* **Visual Builder & Raw JSON Editor:** Edit fixture metadata, physical dimensions, channels, capabilities (`Intensity`, 8/16-bit `Pan`/`Tilt`, `ColorIntensity` including `Amber`/`Lime`/`UV` and subtractive `CMY`, Beam & Optics `Zoom`/`Focus`/`Iris`/`Frost`/`Gobo`/`Prism`, `ShutterStrobe`, `WheelSlot`, `Fine` 16-bit), multi-cell `matrix` / `pixelGroups` / `templateChannels`, and operating modes side by side.
-* **Offline Schema Validation:** Validates every change against TaktLight's compile-time embedded OFL JSON schemas with exact field diagnostics.
-* **User Library Persistence:** Saved profiles are written to the local user fixtures directory (`fixtures/user/`) and embedded automatically inside saved `.takt.xml` shows and `.takt.zip` bundles for portability.
+* **Left Column (`Project Fixtures`):** Lists every standard and custom/imported profile loaded into your workspace with `N× patched` / `Unused` badges and 1-click **Patch →**, **Clone & Edit**, **Export JSON**, and confirmed **Delete** actions.
+* **Center Column (`Unified Fixture Database`):** Single offline search bar across **2,221 bundled profiles** (`567` Open Fixture Library + `1,654` deduplicated QLC+ `.qxf` definitions) plus project fixtures, with **`All` / `OFL` / `QLC+` / `Project`** source pills, global **`★ My Rig`** favorites, Category and Channel-Count filters, and drag-and-drop **`.json` / `.qxf` / `.gdtf`** conversion (`< 5 ms` in Rust).
+* **Right Column (`Fixture Details & Import Settings`):** Interactive DMX mode comparison tabs (`6ch` | `12ch`, etc.), full Rust-expanded `Ch 1..N` channel & trait table, optional **Alias Prefix** and **Default Group** presets carried straight into **Patch**, and 1-click **Add to Project & Patch →** or non-destructive Copy-on-Edit **Edit as Template**.
+* **Rust-Backed OFL-Style Fixture Creator (`+ Create Custom Fixture`):** Opens a focused creator with quick-start templates (`RGBW Wash`, `8-Cell Pixel Bar`, `Moving Head Spot`, `2ch Strobe`, `1ch Dimmer`, `Blank`), drag-and-drop channels, 16-bit coarse/fine pairing, capability range and color/gobo wheel editors, human-readable matrix grouping (`Per Pixel` vs. `Per Channel`, `Z`-axis under *Advanced*), multi-mode assembly, Raw OFL JSON mode, live Rust **DMX Channel Map** validation, and a dismissible **AI-Agent MCP Tip Banner** linking directly to **Settings → Automation & API**.
+* **User Library Persistence:** Saved or imported profiles are written to the local user fixtures directory (`fixtures/user/`) and embedded automatically inside saved `.takt.xml` shows and `.takt.zip` bundles for portability.
 
 ---
 
@@ -178,7 +180,7 @@ Press **`?`** anywhere in TaktLight (or open **Help → Keyboard Shortcuts**) to
 | **Global** | `Ctrl+N` / `Ctrl+O` | New Project / Open Project (`.takt.xml`) |
 | **Global** | `Ctrl+S` / `Ctrl+Shift+S` | Save Project / Save As |
 | **Global** | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo authored show edits |
-| **Global** | `Alt+1`–`Alt+5` | Switch workspace (`Patch`, `Studio`, `Live`, `Fixtures`, `Monitor`; locked to `Live` when FOH Lock is active) |
+| **Global** | `Alt+1`–`Alt+5` | Switch workspace (`Fixtures`, `Patch`, `Studio`, `Live`, `Monitor`; locked to `Live` when FOH Lock is active) |
 | **Global** | `Ctrl+,` | Open unified **Settings** modal |
 | **Global** | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Increase / decrease / reset **UI Scale** (`90%–130%`) |
 | **Global** | `Shift+B` | Toggle global **BLACKOUT** |

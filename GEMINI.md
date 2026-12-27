@@ -29,7 +29,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 ## 3. Data Schemas, Security & Multi-Surface Contracts
 
 - **Versioned `.takt.xml` Backward Compatibility:** `ShowState` uses `CURRENT_SHOW_SCHEMA_VERSION` in `crates/taktlight-engine/src/show/xml.rs`. New XML elements/attributes must use `#[serde(default)]` and `skip_serializing_if` when empty so older `.takt.xml` shows load cleanly. Breaking schema changes require a pure migration function (`migrate_vX_to_vY`) and round-trip tests.
-- **No Bundled Third-Party OFL Libraries:** Do not commit third-party Open Fixture Library collections to the repository. Ship only the built-in `RLCV3` standard profile (`fixtures/user/rlcv3.json`) and minimal test fixtures.
+- **Bundled Offline Fixture Database Pack (`offline_fixtures.zip`):** Do not commit loose third-party Open Fixture Library or QLC+ directory trees to the repository. Ship the built-in `RLCV3` standard profile (`fixtures/user/rlcv3.json`), 5 first-party Generic static profiles, minimal synthetic test fixtures, and the single compressed release pack (`crates/taktlight-engine/assets/offline_fixtures.zip`, generated via `scripts/update-offline-fixture-pack.mjs` with attribution in `THIRD_PARTY_LICENSES.md`).
 - **Four-Surface Contract Parity:** Keep authored commands, runtime actions, and DTOs (`EngineSnapshotDto`, `ShowSnapshotDto`) strictly synchronized across all four control surfaces:
   1. Tauri IPC (`src-tauri/src/lib.rs`)
   2. Local HTTP/WebSocket API, OpenAPI 3.1 spec, and JSON Schemas (`src-tauri/src/api/{routes,ws,openapi,schemas}.rs`)
@@ -48,7 +48,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   - Text: `fog` (`#8898A8`), `mist` (`#E8EEF6`), `frost` (`#F2F6FB`).
   - Accents: `ember` (`#FF5500`), `burnt` (`#D94400`), `cobalt` (`#2255AA`), `plum` (`#8833AA`), `pine` (`#1E6B35`), `signal` (`#CC0000`).
 - **Typography:** Use local `@fontsource/dm-sans` (`font-sans`) for UI prose/headers and `@fontsource/fira-code` (`font-mono`) for numerical metrics, DMX addresses, BPM, timecodes, and status badges.
-- **Layout Hierarchy:** Reserve the top bar strictly for global transport, live `44.0 Hz` telemetry, NIC/output status, Grand Master, and Blackout. Keep workspace navigation in the centered bottom navigation dock (`Patch`, `Studio`, `Live Control`, `Timeline`, `Fixtures`, `Monitor`).
+- **Layout Hierarchy:** Reserve the top bar strictly for global transport, live `44.0 Hz` telemetry, NIC/output status, Grand Master, and Blackout. Keep workspace navigation in the centered bottom navigation dock (`Fixtures`, `Patch`, `Studio`, `Live`, `Monitor`).
 - **Low Copy Density:** Avoid long explanatory paragraphs inside inspector panels. Prefer concise labels, direct numeric readouts, `NumericSlider` controls (supporting typed values and reset), and `HelpTooltip` popovers for contextual explanations.
 
 ---
