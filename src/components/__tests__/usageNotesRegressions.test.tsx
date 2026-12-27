@@ -317,34 +317,25 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
     );
   });
 
-  it("L9 & L10: selecting a FixtureBuilder preset stays in Visual Builder and added modes are visually configurable", async () => {
+  it("L9 & L10: opening a project fixture in Creator stays in Visual mode and added modes are visually configurable", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
 
-    // L9: Clicking a preset keeps Visual Builder open (Raw JSON Editor not forced)
     await act(async () => {
       fireEvent.click(screen.getAllByText("Test 8-Segment RGBW Tube")[0]);
       await Promise.resolve();
     });
-    expect(screen.queryByLabelText("Raw OFL JSON Editor")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Fixture Name")).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fixture-detail-edit-template-btn"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId("creator-raw-json-input")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("creator-name-input")).toBeInTheDocument();
 
-    // L10: Switch to DMX Modes tab, add a mode, and configure its name visually
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("add-mode-btn"));
-      await Promise.resolve();
-    });
-    expect(screen.getByTestId("visual-mode-config")).toBeInTheDocument();
-    await act(async () => {
-      fireEvent.change(screen.getByLabelText("Selected Mode Name"), {
-        target: { value: "Compact 2ch" },
-      });
-      await Promise.resolve();
-    });
-    expect(
-      (screen.getByLabelText("Selected Mode Name") as HTMLInputElement).value,
-    ).toBe("Compact 2ch");
+    fireEvent.click(screen.getByTestId("creator-add-mode-btn"));
+    const mode3Input = screen.getByLabelText("Mode 3 Name") as HTMLInputElement;
+    fireEvent.change(mode3Input, { target: { value: "Compact 2ch" } });
+    expect(mode3Input.value).toBe("Compact 2ch");
   });
 
   it("Timeline empty-spot click deselects highlighted clip", async () => {

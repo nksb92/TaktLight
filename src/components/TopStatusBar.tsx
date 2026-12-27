@@ -262,7 +262,7 @@ export function TopStatusBar() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Alt+1..5 workspace navigation shortcuts (Patch, Studio, Live, Fixtures, Monitor)
+      // Alt+1..5 workspace navigation shortcuts (Fixtures, Patch, Studio, Live, Monitor)
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         const target = e.target as HTMLElement | null;
         const tag = target?.tagName ?? "";
@@ -274,11 +274,11 @@ export function TopStatusBar() {
         ) {
           return;
         }
-        const tabMap: Record<string, "patch" | "studio" | "live" | "fixtures" | "monitor"> = {
-          "1": "patch",
-          "2": "studio",
-          "3": "live",
-          "4": "fixtures",
+        const tabMap: Record<string, "fixtures" | "patch" | "studio" | "live" | "monitor"> = {
+          "1": "fixtures",
+          "2": "patch",
+          "3": "studio",
+          "4": "live",
           "5": "monitor",
         };
         const nextTab = tabMap[e.key];

@@ -26,6 +26,24 @@ import {
   normalizeFramePayload,
 } from "../lib/frameDecoder";
 import {
+  type CatalogSearchQuery,
+  type CatalogSearchResult,
+  type CompiledCreatorFixture,
+  type CreatorTemplateInfo,
+  deriveFixtureSlug,
+  type FixtureCreatorSpec,
+  type ImportedFixtureDto,
+  loadFavoriteFixtureIds,
+  type PatchHandoffPreset,
+  saveFavoriteFixtureIds,
+  webSimCompileCreatorSpec,
+  webSimGetCatalogFixtureDetail,
+  webSimGetCreatorTemplateSpec,
+  webSimListCreatorTemplates,
+  webSimParseOflToCreatorSpec,
+  webSimSearchFixtureDatabase,
+} from "../lib/fixtureCatalogLogic";
+import {
   FixtureDetail,
   FixtureSummary,
   FixtureValidationResult,
@@ -894,6 +912,8 @@ function createInitialState() {
     fixtureSummaries: shipped.map((d) => d.summary),
     fixtureDetailsCache: detailsCache,
     selectedFixtureId: shipped[0]?.summary.id ?? null,
+    favoriteFixtureIds: loadFavoriteFixtureIds(),
+    patchHandoffPreset: null as PatchHandoffPreset | null,
 
     showState: initialShow,
     liveLayers: [] as SmartControlLayer[],
@@ -3408,6 +3428,8 @@ export interface TaktStoreState {
   fixtureSummaries: FixtureSummary[];
   fixtureDetailsCache: Record<string, FixtureDetail>;
   selectedFixtureId: string | null;
+  favoriteFixtureIds: string[];
+  patchHandoffPreset: PatchHandoffPreset | null;
 
   showState: ShowStateDto;
   liveLayers: SmartControlLayer[];
@@ -3597,6 +3619,37 @@ export interface TaktStoreState {
   initEngineConnection: () => () => void;
   loadFixtures: () => Promise<void>;
   selectFixture: (id: string | null) => Promise<FixtureDetail | null>;
+  searchFixtureDatabase: (
+    query: CatalogSearchQuery,
+  ) => Promise<CatalogSearchResult>;
+  getFixtureProfile: (id: string) => Promise<FixtureDetail | null>;
+  cloneFixtureFromDatabase: (
+    sourceId: string,
+    opts?: { slug?: string; newName?: string },
+  ) => Promise<FixtureDetail | null>;
+  importFixtureFile: (
+    fileName: string,
+    bytes: Uint8Array,
+    slugOverride?: string,
+  ) => Promise<ImportedFixtureDto | null>;
+  listCreatorTemplates: () => Promise<CreatorTemplateInfo[]>;
+  getCreatorTemplateSpec: (templateId: string) => Promise<FixtureCreatorSpec>;
+  parseFixtureCreatorSpec: (
+    idOrJson: string,
+  ) => Promise<FixtureCreatorSpec | null>;
+  compileFixtureCreatorSpec: (
+    spec: FixtureCreatorSpec,
+  ) => Promise<CompiledCreatorFixture>;
+  saveFixtureCreatorSpec: (
+    slug: string,
+    spec: FixtureCreatorSpec,
+  ) => Promise<
+    | { ok: true; detail: FixtureDetail }
+    | { ok: false; issues: SchemaValidationIssue[] }
+  >;
+  toggleFavoriteFixture: (id: string) => void;
+  handoffFixtureToPatch: (preset: PatchHandoffPreset) => void;
+  clearPatchHandoffPreset: () => void;
   validateFixtureJson: (rawJson: string) => Promise<FixtureValidationResult>;
   saveUserFixture: (
     slug: string,
@@ -5595,19 +5648,287 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   selectFixture: async (id) => {
     set({ selectedFixtureId: id });
     if (!id) return null;
+    return await get().getFixtureProfile(id);
+  },
 
+  searchFixtureDatabase: async (query) => {
     if (isTauriEnvironment()) {
-      const detail = await invoke<FixtureDetail>("get_fixture_detail", { id });
+      const res = await invokeSafe<CatalogSearchResult>(
+        "search_fixture_database_command",
+        { query },
+        "Failed to search fixture database",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (res) return res;
+    }
+    return webSimSearchFixtureDatabase(get().fixtureSummaries, query);
+  },
+
+  getFixtureProfile: async (id) => {
+    const cached = get().fixtureDetailsCache[id];
+    if (cached) return cached;
+    if (isTauriEnvironment()) {
+      const detail = await invokeSafe<FixtureDetail>(
+        "get_fixture_detail",
+        { id },
+        `Failed to load fixture '${id}'`,
+        (msg) => set({ patchToast: msg }),
+      );
+      if (detail) {
+        set((state) => ({
+          fixtureDetailsCache: {
+            ...state.fixtureDetailsCache,
+            [id]: detail,
+          },
+        }));
+      }
+      return detail;
+    }
+    const simDetail = webSimGetCatalogFixtureDetail(id);
+    if (simDetail) {
       set((state) => ({
         fixtureDetailsCache: {
           ...state.fixtureDetailsCache,
-          [id]: detail,
+          [id]: simDetail,
         },
       }));
+    }
+    return simDetail;
+  },
+
+  cloneFixtureFromDatabase: async (sourceId, opts) => {
+    if (isTauriEnvironment()) {
+      const detail = await invokeSafe<FixtureDetail>(
+        "clone_fixture_from_database_command",
+        {
+          sourceId,
+          slugOverride: opts?.slug ?? null,
+          newName: opts?.newName ?? null,
+        },
+        "Failed to clone fixture from database",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (detail) {
+        set((state) => {
+          const nextCache = {
+            ...state.fixtureDetailsCache,
+            [detail.summary.id]: detail,
+          };
+          const filtered = state.fixtureSummaries.filter(
+            (s) => s.id !== detail.summary.id,
+          );
+          return {
+            fixtureDetailsCache: nextCache,
+            fixtureSummaries: [...filtered, detail.summary].sort(
+              compareFixtureSummaries,
+            ),
+            selectedFixtureId: detail.summary.id,
+            patchToast: `Added '${detail.summary.name}' to project`,
+          };
+        });
+      }
       return detail;
     }
 
-    return get().fixtureDetailsCache[id] ?? null;
+    const src = await get().getFixtureProfile(sourceId);
+    if (!src) {
+      set({ patchToast: `Fixture '${sourceId}' not found` });
+      return null;
+    }
+    let rawJson = src.raw_json;
+    const targetName = opts?.newName?.trim() || src.summary.name;
+    if (opts?.newName?.trim()) {
+      try {
+        const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+        parsed.name = targetName;
+        if (parsed.shortName) parsed.shortName = targetName.slice(0, 24);
+        rawJson = JSON.stringify(parsed, null, 2);
+      } catch {
+        // keep original
+      }
+    }
+    const slug = deriveFixtureSlug(opts?.slug ?? targetName);
+    const saved = await get().saveUserFixture(slug, rawJson);
+    if (!saved.ok) {
+      set({
+        patchToast: `Failed to clone fixture: ${saved.issues[0]?.message ?? "invalid profile"}`,
+      });
+      return null;
+    }
+    set({ patchToast: `Added '${saved.detail.summary.name}' to project` });
+    return saved.detail;
+  },
+
+  importFixtureFile: async (fileName, bytes, slugOverride) => {
+    if (isTauriEnvironment()) {
+      const dto = await invokeSafe<ImportedFixtureDto>(
+        "import_fixture_file_command",
+        {
+          fileName,
+          bytes: Array.from(bytes),
+          slugOverride: slugOverride ?? null,
+        },
+        `Failed to import '${fileName}'`,
+        (msg) => set({ patchToast: msg }),
+      );
+      if (dto) {
+        set((state) => {
+          const nextCache = {
+            ...state.fixtureDetailsCache,
+            [dto.detail.summary.id]: dto.detail,
+          };
+          const filtered = state.fixtureSummaries.filter(
+            (s) => s.id !== dto.detail.summary.id,
+          );
+          return {
+            fixtureDetailsCache: nextCache,
+            fixtureSummaries: [...filtered, dto.detail.summary].sort(
+              compareFixtureSummaries,
+            ),
+            selectedFixtureId: dto.detail.summary.id,
+            patchToast: `Imported '${dto.detail.summary.name}' (${dto.source_format.toUpperCase()})`,
+          };
+        });
+      }
+      return dto;
+    }
+
+    const text = new TextDecoder().decode(bytes);
+    if (fileName.toLowerCase().endsWith(".json")) {
+      const slug = deriveFixtureSlug(
+        slugOverride ?? fileName.replace(/\.json$/i, ""),
+      );
+      const saved = await get().saveUserFixture(slug, text);
+      if (!saved.ok) {
+        set({
+          patchToast: `Import failed: ${saved.issues[0]?.message ?? "invalid OFL JSON"}`,
+        });
+        return null;
+      }
+      set({ patchToast: `Imported '${saved.detail.summary.name}' (OFL)` });
+      return { detail: saved.detail, source_format: "ofl" };
+    }
+    set({
+      patchToast:
+        "Binary .gdtf and XML .qxf conversion requires the native desktop Rust engine",
+    });
+    return null;
+  },
+
+  listCreatorTemplates: async () => {
+    if (isTauriEnvironment()) {
+      const res = await invokeSafe<CreatorTemplateInfo[]>(
+        "list_creator_templates_command",
+        undefined,
+        "Failed to list fixture templates",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (res) return res;
+    }
+    return webSimListCreatorTemplates();
+  },
+
+  getCreatorTemplateSpec: async (templateId) => {
+    if (isTauriEnvironment()) {
+      const res = await invokeSafe<FixtureCreatorSpec>(
+        "get_creator_template_spec_command",
+        { templateId },
+        "Failed to load template",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (res) return res;
+    }
+    return webSimGetCreatorTemplateSpec(templateId);
+  },
+
+  parseFixtureCreatorSpec: async (idOrJson) => {
+    if (isTauriEnvironment()) {
+      return await invokeSafe<FixtureCreatorSpec>(
+        "parse_fixture_creator_spec_command",
+        { idOrJson },
+        "Failed to parse fixture into creator",
+        (msg) => set({ patchToast: msg }),
+      );
+    }
+    const raw = idOrJson.trim().startsWith("{")
+      ? idOrJson
+      : ((await get().getFixtureProfile(idOrJson))?.raw_json ?? "");
+    return raw ? webSimParseOflToCreatorSpec(raw) : null;
+  },
+
+  compileFixtureCreatorSpec: async (spec) => {
+    if (isTauriEnvironment()) {
+      const res = await invokeSafe<CompiledCreatorFixture>(
+        "compile_fixture_creator_spec_command",
+        { spec },
+        "Failed to compile fixture spec",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (res) return res;
+    }
+    return webSimCompileCreatorSpec(spec);
+  },
+
+  saveFixtureCreatorSpec: async (slug, spec) => {
+    if (isTauriEnvironment()) {
+      try {
+        const detail = await invoke<FixtureDetail>(
+          "save_fixture_creator_spec_command",
+          { slug, spec },
+        );
+        set((state) => {
+          const nextCache = {
+            ...state.fixtureDetailsCache,
+            [detail.summary.id]: detail,
+          };
+          const filtered = state.fixtureSummaries.filter(
+            (s) => s.id !== detail.summary.id,
+          );
+          return {
+            fixtureDetailsCache: nextCache,
+            fixtureSummaries: [...filtered, detail.summary].sort(
+              compareFixtureSummaries,
+            ),
+            selectedFixtureId: detail.summary.id,
+            patchToast: `Saved fixture '${detail.summary.name}'`,
+          };
+        });
+        return { ok: true, detail };
+      } catch (err) {
+        const issues = Array.isArray(err)
+          ? (err as SchemaValidationIssue[])
+          : [{ instance_path: "/", schema_path: "", message: String(err) }];
+        return { ok: false, issues };
+      }
+    }
+
+    const compiled = webSimCompileCreatorSpec(spec);
+    if (!compiled.valid) {
+      return { ok: false, issues: compiled.issues };
+    }
+    return await get().saveUserFixture(slug, compiled.raw_json);
+  },
+
+  toggleFavoriteFixture: (id) => {
+    set((state) => {
+      const exists = state.favoriteFixtureIds.includes(id);
+      const next = exists
+        ? state.favoriteFixtureIds.filter((x) => x !== id)
+        : [...state.favoriteFixtureIds, id];
+      saveFavoriteFixtureIds(next);
+      return { favoriteFixtureIds: next };
+    });
+  },
+
+  handoffFixtureToPatch: (preset) => {
+    set({
+      patchHandoffPreset: preset,
+      activeTab: "patch",
+    });
+  },
+
+  clearPatchHandoffPreset: () => {
+    set({ patchHandoffPreset: null });
   },
 
   validateFixtureJson: async (rawJson) => {

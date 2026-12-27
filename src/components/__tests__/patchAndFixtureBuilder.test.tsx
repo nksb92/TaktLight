@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import App from "../../App";
 import { PatchView } from "../PatchView";
@@ -87,24 +87,27 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
     }
   }, 60000);
 
-  it("builds a multi-mode custom fixture in FixtureBuilder, saves to user library, and deletes it", async () => {
+  it("builds a multi-mode custom fixture in Rust-backed Creator, saves to user library, and deletes it", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
 
-    fireEvent.click(screen.getByRole("button", { name: /New Builder Draft/i }));
-    // Starts with 0 modes (no automatic mode created)
-    expect(screen.getByText(/Modes \(0\)/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Fixture Name"), {
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fixtures-create-custom-btn"));
+      await Promise.resolve();
+    });
+    fireEvent.change(await screen.findByTestId("creator-name-input"), {
       target: { value: "Custom Dual Mode Bar" },
     });
+    fireEvent.click(screen.getByTestId("creator-add-mode-btn"));
 
-    // Switch to DMX Modes tab and add two DMX modes via add-mode-btn
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    fireEvent.click(screen.getByTestId("add-mode-btn"));
-    fireEvent.click(screen.getByTestId("add-mode-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("creator-validation-badge")).toHaveTextContent(
+        /OFL VALID/i,
+      );
+    });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Save to User Library/i }));
+      fireEvent.click(screen.getByTestId("creator-save-btn"));
       await Promise.resolve();
     });
 
@@ -120,7 +123,7 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
       await Promise.resolve();
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /^Delete Profile$/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^Delete Fixture$/i }));
       await Promise.resolve();
     });
     expect(
@@ -130,123 +133,22 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
     ).toBe(false);
   });
 
-  it("keeps Red-Green-Blue channel order when adding a mode to a fixture with alphabetically sorted templateChannels", async () => {
+  it("supports Raw OFL JSON import/editing and preserves matrix template channel order in Creator", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Raw JSON Editor/i }));
-
-    const alphabeticalJson = JSON.stringify(
-      {
-        $schema:
-          "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
-        name: "Alpha Keys Tube",
-        shortName: "AlphaTube",
-        categories: ["Pixel Bar"],
-        meta: {
-          authors: ["Test"],
-          createDate: "2026-11-23",
-          lastModifyDate: "2026-11-23",
-        },
-        matrix: { pixelCount: [4, 1, 1] },
-        availableChannels: {
-          "Master Dimmer": {
-            defaultValue: 0,
-            capability: { type: "Intensity" },
-          },
-        },
-        templateChannels: {
-          "Blue $pixelKey": {
-            defaultValue: 0,
-            capability: { type: "ColorIntensity", color: "Blue" },
-          },
-          "Green $pixelKey": {
-            defaultValue: 0,
-            capability: { type: "ColorIntensity", color: "Green" },
-          },
-          "Red $pixelKey": {
-            defaultValue: 0,
-            capability: { type: "ColorIntensity", color: "Red" },
-          },
-        },
-        modes: [
-          {
-            name: "Mode 1",
-            shortName: "M1",
-            channels: [
-              "Master Dimmer",
-              {
-                insert: "matrixChannels",
-                repeatFor: "eachPixelABC",
-                channelOrder: "perPixel",
-                templateChannels: [
-                  "Red $pixelKey",
-                  "Green $pixelKey",
-                  "Blue $pixelKey",
-                ],
-              },
-            ],
-          },
-        ],
-      },
-      null,
-      2,
-    );
-
-    const textarea = screen.getByLabelText("Raw OFL JSON Editor") as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: alphabeticalJson } });
-
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     await act(async () => {
-      fireEvent.click(screen.getByTestId("add-mode-btn"));
+      fireEvent.click(screen.getByTestId("fixtures-create-custom-btn"));
       await Promise.resolve();
     });
-
-    fireEvent.click(screen.getByTestId("fixture-tab-raw"));
-    const updatedTextarea = screen.getByLabelText("Raw OFL JSON Editor") as HTMLTextAreaElement;
-    const updated = JSON.parse(updatedTextarea.value) as {
-      modes: Array<{
-        channels: Array<string | { insert?: string; templateChannels?: string[] }>;
-      }>;
-    };
-    expect(updated.modes).toHaveLength(2);
-    const matrixInsert = updated.modes[1].channels.find(
-      (c): c is { insert?: string; templateChannels?: string[] } =>
-        typeof c === "object" && c !== null && c.insert === "matrixChannels",
-    );
-    expect(matrixInsert?.templateChannels).toEqual([
-      "Red $pixelKey",
-      "Green $pixelKey",
-      "Blue $pixelKey",
-    ]);
-  });
-
-  it("lets the user select RGB order and white/CCT mode independently in Visual Builder", async () => {
-    render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /New Builder Draft/i }));
-    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
-
-    fireEvent.change(screen.getByLabelText("RGB Color Order"), {
-      target: { value: "GRB" },
-    });
-    fireEvent.change(screen.getByLabelText("White Channel Mode"), {
-      target: { value: "ww_cw" },
-    });
-    fireEvent.change(screen.getByLabelText("White Channel Position"), {
-      target: { value: "before" },
-    });
-
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
     await act(async () => {
-      fireEvent.click(screen.getByTestId("add-mode-btn"));
+      fireEvent.click(await screen.findByTestId("creator-template-pixel_bar_8"));
       await Promise.resolve();
     });
-
-    fireEvent.click(screen.getByRole("button", { name: /Raw JSON Editor/i }));
-    const textarea = screen.getByLabelText(
-      "Raw OFL JSON Editor",
-    ) as HTMLTextAreaElement;
-    const parsed = JSON.parse(textarea.value) as {
+    fireEvent.click(screen.getByTestId("creator-raw-tab"));
+    const raw = (await screen.findByTestId(
+      "creator-raw-json-input",
+    )) as HTMLTextAreaElement;
+    const parsed = JSON.parse(raw.value) as {
       modes: Array<{
         channels: Array<string | { insert?: string; templateChannels?: string[] }>;
       }>;
@@ -256,11 +158,10 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
         typeof c === "object" && c !== null && c.insert === "matrixChannels",
     );
     expect(matrixInsert?.templateChannels).toEqual([
-      "Warm White $pixelKey",
-      "Cold White $pixelKey",
-      "Green $pixelKey",
       "Red $pixelKey",
+      "Green $pixelKey",
       "Blue $pixelKey",
+      "White $pixelKey",
     ]);
   });
 

@@ -26,9 +26,25 @@ export function BottomNavBar() {
           type="button"
           disabled={fohShowLock}
           title={fohShowLock ? "Disabled while FOH Show Lock is active" : undefined}
+          aria-pressed={activeTab === "fixtures"}
+          onClick={() => setActiveTab("fixtures")}
+          className={`h-7 inline-flex items-center justify-center gap-1.5 px-3 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+            activeTab === "fixtures"
+              ? "bg-ember text-frost"
+              : "text-fog hover:text-mist"
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>Fixtures</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={fohShowLock}
+          title={fohShowLock ? "Disabled while FOH Show Lock is active" : undefined}
           aria-pressed={activeTab === "patch"}
           onClick={() => setActiveTab("patch")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+          className={`h-7 inline-flex items-center justify-center gap-1.5 px-3 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
             activeTab === "patch"
               ? "bg-ember text-frost"
               : "text-fog hover:text-mist"
@@ -44,7 +60,7 @@ export function BottomNavBar() {
           title={fohShowLock ? "Disabled while FOH Show Lock is active" : undefined}
           aria-pressed={isStudio}
           onClick={() => setActiveTab("studio")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+          className={`h-7 inline-flex items-center justify-center gap-1.5 px-3 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
             isStudio ? "bg-ember text-frost" : "text-fog hover:text-mist"
           }`}
         >
@@ -57,7 +73,7 @@ export function BottomNavBar() {
           data-testid="nav-live-tab"
           aria-pressed={activeTab === "live"}
           onClick={() => setActiveTab("live")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors ${
+          className={`h-7 inline-flex items-center justify-center gap-1.5 px-3 rounded font-sans text-xs font-medium transition-colors ${
             activeTab === "live"
               ? "bg-ember text-frost"
               : "text-fog hover:text-mist"
@@ -71,25 +87,9 @@ export function BottomNavBar() {
           type="button"
           disabled={fohShowLock}
           title={fohShowLock ? "Disabled while FOH Show Lock is active" : undefined}
-          aria-pressed={activeTab === "fixtures"}
-          onClick={() => setActiveTab("fixtures")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
-            activeTab === "fixtures"
-              ? "bg-ember text-frost"
-              : "text-fog hover:text-mist"
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>Fixtures</span>
-        </button>
-
-        <button
-          type="button"
-          disabled={fohShowLock}
-          title={fohShowLock ? "Disabled while FOH Show Lock is active" : undefined}
           aria-pressed={activeTab === "monitor"}
           onClick={() => setActiveTab("monitor")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+          className={`h-7 inline-flex items-center justify-center gap-1.5 px-3 rounded font-sans text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
             activeTab === "monitor"
               ? "bg-ember text-frost"
               : "text-fog hover:text-mist"

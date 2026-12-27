@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import App from "./App";
 import {
@@ -77,31 +77,38 @@ describe("TaktLight Slice 1 Studio UI", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("switches to Fixture Builder, shows standard RLCV3 profile, builds a custom fixture, and flags invalid JSON paths", async () => {
+  it("switches to Fixtures workspace, shows standard RLCV3 profile, creates a custom fixture, and flags invalid JSON paths", async () => {
     useTaktStore.getState().resetForTest();
     render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
-    expect(screen.getByText("Fixture Library")).toBeInTheDocument();
+    expect(screen.getByTestId("project-fixtures-column")).toBeInTheDocument();
     expect(screen.getAllByText("RLCV3").length).toBeGreaterThan(0);
 
-    // Start new custom fixture draft (starts with 0 modes), edit name, add a mode, and save to user library
-    fireEvent.click(screen.getByRole("button", { name: /New Builder Draft/i }));
-    const nameInput = screen.getByLabelText("Fixture Name");
+    // Create custom fixture in Rust-backed Creator, edit name, add a mode, and save
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fixtures-create-custom-btn"));
+      await Promise.resolve();
+    });
+    const nameInput = await screen.findByTestId("creator-name-input");
     fireEvent.change(nameInput, { target: { value: "Studio Neon Bar" } });
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    fireEvent.click(screen.getByTestId("add-mode-btn"));
+    fireEvent.click(screen.getByTestId("creator-add-mode-btn"));
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /Save to User Library/i }),
-    );
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("creator-save-btn"));
+      await Promise.resolve();
+    });
     expect(
       (await screen.findAllByText("Studio Neon Bar")).length,
     ).toBeGreaterThan(0);
 
-    // Switch to Raw JSON Editor and introduce invalid JSON / schema error
-    fireEvent.click(screen.getByRole("button", { name: /Raw JSON Editor/i }));
-    const editor = screen.getByLabelText("Raw OFL JSON Editor");
+    // Re-open in Creator, switch to Raw OFL JSON, and introduce invalid JSON / schema error
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fixture-detail-edit-template-btn"));
+      await Promise.resolve();
+    });
+    fireEvent.click(await screen.findByTestId("creator-raw-tab"));
+    const editor = await screen.findByTestId("creator-raw-json-input");
     fireEvent.change(editor, {
       target: {
         value: JSON.stringify({
@@ -120,7 +127,11 @@ describe("TaktLight Slice 1 Studio UI", () => {
       },
     });
 
-    expect(await screen.findByText("SCHEMA INVALID")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("creator-validation-badge")).toHaveTextContent(
+        /ISSUES/i,
+      );
+    });
     expect(await screen.findByText(/\/name/)).toBeInTheDocument();
   });
 });
@@ -1160,23 +1171,26 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("deletes custom control channels in FixtureBuilder (Item 4)", async () => {
+  it("deletes custom channels in Rust-backed Fixture Creator (Item 4)", async () => {
     render(<App />);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Add Control Channel/i }));
+      fireEvent.click(screen.getByTestId("fixtures-create-custom-btn"));
       await Promise.resolve();
     });
-    expect(screen.getByLabelText("Delete control channel Macro 1")).toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(screen.getByLabelText("Delete control channel Macro 1"));
+      fireEvent.click(await screen.findByTestId("creator-add-channel-btn"));
       await Promise.resolve();
     });
-    expect(screen.queryByLabelText("Delete control channel Macro 1")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Remove Channel 7")).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Remove Channel 7"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByLabelText("Remove Channel 7")).not.toBeInTheDocument();
   });
 
   it("supports typed numeric input + reset on sliders, Scene Duration Beats/Sec, and preserves Master/Segment dimmers when entering FX (Items 12, 13, 15, 17, 18)", async () => {

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MovingHeadControlPanel } from "../MovingHeadControlPanel";
 import { PalettesAndControls } from "../PalettesAndControls";
@@ -293,38 +293,20 @@ describe("Drop 10 — Moving Heads UI, Stage Bounds, RDM & Fixture Builder", () 
       await Promise.resolve();
     });
     await act(async () => {
-      fireEvent.click(screen.getByLabelText("New Builder Draft"));
+      fireEvent.click(screen.getByTestId("fixtures-create-custom-btn"));
       await Promise.resolve();
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Next: Channels/i }));
+      fireEvent.click(await screen.findByTestId("creator-template-moving_head_spot"));
       await Promise.resolve();
     });
-    await act(async () => {
-      fireEvent.click(screen.getByLabelText(/\+ Amber/i));
-      fireEvent.click(screen.getByLabelText(/\+ Lime/i));
-      fireEvent.click(screen.getByLabelText(/\+ UV/i));
-      fireEvent.click(screen.getByRole("button", { name: /CMY Subtractive/i }));
-      fireEvent.click(screen.getByLabelText("Include Pan Tilt"));
-      await Promise.resolve();
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByLabelText("16 Bit Pan Tilt"));
-      fireEvent.click(screen.getByLabelText("Zoom"));
-      fireEvent.click(screen.getByLabelText("Focus"));
-      fireEvent.click(screen.getByLabelText("Iris"));
-      fireEvent.click(screen.getByLabelText(/Gobo Wheel/i));
-      fireEvent.click(screen.getByLabelText(/Prism/i));
-      fireEvent.click(screen.getByLabelText("Frost"));
-      await Promise.resolve();
-    });
-    // Inspect channel table so describeRole exercises all moving-head/optics roles
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-      await Promise.resolve();
+    await waitFor(() => {
+      expect(screen.getByTestId("creator-validation-badge")).toHaveTextContent(
+        /OFL VALID/i,
+      );
     });
     expect((await screen.findAllByText("Pan")).length).toBeGreaterThan(0);
     expect((await screen.findAllByText("Tilt")).length).toBeGreaterThan(0);
-    expect((await screen.findAllByText(/Gobo Wheel/i)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Color Wheel/i)).length).toBeGreaterThan(0);
   });
 });

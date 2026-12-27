@@ -105,9 +105,14 @@ export function PatchView() {
     (s) => s.setFocusedPatchUniverse,
   );
   const setActiveTab = useTaktStore((s) => s.setActiveTab);
+  const patchHandoffPreset = useTaktStore((s) => s.patchHandoffPreset);
+  const clearPatchHandoffPreset = useTaktStore(
+    (s) => s.clearPatchHandoffPreset,
+  );
+  const upsertGroup = useTaktStore((s) => s.upsertGroup);
 
   const [selectedProfileId, setSelectedProfileId] = useState<string>(
-    fixtureSummaries[0]?.id ?? "",
+    patchHandoffPreset?.profileId || fixtureSummaries[0]?.id || "",
   );
   const activeProfile = useMemo(
     () =>
@@ -116,9 +121,14 @@ export function PatchView() {
     [fixtureSummaries, selectedProfileId],
   );
   const [selectedModeName, setSelectedModeName] = useState<string>(
-    activeProfile?.modes[0]?.name ?? "",
+    patchHandoffPreset?.modeName || activeProfile?.modes[0]?.name || "",
   );
-  const [namePrefix, setNamePrefix] = useState<string>("Tube");
+  const [namePrefix, setNamePrefix] = useState<string>(
+    patchHandoffPreset?.aliasPrefix || "Tube",
+  );
+  const [defaultGroupName, setDefaultGroupName] = useState<string>(
+    patchHandoffPreset?.defaultGroupName || "",
+  );
   const [fixtureCount, setFixtureCount] = useState<number>(1);
   const [fixtureCountDraft, setFixtureCountDraft] = useState<string>("1");
   const [startUniverse, setStartUniverse] = useState<number>(1);
@@ -422,6 +432,23 @@ export function PatchView() {
 
   const pairUniverses = [focusedPatchUniverse, focusedPatchUniverse + 1];
 
+  useEffect(() => {
+    if (!patchHandoffPreset) return;
+    if (patchHandoffPreset.profileId) {
+      setSelectedProfileId(patchHandoffPreset.profileId);
+    }
+    if (patchHandoffPreset.modeName) {
+      setSelectedModeName(patchHandoffPreset.modeName);
+    }
+    if (patchHandoffPreset.aliasPrefix) {
+      setNamePrefix(patchHandoffPreset.aliasPrefix);
+    }
+    if (patchHandoffPreset.defaultGroupName !== undefined) {
+      setDefaultGroupName(patchHandoffPreset.defaultGroupName);
+    }
+    clearPatchHandoffPreset();
+  }, [clearPatchHandoffPreset, patchHandoffPreset]);
+
   const handlePatchSubmit = async () => {
     if (!activeProfile) return;
     const mode =
@@ -429,6 +456,7 @@ export function PatchView() {
       activeProfile.modes[0];
     if (!mode) return;
 
+    const existingIds = new Set(useTaktStore.getState().showState.patch.map((f) => f.id));
     await patchFixtures(
       activeProfile.id,
       mode.name,
@@ -437,6 +465,37 @@ export function PatchView() {
       Math.max(1, startUniverse),
       Math.max(1, Math.min(512, startAddress)),
     );
+
+    const trimmedGroup = defaultGroupName.trim();
+    if (trimmedGroup) {
+      const nextState = useTaktStore.getState();
+      const addedIds = nextState.showState.patch
+        .filter((f) => !existingIds.has(f.id))
+        .map((f) => f.id);
+      if (addedIds.length > 0) {
+        const existingGroup = nextState.showState.groups.find(
+          (g) => g.name.toLowerCase() === trimmedGroup.toLowerCase(),
+        );
+        if (existingGroup) {
+          await upsertGroup({
+            ...existingGroup,
+            targets: Array.from(new Set([...existingGroup.targets, ...addedIds])),
+          });
+        } else {
+          const slug = trimmedGroup
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "_")
+            .replace(/^_+|_+$/g, "");
+          await upsertGroup({
+            id: `grp_${slug || "group"}_${Date.now().toString(36)}`,
+            name: trimmedGroup,
+            targets: addedIds,
+            order: "linear",
+          });
+        }
+      }
+      setDefaultGroupName("");
+    }
   };
 
   const updateCalField = (patch: Partial<FixtureCalibration>) => {

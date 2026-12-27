@@ -1686,11 +1686,13 @@ export function FixtureGrid2D({
       return;
     }
     if (dragState.mode === "shader_scale") {
+      const rawX = Math.abs(pos.x - gizmoState.centerX);
+      const rawY = Math.abs(pos.y - gizmoState.centerY);
       const nextX = Number(
-        Math.min(2.0, Math.max(0.05, Math.abs(pos.x - gizmoState.centerX))).toFixed(3),
+        (Number.isFinite(rawX) ? Math.max(0.05, rawX) : 0.2).toFixed(3),
       );
       const nextY = Number(
-        Math.min(2.0, Math.max(0.05, Math.abs(pos.y - gizmoState.centerY))).toFixed(3),
+        (Number.isFinite(rawY) ? Math.max(0.05, rawY) : 0.2).toFixed(3),
       );
       commitShaderGizmoUpdate(
         {
@@ -1703,8 +1705,9 @@ export function FixtureGrid2D({
       return;
     }
     if (dragState.mode === "shader_scale_x") {
+      const rawX = Math.abs(pos.x - gizmoState.centerX);
       const nextX = Number(
-        Math.min(2.0, Math.max(0.05, Math.abs(pos.x - gizmoState.centerX))).toFixed(3),
+        (Number.isFinite(rawX) ? Math.max(0.05, rawX) : 0.2).toFixed(3),
       );
       commitShaderGizmoUpdate(
         { ...gizmoState, boxHalfX: nextX },
@@ -1713,8 +1716,9 @@ export function FixtureGrid2D({
       return;
     }
     if (dragState.mode === "shader_scale_y") {
+      const rawY = Math.abs(pos.y - gizmoState.centerY);
       const nextY = Number(
-        Math.min(2.0, Math.max(0.05, Math.abs(pos.y - gizmoState.centerY))).toFixed(3),
+        (Number.isFinite(rawY) ? Math.max(0.05, rawY) : 0.2).toFixed(3),
       );
       commitShaderGizmoUpdate(
         { ...gizmoState, boxHalfY: nextY },

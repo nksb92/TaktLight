@@ -9,7 +9,7 @@ const SHORTCUT_GROUPS: ReadonlyArray<{
   {
     title: "Global",
     items: [
-      { keys: "Alt+1 … Alt+5", action: "Switch workspace (Patch, Studio, Live, Fixtures, Monitor)" },
+      { keys: "Alt+1 … Alt+5", action: "Switch workspace (Fixtures, Patch, Studio, Live, Monitor)" },
       { keys: "Ctrl+,", action: "Open unified Settings modal" },
       { keys: "Ctrl + / - / 0", action: "Adjust / reset UI Scale (90%–130%)" },
       { keys: "Ctrl+Z / Ctrl+Y", action: "Undo / Redo show edits" },
