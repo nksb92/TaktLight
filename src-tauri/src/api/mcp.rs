@@ -7,6 +7,8 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use taktlight_engine::ofl::catalog::CatalogSearchQuery;
+use taktlight_engine::ofl::creator::FixtureCreatorSpec;
 use taktlight_engine::protocol::usb_dmx::UsbDmxProfile;
 use taktlight_engine::show::patch::{FixtureRole, StageBounds};
 use taktlight_engine::show::spatial::OrderRule;
@@ -719,6 +721,96 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                 "properties": {
                     "slug": { "type": "string", "minLength": 1, "description": "Alphanumeric fixture slug (e.g. 'studio_rgbw_bar')." },
                     "raw_json": { "type": "string", "minLength": 2 }
+                }
+            }
+        }),
+        json!({
+            "name": "search_fixture_database",
+            "description": "Search TaktLight's unified offline fixture database (Project Standard/User + bundled Open Fixture Library + bundled QLC+ library) by name, manufacturer, category, source, or DMX channel count.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Free-text search across manufacturer, model name, and category." },
+                    "source": { "type": "string", "enum": ["all", "project", "ofl", "qlcplus"], "default": "all" },
+                    "category": { "type": "string", "description": "Optional category filter (e.g. 'Moving Head', 'Color Changer', 'Pixel Bar')." },
+                    "min_channels": { "type": "integer", "minimum": 1 },
+                    "max_channels": { "type": "integer", "minimum": 1 },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 40 },
+                    "offset": { "type": "integer", "minimum": 0, "default": 0 }
+                }
+            }
+        }),
+        json!({
+            "name": "get_fixture_profile",
+            "description": "Retrieve the complete OFL JSON definition and Rust-expanded DMX mode/channel maps for any project fixture ('standard/*', 'user/*') or bundled offline database fixture ('ofl/*', 'qlcplus/*').",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": { "type": "string", "minLength": 1, "description": "Fixture profile ID (e.g. 'standard/rlcv3.json', 'user/my_par.json', or 'ofl/...')." }
+                }
+            }
+        }),
+        json!({
+            "name": "validate_fixture_profile",
+            "description": "Validate either a raw OFL JSON string ('raw_json') or a structured Rust FixtureCreatorSpec ('creator_spec') against embedded offline OFL JSON schemas and return expanded modes and diagnostics.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "raw_json": { "type": "string", "minLength": 2 },
+                    "creator_spec": { "type": "object", "description": "Structured FixtureCreatorSpec matching TaktLight's Rust fixture creator." }
+                }
+            }
+        }),
+        json!({
+            "name": "create_or_update_fixture",
+            "description": "Create or update a custom fixture profile under 'user/<slug>.json' from either raw OFL JSON ('raw_json') or a structured Rust FixtureCreatorSpec ('creator_spec'). Bumps fixture_library_revision for immediate UI sync.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["slug"],
+                "properties": {
+                    "slug": { "type": "string", "minLength": 1, "description": "Fixture slug (e.g. 'chauvet_intimidator_spot_260')." },
+                    "raw_json": { "type": "string", "minLength": 2 },
+                    "creator_spec": { "type": "object", "description": "Structured FixtureCreatorSpec compiled and validated in Rust." }
+                }
+            }
+        }),
+        json!({
+            "name": "clone_fixture_from_database",
+            "description": "Clone any bundled offline OFL, QLC+, or standard fixture into the local 'user/' project library (copy-on-edit) with an optional custom slug and display name.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["source_id"],
+                "properties": {
+                    "source_id": { "type": "string", "minLength": 1, "description": "Catalog or library ID returned by search_fixture_database." },
+                    "slug": { "type": "string", "description": "Optional destination slug under user/." },
+                    "new_name": { "type": "string", "description": "Optional custom display name." }
+                }
+            }
+        }),
+        json!({
+            "name": "import_fixture_file",
+            "description": "Import and convert a .json (OFL), .qxf (QLC+), or .gdtf (GDTF) fixture file into the local 'user/' library from a local file path or inline text/base64 payload.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Local filesystem path to a .json, .qxf, or .gdtf file." },
+                    "file_name": { "type": "string", "description": "Filename hint when supplying inline content_text or content_base64 (e.g. 'spot.qxf')." },
+                    "content_text": { "type": "string", "description": "Raw UTF-8 text of a .json or .qxf fixture file." },
+                    "content_base64": { "type": "string", "description": "Base64-encoded bytes (required for binary .gdtf ZIP archives when not using path)." },
+                    "slug": { "type": "string", "description": "Optional destination slug under user/." }
+                }
+            }
+        }),
+        json!({
+            "name": "delete_fixture",
+            "description": "Delete a custom user fixture profile ('user/*.json'). Refuses deletion if patched in the active show unless force=true.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": { "type": "string", "minLength": 1, "description": "User fixture profile ID (e.g. 'user/my_par.json')." },
+                    "force": { "type": "boolean", "default": false, "description": "Allow deleting even when referenced by patched fixtures in the current show." }
                 }
             }
         }),
@@ -1581,6 +1673,131 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                 ),
             }
         }
+        "search_fixture_database" => {
+            let query: CatalogSearchQuery = match serde_json::from_value(args) {
+                Ok(q) => q,
+                Err(e) => return tool_err(format!("Invalid search_fixture_database arguments: {e}"), None),
+            };
+            let res = app.search_fixture_database(&query);
+            tool_ok(serde_json::to_value(res).unwrap_or(Value::Null))
+        }
+        "get_fixture_profile" => {
+            let Some(id) = args.get("id").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'id'", None);
+            };
+            match app.get_fixture_profile(id) {
+                Ok(detail) => tool_ok(serde_json::to_value(detail).unwrap_or(Value::Null)),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "validate_fixture_profile" => {
+            if let Some(raw_json) = args.get("raw_json").and_then(Value::as_str) {
+                let res = AppState::validate_fixture(raw_json);
+                return tool_ok(serde_json::to_value(res).unwrap_or(Value::Null));
+            }
+            if let Some(spec_val) = args.get("creator_spec") {
+                let spec: FixtureCreatorSpec = match serde_json::from_value(spec_val.clone()) {
+                    Ok(s) => s,
+                    Err(e) => return tool_err(format!("Invalid creator_spec: {e}"), None),
+                };
+                let compiled = AppState::compile_fixture_creator_spec(&spec);
+                return tool_ok(serde_json::to_value(compiled).unwrap_or(Value::Null));
+            }
+            tool_err("Provide either 'raw_json' or 'creator_spec'", None)
+        }
+        "create_or_update_fixture" => {
+            let Some(slug) = args.get("slug").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'slug'", None);
+            };
+            let res = if let Some(raw_json) = args.get("raw_json").and_then(Value::as_str) {
+                app.save_fixture(slug, raw_json)
+            } else if let Some(spec_val) = args.get("creator_spec") {
+                let spec: FixtureCreatorSpec = match serde_json::from_value(spec_val.clone()) {
+                    Ok(s) => s,
+                    Err(e) => return tool_err(format!("Invalid creator_spec: {e}"), None),
+                };
+                app.save_fixture_creator_spec(slug, &spec)
+            } else {
+                return tool_err("Provide either 'raw_json' or 'creator_spec'", None);
+            };
+            match res {
+                Ok(detail) => tool_ok(json!({
+                    "profile_id": detail.summary.id,
+                    "name": detail.summary.name,
+                    "pixel_count": detail.summary.pixel_count,
+                    "modes": detail.summary.modes
+                })),
+                Err(issues) => tool_err(
+                    "Fixture profile validation failed; fix the listed issues and retry.",
+                    Some(serde_json::to_value(issues).unwrap_or(Value::Null)),
+                ),
+            }
+        }
+        "clone_fixture_from_database" => {
+            let Some(source_id) = args.get("source_id").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'source_id'", None);
+            };
+            let slug = args.get("slug").and_then(Value::as_str);
+            let new_name = args.get("new_name").and_then(Value::as_str);
+            match app.clone_fixture_from_database(source_id, slug, new_name) {
+                Ok(detail) => tool_ok(json!({
+                    "profile_id": detail.summary.id,
+                    "name": detail.summary.name,
+                    "pixel_count": detail.summary.pixel_count,
+                    "modes": detail.summary.modes
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "import_fixture_file" => {
+            let slug = args.get("slug").and_then(Value::as_str);
+            if let Some(p) = args.get("path").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                return match app.import_fixture_path(&PathBuf::from(p), slug) {
+                    Ok(dto) => tool_ok(json!({
+                        "profile_id": dto.detail.summary.id,
+                        "name": dto.detail.summary.name,
+                        "source_format": dto.source_format,
+                        "pixel_count": dto.detail.summary.pixel_count,
+                        "modes": dto.detail.summary.modes
+                    })),
+                    Err(e) => tool_err(e, None),
+                };
+            }
+            let file_name = args
+                .get("file_name")
+                .and_then(Value::as_str)
+                .unwrap_or("fixture.json");
+            let bytes = if let Some(b64) = args.get("content_base64").and_then(Value::as_str) {
+                match super::routes::decode_base64_standard(b64) {
+                    Ok(b) => b,
+                    Err(e) => return tool_err(e, None),
+                }
+            } else if let Some(txt) = args.get("content_text").and_then(Value::as_str) {
+                txt.as_bytes().to_vec()
+            } else {
+                return tool_err("Provide 'path', 'content_text', or 'content_base64'", None);
+            };
+            match app.import_fixture_bytes(file_name, &bytes, slug) {
+                Ok(dto) => tool_ok(json!({
+                    "profile_id": dto.detail.summary.id,
+                    "name": dto.detail.summary.name,
+                    "source_format": dto.source_format,
+                    "pixel_count": dto.detail.summary.pixel_count,
+                    "modes": dto.detail.summary.modes
+                })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "delete_fixture" => {
+            let Some(id) = args.get("id").and_then(Value::as_str) else {
+                return tool_err("Missing required string parameter 'id'", None);
+            };
+            let force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
+            match app.delete_user_fixture_checked(id, force) {
+                Ok(()) => tool_ok(json!({ "deleted": id })),
+                Err(e) => tool_err(e, None),
+            }
+        }
         "control_runtime" => {
             #[derive(Deserialize)]
             struct Args {
@@ -2198,5 +2415,101 @@ mod tests {
             json!({ "name": "rdm_manage", "arguments": { "action": "set_address", "uid": "bad", "dmx_address": 1 } }),
         );
         assert_eq!(rdm_bad["result"]["isError"], true);
+    }
+
+    #[test]
+    fn mcp_drop_10_5_fixture_database_creator_import_and_delete_workflow() {
+        let app = AppState::new(false);
+
+        // 1. Search unified offline fixture database
+        let search = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "search_fixture_database",
+                "arguments": { "query": "Stairville", "limit": 10 }
+            }),
+        );
+        assert_eq!(search["result"]["isError"], false);
+        let items = search["result"]["structuredContent"]["items"]
+            .as_array()
+            .unwrap();
+        assert!(!items.is_empty(), "expected bundled Stairville fixtures");
+        let first_id = items[0]["id"].as_str().unwrap().to_string();
+
+        // 2. Get full expanded fixture profile directly from offline database
+        let profile = call_rpc(
+            &app,
+            "tools/call",
+            json!({ "name": "get_fixture_profile", "arguments": { "id": first_id } }),
+        );
+        assert_eq!(profile["result"]["isError"], false);
+        assert!(!profile["result"]["structuredContent"]["expanded_modes"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+
+        // 3. Clone from offline database into user/
+        let cloned = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "clone_fixture_from_database",
+                "arguments": { "source_id": first_id, "slug": "cloned_stairville", "new_name": "Rig Stairville" }
+            }),
+        );
+        assert_eq!(cloned["result"]["isError"], false);
+        assert_eq!(
+            cloned["result"]["structuredContent"]["profile_id"],
+            "user/cloned_stairville.json"
+        );
+
+        // 4. Create via structured Rust creator_spec
+        let spec = taktlight_engine::ofl::creator::creator_template_spec("rgb_par");
+        let val = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "validate_fixture_profile",
+                "arguments": { "creator_spec": spec }
+            }),
+        );
+        assert_eq!(val["result"]["isError"], false);
+        assert_eq!(val["result"]["structuredContent"]["valid"], true);
+
+        let created = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "create_or_update_fixture",
+                "arguments": { "slug": "mcp_creator_par", "creator_spec": spec }
+            }),
+        );
+        assert_eq!(created["result"]["isError"], false);
+        assert_eq!(
+            created["result"]["structuredContent"]["profile_id"],
+            "user/mcp_creator_par.json"
+        );
+
+        // 5. Import QLC+ .qxf file inline
+        let qxf_xml = r#"<FixtureDefinition><Manufacturer>Showtec</Manufacturer><Model>Compact Par 7</Model><Type>Color Changer</Type><Channel Name="Dimmer" Preset="IntensityMasterDimmer"/><Channel Name="Red" Preset="IntensityRed"/><Mode Name="2ch"><Channel Number="0">Dimmer</Channel><Channel Number="1">Red</Channel></Mode></FixtureDefinition>"#;
+        let imported = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "import_fixture_file",
+                "arguments": { "file_name": "showtec.qxf", "content_text": qxf_xml, "slug": "imported_showtec" }
+            }),
+        );
+        assert_eq!(imported["result"]["isError"], false);
+        assert_eq!(imported["result"]["structuredContent"]["source_format"], "qxf");
+
+        // 6. Delete user fixture cleanly
+        let deleted = call_rpc(
+            &app,
+            "tools/call",
+            json!({ "name": "delete_fixture", "arguments": { "id": "user/imported_showtec.json" } }),
+        );
+        assert_eq!(deleted["result"]["isError"], false);
     }
 }

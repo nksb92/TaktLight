@@ -5,7 +5,7 @@ mod live_io;
 mod logging;
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -48,9 +48,19 @@ use taktlight_engine::midi::{
     MAX_MIDI_BANKS,
 };
 use taktlight_engine::mixer::traits::SmartControlLayer;
+use taktlight_engine::ofl::catalog::{
+    get_catalog_fixture_detail, get_catalog_fixture_json, import_fixture_file_bytes,
+    search_unified_catalog, CatalogSearchQuery, CatalogSearchResult,
+};
+use taktlight_engine::ofl::creator::{
+    compile_creator_spec, creator_template_spec, list_creator_templates,
+    parse_ofl_json_to_creator_spec, CompiledCreatorFixture, CreatorTemplateInfo,
+    FixtureCreatorSpec,
+};
 use taktlight_engine::ofl::expander::{ChannelRole, ExpandedFixtureMode};
 use taktlight_engine::ofl::library::{
-    validate_and_parse_ofl, FixtureDetail, FixtureLibrary, FixtureSummary, SaveFixtureError,
+    sanitize_fixture_slug, validate_and_parse_ofl, FixtureDetail, FixtureLibrary, FixtureSummary,
+    SaveFixtureError,
 };
 use taktlight_engine::ofl::validator::SchemaValidationIssue;
 use taktlight_engine::protocol::artnet::TrackedArtNetNode;
@@ -164,6 +174,12 @@ pub struct FixtureValidationResult {
     pub issues: Vec<SchemaValidationIssue>,
     pub expanded_modes: Vec<ExpandedFixtureMode>,
     pub pixel_count: u16,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ImportedFixtureDto {
+    pub detail: FixtureDetail,
+    pub source_format: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -1545,6 +1561,176 @@ impl AppState {
             .api_events_tx
             .send(ApiEvent::fixtures_updated(rev, "fixture_deleted"));
         Ok(())
+    }
+
+    pub fn delete_user_fixture_checked(&self, id: &str, force: bool) -> Result<(), String> {
+        if !force {
+            let patched_count = self
+                .show_state
+                .read()
+                .patch
+                .iter()
+                .filter(|f| f.profile == id)
+                .count();
+            if patched_count > 0 {
+                return Err(format!(
+                    "fixture '{id}' is currently patched {patched_count} time(s) in the active show; pass force=true to delete anyway"
+                ));
+            }
+        }
+        self.delete_user_fixture(id)
+    }
+
+    pub fn search_fixture_database(&self, query: &CatalogSearchQuery) -> CatalogSearchResult {
+        let lib = self.fixture_library.read();
+        search_unified_catalog(&lib, query)
+    }
+
+    pub fn get_fixture_profile(&self, id: &str) -> Result<FixtureDetail, String> {
+        if let Some(detail) = self.fixture_library.read().get_entry(id).cloned() {
+            return Ok(detail);
+        }
+        get_catalog_fixture_detail(id)
+    }
+
+    pub fn clone_fixture_from_database(
+        &self,
+        source_id: &str,
+        slug_override: Option<&str>,
+        new_name: Option<&str>,
+    ) -> Result<FixtureDetail, String> {
+        let mut raw_json = if let Some(entry) = self.fixture_library.read().get_entry(source_id) {
+            entry.raw_json.clone()
+        } else {
+            get_catalog_fixture_json(source_id)?
+        };
+
+        let mut parsed_val: serde_json::Value = serde_json::from_str(&raw_json)
+            .map_err(|e| format!("source fixture JSON is invalid: {e}"))?;
+        let current_name = parsed_val
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Cloned Fixture")
+            .to_string();
+
+        if let Some(renamed) = new_name.map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(obj) = parsed_val.as_object_mut() {
+                obj.insert(
+                    "name".to_string(),
+                    serde_json::Value::String(renamed.to_string()),
+                );
+                if obj.get("shortName").is_some() {
+                    obj.insert(
+                        "shortName".to_string(),
+                        serde_json::Value::String(renamed.chars().take(24).collect()),
+                    );
+                }
+            }
+            raw_json = serde_json::to_string_pretty(&parsed_val)
+                .map_err(|e| format!("failed to serialize cloned fixture: {e}"))?;
+        }
+
+        let target_name = new_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&current_name);
+        let base_slug = slug_override
+            .and_then(sanitize_fixture_slug)
+            .or_else(|| sanitize_fixture_slug(target_name))
+            .unwrap_or_else(|| "cloned_fixture".to_string());
+
+        // Avoid accidentally overwriting an existing user fixture if no explicit slug_override was given
+        let final_slug = if slug_override.is_some() {
+            base_slug
+        } else {
+            let lib = self.fixture_library.read();
+            let candidate_id = format!("user/{base_slug}.json");
+            if lib.get_entry(&candidate_id).is_none() || source_id.starts_with("ofl/") || source_id.starts_with("qlcplus/") {
+                base_slug
+            } else {
+                let mut n = 2usize;
+                loop {
+                    let next = format!("{base_slug}_{n}");
+                    if lib.get_entry(&format!("user/{next}.json")).is_none() {
+                        break next;
+                    }
+                    n += 1;
+                }
+            }
+        };
+
+        self.save_fixture(&final_slug, &raw_json).map_err(|issues| {
+            let msgs: Vec<String> = issues.iter().map(|i| i.message.clone()).collect();
+            format!("cloned fixture validation failed: {}", msgs.join("; "))
+        })
+    }
+
+    pub fn import_fixture_bytes(
+        &self,
+        file_name: &str,
+        bytes: &[u8],
+        slug_override: Option<&str>,
+    ) -> Result<ImportedFixtureDto, String> {
+        const MAX_IMPORT_BYTES: usize = 20 * 1024 * 1024;
+        if bytes.len() > MAX_IMPORT_BYTES {
+            return Err("fixture import file exceeds 20 MiB safety limit".to_string());
+        }
+        let cand = import_fixture_file_bytes(file_name, bytes)?;
+        let slug = slug_override
+            .and_then(sanitize_fixture_slug)
+            .unwrap_or(cand.suggested_slug);
+        let detail = self.save_fixture(&slug, &cand.raw_json).map_err(|issues| {
+            let msgs: Vec<String> = issues.iter().map(|i| i.message.clone()).collect();
+            format!("imported fixture failed validation: {}", msgs.join("; "))
+        })?;
+        Ok(ImportedFixtureDto {
+            detail,
+            source_format: cand.source_format,
+        })
+    }
+
+    pub fn import_fixture_path(
+        &self,
+        path: &Path,
+        slug_override: Option<&str>,
+    ) -> Result<ImportedFixtureDto, String> {
+        let meta = std::fs::metadata(path)
+            .map_err(|e| format!("could not inspect '{}': {e}", path.display()))?;
+        if meta.len() > 20 * 1024 * 1024 {
+            return Err("fixture import file exceeds 20 MiB safety limit".to_string());
+        }
+        let bytes = std::fs::read(path)
+            .map_err(|e| format!("could not read '{}': {e}", path.display()))?;
+        let file_name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("fixture.json");
+        self.import_fixture_bytes(file_name, &bytes, slug_override)
+    }
+
+    pub fn parse_fixture_creator_spec(&self, id_or_json: &str) -> Result<FixtureCreatorSpec, String> {
+        let trimmed = id_or_json.trim();
+        if trimmed.starts_with('{') {
+            return parse_ofl_json_to_creator_spec(trimmed);
+        }
+        let detail = self.get_fixture_profile(trimmed)?;
+        parse_ofl_json_to_creator_spec(&detail.raw_json)
+    }
+
+    pub fn compile_fixture_creator_spec(spec: &FixtureCreatorSpec) -> CompiledCreatorFixture {
+        compile_creator_spec(spec)
+    }
+
+    pub fn save_fixture_creator_spec(
+        &self,
+        slug: &str,
+        spec: &FixtureCreatorSpec,
+    ) -> Result<FixtureDetail, Vec<SchemaValidationIssue>> {
+        let compiled = compile_creator_spec(spec);
+        if !compiled.valid {
+            return Err(compiled.issues);
+        }
+        self.save_fixture(slug, &compiled.raw_json)
     }
 
     pub fn snapshot(&self) -> EngineSnapshotDto {
@@ -5112,12 +5298,76 @@ fn list_fixtures(state: State<'_, AppState>) -> Vec<FixtureSummary> {
 
 #[tauri::command]
 fn get_fixture_detail(state: State<'_, AppState>, id: String) -> Result<FixtureDetail, String> {
-    state
-        .fixture_library
-        .read()
-        .get_entry(&id)
-        .cloned()
-        .ok_or_else(|| format!("fixture '{id}' not found"))
+    state.get_fixture_profile(&id)
+}
+
+#[tauri::command]
+fn search_fixture_database_command(
+    state: State<'_, AppState>,
+    query: CatalogSearchQuery,
+) -> CatalogSearchResult {
+    state.search_fixture_database(&query)
+}
+
+#[tauri::command]
+fn clone_fixture_from_database_command(
+    state: State<'_, AppState>,
+    source_id: String,
+    slug_override: Option<String>,
+    new_name: Option<String>,
+) -> Result<FixtureDetail, String> {
+    state.clone_fixture_from_database(&source_id, slug_override.as_deref(), new_name.as_deref())
+}
+
+#[tauri::command]
+fn import_fixture_file_command(
+    state: State<'_, AppState>,
+    file_name: String,
+    bytes: Vec<u8>,
+    slug_override: Option<String>,
+) -> Result<ImportedFixtureDto, String> {
+    state.import_fixture_bytes(&file_name, &bytes, slug_override.as_deref())
+}
+
+#[tauri::command]
+fn import_fixture_from_path_command(
+    state: State<'_, AppState>,
+    path: String,
+    slug_override: Option<String>,
+) -> Result<ImportedFixtureDto, String> {
+    state.import_fixture_path(Path::new(&path), slug_override.as_deref())
+}
+
+#[tauri::command]
+fn list_creator_templates_command() -> Vec<CreatorTemplateInfo> {
+    list_creator_templates()
+}
+
+#[tauri::command]
+fn get_creator_template_spec_command(template_id: String) -> FixtureCreatorSpec {
+    creator_template_spec(&template_id)
+}
+
+#[tauri::command]
+fn parse_fixture_creator_spec_command(
+    state: State<'_, AppState>,
+    id_or_json: String,
+) -> Result<FixtureCreatorSpec, String> {
+    state.parse_fixture_creator_spec(&id_or_json)
+}
+
+#[tauri::command]
+fn compile_fixture_creator_spec_command(spec: FixtureCreatorSpec) -> CompiledCreatorFixture {
+    AppState::compile_fixture_creator_spec(&spec)
+}
+
+#[tauri::command]
+fn save_fixture_creator_spec_command(
+    state: State<'_, AppState>,
+    slug: String,
+    spec: FixtureCreatorSpec,
+) -> Result<FixtureDetail, Vec<SchemaValidationIssue>> {
+    state.save_fixture_creator_spec(&slug, &spec)
 }
 
 #[tauri::command]
@@ -6858,6 +7108,15 @@ pub fn run() {
             rename_scene_bank_command,
             list_fixtures,
             get_fixture_detail,
+            search_fixture_database_command,
+            clone_fixture_from_database_command,
+            import_fixture_file_command,
+            import_fixture_from_path_command,
+            list_creator_templates_command,
+            get_creator_template_spec_command,
+            parse_fixture_creator_spec_command,
+            compile_fixture_creator_spec_command,
+            save_fixture_creator_spec_command,
             validate_fixture_json,
             save_user_fixture,
             delete_user_fixture,

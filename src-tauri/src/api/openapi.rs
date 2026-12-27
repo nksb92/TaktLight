@@ -827,6 +827,23 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                     "responses": ok_json("Saved FixtureDetail")
                 }
             },
+            "/api/v1/fixtures/search": {
+                "get": {
+                    "tags": ["OFL Fixtures"],
+                    "operationId": "searchFixtureDatabase",
+                    "summary": "Search the unified offline fixture database (Project + OFL + QLC+)",
+                    "parameters": [
+                        { "name": "q", "in": "query", "schema": { "type": "string" } },
+                        { "name": "source", "in": "query", "schema": { "type": "string", "enum": ["all", "project", "ofl", "qlcplus"] } },
+                        { "name": "category", "in": "query", "schema": { "type": "string" } },
+                        { "name": "min_channels", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+                        { "name": "max_channels", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+                        { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } },
+                        { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0 } }
+                    ],
+                    "responses": ok_json("CatalogSearchResult")
+                }
+            },
             "/api/v1/fixtures/validate": {
                 "post": {
                     "tags": ["OFL Fixtures"],
@@ -837,6 +854,54 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                         json!({ "raw_json": "{}" })
                     ),
                     "responses": ok_json("FixtureValidationResult")
+                }
+            },
+            "/api/v1/fixtures/clone": {
+                "post": {
+                    "tags": ["OFL Fixtures"],
+                    "operationId": "cloneFixtureFromDatabase",
+                    "summary": "Clone a bundled OFL, QLC+, or standard fixture into user/ for patching or editing",
+                    "requestBody": json_body(
+                        json!({ "type": "object", "required": ["source_id"] }),
+                        json!({ "source_id": "ofl/chauvet_dj/slimpar_pro_h_usb", "slug": "my_slimpar", "new_name": "My SlimPAR" })
+                    ),
+                    "responses": ok_json("Cloned FixtureDetail")
+                }
+            },
+            "/api/v1/fixtures/import": {
+                "post": {
+                    "tags": ["OFL Fixtures"],
+                    "operationId": "importFixtureFile",
+                    "summary": "Import a local .json (OFL), .qxf (QLC+), or .gdtf (GDTF) fixture file into user/",
+                    "requestBody": json_body(
+                        json!({ "type": "object" }),
+                        json!({ "path": "C:/Fixtures/moving_head.gdtf", "slug": "moving_head" })
+                    ),
+                    "responses": ok_json("ImportedFixtureDto")
+                }
+            },
+            "/api/v1/fixtures/creator/templates": {
+                "get": {
+                    "tags": ["OFL Fixtures"],
+                    "operationId": "listCreatorTemplates",
+                    "summary": "List quick-start templates for the Rust-backed OFL Fixture Creator",
+                    "responses": ok_json("CreatorTemplateInfo[]")
+                }
+            },
+            "/api/v1/fixtures/creator/compile": {
+                "post": {
+                    "tags": ["OFL Fixtures"],
+                    "operationId": "compileFixtureCreatorSpec",
+                    "summary": "Compile, validate, and expand a structured FixtureCreatorSpec in Rust",
+                    "responses": ok_json("CompiledCreatorFixture")
+                }
+            },
+            "/api/v1/fixtures/creator/parse": {
+                "post": {
+                    "tags": ["OFL Fixtures"],
+                    "operationId": "parseFixtureCreatorSpec",
+                    "summary": "Parse an existing OFL fixture ID or JSON string into an editable FixtureCreatorSpec",
+                    "responses": ok_json("FixtureCreatorSpec")
                 }
             },
             "/api/v1/fixtures/{id}": {
