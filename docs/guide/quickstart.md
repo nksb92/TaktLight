@@ -40,8 +40,8 @@ TaktLight ships with the built-in **RLCV3** standard profile (`standard/rlcv3.js
 
 > **Fastest First-Time Setup:** On an empty show, use the **Empty-Patch Quickstart Strip** at the top of **Patch** to quick-patch 4× Generic RGB / RGBW / Dimmer / Strobe fixtures or load any of the 5 curated Starter Shows offline in one click.
 
-1. Open the **Patch** tab in the bottom navigation dock (or press `Alt+1`).
-2. In the left **Fixture Library** panel, select **RLCV3**, one of the 5 **Generic** profiles, or a custom fixture you imported/authored in the **Fixtures** view.
+1. Open the **Fixtures** tab (`Alt+1`) to browse **2,200+ bundled offline OFL & QLC+ profiles** (or import local `.json`/`.qxf`/`.gdtf` files) and click **Add to Project & Patch** with optional **Alias Prefix** and **Default Group** presets — or switch directly to **Patch** (`Alt+2`) to use the built-in **RLCV3** and **5 Generic** profiles.
+2. In **Patch**, select your fixture profile from the left library panel (or use the pre-selected fixture handed off from **Fixtures**).
 3. Choose an operating **Mode** (for example, `1 Segment (RGB + Dimmer)` for 4-channel washes or `24 Segments (RGB + Dimmer)` for pixel bars).
 4. Set **Count** (e.g., `4`), starting **Universe** (`1`), and starting **DMX Address** (`1`), then click **Patch** (or drag onto the 512-channel address grid). You can rename any fixture inline to a friendly stage nickname (e.g., `SL Wash 1`), export a **CSV / Printable PDF Patch Sheet**, and run **Rig Check** to step through every fixture (`←`/`→`, `Space` cycling White/Red/Green/Blue).
 5. Optional: Click **Auto-Detect Categories** (or assign `Wash`, `Pixel Bar`, `Blinder`, or `Strobe` per fixture) so Energy Auto-Pilot and Auto Timeline automatically tailor effects to each fixture type.
@@ -55,7 +55,7 @@ TaktLight ships with the built-in **RLCV3** standard profile (`standard/rlcv3.js
 
 TaktLight evaluates 1D ordering rules and 2D spatial shaders directly from each fixture's `(X, Y)` stage position.
 
-1. Switch to **Studio** in the bottom navigation dock (or press `Alt+2`).
+1. Switch to **Studio** in the bottom navigation dock (or press `Alt+3`).
 2. In the **2D View**, use the **Arrange** toolbar (`Line H`, `Line V`, `Arc / Circle`, `Grid`, `Distribute Evenly` — single-step Undo) or drag fixtures to match their physical layout on stage (scroll-wheel zoom, middle-drag / `Alt`-drag / `Space`-drag pan, and the orange outer rotation handle or footer `X`/`Y`/`R` inputs).
 3. Click **Fit All** to frame your rig cleanly.
 4. Click **Select** to open the fixture list, saved Groups, and pixel pattern rail, select fixtures (or switch to **Cells** mode to pick individual pixels on a multi-cell bar), and save a named **Group** (such as `All Washes` or `All Tubes`) with your preferred 1D spatial order (`Linear`, `Center Out`, `Mirror`, or `Odd/Even`). Selecting a group dims non-members and shows a `GROUP` badge on the canvas.

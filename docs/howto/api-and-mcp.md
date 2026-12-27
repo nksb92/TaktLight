@@ -94,7 +94,11 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/timelines` & `/:id` | Manage `<Timeline>` definitions. |
 | `POST` | `/api/v1/show/timelines/:id/clips` | Place clips with optional `beat`/`bar`/`kick`/`snare` snapping. |
 | `POST` | `/api/v1/show/timelines/:id/analyze` | Run offline dual-band FFT transient & BPM analysis. |
-| `GET` / `POST` / `DELETE` | `/api/v1/fixtures`, `/validate`, `/*id` | List, validate, save, inspect, or delete OFL `.json` fixture profiles. |
+| `GET` | `/api/v1/fixtures/search` | Search unified offline fixture database (`q`, `source`, `category`, `min_channels`, `max_channels`, `limit`, `offset`). |
+| `POST` | `/api/v1/fixtures/clone` | Clone an offline OFL, QLC+, or standard fixture into `user/` (`{ "source_id", "slug", "new_name" }`). |
+| `POST` | `/api/v1/fixtures/import` | Import and convert a `.json` (OFL), `.qxf` (QLC+), or `.gdtf` (GDTF) fixture from `path`, `content_text`, or `content_base64`. |
+| `GET` / `POST` | `/api/v1/fixtures/creator/{templates,compile,parse}` | List quick-start templates, compile/validate a Rust `FixtureCreatorSpec`, or parse an existing profile into an editable spec. |
+| `GET` / `POST` / `DELETE` | `/api/v1/fixtures`, `/validate`, `/*id` | List, validate, save, inspect (project or offline catalog ID), or delete OFL `.json` fixture profiles. |
 | `GET` / `POST` | `/api/v1/show/midi/presets` | List built-in USB-MIDI controller presets or apply one (`akai_apc_mini_mk2`, `novation_launchpad`, `behringer_xtouch_mini`). |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/hazers` & `/:id` | List, create/update, or delete `<HazerLane>` atmospheric safety lanes via undoable `ShowCommand`. |
 | `POST` | `/api/v1/show/bundle/export` & `/import` | Export or import SHA-256 verified portable `.takt.zip` show bundles. |
@@ -297,7 +301,7 @@ Always let your AI agent inspect live state before authoring:
 * `taktlight://runtime/state` — Live `EngineSnapshotDto` (BPM, active scenes, Grand Master, Blackout).
 * `taktlight://fixtures/library` — Available OFL fixture summaries, profile IDs, mode names, and pixel counts.
 
-### 28 Validated MCP Tools
+### 35 Validated MCP Tools
 | Category | Tool Name | Purpose |
 | :--- | :--- | :--- |
 | **Network & Patch** | `configure_universe` | Create/update an Art-Net v4, sACN, or USB-DMX (`enttec_pro` / `open_dmx`) universe (`1..64`). |
@@ -318,8 +322,15 @@ Always let your AI agent inspect live state before authoring:
 | **Timeline** | `analyze_timeline_audio` | Run offline dual-band FFT analysis on a WAV file (or synthetic beat track) to get BPM & kick/snare transients. |
 | | `upsert_timeline` | Create/update a timeline with tempo map, markers, loop brackets, `auto_zones` (11 `SectionKind` values: `intro`, `verse`, `pre_chorus`, `chorus`, `build`, `fill`, `drop`, `breakdown`, `bridge`, `solo`, `outro`), `auto_settings.vocabulary` (`electronic` \| `song`), and tracks (optional `height_px` `56..196`). |
 | | `place_timeline_clips` | Populate clips snapped to `beat`, `bar`, `kick`, `snare`, or `any_transient`. |
-| **OFL Fixtures** | `validate_ofl_fixture` | Validate custom OFL `.json` offline against embedded schemas. |
-| | `save_ofl_fixture` | Validate and persist a custom OFL profile under `user/<slug>.json`. |
+| **OFL & Database Fixtures** | `search_fixture_database` | Search the unified offline fixture database (Project + 567 OFL + 1,654 QLC+) by query, source, category, or DMX channel count. |
+| | `get_fixture_profile` | Fetch complete OFL JSON and Rust-expanded DMX mode/channel maps for any project or offline catalog fixture ID. |
+| | `validate_fixture_profile` | Validate raw OFL JSON (`raw_json`) or a structured Rust `creator_spec` offline against embedded OFL schemas. |
+| | `create_or_update_fixture` | Create or update a custom profile under `user/<slug>.json` from `raw_json` or `creator_spec` (bumps `fixture_library_revision`). |
+| | `clone_fixture_from_database` | Copy-on-edit clone any offline OFL, QLC+, or standard fixture into `user/` with optional slug and display name. |
+| | `import_fixture_file` | Convert and import a `.json` (OFL), `.qxf` (QLC+), or `.gdtf` (GDTF) fixture from a file `path` or inline text/base64 payload. |
+| | `delete_fixture` | Delete a custom `user/*.json` fixture profile (blocks deletion if patched in active show unless `force: true`). |
+| | `validate_ofl_fixture` | Legacy alias: validate custom OFL `.json` offline against embedded schemas. |
+| | `save_ofl_fixture` | Legacy alias: validate and persist a custom OFL profile under `user/<slug>.json`. |
 | **Live, MIDI & Safety** | `control_runtime` | Live Grand Master, Blackout, scene trigger/release, BPM, Tap/Sync Tap, speed multiplier/freeze, Auto-Pilot promote/step (`prev_scene`), `live_fade_override_sec`, `quick_color_override_hex`, and timeline transport. |
 | | `set_live_position_and_beam` | Apply or clear live 16-bit Pan/Tilt and Beam/Optics overrides lock-free via `RuntimeControl`. |
 | | `rdm_manage` | Trigger Art-Net RDM discovery (`discover`), list responders (`list`), or set DMX address, personality, or Identify mode. |

@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { FixtureBuilder } from "../FixtureBuilder";
 import { PatchView } from "../PatchView";
 import { useTaktStore } from "../../store/useTaktStore";
@@ -50,7 +50,7 @@ async function resetStore() {
   await useTaktStore.getState().loadFixtures();
 }
 
-describe("Batch 2 Coverage — FixtureBuilder", () => {
+describe("Batch 2 Coverage — FixtureBuilder & Rust-Backed Creator", () => {
   beforeEach(async () => {
     await resetStore();
   });
@@ -59,104 +59,7 @@ describe("Batch 2 Coverage — FixtureBuilder", () => {
     vi.restoreAllMocks();
   });
 
-  it("covers builder metadata, matrix dimensions, 16-bit fine, strobe, multi-mode edits, and segments", async () => {
-    const firstId = useTaktStore.getState().fixtureSummaries[0]?.id ?? null;
-    if (firstId) {
-      await useTaktStore.getState().selectFixture(firstId);
-    }
-
-    const { unmount } = render(<FixtureBuilder />);
-    await waitFor(() => {
-      expect(screen.getByText(/VALID OFL SCHEMA/i)).toBeInTheDocument();
-    });
-
-    // Click New Builder Draft to start fresh, then add 2 modes
-    fireEvent.click(screen.getByRole("button", { name: /New Builder Draft/i }));
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    fireEvent.click(screen.getByRole("button", { name: /Add Mode/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Add Mode/i }));
-
-    // Edit metadata on Basics tab
-    fireEvent.click(screen.getByTestId("fixture-tab-basics"));
-    const defaultDraft = createDefaultBuilderDraft();
-    fireEvent.change(screen.getByDisplayValue(defaultDraft.name), {
-      target: { value: "Quad Bar Pro" },
-    });
-    fireEvent.change(screen.getByDisplayValue(defaultDraft.category), {
-      target: { value: "LED Tube" },
-    });
-
-    // Matrix X/Y/Z and Order (tests 1D, 2D, 3D pixel key generation in handleSetModeSegments)
-    const numInputs = screen.getAllByRole("spinbutton");
-    fireEvent.change(numInputs[0], { target: { value: "4" } });
-    fireEvent.change(numInputs[1], { target: { value: "2" } });
-    fireEvent.change(numInputs[2], { target: { value: "2" } });
-    fireEvent.change(screen.getByDisplayValue(/Per Pixel/i), {
-      target: { value: "perChannel" },
-    });
-
-    // Mode segment selector on 3D matrix (4x2x2 = 16px -> 4 seg)
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    const segSelect = screen.getByTestId("mode-segment-count-select");
-    fireEvent.change(segSelect, { target: { value: "4" } });
-
-    // Switch back to 2D (Z=1) and set segments
-    fireEvent.click(screen.getByTestId("fixture-tab-basics"));
-    fireEvent.change(screen.getAllByRole("spinbutton")[2], { target: { value: "1" } });
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    fireEvent.change(screen.getByTestId("mode-segment-count-select"), {
-      target: { value: "2" },
-    });
-
-    // Switch to 1D (Y=1, Z=1) and set segments
-    fireEvent.click(screen.getByTestId("fixture-tab-basics"));
-    fireEvent.change(screen.getAllByRole("spinbutton")[1], { target: { value: "1" } });
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    fireEvent.change(screen.getByTestId("mode-segment-count-select"), {
-      target: { value: "2" },
-    });
-
-    // Toggle 16-bit fine, hardware strobe, random strobe, master dimmer on Channels tab
-    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
-    fireEvent.click(screen.getByLabelText(/16 Bit Fine/i));
-    fireEvent.click(screen.getByLabelText(/Random Strobe/i));
-    fireEvent.click(screen.getByLabelText(/Hardware Strobe/i));
-    fireEvent.click(screen.getByLabelText(/Hardware Strobe/i));
-    fireEvent.click(screen.getByLabelText(/Master Dimmer/i));
-    fireEvent.click(screen.getByLabelText(/Master Dimmer/i));
-
-    // Toggle mode name, mode channel toggles, matrix toggle, and delete mode
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    fireEvent.change(screen.getByLabelText("Selected Mode Name"), {
-      target: { value: "Custom Seg Mode" },
-    });
-    const dimmerToggle = screen.getByTestId("mode-ch-toggle-Master Dimmer");
-    fireEvent.click(dimmerToggle);
-    fireEvent.click(dimmerToggle);
-
-    const matrixToggle = screen.getByTestId("mode-ch-toggle-matrix");
-    fireEvent.click(matrixToggle);
-    fireEvent.click(matrixToggle);
-
-    // Toggle Multi Cell off and back on
-    fireEvent.click(screen.getByTestId("fixture-tab-basics"));
-    fireEvent.click(screen.getByLabelText(/Multi Cell/i));
-    fireEvent.click(screen.getByLabelText(/Multi Cell/i));
-
-    // Delete mode
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    fireEvent.click(screen.getByTestId("delete-selected-mode-btn"));
-
-    // Select a fixture from the library list
-    const firstSummary = useTaktStore.getState().fixtureSummaries[0];
-    if (firstSummary) {
-      fireEvent.click(screen.getByText(firstSummary.name));
-    }
-
-    unmount();
-  });
-
-  it("covers Color Wheel slots, custom control channels, raw JSON errors, export, and import", async () => {
+  it("covers 3-column Fixtures workspace search, filters, favorites, clone, export, and import", async () => {
     const createUrlSpy = vi.fn(() => "blob:mock-ofl");
     const revokeUrlSpy = vi.fn();
     Object.defineProperty(URL, "createObjectURL", {
@@ -173,103 +76,160 @@ describe("Batch 2 Coverage — FixtureBuilder", () => {
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => {});
 
-    render(<FixtureBuilder />);
+    const { unmount } = render(<FixtureBuilder />);
     await waitFor(() => {
-      expect(screen.getByText(/VALID OFL SCHEMA/i)).toBeInTheDocument();
+      expect(screen.getByTestId("fixtures-workspace")).toBeInTheDocument();
+      expect(screen.getByTestId("fixtures-db-stats")).toBeInTheDocument();
     });
 
-    // Switch to Channels tab & Color Wheel
-    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
-    fireEvent.click(screen.getByRole("button", { name: /Color Wheel/i }));
+    // Search, clear search, source filters, category, channel count, and favorites
+    const searchInput = screen.getByTestId("fixture-db-search-input");
+    fireEvent.change(searchInput, { target: { value: "Stairville" } });
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Add Wheel Slot/i })).toBeInTheDocument();
+      expect(
+        screen.getByTestId("catalog-item-qlcplus/stairville/mh_x25_led_spot"),
+      ).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByLabelText("Clear search"));
+    fireEvent.click(screen.getByTestId("fixture-source-filter-ofl"));
+    fireEvent.click(screen.getByTestId("fixture-source-filter-qlcplus"));
+    fireEvent.click(screen.getByTestId("fixture-source-filter-project"));
+    fireEvent.click(screen.getByTestId("fixture-source-filter-all"));
+
+    fireEvent.change(screen.getByTestId("fixture-channel-filter"), {
+      target: { value: "1-8" },
+    });
+    fireEvent.change(screen.getByTestId("fixture-channel-filter"), {
+      target: { value: "9-24" },
+    });
+    fireEvent.change(screen.getByTestId("fixture-channel-filter"), {
+      target: { value: "25-64" },
+    });
+    fireEvent.change(screen.getByTestId("fixture-channel-filter"), {
+      target: { value: "65+" },
+    });
+    fireEvent.change(screen.getByTestId("fixture-channel-filter"), {
+      target: { value: "all" },
+    });
+    fireEvent.change(screen.getByTestId("fixture-category-filter"), {
+      target: { value: "Moving Head" },
+    });
+    fireEvent.change(screen.getByTestId("fixture-category-filter"), {
+      target: { value: "all" },
     });
 
-    // Add a wheel slot, edit type/name/color, delete a slot
-    fireEvent.click(screen.getByRole("button", { name: /Add Wheel Slot/i }));
-    const wheelSelects = screen.getAllByDisplayValue("Open").filter((el) => el.tagName === "SELECT");
-    if (wheelSelects.length > 0) {
-      fireEvent.change(wheelSelects[0], { target: { value: "Color" } });
-    }
-    const addedSlotInput = screen.getByDisplayValue(/^Slot \d+$/);
-    fireEvent.change(addedSlotInput, { target: { value: "Deep Blue" } });
-    const colorInputs = document.querySelectorAll<HTMLInputElement>('input[type="color"]');
-    if (colorInputs.length > 0) {
-      fireEvent.change(colorInputs[0], { target: { value: "#1122aa" } });
-    }
-    fireEvent.click(screen.getByRole("button", { name: /Delete wheel slot 1/i }));
-
-    // Add a custom control / macro channel, edit name + default, verify on DMX Modes tab, delete
-    fireEvent.click(screen.getByRole("button", { name: /Add Control Channel/i }));
-    const macroInput = screen.getByDisplayValue("Macro 1");
-    fireEvent.change(macroInput, { target: { value: "Fan Speed" } });
-    const defInput = screen.getByDisplayValue("0");
-    fireEvent.change(defInput, { target: { value: "128" } });
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    const fanToggle = await screen.findByTestId("mode-ch-toggle-Fan Speed");
-    if (fanToggle.getAttribute("aria-pressed") !== "true") {
-      fireEvent.click(fanToggle);
-    }
+    // Inspect offline QLC+ item, star it, switch mode tab, add to project, and export JSON
+    const mhItem = await screen.findByTestId(
+      "catalog-item-qlcplus/stairville/mh_x25_led_spot",
+    );
+    fireEvent.click(mhItem);
     await waitFor(() => {
-      expect(screen.getByText(/Unmapped/i)).toBeInTheDocument();
+      expect(screen.getByTestId("fixture-detail-mode-1")).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
-    fireEvent.click(screen.getByRole("button", { name: /Delete control channel Fan Speed/i }));
+    fireEvent.click(screen.getByTestId("fixture-detail-mode-1"));
+    fireEvent.click(screen.getByLabelText("Toggle Favorite"));
+    fireEvent.click(screen.getByTestId("fixture-favorites-filter-btn"));
+    fireEvent.click(screen.getByTestId("fixture-favorites-filter-btn"));
 
-    // Export JSON
-    fireEvent.click(screen.getByRole("button", { name: /Export JSON/i }));
-    expect(createUrlSpy).toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fixture-detail-add-only-btn"));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("fixture-detail-export-btn")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("fixture-detail-export-btn"));
+    await waitFor(() => {
+      expect(createUrlSpy).toHaveBeenCalled();
+    });
     expect(clickSpy).toHaveBeenCalled();
     expect(revokeUrlSpy).toHaveBeenCalled();
 
-    // Save valid user fixture, then select it from library (covers user editingSource)
-    fireEvent.click(screen.getByRole("button", { name: /Save to User Library/i }));
-    await waitFor(() => {
-      expect(screen.getByText(/Saved /i)).toBeInTheDocument();
-    });
-
-    // Switch to Raw JSON editor and trigger invalid JSON syntax errors
-    fireEvent.click(screen.getByRole("button", { name: /Raw JSON Editor/i }));
-    const textarea = screen.getByLabelText("Raw OFL JSON Editor");
-    fireEvent.change(textarea, { target: { value: "{ invalid json" } });
-
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    fireEvent.click(screen.getByRole("button", { name: /Add Mode/i }));
-    expect(
-      screen.getByText(/Cannot add mode: fix JSON syntax first/i),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /Save to User Library/i }));
-    await waitFor(() => {
-      expect(screen.getByText(/Save rejected/i)).toBeInTheDocument();
-    });
-
-    // Import valid & invalid OFL JSON files
-    const fileInput = screen.getByLabelText("Import OFL JSON File");
+    // Import valid & invalid OFL JSON files via file input
+    const fileInput = screen.getByTestId("fixtures-import-input");
     const validOfl = buildOflFixtureJson(createDefaultBuilderDraft());
     const validFile = new File([validOfl], "imported_bar.json", {
       type: "application/json",
     });
-    Object.defineProperty(validFile, "text", {
-      value: async () => validOfl,
+    Object.defineProperty(validFile, "arrayBuffer", {
+      value: async () => new TextEncoder().encode(validOfl).buffer,
     });
-    fireEvent.change(fileInput, { target: { files: [validFile] } });
-    await waitFor(() => {
-      expect(screen.getByText(/Imported .* into local library/i)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [validFile] } });
+      await Promise.resolve();
     });
 
     const badFile = new File(["{ bad"], "broken.json", {
       type: "application/json",
     });
-    Object.defineProperty(badFile, "text", {
-      value: async () => "{ bad",
+    Object.defineProperty(badFile, "arrayBuffer", {
+      value: async () => new TextEncoder().encode("{ bad").buffer,
     });
-    fireEvent.change(fileInput, { target: { files: [badFile] } });
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [badFile] } });
+      await Promise.resolve();
+    });
+
+    unmount();
+  });
+
+  it("covers FixtureCreatorView templates, matrix X/Y/Z, channels, 16-bit, capability ranges, wheels, modes, and discard guard", async () => {
+    render(<FixtureBuilder />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fixtures-create-custom-btn"));
+      await Promise.resolve();
+    });
+    expect(await screen.findByTestId("fixture-creator-view")).toBeInTheDocument();
+
+    // Switch through templates: pixel bar (matrix) & moving head (wheels)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("creator-template-pixel_bar_8"));
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Advanced \(Z\)/i }));
+    const numInputs = screen.getAllByRole("spinbutton");
+    fireEvent.change(numInputs[0], { target: { value: "4" } });
+    fireEvent.change(numInputs[1], { target: { value: "2" } });
+    fireEvent.change(numInputs[2], { target: { value: "2" } });
+    fireEvent.change(screen.getByDisplayValue(/Per Pixel/i), {
+      target: { value: "perChannel" },
+    });
+
+    // Toggle matrix off and back on
+    fireEvent.click(screen.getByTestId("creator-matrix-switch"));
+    fireEvent.click(screen.getByTestId("creator-matrix-switch"));
+
+    // Load Moving Head template and edit wheel slots, channels, ranges, and modes
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("creator-template-moving_head_spot"));
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Add Slot/i }));
+    fireEvent.click(screen.getByTestId("creator-add-channel-btn"));
+
+    // Expand capability ranges on first channel and add/edit/remove range
+    const rangeButtons = screen.getAllByTitle("Edit DMX Capability Ranges");
+    fireEvent.click(rangeButtons[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Add Range/i }));
+
+    // Reorder channels and add/remove a DMX mode
+    const upButtons = screen.getAllByLabelText("Move channel up");
+    fireEvent.click(upButtons[1]);
+    const downButtons = screen.getAllByLabelText("Move channel down");
+    fireEvent.click(downButtons[0]);
+
+    fireEvent.click(screen.getByTestId("creator-add-mode-btn"));
     await waitFor(() => {
-      expect(
-        screen.getByText(/Imported file failed OFL schema validation/i),
-      ).toBeInTheDocument();
+      expect(screen.getByTestId("creator-validation-badge")).toHaveTextContent(
+        /OFL VALID/i,
+      );
     });
+
+    // Unsaved-changes guard on Back
+    fireEvent.click(screen.getByTestId("creator-back-btn"));
+    expect(screen.getByTestId("confirm-modal")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("confirm-modal-confirm-btn"));
+    expect(await screen.findByTestId("fixtures-workspace")).toBeInTheDocument();
   });
 });
 

@@ -162,9 +162,10 @@ test.describe("TaktLight Real-Browser E2E", () => {
     expect(Number(await gridX.inputValue())).toBeCloseTo(-0.25, 2);
   });
 
-  test("fixture builder shows Add Mode button", async ({ page }) => {
+  test("fixture creator opens from Fixtures workspace and shows Add Mode button", async ({ page }) => {
     await page.getByRole("button", { name: /^Fixtures$/i }).click();
-    const addModeBtn = page.getByTestId("add-mode-btn");
+    await page.getByTestId("fixtures-create-custom-btn").click();
+    const addModeBtn = page.getByTestId("creator-add-mode-btn");
     await expect(addModeBtn).toBeVisible();
     await addModeBtn.click();
   });
@@ -228,16 +229,15 @@ test.describe("TaktLight Real-Browser E2E", () => {
     );
 
     await page.getByRole("button", { name: /^Fixtures$/i }).click();
-    await page.getByRole("button", { name: /New Builder Draft/i }).click();
-    await page.getByTestId("add-mode-btn").click();
-    await page.getByLabel("Fixture Name").fill("Studio Test Tube");
-    await page.getByRole("button", { name: /Save to User Library/i }).click();
-    await page.getByText("Studio Test Tube", { exact: true }).click();
-    await expect(page.getByTestId("fixture-builder-context-banner")).toContainText(
-      "EDITING USER FIXTURE",
-    );
-    await expect(page.getByLabel("Fixture Name")).toBeVisible();
-    await expect(page.getByLabel("Raw OFL JSON Editor")).toBeHidden();
+    await page.getByTestId("fixtures-create-custom-btn").click();
+    await page.getByTestId("creator-add-mode-btn").click();
+    await page.getByTestId("creator-name-input").fill("Studio Test Tube");
+    await page.getByTestId("creator-save-btn").click();
+    await expect(page.getByTestId("project-fixtures-column")).toContainText("Studio Test Tube");
+    await page.getByTestId("fixture-detail-edit-template-btn").click();
+    await expect(page.getByTestId("fixture-creator-view")).toContainText("Editing: Studio Test Tube");
+    await expect(page.getByTestId("creator-name-input")).toBeVisible();
+    await expect(page.getByTestId("creator-raw-json-input")).toBeHidden();
   });
 
   test("DMX Monitor park, display formats (HEX/PCT/DEC), and Blackout toggle work end-to-end", async ({
@@ -314,11 +314,12 @@ test.describe("TaktLight Real-Browser E2E", () => {
     expect(lowBpm).toBeLessThanOrEqual(300);
 
     await page.getByRole("button", { name: /^Fixtures$/i }).click();
-    await page.getByRole("button", { name: /Raw JSON Editor/i }).click();
-    const rawEditor = page.getByLabel("Raw OFL JSON Editor");
+    await page.getByTestId("fixtures-create-custom-btn").click();
+    await page.getByTestId("creator-raw-tab").click();
+    const rawEditor = page.getByTestId("creator-raw-json-input");
     await expect(rawEditor).toBeVisible();
     await rawEditor.fill('{"name": "", "invalid": true}');
-    await expect(page.getByText(/Schema Error|Invalid|missing|required/i).first()).toBeVisible();
+    await expect(page.getByTestId("creator-validation-badge")).toContainText(/ISSUES/i);
     expect(pageErrors).toEqual([]);
   });
 

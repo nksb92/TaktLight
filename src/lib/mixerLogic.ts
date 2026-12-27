@@ -779,9 +779,9 @@ export function resolveGizmoHalfExtents(
   boxHalfY?: number | null,
 ): [number, number] {
   const fallback = patternScaleToBoxHalfNorm(spatialFreqToPatternScale(spatialFreq));
-  const hx = Math.min(2.0, Math.max(0.05, boxHalfX ?? fallback));
-  const hy = Math.min(2.0, Math.max(0.05, boxHalfY ?? fallback));
-  return [hx, hy];
+  const sanitize = (v?: number | null): number =>
+    typeof v === "number" && Number.isFinite(v) ? Math.max(0.05, v) : Math.max(0.05, fallback);
+  return [sanitize(boxHalfX), sanitize(boxHalfY)];
 }
 
 export interface TargetGizmoBounds {
@@ -875,10 +875,10 @@ export function computeTargetGizmoBounds(params: {
   const centerX = Number(((minX + maxX) * 0.5).toFixed(3));
   const centerY = Number(((minY + maxY) * 0.5).toFixed(3));
   const boxHalfX = Number(
-    Math.min(2.0, Math.max(0.08, (maxX - minX) * 0.5 + 0.03)).toFixed(3),
+    Math.max(0.08, (maxX - minX) * 0.5 + 0.03).toFixed(3),
   );
   const boxHalfY = Number(
-    Math.min(2.0, Math.max(0.08, (maxY - minY) * 0.5 + 0.03)).toFixed(3),
+    Math.max(0.08, (maxY - minY) * 0.5 + 0.03).toFixed(3),
   );
   const neededHalf = Math.max(boxHalfX, boxHalfY);
   const patternScale = Math.min(10.0, Math.max(0.4, neededHalf / 0.2));

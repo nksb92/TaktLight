@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import App from "../../App";
 import { buildOflFixtureJson, createDefaultBuilderDraft } from "../../lib/oflBuilder";
@@ -398,79 +398,43 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
     ).toBe("Step 1");
   });
 
-  it("Area 5: FixtureBuilder preserves added modes during Visual Builder edits and handles broken Raw JSON gracefully", async () => {
+  it("Area 5: Rust-backed Fixture Creator preserves added modes during visual edits and handles broken Raw JSON gracefully", async () => {
     render(<App />);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
       await Promise.resolve();
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /New Builder Draft/i }));
+      fireEvent.click(screen.getByTestId("fixtures-create-custom-btn"));
       await Promise.resolve();
     });
-    // Clear New Fixture context banner & starts with 1 valid default mode
-    expect(screen.getByTestId("fixture-builder-context-banner")).toHaveTextContent(
-      /New Fixture/i,
-    );
-    expect(screen.getByTestId("fixture-tab-modes")).toHaveTextContent(/3\. DMX Modes \(1\)/);
-
-    // Switch to DMX Modes tab & add a 2nd mode -> Mode 2 also includes Pixel Matrix toggle
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("add-mode-btn"));
-      await Promise.resolve();
-    });
-    expect(screen.getByTestId("fixture-tab-modes")).toHaveTextContent(/3\. DMX Modes \(2\)/);
-    expect(screen.getByTestId("mode-ch-toggle-matrix")).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    expect(await screen.findByTestId("fixture-creator-view")).toHaveTextContent(
+      /Create Custom Fixture/i,
     );
 
-    // Configure Mode 2 to 4 segments (on the 8-pixel default draft) via Mode Segments selector
-    await act(async () => {
-      fireEvent.change(screen.getByTestId("mode-segment-count-select"), {
-        target: { value: "4" },
-      });
-      await Promise.resolve();
+    // Add a mode and edit Fixture Name -> modes are preserved
+    fireEvent.click(screen.getByTestId("creator-add-mode-btn"));
+    fireEvent.change(screen.getByTestId("creator-name-input"), {
+      target: { value: "Multi Mode Preserved" },
     });
-    expect(screen.getByTestId("fixture-mode-select")).toHaveTextContent(/Mode 2 \(18ch\)/);
-    expect(screen.queryByText("SCHEMA INVALID")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("creator-validation-badge")).toHaveTextContent(
+        /OFL VALID/i,
+      );
+    });
+    expect(screen.getByText(/DMX Modes \(3\)/i)).toBeInTheDocument();
 
-    // Edit Fixture Name in Basics tab -> 2nd mode MUST be preserved (not wiped!)
-    fireEvent.click(screen.getByTestId("fixture-tab-basics"));
+    // Switch to Raw OFL JSON, break syntax, attempt switching back to Visual -> graceful error message, zero crash
+    fireEvent.click(screen.getByTestId("creator-raw-tab"));
+    fireEvent.change(await screen.findByTestId("creator-raw-json-input"), {
+      target: { value: "{ broken json" },
+    });
     await act(async () => {
-      fireEvent.change(screen.getByLabelText("Fixture Name"), {
-        target: { value: "Multi Mode Preserved" },
-      });
+      fireEvent.click(screen.getByTestId("creator-visual-tab"));
       await Promise.resolve();
     });
-    expect(screen.getByTestId("fixture-tab-modes")).toHaveTextContent(/3\. DMX Modes \(2\)/);
-
-    // Mode 2 includes Strobe by default; unchecking Hardware Strobe in Channels tab
-    // must prune dangling 'Strobe' ref from Mode 2 and stay SCHEMA VALID
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    expect(screen.getByTestId("mode-ch-toggle-Strobe")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    fireEvent.click(screen.getByTestId("fixture-tab-channels"));
-    await act(async () => {
-      fireEvent.click(screen.getByLabelText(/Hardware Strobe/i));
-      await Promise.resolve();
-    });
-    expect(screen.queryByText("SCHEMA INVALID")).not.toBeInTheDocument();
-    expect(screen.getByTestId("fixture-tab-modes")).toHaveTextContent(/3\. DMX Modes \(2\)/);
-
-    // Switch to Raw JSON Editor, break syntax, switch to Modes tab & click Add Mode -> graceful error message, zero crash
-    fireEvent.click(screen.getByTestId("fixture-tab-raw"));
-    await act(async () => {
-      fireEvent.change(screen.getByLabelText("Raw OFL JSON Editor"), {
-        target: { value: "{ broken json" },
-      });
-      await Promise.resolve();
-    });
-    fireEvent.click(screen.getByTestId("fixture-tab-modes"));
-    fireEvent.click(screen.getByTestId("add-mode-btn"));
-    expect(screen.getByText(/Cannot add mode/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/could not be parsed into the visual creator/i),
+    ).toBeInTheDocument();
   });
 });

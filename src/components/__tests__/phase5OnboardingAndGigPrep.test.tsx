@@ -156,16 +156,18 @@ describe("Drop 9.5 Phase 5 — Onboarding, 5 Generic OFLs, Quick-Arrange, Patch 
 
     render(<App />);
 
-    // Alt+1..5 workspace navigation
-    fireEvent.keyDown(window, { key: "2", altKey: true });
-    expect(useTaktStore.getState().activeTab).toBe("studio");
-    fireEvent.keyDown(window, { key: "3", altKey: true });
-    expect(useTaktStore.getState().activeTab).toBe("live");
-    fireEvent.keyDown(window, { key: "4", altKey: true });
+    // Alt+1..5 workspace navigation (Fixtures, Patch, Studio, Live, Monitor)
+    fireEvent.keyDown(window, { key: "1", altKey: true });
     expect(useTaktStore.getState().activeTab).toBe("fixtures");
+    fireEvent.keyDown(window, { key: "2", altKey: true });
+    expect(useTaktStore.getState().activeTab).toBe("patch");
+    fireEvent.keyDown(window, { key: "3", altKey: true });
+    expect(useTaktStore.getState().activeTab).toBe("studio");
+    fireEvent.keyDown(window, { key: "4", altKey: true });
+    expect(useTaktStore.getState().activeTab).toBe("live");
     fireEvent.keyDown(window, { key: "5", altKey: true });
     expect(useTaktStore.getState().activeTab).toBe("monitor");
-    fireEvent.keyDown(window, { key: "2", altKey: true });
+    fireEvent.keyDown(window, { key: "3", altKey: true });
     expect(useTaktStore.getState().activeTab).toBe("studio");
 
     // 2D Quick-Arrange in Studio + non-blocking [Undo] toast
@@ -194,7 +196,7 @@ describe("Drop 9.5 Phase 5 — Onboarding, 5 Generic OFLs, Quick-Arrange, Patch 
     expect(screen.queryByTestId("confirm-modal")).not.toBeInTheDocument();
 
     // High-blast-radius ConfirmModal on MIDI Preset Overwrite when existing mappings present
-    fireEvent.keyDown(window, { key: "3", altKey: true });
+    fireEvent.keyDown(window, { key: "4", altKey: true });
     act(() => {
       useTaktStore.setState((s) => ({
         liveIoSubTab: "midi",

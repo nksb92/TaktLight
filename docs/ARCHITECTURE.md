@@ -651,3 +651,40 @@ All additions are backward-compatible (`#[serde(default)]` + `skip_serializing_i
 * **3-Band Spectral Waveform Extraction (`crates/taktlight-engine/src/audio/mod.rs`, `src/lib/audioEngine.ts`):** `analyze_streaming_chunks` runs a 2nd-order Butterworth 3-band crossover (`<250 Hz` low, `250 Hz–2.5 kHz` mid, `>2.5 kHz` high) per sample during streaming decode and emits normalized `waveform_band_peaks: Vec<WaveformBandPeak>` cached alongside `waveform_peaks` inside `AudioAnalysisCache`. `ClipWaveformCanvas` in `TimelineEditor.tsx` renders **3-Band** layered (Blue/Amber/Frost White, default), **RGB** frequency-blended, and **Mono** modes (`W` hotkey) with high-contrast bar/downbeat lines and haloed transient ticks.
 * **MIDI Presets, Multi-Bank Switching & Fader Soft-Takeover (`crates/taktlight-engine/src/midi/mod.rs`):** `MidiBindingDef` gains optional `bank: Option<u8>` (`None` = global, `Some(0..=7)` = Bank 1–8) persisted via `@bank` in `<MidiMappings>`. `build_midi_controller_preset` generates show-aware mappings for **Akai APC Mini mk2**, **Novation Launchpad**, and **Behringer X-Touch Mini**. `MidiSoftTakeoverTracker` tracks per-CC physical positions and target latch state, unlatching on bank switches (`on_bank_switch`) and UI slider edits (`notify_software_value_changed`) so non-motorized faders never jump DMX levels until pickup/crossing, while immediately latching freshly MIDI-learned faders (`latch_learned_fader`).
 * **Atmospheric Hazer / Fogger Safety Lanes (`show/xml.rs`, `show/undo.rs`, `state/plan.rs`, `state/runtime.rs`, `engine/evaluator.rs`):** Persisted in `<HazerLanes>` (`HazerLaneDef`) and compiled to zero-allocation `CompiledHazerLane` entries in `RenderPlan`. Evaluated in Stage 4.5 **after** lighting mixing, Blackout, Grand Master, Flash/Strobe, and Energy Auto-Pilot (and before Stage 4 Step 7 Channel Park). Disarmed lanes always write DMX `0`; armed lanes enforce `max_output_dmx` and deterministic `max_burst_sec` auto-cutoff directly inside `Engine::evaluate_frame`. Synchronized across Tauri IPC, Local REST/OpenAPI (`/api/v1/show/hazers`, `/api/v1/runtime/hazers/*`), MCP (`upsert_hazer_lane`, `apply_midi_preset`), and React/Zustand (`HazerSafetyPanel.tsx`) with full Web Simulation fallback.
+
+---
+
+## 14. Drop 9 Architecture: Optional Native USB-DMX & `.takt.xml` `v1.4`
+
+* **Non-Blocking Serial Sink (`crates/taktlight-engine/src/protocol/usb_dmx.rs`):** Extends `PacketSink` with native **ENTTEC DMX USB Pro / Mk2** (framed `0x7E` serial messages, Port 1 & Port 2) and **Open DMX / FTDI** (`break` + `250000 8N2` bit-banged frames at ~40 Hz) running on isolated background worker threads. The `taktlight-44hz` real-time thread writes latest DMX frames into lock-free shared slots and never blocks on USB/serial I/O.
+* **Hot-Plug Discovery & Per-Universe Routing:** `UsbDmxManager` enumerates serial adapters (`serialport`), matches by stable USB serial number or OS port, persists machine-local `preferred_serial` preferences in `live_io_config.json`, and reconnects automatically every `2 s` upon cable replug without affecting concurrent Art-Net/sACN universes.
+* **Schema `v1.4` (`crates/taktlight-engine/src/show/xml.rs`):** Adds `<Universe protocol="usb_dmx" usb_profile="enttec_pro|open_dmx" usb_serial="..." usb_port_index="1|2" />` alongside existing Art-Net (`broadcast`/`unicast`) and sACN (`multicast`/`unicast`) attributes via backward-compatible `#[serde(default)]` deserialization and pure migration `migrate_v1_3_to_v1_4`.
+
+---
+
+## 15. Drop 9.5–10.2 Architecture: Moving Heads (`v1.5`), Art-Net RDM, Pro Live Console & Stage Safety
+
+* **Moving-Head Trait-Space Expansion & `.takt.xml` `v1.5` (`CURRENT_SHOW_SCHEMA_VERSION = "1.5"`):**
+  * Extends `FixtureTraitState` and `CompiledFixture` with normalized 16-bit `Pan` / `Tilt` (with `fineChannelAliases` coarse+fine pairing including `$pixelKey`-substituted matrix channels in `ofl/expander.rs`), optical/beam traits (`Zoom`, `Focus`, `Iris`, `Frost`, `Gobo` slot + `GoboRotation`, `Prism` + `PrismRotation`), extended color channels (`Amber`, `Lime`, `UV`, subtractive `CMY`), and automatic **Virtual Dimmer** scaling in Stage 4 for fixtures lacking a hardware master dimmer channel.
+  * Adds referenceable `<PositionPalette>` and `<BeamPalette>` definitions, procedural `<Motion2D>` oscillators (`Circle`, `Figure-8`, `Lissajous` with group phase spread in `fx/evaluators.rs`), per-fixture `<StageBounds>` (`pan_invert`, `tilt_invert`, `pan_tilt_swap`, `pan_min`/`pan_max`, `tilt_min`/`tilt_max`), and `<StackableBanks>` persistence in `.takt.xml` `v1.5` (`migrate_v1_4_to_v1_5`).
+* **Art-Net 4 RDM (`crates/taktlight-engine/src/protocol/rdm.rs`):** Implements `ArtTodRequest` / `ArtTodData` discovery and `ArtRdm` transactions (`DMX_START_ADDRESS`, `DMX_PERSONALITY`, `IDENTIFY_DEVICE`) with proper `BindIndex` byte `211` parsing and `0.0.0.0:6454` cross-platform broadcast RX binding.
+* **Pro Live Console & Stage Safety Hardening (`audio/autopilot.rs`, `engine/runner.rs`, `state/runtime.rs`):**
+  * Deterministic shuffle-bag lookahead queue (3–5 upcoming effects) with lock-free skip/previous/promote commands, independent per-tier Auto-Pilot speed multiplier composition (preserving operator `Speed Master` and `Sync Tap` BPM lock), exclusive `Colors` bank release on Auto-Pilot palette switches, and 24-band log-spaced live FFT spectrum streaming from `LiveAudioAnalyzer`.
+  * Art-Net zero-clearing frame bursts (`3× [0u8; 512]`) when universes transition to zero (protecting Hold-Last-Look hazer/fixture nodes on E-STOP, disarm, or unpark) and strict hazer burst/cooldown enforcement.
+  * Unbounded 2D spatial shader gizmo half-extents (`resolve_gizmo_half_extents` enforces only `>= 0.05` and finite guards, removing the legacy `2.0` cap for wide tube/pixel-bar rigs).
+
+---
+
+## 16. Drop 10.5 Architecture: Unified Offline Fixture Database, `.qxf`/`.gdtf` Converters & Rust-Backed Creator
+
+* **Embedded Compressed Offline Fixture Pack (`crates/taktlight-engine/src/ofl/catalog.rs`, `assets/offline_fixtures.zip`):**
+  * Bundles **2,221 schema-validated fixture profiles** (`567` Open Fixture Library MIT/CC-BY-4.0 + `1,654` deduplicated QLC+ Apache-2.0, attributed in `THIRD_PARTY_LICENSES.md`) grouped into per-manufacturer DEFLATE JSON buckets (`~1.30 MiB` total) with a lazily loaded `OnceLock` `index.json` for sub-millisecond search and `< 1 ms` on-demand mode/channel expansion.
+  * Reproducibly rebuilt via `scripts/update-offline-fixture-pack.mjs` and `crates/taktlight-engine/examples/build_fixture_pack.rs`.
+* **Pure-Rust Format Converters (`ofl/qxf.rs`, `ofl/gdtf.rs`):**
+  * `qxf.rs`: Parses QLC+ `.qxf` XML via `quick-xml` (preserving presets, `Byte="0|1"` 16-bit fine pairing, color/gobo wheels, and contiguous `[0, 255]` shutter/capability ranges) directly into schema-valid OFL JSON.
+  * `gdtf.rs`: Unpacks DIN SPEC 15800 `.gdtf` ZIP archives (`description.xml`) with path-traversal and `16 MiB` zip-bomb guards, converts CIE 1931 `x,y,Y` wheel colors to sRGB hex, and expands 8/16-bit `DMXChannel` offsets into schema-valid OFL JSON.
+* **Rust Single-Source-of-Truth Fixture Creator (`ofl/creator.rs`):**
+  * Replaces lossy client-side JSON assembly with lossless round-trip `FixtureCreatorSpec` parsing (`parse_ofl_json_to_creator_spec`), structured compilation (`compile_creator_spec`), and embedded schema + mode expansion directly in Rust, guaranteeing 100% parity with the 44 Hz engine.
+* **Four-Surface Fixture API & UI (`FixtureBuilder.tsx`, `FixtureCreatorView.tsx`, `BottomNavBar.tsx`):**
+  * Exposes 7 structured fixture tools (`search_fixture_database`, `get_fixture_profile`, `validate_fixture_profile`, `create_or_update_fixture`, `clone_fixture_from_database`, `import_fixture_file`, `delete_fixture`) across Tauri IPC, Local HTTP/OpenAPI (`/api/v1/fixtures/{search,clone,import,creator/*}`), MCP (`35` total tools), and Zustand with Web Simulation fallbacks.
+  * Reorders bottom workspace navigation to the real-world setup flow: **`Fixtures → Patch → Studio → Live → Monitor`** (`Alt+1`–`Alt+5`).

@@ -295,19 +295,19 @@ async function main() {
       await page.screenshot({ path: path.join(OUT_DIR, "timeline-automation.png") });
       console.log("Captured timeline-automation.png");
 
-      // 6. Fixture Builder (OFL RLCV3 profile)
+      // 6. Fixtures Workspace (3-Column Unified Database & Details)
       await page.locator("footer nav button", { hasText: "Fixtures" }).click();
       await page.waitForTimeout(450);
       await dismissToastIfPresent(page);
       await page.screenshot({ path: path.join(OUT_DIR, "fixture-builder.png") });
       console.log("Captured fixture-builder.png");
 
-      // 7. Automation, Local API & MCP Modal (with Local API active showing endpoints)
+      // 7. Automation, Local API & MCP Settings Modal (with Local API active showing endpoints)
       await page.locator("footer nav button", { hasText: "Studio" }).click();
       await page.waitForTimeout(300);
-      await page.locator('[data-testid="menu-view-btn"]').click();
-      await page.waitForTimeout(150);
-      await page.locator('[data-testid="menu-view-automation-api"]').click();
+      await page.locator('[data-testid="topbar-settings-btn"]').click();
+      await page.waitForTimeout(200);
+      await page.locator('[data-testid="settings-tab-automation"]').click();
       await page.waitForTimeout(250);
       const enableApiBtn = page.locator('[data-testid="local-api-enable-toggle"]');
       if (await enableApiBtn.count()) {

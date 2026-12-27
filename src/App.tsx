@@ -239,7 +239,8 @@ export function App() {
     activeTab === "palettes" ||
     activeTab === "scenes" ||
     activeTab === "timeline";
-  const isFullViewportWorkspace = isStudio || activeTab === "live";
+  const isFullViewportWorkspace =
+    isStudio || activeTab === "live" || activeTab === "fixtures";
 
   return (
     <div

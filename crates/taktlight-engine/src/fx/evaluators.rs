@@ -250,15 +250,21 @@ pub fn spatial_freq_to_box_half_norm(spatial_freq: f32) -> f32 {
 }
 
 /// Resolve independent `(box_half_x, box_half_y)` gizmo bounds, falling back to `spatial_freq`.
+/// Only enforces a lower bound (`0.05`) and finite-value guard so wide rigs exceeding 4.0 units
+/// can stretch the 2D shader gizmo without hitting a hard upper cap.
 pub fn resolve_gizmo_half_extents(
     spatial_freq: f32,
     box_half_x: Option<f32>,
     box_half_y: Option<f32>,
 ) -> (f32, f32) {
     let fallback = spatial_freq_to_box_half_norm(spatial_freq);
-    let hx = box_half_x.unwrap_or(fallback).clamp(0.05, 2.0);
-    let hy = box_half_y.unwrap_or(fallback).clamp(0.05, 2.0);
-    (hx, hy)
+    let sanitize = |v: Option<f32>| -> f32 {
+        match v {
+            Some(x) if x.is_finite() => x.max(0.05),
+            _ => fallback.max(0.05),
+        }
+    };
+    (sanitize(box_half_x), sanitize(box_half_y))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -661,5 +667,21 @@ mod tests {
                 assert!((0.0..=1.0).contains(&p) && (0.0..=1.0).contains(&t));
             }
         }
+    }
+
+    #[test]
+    fn resolve_gizmo_half_extents_allows_wide_rigs_above_2_0_and_guards_non_finite() {
+        let (hx, hy) = resolve_gizmo_half_extents(1.0, Some(5.25), Some(3.75));
+        assert!((hx - 5.25).abs() < 1e-6);
+        assert!((hy - 3.75).abs() < 1e-6);
+
+        let (min_x, min_y) = resolve_gizmo_half_extents(1.0, Some(0.01), Some(-2.0));
+        assert!((min_x - 0.05).abs() < 1e-6);
+        assert!((min_y - 0.05).abs() < 1e-6);
+
+        let fallback = spatial_freq_to_box_half_norm(1.0);
+        let (nan_x, inf_y) = resolve_gizmo_half_extents(1.0, Some(f32::NAN), Some(f32::INFINITY));
+        assert!((nan_x - fallback).abs() < 1e-6);
+        assert!((inf_y - fallback).abs() < 1e-6);
     }
 }

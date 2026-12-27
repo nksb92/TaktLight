@@ -13,6 +13,10 @@ use taktlight_engine::audio::autopilot::{AutoPilotNextKind, EnergyAutoPilotConfi
 use taktlight_engine::audio::{AudioAnalysisResult, TransientBand, TransientMarker};
 use taktlight_engine::fx::scene::TapSyncMode;
 use taktlight_engine::midi::{MidiControllerPresetId, MidiControllerPresetInfo};
+use taktlight_engine::ofl::catalog::{CatalogSearchQuery, CatalogSearchResult};
+use taktlight_engine::ofl::creator::{
+    list_creator_templates, CompiledCreatorFixture, CreatorTemplateInfo, FixtureCreatorSpec,
+};
 use taktlight_engine::ofl::library::{FixtureDetail, FixtureSummary};
 use taktlight_engine::show::beat_grid::{beat_at_time, time_at_beat};
 use taktlight_engine::show::patch::{
@@ -29,7 +33,7 @@ use taktlight_engine::state::runtime::LiveBeamOverride;
 
 use crate::{
     normalize_display_path, AppState, BundleExportResponseDto, BundleImportResponseDto,
-    EngineSnapshotDto, FixtureValidationResult, ShowSnapshotDto,
+    EngineSnapshotDto, FixtureValidationResult, ImportedFixtureDto, ShowSnapshotDto,
 };
 
 use super::mcp::{mcp_configs_handler, mcp_delete_handler, mcp_http_handler};
@@ -192,12 +196,18 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
             "/api/v1/show/timelines/:id/analyze",
             post(analyze_timeline_audio_handler),
         )
-        // OFL Fixtures
+        // OFL Fixtures & Unified Offline Fixture Database (Drop 10.5)
         .route(
             "/api/v1/fixtures",
             get(list_fixtures_handler).post(save_fixture_handler),
         )
+        .route("/api/v1/fixtures/search", get(search_fixture_database_handler))
         .route("/api/v1/fixtures/validate", post(validate_fixture_handler))
+        .route("/api/v1/fixtures/clone", post(clone_fixture_handler))
+        .route("/api/v1/fixtures/import", post(import_fixture_handler))
+        .route("/api/v1/fixtures/creator/templates", get(list_creator_templates_handler))
+        .route("/api/v1/fixtures/creator/compile", post(compile_fixture_creator_handler))
+        .route("/api/v1/fixtures/creator/parse", post(parse_fixture_creator_handler))
         .route(
             "/api/v1/fixtures/*id",
             get(get_fixture_detail_handler).delete(delete_fixture_handler),
@@ -1671,12 +1681,164 @@ async fn get_fixture_detail_handler(
     ctx.check_auth(&headers, None)?;
     let normalized = id.trim_start_matches('/');
     ctx.app
-        .fixture_library
-        .read()
-        .get_entry(normalized)
-        .cloned()
+        .get_fixture_profile(normalized)
         .map(Json)
-        .ok_or_else(|| ApiError::not_found(format!("OFL fixture '{normalized}' not found")))
+        .map_err(|_| ApiError::not_found(format!("OFL fixture '{normalized}' not found")))
+}
+
+#[derive(Deserialize, Default)]
+struct FixtureSearchQueryParams {
+    q: Option<String>,
+    query: Option<String>,
+    source: Option<String>,
+    category: Option<String>,
+    min_channels: Option<usize>,
+    max_channels: Option<usize>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+}
+
+async fn search_fixture_database_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Query(params): Query<FixtureSearchQueryParams>,
+) -> Result<Json<CatalogSearchResult>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    let query = CatalogSearchQuery {
+        query: params.q.or(params.query),
+        source: params.source,
+        category: params.category,
+        min_channels: params.min_channels,
+        max_channels: params.max_channels,
+        favorites_only: false,
+        favorite_ids: vec![],
+        limit: params.limit,
+        offset: params.offset,
+    };
+    Ok(Json(ctx.app.search_fixture_database(&query)))
+}
+
+#[derive(Deserialize)]
+struct CloneFixtureReq {
+    source_id: String,
+    slug: Option<String>,
+    new_name: Option<String>,
+}
+
+async fn clone_fixture_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<CloneFixtureReq>,
+) -> Result<(StatusCode, Json<FixtureDetail>), ApiError> {
+    ctx.check_auth(&headers, None)?;
+    let detail = ctx
+        .app
+        .clone_fixture_from_database(&req.source_id, req.slug.as_deref(), req.new_name.as_deref())
+        .map_err(ApiError::from_engine_err)?;
+    Ok((StatusCode::CREATED, Json(detail)))
+}
+
+pub(crate) fn decode_base64_standard(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            break;
+        }
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err("invalid base64 character in fixture import payload".to_string()),
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+struct ImportFixtureReq {
+    path: Option<String>,
+    file_name: Option<String>,
+    content_text: Option<String>,
+    content_base64: Option<String>,
+    slug: Option<String>,
+}
+
+async fn import_fixture_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<ImportFixtureReq>,
+) -> Result<(StatusCode, Json<ImportedFixtureDto>), ApiError> {
+    ctx.check_auth(&headers, None)?;
+    if let Some(p) = req.path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let dto = ctx
+            .app
+            .import_fixture_path(&PathBuf::from(p), req.slug.as_deref())
+            .map_err(ApiError::from_engine_err)?;
+        return Ok((StatusCode::CREATED, Json(dto)));
+    }
+    let file_name = req.file_name.as_deref().unwrap_or("fixture.json");
+    let bytes = if let Some(b64) = req.content_base64.as_deref() {
+        decode_base64_standard(b64).map_err(|e| ApiError::validation(e, None))?
+    } else if let Some(txt) = req.content_text.as_deref() {
+        txt.as_bytes().to_vec()
+    } else {
+        return Err(ApiError::validation(
+            "Provide either 'path', 'content_text', or 'content_base64' to import a fixture",
+            None,
+        ));
+    };
+    let dto = ctx
+        .app
+        .import_fixture_bytes(file_name, &bytes, req.slug.as_deref())
+        .map_err(ApiError::from_engine_err)?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+async fn list_creator_templates_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<CreatorTemplateInfo>>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(list_creator_templates()))
+}
+
+async fn compile_fixture_creator_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(spec): Json<FixtureCreatorSpec>,
+) -> Result<Json<CompiledCreatorFixture>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    Ok(Json(AppState::compile_fixture_creator_spec(&spec)))
+}
+
+#[derive(Deserialize)]
+struct ParseFixtureCreatorReq {
+    id_or_json: String,
+}
+
+async fn parse_fixture_creator_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<ParseFixtureCreatorReq>,
+) -> Result<Json<FixtureCreatorSpec>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    ctx.app
+        .parse_fixture_creator_spec(&req.id_or_json)
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
 }
 
 #[derive(Deserialize)]
