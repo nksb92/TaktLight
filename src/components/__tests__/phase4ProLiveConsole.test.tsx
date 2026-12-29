@@ -311,21 +311,27 @@ describe("Drop 9.5 Phase 4 — Pro Live Console, Auto-Pilot Player Dock, FOH Loc
     const activeInst = useTaktStore.getState().activeScenes.find((a) => a.scene_id === "sc_white");
     expect(activeInst?.fade_in_sec).toBe(0);
 
-    // 8-Swatch Quick-Color Bar tints DMX output to Red (#FF2222) and clears back
+    // 8-Swatch Quick-Color Bar keeps the "No Color" diagonal-slash swatch always visible (zero shift)
+    const noColorSwatch = screen.getByTestId("live-quick-color-clear");
+    expect(noColorSwatch).toHaveAttribute("aria-pressed", "true");
+
+    // Selecting Red tints DMX output (#FF2222) and unselects the No Color swatch
     await act(async () => {
       fireEvent.click(screen.getByTestId("live-quick-color-red"));
       await Promise.resolve();
     });
     expect(useTaktStore.getState().quickColorOverrideHex).toBe("#FF2222");
+    expect(noColorSwatch).toHaveAttribute("aria-pressed", "false");
     const u1Red = useTaktStore.getState().dmxByUniverse[1];
     expect(u1Red[0]).toBeGreaterThan(200);
     expect(u1Red[1]).toBeLessThan(40);
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId("live-quick-color-clear"));
+      fireEvent.click(noColorSwatch);
       await Promise.resolve();
     });
     expect(useTaktStore.getState().quickColorOverrideHex).toBeNull();
+    expect(noColorSwatch).toHaveAttribute("aria-pressed", "true");
 
     // Real-Time FFT Spectrum Display embedded in Auto-Pilot card + Classic Meter toggle
     expect(screen.getByTestId("live-spectrum-bars")).toBeInTheDocument();

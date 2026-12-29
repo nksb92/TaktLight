@@ -23,7 +23,6 @@ import {
   Square,
   Trash2,
   Wind,
-  X,
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -665,6 +664,35 @@ export function LiveControlView() {
               className="flex items-center gap-1 flex-wrap"
             >
               <span className="text-fog uppercase mr-1">Color</span>
+              <button
+                type="button"
+                data-testid="live-quick-color-clear"
+                aria-label="No Quick Color Override"
+                aria-pressed={quickColorOverrideHex === null}
+                title="No Color Override (use scene color)"
+                onClick={() => void setQuickColorOverride(null)}
+                className={`relative w-5 h-5 rounded-sm border bg-ink overflow-hidden transition-transform ${
+                  quickColorOverrideHex === null
+                    ? "border-frost scale-110 ring-1 ring-ember"
+                    : "border-steel/80 hover:scale-105"
+                }`}
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  className="w-full h-full block"
+                  aria-hidden="true"
+                >
+                  <line
+                    x1="2"
+                    y1="18"
+                    x2="18"
+                    y2="2"
+                    stroke="#FF5500"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
               {LIVE_QUICK_COLORS.map((swatch) => {
                 const active =
                   quickColorOverrideHex?.toUpperCase() ===
@@ -689,18 +717,6 @@ export function LiveControlView() {
                   />
                 );
               })}
-              {quickColorOverrideHex && (
-                <button
-                  type="button"
-                  data-testid="live-quick-color-clear"
-                  onClick={() => void setQuickColorOverride(null)}
-                  title="Clear Live Quick-Color Override"
-                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-ember flex items-center gap-0.5 text-[9px]"
-                >
-                  <X className="w-2.5 h-2.5" />
-                  <span>Clear</span>
-                </button>
-              )}
             </div>
           </div>
 
