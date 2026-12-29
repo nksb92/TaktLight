@@ -320,9 +320,9 @@ TaktLight supports automated moving heads with **16-bit Pan/Tilt**, **Beam & Opt
 
 ### 3. Live 2D XY Pad, Position/Beam Palettes & Motion FX
 1. Open **Studio → Scene Controls → `POSITION`** and select a target (`All Fixtures`, a Group, or a single moving head — synced automatically with your active Studio selection).
-2. Drag the **2D Pan / Tilt XY Pad** (or focus it and nudge with Arrow keys; hold `Shift` for 5% steps) and click **Save** under Position Palettes to store reusable `<PositionPalette>` presets. Click **Release** to hand control back to scenes.
-3. Dial **Zoom**, **Focus**, **Iris**, **Frost**, **Prism**, **Prism Rot**, **Gobo Rot**, and **Gobo Wheel Slot** (`Open`, `G1..G6`) and save reusable `<BeamPalette>` presets.
-4. Use **Motion FX Oscillator** to pick **Circle**, **Figure-8**, or **Lissajous** (`Ratio X` / `Ratio Y`), set beat rate, pan/tilt amplitude, and `0°–360°` phase spread across the group, and click **Create & Trigger Motion Scene** to save an undoable `<Motion2D>` scene directly into the `Motion` bank.
+2. Drag the **2D Pan / Tilt XY Pad** (or focus it and nudge with Arrow keys; hold `Shift` for 5% steps) and expand **Preset Authoring** to save reusable `<PositionPalette>` presets. Click **Release** to clear live overrides and hand control back to scenes.
+3. Dial **Zoom**, **Focus**, **Iris**, **Frost**, **Prism**, **Prism Rot**, **Gobo Rot**, and **Gobo Wheel Slot** (`Open`, `G1..G6`) and save reusable `<BeamPalette>` presets inside **Preset Authoring**.
+4. Click **+ Add Motion 2D FX** (or **Edit Motion 2D FX** when the selected scene already has one) to author `<Motion2D>` parameters (**Circle**, **Figure-8**, or **Lissajous**, beat rate, phase spread, pan/tilt amplitude, and order) in the right **Scene Inspector**. While a `MOTION 2D` scene is selected, the XY Pad automatically overlays its live motion curve and syncs dragging, **Center**, and Position Palette chips directly to the scene's `Center Pan` / `Center Tilt`.
 
 ---
 

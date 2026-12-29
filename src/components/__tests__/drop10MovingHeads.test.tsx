@@ -19,8 +19,17 @@ describe("Drop 10 — Moving Heads UI, Stage Bounds, RDM & Fixture Builder", () 
     seedTestFixturesInStore();
   });
 
-  it("drives the 2D XY Pad via pointer & keyboard, saves/recalls/deletes Position & Beam Palettes, and creates Motion FX scenes", async () => {
+  it("drives the 2D XY Pad via pointer & keyboard, saves/recalls/deletes Position & Beam Palettes, and omits duplicate Motion FX Oscillator", async () => {
     render(<MovingHeadControlPanel />);
+
+    // Duplicate Motion FX Oscillator must not be rendered; Preset Authoring starts collapsed
+    expect(screen.queryByTestId("mh-shape-circle")).toBeNull();
+    expect(screen.queryByTestId("mh-create-motion-scene-btn")).toBeNull();
+    expect(screen.queryByTestId("mh-motion-preview-path")).toBeNull();
+    expect(screen.getByTestId("mh-setup-toggle-btn")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
 
     const pad = screen.getByTestId("moving-head-xy-pad");
     Object.defineProperty(pad, "getBoundingClientRect", {
@@ -71,7 +80,14 @@ describe("Drop 10 — Moving Heads UI, Stage Bounds, RDM & Fixture Builder", () 
     expect(useTaktStore.getState().livePositionOverrides.all.pan).toBeCloseTo(0.76);
     expect(useTaktStore.getState().livePositionOverrides.all.tilt).toBeCloseTo(0.76);
 
-    // Save Position Palette, Center, Recall, Delete (authoring drawer open by default in Studio)
+    // Expand Preset Authoring drawer (collapsed by default) to save/manage Position & Beam Palettes
+    fireEvent.click(screen.getByTestId("mh-setup-toggle-btn"));
+    expect(screen.getByTestId("mh-setup-toggle-btn")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+
+    // Save Position Palette, Center, Recall, Delete
     fireEvent.change(screen.getByLabelText("Position Palette Name"), {
       target: { value: "Crowd Hit" },
     });
@@ -161,30 +177,155 @@ describe("Drop 10 — Moving Heads UI, Stage Bounds, RDM & Fixture Builder", () 
     });
     expect(useTaktStore.getState().showState.beam_palettes?.length).toBe(0);
 
-    // Motion FX Generator: switch to Lissajous (exposes Ratio X & Ratio Y) & create motion scene
-    fireEvent.click(screen.getByTestId("mh-shape-lissajous"));
-    fireEvent.change(screen.getByLabelText("Ratio X"), { target: { value: "3" } });
-    fireEvent.change(screen.getByLabelText("Ratio Y"), { target: { value: "4" } });
-    fireEvent.change(screen.getByLabelText("Motion Scene Name"), {
-      target: { value: "Lissajous Sweep" },
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("mh-create-motion-scene-btn"));
-      await Promise.resolve();
-    });
-
-    const createdScene = useTaktStore
-      .getState()
-      .showState.scenes.find((s) => s.name === "Lissajous Sweep");
-    expect(createdScene).toBeDefined();
-    expect(
-      useTaktStore.getState().activeScenes.some((a) => a.scene_id === createdScene!.id),
-    ).toBe(true);
-
     // Target selector
     fireEvent.change(screen.getByLabelText("Moving Head Target"), {
       target: { value: "all" },
     });
+  });
+
+  it("syncs XY pad preview curve and Center Pan/Tilt with the selected scene's Motion 2D layer", async () => {
+    await act(async () => {
+      await useTaktStore.getState().upsertPositionPalette({
+        id: "pos_stage_left",
+        name: "Stage Left",
+        pan: 0.25,
+        tilt: 0.65,
+      });
+      await useTaktStore.getState().upsertFxBlock({
+        id: "fx_m2d_sync",
+        name: "Figure-8 Sweep",
+        target_group: "all",
+        duration_beats: 8,
+        duration_sec: null,
+        loop_block: true,
+        elements: [
+          {
+            kind: "motion_2d",
+            op: "ltp",
+            shape: "figure8",
+            center_pan: 0.4,
+            center_tilt: 0.6,
+            pan_amplitude: 0.25,
+            tilt_amplitude: 0.2,
+            rate_beats: 8,
+            speed_hz: null,
+            rate_cycles: null,
+            phase_deg: 0,
+            phase_spread_deg: 90,
+            lissajous_ratio_x: 2,
+            lissajous_ratio_y: 3,
+            lissajous_phase_deg: 90,
+            palette_ref: null,
+            order: "linear",
+          },
+        ],
+      });
+      await useTaktStore.getState().upsertScene({
+        id: "sc_m2d_sync",
+        name: "Scene 51",
+        bank: "Songs",
+        target_group: "all",
+        priority: 15,
+        fade_in_sec: 0.4,
+        fade_out_sec: 0.4,
+        duration_value: 8,
+        duration_unit: "beats",
+        block_refs: ["fx_m2d_sync"],
+        timeline_ref: null,
+      });
+      useTaktStore.setState({ selectedSceneId: "sc_m2d_sync" });
+      await useTaktStore.getState().setLivePositionOverride("all", 0.9, 0.9);
+    });
+
+    render(<MovingHeadControlPanel />);
+
+    // Curve preview is visible even while Preset Authoring drawer is collapsed
+    expect(screen.getByTestId("mh-motion-center-badge")).toHaveTextContent(
+      "MOTION 2D CENTER",
+    );
+    expect(screen.getByTestId("mh-jump-motion-2d-btn")).toHaveTextContent(
+      "Edit Motion 2D FX",
+    );
+    const initialPath = screen
+      .getByTestId("mh-motion-preview-path")
+      .getAttribute("d");
+    expect(initialPath).toBeTruthy();
+
+    const pad = screen.getByTestId("moving-head-xy-pad");
+    Object.defineProperty(pad, "getBoundingClientRect", {
+      value: () => ({
+        left: 0,
+        top: 0,
+        width: 200,
+        height: 200,
+        right: 200,
+        bottom: 200,
+        x: 0,
+        y: 0,
+        toJSON: () => {},
+      }),
+    });
+
+    // Drag XY pad -> updates Motion 2D center_pan/center_tilt & clears stale live override
+    await act(async () => {
+      fireEvent.pointerDown(pad, { clientX: 120, clientY: 80, pointerId: 1 });
+      fireEvent.pointerMove(pad, { clientX: 140, clientY: 60, pointerId: 1 });
+      fireEvent.pointerUp(pad, { pointerId: 1 });
+      await Promise.resolve();
+    });
+
+    const getMotionEl = () => {
+      const blk = useTaktStore
+        .getState()
+        .showState.fx_library.find((b) => b.id === "fx_m2d_sync");
+      return blk?.elements[0];
+    };
+    let el = getMotionEl();
+    expect(el?.kind).toBe("motion_2d");
+    if (el?.kind === "motion_2d") {
+      expect(el.center_pan).toBeCloseTo(0.7);
+      expect(el.center_tilt).toBeCloseTo(0.7);
+    }
+    expect(useTaktStore.getState().livePositionOverrides.all).toBeUndefined();
+
+    // Position Palette click updates Motion 2D center
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("pos-palette-pos_stage_left"));
+      await Promise.resolve();
+    });
+    el = getMotionEl();
+    if (el?.kind === "motion_2d") {
+      expect(el.center_pan).toBeCloseTo(0.25);
+      expect(el.center_tilt).toBeCloseTo(0.65);
+    }
+
+    // Center button resets Motion 2D center to 0.5 / 0.5
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mh-center-btn"));
+      await Promise.resolve();
+    });
+    el = getMotionEl();
+    if (el?.kind === "motion_2d") {
+      expect(el.center_pan).toBeCloseTo(0.5);
+      expect(el.center_tilt).toBeCloseTo(0.5);
+    }
+
+    // Updating the Motion 2D shape in the store updates the XY pad preview path
+    await act(async () => {
+      const blk = useTaktStore
+        .getState()
+        .showState.fx_library.find((b) => b.id === "fx_m2d_sync")!;
+      await useTaktStore.getState().upsertFxBlock({
+        ...blk,
+        elements: blk.elements.map((item) =>
+          item.kind === "motion_2d" ? { ...item, shape: "lissajous" } : item,
+        ),
+      });
+    });
+    const updatedPath = screen
+      .getByTestId("mh-motion-preview-path")
+      .getAttribute("d");
+    expect(updatedPath).not.toEqual(initialPath);
   });
 
   it("edits StageBounds and drives Art-Net RDM Discovery, Set Address, Personality & Identify", async () => {
