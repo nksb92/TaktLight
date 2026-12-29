@@ -185,6 +185,9 @@ export function PalettesAndControls({
         if (el.steps.some((s) => s.dimmer != null)) traits.add("dimmer");
         if (el.steps.some((s) => Boolean(s.color))) traits.add("color");
         if (el.steps.some((s) => Boolean(s.shutter_mode))) traits.add("shutter");
+      } else if (el.kind === "scene_stack") {
+        traits.add("dimmer");
+        traits.add("color");
       }
     }
     return traits;

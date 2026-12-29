@@ -3429,6 +3429,7 @@ export function TimelineEditor({
       for (const el of blk.elements) {
         if (
           el.kind === "scene_sequence" ||
+          el.kind === "scene_stack" ||
           el.kind === "strobe" ||
           el.kind === "step_phaser"
         ) {

@@ -1,6 +1,5 @@
 import {
   AudioLines,
-  Camera,
   HelpCircle,
   History,
   Keyboard,
@@ -80,9 +79,6 @@ export function SettingsModal() {
   const resetStudioLayout = useTaktStore((s) => s.resetStudioLayout);
   const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
   const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
-  const captureLiveSnapshotToScene = useTaktStore(
-    (s) => s.captureLiveSnapshotToScene,
-  );
 
   const autosaveEnabled = useTaktStore((s) => s.autosaveEnabled);
   const setAutosaveEnabled = useTaktStore((s) => s.setAutosaveEnabled);
@@ -274,18 +270,6 @@ export function SettingsModal() {
                       Workspace Layout
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        data-testid="snapshot-live-scene-btn"
-                        onClick={() => {
-                          void captureLiveSnapshotToScene();
-                          closeSettingsModal();
-                        }}
-                        className="h-8 px-3 rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost font-mono text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Camera className="w-3.5 h-3.5 text-fog" />
-                        <span>Snapshot Live</span>
-                      </button>
                       <button
                         type="button"
                         data-testid="settings-reset-layout-btn"

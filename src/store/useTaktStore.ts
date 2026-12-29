@@ -1727,6 +1727,20 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
             .join("\n");
           return `${indent}<StepPhaser op="${escFn(el.op)}"${rb}${sh}${rc}${pd}${ps}${ord}>\n${stepLines}\n${indent}</StepPhaser>`;
         }
+        if (el.kind === "scene_stack") {
+          const entryLines = (el.entries ?? [])
+            .map((e) => {
+              const m = e.muted ? ` muted="true"` : "";
+              const w = e.weight != null && e.weight !== 1 ? ` weight="${e.weight}"` : "";
+              return `${indent}  <Entry scene_id="${escFn(e.scene_id)}"${m}${w} />`;
+            })
+            .join("\n");
+          const ovLines =
+            el.inline_overrides && el.inline_overrides.length > 0
+              ? `\n${indent}  <InlineOverrides>\n${serializeFxElementsXml(el.inline_overrides, `${indent}    `, escFn)}\n${indent}  </InlineOverrides>`
+              : "";
+          return `${indent}<SceneStack>\n${entryLines}${ovLines}\n${indent}</SceneStack>`;
+        }
         const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
         const sh = el.speed_hz !== null ? ` speed_hz="${el.speed_hz}"` : "";
         const rc = el.rate_cycles != null ? ` rate_cycles="${el.rate_cycles}"` : "";
@@ -2707,6 +2721,24 @@ function parseShowXmlLocally(
           phase_spread_deg: Number(child.getAttribute("phase_spread_deg") ?? 0),
           order: (child.getAttribute("order") as OrderRuleStr) ?? null,
           steps,
+        });
+      } else if (tag === "SceneStack") {
+        const entries = Array.from(child.children)
+          .filter((c) => c.tagName === "Entry")
+          .map((c) => ({
+            scene_id: c.getAttribute("scene_id") ?? "",
+            muted: c.getAttribute("muted") === "true",
+            weight: c.getAttribute("weight") != null ? Number(c.getAttribute("weight")) : 1,
+          }))
+          .filter((e) => e.scene_id.length > 0);
+        const ovEl = Array.from(child.children).find(
+          (c) => c.tagName === "InlineOverrides",
+        );
+        const inline_overrides = ovEl ? parseFxElementsXml(ovEl) : [];
+        elements.push({
+          kind: "scene_stack",
+          entries,
+          ...(inline_overrides.length > 0 ? { inline_overrides } : {}),
         });
       }
     });

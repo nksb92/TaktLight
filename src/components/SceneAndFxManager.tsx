@@ -24,6 +24,7 @@ import {
   Square,
   Trash2,
   Volume2,
+  VolumeX,
   X,
   Zap,
 } from "lucide-react";
@@ -45,6 +46,7 @@ import {
   type FxKindTag,
   linearRgbToSrgbHex,
   type MergeOp,
+  type SceneStackEntryDef,
   snapSoftwareStrobeHz,
   type StepPhaserStepDef,
   patternScaleToSpatialFreq,
@@ -109,7 +111,8 @@ type DaslightFxSubmenu =
   | "strobe"
   | "audio_meter"
   | "step_phaser"
-  | "scene_sequence";
+  | "scene_sequence"
+  | "scene_stack";
 type InspectorRailTab = "fx" | "properties" | "settings";
 
 export function classifySceneMode(
@@ -127,6 +130,7 @@ export function classifySceneMode(
       : (blk.elements.find(
           (e) =>
             e.kind === "scene_sequence" ||
+            e.kind === "scene_stack" ||
             e.kind === "motion_2d" ||
             e.kind === "strobe" ||
             e.kind === "audio_meter" ||
@@ -135,6 +139,7 @@ export function classifySceneMode(
         ) ?? blk.elements[0]);
   if (
     primary.kind === "scene_sequence" ||
+    primary.kind === "scene_stack" ||
     primary.kind === "motion_2d" ||
     primary.kind === "strobe" ||
     primary.kind === "audio_meter" ||
@@ -166,6 +171,9 @@ function classifyElementSubmenu(el: FxElementDef | undefined): DaslightFxSubmenu
   if (!el) return "curve_fx";
   if (el.kind === "scene_sequence") {
     return "scene_sequence";
+  }
+  if (el.kind === "scene_stack") {
+    return "scene_stack";
   }
   if (el.kind === "motion_2d") {
     return "motion_2d";
@@ -240,6 +248,8 @@ function describeElementShort(el: FxElementDef | undefined): string {
       return "STEP PHASER";
     case "scene_sequence":
       return "SEQUENCE";
+    case "scene_stack":
+      return "SCENE STACK";
   }
 }
 
@@ -267,6 +277,8 @@ function submenuLabel(submenu: DaslightFxSubmenu): string {
       return "STEP PHASER";
     case "scene_sequence":
       return "SCENE SEQUENCE";
+    case "scene_stack":
+      return "SCENE STACK";
   }
 }
 
@@ -338,6 +350,8 @@ function buildElementFromForm(params: {
   audioPeakHold?: boolean;
   audioStudioPreview?: boolean;
   phaserSteps?: StepPhaserStepDef[];
+  stackEntries?: SceneStackEntryDef[];
+  stackInlineOverrides?: FxElementDef[];
 }): FxElementDef {
   const paletteRef = params.paletteRef.trim() ? params.paletteRef.trim() : null;
   const useHz = params.timingMode === "hz";
@@ -506,6 +520,14 @@ function buildElementFromForm(params: {
         phase_spread_deg: params.phaseSpreadDeg,
         order: params.order,
         steps: params.phaserSteps ?? [],
+      };
+    case "scene_stack":
+      return {
+        kind: "scene_stack",
+        entries: params.stackEntries ?? [],
+        ...(params.stackInlineOverrides && params.stackInlineOverrides.length > 0
+          ? { inline_overrides: params.stackInlineOverrides }
+          : {}),
       };
   }
 }
@@ -722,6 +744,11 @@ export function SceneAndFxManager({
     { width: 1, hold: 0, transition: "smooth", dimmer: 0.2, color: "#00AAFF" },
   ]);
   const [selectedPhaserStepIdx, setSelectedPhaserStepIdx] = useState<number>(0);
+  const [fxStackEntries, setFxStackEntries] = useState<SceneStackEntryDef[]>([]);
+  const [fxStackInlineOverrides, setFxStackInlineOverrides] = useState<
+    FxElementDef[]
+  >([]);
+  const [stackAddSceneId, setStackAddSceneId] = useState<string>("");
   const [darkHintDismissedForScene, setDarkHintDismissedForScene] = useState<
     string | null
   >(null);
@@ -1179,6 +1206,12 @@ export function SceneAndFxManager({
       setActiveShaderGizmoBlockId(null);
       return;
     }
+    if (el.kind === "scene_stack") {
+      setFxStackEntries(el.entries ?? []);
+      setFxStackInlineOverrides(el.inline_overrides ?? []);
+      setActiveShaderGizmoBlockId(null);
+      return;
+    }
     setFxTrait(el.trait);
     setFxOp(el.op);
     if (el.palette_ref) {
@@ -1419,6 +1452,8 @@ export function SceneAndFxManager({
     audioPeakHold: boolean;
     audioStudioPreview: boolean;
     phaserSteps: StepPhaserStepDef[];
+    stackEntries: SceneStackEntryDef[];
+    stackInlineOverrides: FxElementDef[];
   }>;
 
   const getSceneBlockDurationFields = (sc: SceneDef, fallbackBeats: number) => {
@@ -1583,6 +1618,9 @@ export function SceneAndFxManager({
           ? overrides.audioStudioPreview
           : fxAudioStudioPreview,
       phaserSteps: overrides.phaserSteps ?? fxPhaserSteps,
+      stackEntries: overrides.stackEntries ?? fxStackEntries,
+      stackInlineOverrides:
+        overrides.stackInlineOverrides ?? fxStackInlineOverrides,
     };
 
     const isColorTarget = snap.trait === "color";
@@ -1951,6 +1989,13 @@ export function SceneAndFxManager({
         };
         break;
       }
+      case "scene_stack": {
+        elem = {
+          kind: "scene_stack",
+          entries: [],
+        };
+        break;
+      }
     }
 
     if (
@@ -2217,6 +2262,7 @@ export function SceneAndFxManager({
             for (const subEl of stBlk.elements) {
               if (
                 subEl.kind === "scene_sequence" ||
+                subEl.kind === "scene_stack" ||
                 subEl.kind === "strobe" ||
                 subEl.kind === "step_phaser"
               )
@@ -2248,6 +2294,7 @@ export function SceneAndFxManager({
           }
           continue;
         }
+        if (el.kind === "scene_stack") continue;
         if (el.kind === "strobe") {
           if (el.flash_color_hex) return [el.flash_color_hex, el.flash_color_hex];
           continue;
@@ -2322,6 +2369,7 @@ export function SceneAndFxManager({
         ? (blk.elements.find(
             (e) =>
               e.kind !== "scene_sequence" &&
+              e.kind !== "scene_stack" &&
               e.kind !== "motion_2d" &&
               e.kind !== "strobe" &&
               e.kind !== "audio_meter" &&
@@ -3352,7 +3400,7 @@ export function SceneAndFxManager({
               {selectedScene &&
                 !selectedScene.timeline_ref &&
                 !selectedScenePrimaryBlock?.elements.some(
-                  (el) => el.kind === "scene_sequence",
+                  (el) => el.kind === "scene_sequence" || el.kind === "scene_stack",
                 ) && (() => {
                   const applySceneTarget = (nextTarget: string) => {
                     const resolved = nextTarget || "all";
@@ -3468,6 +3516,7 @@ export function SceneAndFxManager({
                   const hasColorEl = els.some(
                     (el) =>
                       el.kind === "audio_meter" ||
+                      el.kind === "scene_stack" ||
                       (el.kind === "step_phaser" &&
                         el.steps.some((s) => Boolean(s.color))) ||
                       (el.kind !== "scene_sequence" &&
@@ -3486,6 +3535,7 @@ export function SceneAndFxManager({
                     (el) =>
                       el.kind === "strobe" ||
                       el.kind === "audio_meter" ||
+                      el.kind === "scene_stack" ||
                       (el.kind === "step_phaser" &&
                         el.steps.some((s) => s.dimmer != null)) ||
                       (el.kind !== "static_trait" &&
@@ -3818,6 +3868,22 @@ export function SceneAndFxManager({
                             >
                               <ListOrdered className="w-3.5 h-3.5 text-ember shrink-0" />
                               <span className="truncate">SEQUENCE</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-scene_stack"
+                              title="Layer multiple scenes in parallel with isolated bottom-overrides-top LTP"
+                              onClick={() =>
+                                void pickDaslightFxTile(
+                                  "scene_stack",
+                                  fxAppendMode,
+                                )
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <Layers className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">SCENE STACK</span>
                             </button>
 
                             {!fxAppendMode && (
@@ -6633,6 +6699,322 @@ export function SceneAndFxManager({
                                 );
                               })()}
                             </div>
+                          </div>
+                        )}
+
+                        {activeSubmenu === "scene_stack" && (
+                          <div
+                            data-testid="scene-stack-editor"
+                            className="bg-pitch border border-steel rounded p-2 flex flex-col gap-2 font-mono text-[10px]"
+                          >
+                            {(() => {
+                              // Cycle guard: disallow self and any scene that transitively references selectedScene
+                              const wouldCycle = (candidateId: string): boolean => {
+                                if (!selectedScene) return false;
+                                if (candidateId === selectedScene.id) return true;
+                                const visited = new Set<string>();
+                                const queue = [candidateId];
+                                while (queue.length > 0) {
+                                  const cur = queue.shift()!;
+                                  if (visited.has(cur)) continue;
+                                  visited.add(cur);
+                                  const sc = showState.scenes.find((s) => s.id === cur);
+                                  if (!sc) continue;
+                                  for (const bref of sc.block_refs) {
+                                    const b = showState.fx_library.find((x) => x.id === bref);
+                                    for (const el of b?.elements ?? []) {
+                                      if (el.kind === "scene_stack") {
+                                        for (const e of el.entries) {
+                                          if (e.scene_id === selectedScene.id) return true;
+                                          queue.push(e.scene_id);
+                                        }
+                                      } else if (el.kind === "scene_sequence") {
+                                        for (const st of el.steps) {
+                                          if (st.scene_id === selectedScene.id) return true;
+                                          queue.push(st.scene_id);
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                                return false;
+                              };
+
+                              const addableScenes = showState.scenes.filter(
+                                (s) => !s.timeline_ref && !wouldCycle(s.id),
+                              );
+
+                              const commitEntries = (next: SceneStackEntryDef[]) => {
+                                setFxStackEntries(next);
+                                void syncSelectedSceneBlock({
+                                  kind: "scene_stack",
+                                  stackEntries: next,
+                                });
+                              };
+
+                              // Compute target overlap count between non-muted entries
+                              const activeTargets = fxStackEntries
+                                .filter((e) => !e.muted)
+                                .map((e) => {
+                                  const sc = showState.scenes.find(
+                                    (s) => s.id === e.scene_id,
+                                  );
+                                  return sc?.target_group || "all";
+                                });
+                              const hasTargetOverlap = (target: string, selfIdx: number) => {
+                                let matches = 0;
+                                activeTargets.forEach((t, i) => {
+                                  if (i === selfIdx) return;
+                                  if (t === "all" || target === "all" || t === target) {
+                                    matches += 1;
+                                  }
+                                });
+                                return matches > 0;
+                              };
+
+                              return (
+                                <>
+                                  <div className="flex items-center gap-1">
+                                    <select
+                                      aria-label="Add Scene to Stack"
+                                      data-testid="scene-stack-add-select"
+                                      value={stackAddSceneId}
+                                      onChange={(e) => setStackAddSceneId(e.target.value)}
+                                      className="flex-1 min-w-0 h-7 bg-ink border border-steel rounded px-1.5 text-[10px] text-frost"
+                                    >
+                                      <option value="">Add child scene...</option>
+                                      {addableScenes.map((sc) => (
+                                        <option key={sc.id} value={sc.id}>
+                                          {sc.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      data-testid="scene-stack-add-btn"
+                                      disabled={!stackAddSceneId}
+                                      onClick={() => {
+                                        if (!stackAddSceneId) return;
+                                        commitEntries([
+                                          ...fxStackEntries,
+                                          {
+                                            scene_id: stackAddSceneId,
+                                            muted: false,
+                                            weight: 1,
+                                          },
+                                        ]);
+                                        setStackAddSceneId("");
+                                      }}
+                                      className="h-7 px-2 rounded bg-ink border border-steel hover:border-ember text-frost disabled:opacity-40 inline-flex items-center gap-1"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span>Add</span>
+                                    </button>
+                                  </div>
+
+                                  {fxStackEntries.length === 0 ? (
+                                    <div className="text-[10px] text-fog py-2 text-center border border-dashed border-steel/60 rounded">
+                                      No stacked scenes yet.
+                                    </div>
+                                  ) : (
+                                    <div className="flex flex-col gap-1.5">
+                                      {fxStackEntries.map((entry, idx) => {
+                                        const childSc = showState.scenes.find(
+                                          (s) => s.id === entry.scene_id,
+                                        );
+                                        const targetLabel =
+                                          childSc?.target_group
+                                            ? (showState.groups.find(
+                                                (g) => g.id === childSc.target_group,
+                                              )?.name ?? childSc.target_group)
+                                            : "All";
+                                        const overlaps =
+                                          !entry.muted &&
+                                          hasTargetOverlap(
+                                            childSc?.target_group || "all",
+                                            idx,
+                                          );
+                                        return (
+                                          <div
+                                            key={`${entry.scene_id}-${idx}`}
+                                            data-testid={`scene-stack-entry-${idx}`}
+                                            className={`rounded border p-1.5 flex flex-col gap-1 ${
+                                              entry.muted
+                                                ? "border-steel/40 bg-ink/40 opacity-60"
+                                                : "border-steel bg-ink"
+                                            }`}
+                                          >
+                                            <div className="flex items-center justify-between gap-1">
+                                              <div className="min-w-0 flex items-center gap-1">
+                                                <span className="text-fog text-[9px]">
+                                                  #{idx + 1}
+                                                </span>
+                                                <span className="text-frost font-semibold truncate">
+                                                  {childSc?.name ?? entry.scene_id}
+                                                </span>
+                                              </div>
+                                              <div className="flex items-center gap-0.5 shrink-0">
+                                                <button
+                                                  type="button"
+                                                  data-testid={`scene-stack-mute-${idx}`}
+                                                  title={entry.muted ? "Unmute entry" : "Mute entry"}
+                                                  onClick={() =>
+                                                    commitEntries(
+                                                      fxStackEntries.map((e, i) =>
+                                                        i === idx
+                                                          ? { ...e, muted: !e.muted }
+                                                          : e,
+                                                      ),
+                                                    )
+                                                  }
+                                                  className={`h-5 w-5 rounded border inline-flex items-center justify-center ${
+                                                    entry.muted
+                                                      ? "border-signal text-signal"
+                                                      : "border-steel text-fog hover:text-frost"
+                                                  }`}
+                                                >
+                                                  {entry.muted ? (
+                                                    <VolumeX className="w-3 h-3" />
+                                                  ) : (
+                                                    <Volume2 className="w-3 h-3" />
+                                                  )}
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  data-testid={`scene-stack-up-${idx}`}
+                                                  disabled={idx === 0}
+                                                  title="Move up (lower LTP priority)"
+                                                  onClick={() => {
+                                                    const next = [...fxStackEntries];
+                                                    [next[idx - 1], next[idx]] = [
+                                                      next[idx],
+                                                      next[idx - 1],
+                                                    ];
+                                                    commitEntries(next);
+                                                  }}
+                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-frost disabled:opacity-30 inline-flex items-center justify-center"
+                                                >
+                                                  <ArrowUp className="w-3 h-3" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  data-testid={`scene-stack-down-${idx}`}
+                                                  disabled={
+                                                    idx === fxStackEntries.length - 1
+                                                  }
+                                                  title="Move down (higher LTP priority)"
+                                                  onClick={() => {
+                                                    const next = [...fxStackEntries];
+                                                    [next[idx], next[idx + 1]] = [
+                                                      next[idx + 1],
+                                                      next[idx],
+                                                    ];
+                                                    commitEntries(next);
+                                                  }}
+                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-frost disabled:opacity-30 inline-flex items-center justify-center"
+                                                >
+                                                  <ArrowDown className="w-3 h-3" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  data-testid={`scene-stack-edit-${idx}`}
+                                                  title="Jump to edit child scene"
+                                                  onClick={() => {
+                                                    if (childSc) {
+                                                      useTaktStore.setState({
+                                                        selectedSceneId: childSc.id,
+                                                      });
+                                                    }
+                                                  }}
+                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-ember inline-flex items-center justify-center"
+                                                >
+                                                  <Pencil className="w-2.5 h-2.5" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  data-testid={`scene-stack-remove-${idx}`}
+                                                  title="Remove from stack"
+                                                  onClick={() =>
+                                                    commitEntries(
+                                                      fxStackEntries.filter(
+                                                        (_, i) => i !== idx,
+                                                      ),
+                                                    )
+                                                  }
+                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-signal inline-flex items-center justify-center"
+                                                >
+                                                  <Trash2 className="w-2.5 h-2.5" />
+                                                </button>
+                                              </div>
+                                            </div>
+
+                                            <div className="flex items-center justify-between gap-1 text-[9px]">
+                                              <span className="text-fog truncate">
+                                                Target: {targetLabel}
+                                              </span>
+                                              {overlaps && (
+                                                <span
+                                                  data-testid={`scene-stack-overlap-${idx}`}
+                                                  className="px-1 rounded bg-ember/20 border border-ember/70 text-ember"
+                                                >
+                                                  LTP Overlap
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            <NumericSlider
+                                              layout="stacked"
+                                              label="Weight"
+                                              ariaLabel={`Stack Entry ${idx + 1} Weight`}
+                                              value={Math.round(
+                                                (entry.weight ?? 1) * 100,
+                                              )}
+                                              defaultValue={100}
+                                              min={0}
+                                              max={100}
+                                              step={5}
+                                              unit="%"
+                                              precision={0}
+                                              onChange={(pct) =>
+                                                commitEntries(
+                                                  fxStackEntries.map((e, i) =>
+                                                    i === idx
+                                                      ? { ...e, weight: pct / 100 }
+                                                      : e,
+                                                  ),
+                                                )
+                                              }
+                                            />
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+
+                                  {fxStackInlineOverrides.length > 0 && (
+                                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-steel/60 text-[9px]">
+                                      <span className="text-fog">
+                                        Inline Overrides ({fxStackInlineOverrides.length})
+                                      </span>
+                                      <button
+                                        type="button"
+                                        data-testid="scene-stack-clear-overrides-btn"
+                                        onClick={() => {
+                                          setFxStackInlineOverrides([]);
+                                          void syncSelectedSceneBlock({
+                                            kind: "scene_stack",
+                                            stackInlineOverrides: [],
+                                          });
+                                        }}
+                                        className="h-5 px-1.5 rounded border border-steel text-fog hover:text-signal"
+                                      >
+                                        Clear
+                                      </button>
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
                         )}
 

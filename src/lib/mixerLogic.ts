@@ -51,6 +51,12 @@ export interface SceneSequenceStepDef {
   fade_sec: number;
 }
 
+export interface SceneStackEntryDef {
+  scene_id: string;
+  muted?: boolean;
+  weight?: number;
+}
+
 export interface StepPhaserStepDef {
   width: number;
   hold: number;
@@ -205,6 +211,11 @@ export type FxElementDef =
       phase_spread_deg?: number;
       order: OrderRuleStr | null;
       steps: StepPhaserStepDef[];
+    }
+  | {
+      kind: "scene_stack";
+      entries: SceneStackEntryDef[];
+      inline_overrides?: FxElementDef[];
     };
 
 export function computeSceneSequenceDurationSec(
@@ -3490,6 +3501,170 @@ export function evaluateSimulationLayersToDmx(args: {
             fxStates[cellToFixture[cellIdx]].anyCellTouched = true;
           }
         }
+      } else if (elem.kind === "scene_stack") {
+        // Isolated scratch-buffer parallel SceneStack with bottom-overrides-top LTP
+        const makeBlankFx = () =>
+          fxStates.map(() => ({
+            masterDimmer: 0,
+            masterTouched: false,
+            anyCellTouched: false,
+            anyCellDimmerTouched: false,
+            shutter: { kind: "open" } as ShutterState,
+            pan: 0.5,
+            panTouched: false,
+            tilt: 0.5,
+            tiltTouched: false,
+            zoom: 0.5,
+            zoomTouched: false,
+            focus: 0.5,
+            focusTouched: false,
+            iris: 1,
+            irisTouched: false,
+            goboSlot: 0,
+            goboSlotTouched: false,
+            goboRotation: 0.5,
+            goboRotationTouched: false,
+            prism: 0,
+            prismTouched: false,
+            prismRotation: 0.5,
+            prismRotationTouched: false,
+            frost: 0,
+            frostTouched: false,
+            customChannels: {} as Record<string, number>,
+          }));
+        const makeBlankCells = () =>
+          cellStates.map(() => ({
+            dimmer: 0,
+            dimmerTouched: false,
+            color: [0, 0, 0] as [number, number, number],
+            colorTouched: false,
+          }));
+        const stackFx = makeBlankFx();
+        const stackCells = makeBlankCells();
+
+        const mergeLtp = (
+          srcFx: typeof fxStates,
+          srcCells: typeof cellStates,
+          dstFx: typeof fxStates,
+          dstCells: typeof cellStates,
+          w: number,
+        ) => {
+          const cw = clamp01(w);
+          if (cw <= 1e-6) return;
+          for (let i = 0; i < srcFx.length; i++) {
+            const s = srcFx[i];
+            const d = dstFx[i];
+            if (s.masterTouched) {
+              d.masterDimmer = d.masterTouched
+                ? d.masterDimmer + (s.masterDimmer - d.masterDimmer) * cw
+                : s.masterDimmer * cw;
+              d.masterTouched = true;
+            }
+            if (s.panTouched) {
+              d.pan = d.panTouched ? d.pan + (s.pan - d.pan) * cw : s.pan;
+              d.panTouched = true;
+            }
+            if (s.tiltTouched) {
+              d.tilt = d.tiltTouched ? d.tilt + (s.tilt - d.tilt) * cw : s.tilt;
+              d.tiltTouched = true;
+            }
+            if (s.zoomTouched) {
+              d.zoom = d.zoomTouched ? d.zoom + (s.zoom - d.zoom) * cw : s.zoom;
+              d.zoomTouched = true;
+            }
+            if (s.focusTouched) {
+              d.focus = d.focusTouched ? d.focus + (s.focus - d.focus) * cw : s.focus;
+              d.focusTouched = true;
+            }
+            if (s.shutter.kind !== "open" && cw > 0.01) {
+              d.shutter = s.shutter;
+            }
+            if (s.anyCellTouched) d.anyCellTouched = true;
+            if (s.anyCellDimmerTouched) d.anyCellDimmerTouched = true;
+          }
+          for (let i = 0; i < srcCells.length; i++) {
+            const s = srcCells[i];
+            const d = dstCells[i];
+            if (s.dimmerTouched) {
+              d.dimmer = d.dimmerTouched
+                ? d.dimmer + (s.dimmer - d.dimmer) * cw
+                : s.dimmer * cw;
+              d.dimmerTouched = true;
+            }
+            if (s.colorTouched) {
+              if (d.colorTouched) {
+                d.color = [
+                  d.color[0] + (s.color[0] - d.color[0]) * cw,
+                  d.color[1] + (s.color[1] - d.color[1]) * cw,
+                  d.color[2] + (s.color[2] - d.color[2]) * cw,
+                ];
+              } else {
+                d.color = [...s.color];
+                d.colorTouched = true;
+              }
+            }
+          }
+        };
+
+        // Temporarily swap outer arrays to reuse foldFxBlock into isolated entry scratch buffers
+        const outerFx = fxStates.slice();
+        const outerCells = cellStates.slice();
+        for (const entry of elem.entries ?? []) {
+          if (entry.muted || (entry.weight ?? 1) <= 1e-6) continue;
+          const childScene = show.scenes.find((s) => s.id === entry.scene_id);
+          if (!childScene || childScene.timeline_ref) continue;
+          const entryFx = makeBlankFx();
+          const entryCells = makeBlankCells();
+          for (let i = 0; i < fxStates.length; i++) fxStates[i] = entryFx[i];
+          for (let i = 0; i < cellStates.length; i++) cellStates[i] = entryCells[i];
+          for (const bref of childScene.block_refs) {
+            if (bref === block.id) continue;
+            const childBlk = show.fx_library.find((b) => b.id === bref);
+            if (!childBlk) continue;
+            foldFxBlock(
+              childBlk,
+              childScene.target_group ?? childBlk.target_group ?? targetGroup,
+              1,
+              tLocal,
+              bLocal,
+              {
+                value: childScene.duration_value ?? 4,
+                unit: childScene.duration_unit ?? "beats",
+              },
+              depth + 1,
+              paletteOverrideId,
+            );
+          }
+          mergeLtp(fxStates, cellStates, stackFx, stackCells, entry.weight ?? 1);
+        }
+        if (elem.inline_overrides && elem.inline_overrides.length > 0) {
+          const ovFx = makeBlankFx();
+          const ovCells = makeBlankCells();
+          for (let i = 0; i < fxStates.length; i++) fxStates[i] = ovFx[i];
+          for (let i = 0; i < cellStates.length; i++) cellStates[i] = ovCells[i];
+          foldFxBlock(
+            {
+              id: `${block.id}__inline_overrides`,
+              name: "Inline Overrides",
+              target_group: targetGroup,
+              duration_beats: 4,
+              duration_sec: null,
+              loop_block: true,
+              elements: elem.inline_overrides,
+            },
+            targetGroup,
+            1,
+            tLocal,
+            bLocal,
+            undefined,
+            depth + 1,
+            paletteOverrideId,
+          );
+          mergeLtp(fxStates, cellStates, stackFx, stackCells, 1);
+        }
+        for (let i = 0; i < fxStates.length; i++) fxStates[i] = outerFx[i];
+        for (let i = 0; i < cellStates.length; i++) cellStates[i] = outerCells[i];
+        mergeLtp(stackFx, stackCells, fxStates, cellStates, alpha);
       }
     }
   };
@@ -3927,8 +4102,13 @@ export function evaluateSimulationLayersToDmx(args: {
     for (const blockId of def.block_refs) {
       const block = show.fx_library.find((b) => b.id === blockId);
       if (!block) continue;
+      const isComposite = block.elements.some(
+        (e) => e.kind === "scene_stack" || e.kind === "scene_sequence",
+      );
       const targetGroup =
-        def.target_group?.trim() || block.target_group?.trim() || "";
+        def.target_group?.trim() ||
+        block.target_group?.trim() ||
+        (isComposite ? "all" : "");
       if (!targetGroup) continue;
       foldFxBlock(block, targetGroup, alpha, tLocal, bLocal, sceneDur);
     }

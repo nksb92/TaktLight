@@ -3,6 +3,7 @@ import {
   Activity,
   AudioWaveform,
   BarChart3,
+  Camera,
   ChevronDown,
   ChevronUp,
   HelpCircle,
@@ -53,6 +54,7 @@ import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { LiveStagePreview2D } from "./LiveStagePreview2D";
 import { NumericSlider } from "./NumericSlider";
+import { SaveLookModal } from "./SaveLookModal";
 import { Switch } from "./Switch";
 import { SplitHandle } from "./SplitHandle";
 
@@ -206,6 +208,8 @@ export function LiveControlView() {
   const [liveLayout, setLiveLayout] = useState<LiveLayoutPrefs>(
     loadLiveLayoutPrefs,
   );
+  const fohShowLock = useTaktStore((s) => s.fohShowLock);
+  const [saveLookOpen, setSaveLookOpen] = useState(false);
 
   const updateLiveLayout = (
     updater: (prev: LiveLayoutPrefs) => LiveLayoutPrefs,
@@ -582,6 +586,17 @@ export function LiveControlView() {
               <span className="font-mono text-[11px] text-fog">
                 {activeSceneIdSet.size} / {showState.scenes.length} active
               </span>
+              <button
+                type="button"
+                data-testid="live-save-look-btn"
+                disabled={fohShowLock}
+                onClick={() => setSaveLookOpen(true)}
+                title="Capture active scenes & live overrides as a reusable Scene Stack"
+                className="h-7 px-2.5 rounded border border-steel bg-ink font-mono text-[10px] font-semibold uppercase text-mist hover:border-ember hover:text-frost disabled:opacity-40 inline-flex items-center gap-1 transition-colors"
+              >
+                <Camera className="w-3 h-3" />
+                <span>Save Look</span>
+              </button>
               <button
                 type="button"
                 data-testid="live-stop-all-btn"
@@ -1978,6 +1993,10 @@ export function LiveControlView() {
           setPendingMidiPresetOverwrite(null);
           if (preset) void applyMidiPreset(preset, true);
         }}
+      />
+      <SaveLookModal
+        open={saveLookOpen}
+        onClose={() => setSaveLookOpen(false)}
       />
     </div>
   );
