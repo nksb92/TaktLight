@@ -1319,6 +1319,10 @@ pub(crate) fn classify_scene_intensity_and_kind(
                             || speed_hz.is_some_and(|hz| hz >= 1.0);
                         max_rate_score = max_rate_score.max(if fast { 0.72 } else { 0.45 });
                     }
+                    FxElementDef::SceneStack { .. } => {
+                        has_dynamic_motion = true;
+                        max_rate_score = max_rate_score.max(0.60);
+                    }
                 }
             }
         }

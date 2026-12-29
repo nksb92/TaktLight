@@ -17,7 +17,7 @@ use crate::show::patch::FixtureRole;
 use crate::show::spatial::{hash_u32, OrderRule};
 use crate::show::xml::{
     AutomationTarget, ClipDef, ClipSourceKind, DurationUnit, FxBlockDef, FxElementDef, SceneDef,
-    SceneSequenceStepDef, SequencePlaybackMode, TempoPointDef, TrackType,
+    SceneSequenceStepDef, SceneStackEntryDef, SequencePlaybackMode, TempoPointDef, TrackType,
 };
 use crate::state::plan::RenderPlan;
 use crate::state::runtime::RuntimeControl;
@@ -997,6 +997,233 @@ fn fold_scene_sequence_into_states(
         step_local_t,
         fixture_states,
         cell_states,
+    );
+}
+
+/// Blends an isolated child/stack scratch buffer onto a destination state buffer with strict LTP
+/// per touched trait category (`dimmer`, `color`, `shutter`, `position`, `beam`).
+fn merge_scratch_ltp_into_states(
+    src_fx: &[FixtureTraitState],
+    src_cells: &[CellTraitState],
+    dst_fx: &mut [FixtureTraitState],
+    dst_cells: &mut [CellTraitState],
+    weight: f32,
+) {
+    let w = weight.clamp(0.0, 1.0);
+    if w <= 1e-6 {
+        return;
+    }
+    let lerp_opt = |dst_val: &mut f32, dst_touched: &mut bool, src_val: f32, src_touched: bool| {
+        if !src_touched {
+            return;
+        }
+        if *dst_touched {
+            *dst_val += (src_val - *dst_val) * w;
+        } else {
+            *dst_val = src_val;
+            *dst_touched = true;
+        }
+    };
+    for (s, d) in src_fx.iter().zip(dst_fx.iter_mut()) {
+        if s.master_dimmer_touched {
+            if d.master_dimmer_touched {
+                d.master_dimmer += (s.master_dimmer - d.master_dimmer) * w;
+            } else {
+                d.master_dimmer = s.master_dimmer * w;
+                d.master_dimmer_touched = true;
+            }
+        }
+        if s.shutter_touched && w > 0.01 {
+            d.shutter = s.shutter;
+            d.shutter_touched = true;
+        }
+        lerp_opt(&mut d.pan, &mut d.pan_touched, s.pan, s.pan_touched);
+        lerp_opt(&mut d.tilt, &mut d.tilt_touched, s.tilt, s.tilt_touched);
+        lerp_opt(&mut d.zoom, &mut d.zoom_touched, s.zoom, s.zoom_touched);
+        lerp_opt(&mut d.focus, &mut d.focus_touched, s.focus, s.focus_touched);
+        lerp_opt(&mut d.iris, &mut d.iris_touched, s.iris, s.iris_touched);
+        if s.gobo_slot_touched && w > 0.01 {
+            d.gobo_slot = s.gobo_slot;
+            d.gobo_slot_touched = true;
+        }
+        lerp_opt(
+            &mut d.gobo_rotation,
+            &mut d.gobo_rotation_touched,
+            s.gobo_rotation,
+            s.gobo_rotation_touched,
+        );
+        lerp_opt(&mut d.prism, &mut d.prism_touched, s.prism, s.prism_touched);
+        lerp_opt(
+            &mut d.prism_rotation,
+            &mut d.prism_rotation_touched,
+            s.prism_rotation,
+            s.prism_rotation_touched,
+        );
+        lerp_opt(&mut d.frost, &mut d.frost_touched, s.frost, s.frost_touched);
+        if s.any_cell_touched {
+            d.any_cell_touched = true;
+        }
+        if s.any_cell_dimmer_touched {
+            d.any_cell_dimmer_touched = true;
+        }
+    }
+    for (s, d) in src_cells.iter().zip(dst_cells.iter_mut()) {
+        if s.dimmer_touched {
+            if d.dimmer_touched {
+                d.dimmer += (s.dimmer - d.dimmer) * w;
+            } else {
+                d.dimmer = s.dimmer * w;
+                d.dimmer_touched = true;
+            }
+        }
+        if s.color_touched {
+            if d.color_touched {
+                d.color[0] += (s.color[0] - d.color[0]) * w;
+                d.color[1] += (s.color[1] - d.color[1]) * w;
+                d.color[2] += (s.color[2] - d.color[2]) * w;
+            } else {
+                d.color = s.color;
+                d.color_touched = true;
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fold_scene_stack_into_states(
+    plan: &RenderPlan,
+    runtime: &RuntimeControl,
+    parent_block_id: &str,
+    entries: &[SceneStackEntryDef],
+    inline_overrides: &[FxElementDef],
+    effective_target_group: &str,
+    scene_alpha: f32,
+    t_local: f64,
+    b_local: f64,
+    block_map: &HashMap<&str, &FxBlockDef>,
+    scene_map: &HashMap<&str, &SceneDef>,
+    fixture_index_by_id: &HashMap<&str, usize>,
+    cell_to_fixture: &[usize],
+    color_map: &HashMap<&str, &CompiledColorPalette>,
+    dimmer_map: &HashMap<&str, &CompiledDimmerPalette>,
+    position_map: &HashMap<&str, &CompiledPositionPalette>,
+    beam_map: &HashMap<&str, &CompiledBeamPalette>,
+    palette_override: Option<&ResolvedPaletteOverride<'_>>,
+    fixture_states: &mut [FixtureTraitState],
+    cell_states: &mut [CellTraitState],
+    depth: u8,
+) {
+    if depth >= MAX_SCENE_SEQUENCE_DEPTH || scene_alpha <= 0.0 {
+        return;
+    }
+    let fx_count = plan.fixtures.len();
+    let cell_count = plan.cell_count as usize;
+    let mut stack_fx = vec![FixtureTraitState::default(); fx_count];
+    let mut stack_cells = vec![CellTraitState::default(); cell_count];
+
+    // Evaluate non-muted child scenes in parallel into isolated entry scratch buffers at alpha=1.0,
+    // merging top-to-bottom so bottom overrides top (LTP per touched trait category).
+    for entry in entries {
+        if entry.muted || entry.weight <= 1e-6 {
+            continue;
+        }
+        let Some(child_scene) = scene_map.get(entry.scene_id.as_str()).copied() else {
+            continue;
+        };
+        if child_scene.timeline_ref.is_some() {
+            continue;
+        }
+        let mut entry_fx = vec![FixtureTraitState::default(); fx_count];
+        let mut entry_cells = vec![CellTraitState::default(); cell_count];
+        let child_dur = Some((child_scene.duration_value, child_scene.duration_unit));
+        for bref in &child_scene.block_refs {
+            if bref == parent_block_id {
+                continue;
+            }
+            if let Some(child_blk) = block_map.get(bref.as_str()).copied() {
+                let tg = child_scene
+                    .target_group
+                    .as_deref()
+                    .or(child_blk.target_group.as_deref())
+                    .unwrap_or(effective_target_group);
+                fold_fx_block_into_states(
+                    plan,
+                    runtime,
+                    child_blk,
+                    tg,
+                    child_dur,
+                    1.0,
+                    t_local,
+                    b_local,
+                    block_map,
+                    scene_map,
+                    fixture_index_by_id,
+                    cell_to_fixture,
+                    color_map,
+                    dimmer_map,
+                    position_map,
+                    beam_map,
+                    palette_override,
+                    &mut entry_fx,
+                    &mut entry_cells,
+                    depth + 1,
+                );
+            }
+        }
+        merge_scratch_ltp_into_states(
+            &entry_fx,
+            &entry_cells,
+            &mut stack_fx,
+            &mut stack_cells,
+            entry.weight,
+        );
+    }
+
+    // Evaluate inline_overrides last (highest priority on top of child scenes in the stack)
+    if !inline_overrides.is_empty() {
+        let ov_block = FxBlockDef {
+            id: format!("{parent_block_id}__inline_overrides"),
+            name: "Inline Overrides".to_string(),
+            target_group: Some(effective_target_group.to_string()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: inline_overrides.to_vec(),
+        };
+        let mut ov_fx = vec![FixtureTraitState::default(); fx_count];
+        let mut ov_cells = vec![CellTraitState::default(); cell_count];
+        fold_fx_block_into_states(
+            plan,
+            runtime,
+            &ov_block,
+            effective_target_group,
+            None,
+            1.0,
+            t_local,
+            b_local,
+            block_map,
+            scene_map,
+            fixture_index_by_id,
+            cell_to_fixture,
+            color_map,
+            dimmer_map,
+            position_map,
+            beam_map,
+            palette_override,
+            &mut ov_fx,
+            &mut ov_cells,
+            depth + 1,
+        );
+        merge_scratch_ltp_into_states(&ov_fx, &ov_cells, &mut stack_fx, &mut stack_cells, 1.0);
+    }
+
+    // Blend finished stack buffer ONCE onto outer state using stack_alpha (scene_alpha)
+    merge_scratch_ltp_into_states(
+        &stack_fx,
+        &stack_cells,
+        fixture_states,
+        cell_states,
+        scene_alpha,
     );
 }
 
@@ -2336,6 +2563,34 @@ fn fold_fx_block_into_states(
                     }
                 }
             }
+            FxElementDef::SceneStack {
+                entries,
+                inline_overrides,
+            } => {
+                fold_scene_stack_into_states(
+                    plan,
+                    runtime,
+                    &block.id,
+                    entries,
+                    inline_overrides,
+                    effective_target_group,
+                    scene_alpha,
+                    t_local,
+                    b_local,
+                    block_map,
+                    scene_map,
+                    fixture_index_by_id,
+                    cell_to_fixture,
+                    color_map,
+                    dimmer_map,
+                    position_map,
+                    beam_map,
+                    palette_override,
+                    fixture_states,
+                    cell_states,
+                    depth,
+                );
+            }
         }
     }
 }
@@ -3294,6 +3549,12 @@ pub fn evaluate_scenes_and_live_layers_with_state(
             let Some(block) = block_map.get(block_ref.as_str()).copied() else {
                 continue;
             };
+            let is_composite = block.elements.iter().any(|e| {
+                matches!(
+                    e,
+                    FxElementDef::SceneStack { .. } | FxElementDef::SceneSequence { .. }
+                )
+            });
             let Some(target_group) = def
                 .target_group
                 .as_deref()
@@ -3306,6 +3567,7 @@ pub fn evaluate_scenes_and_live_layers_with_state(
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                 })
+                .or(if is_composite { Some("all") } else { None })
             else {
                 continue;
             };

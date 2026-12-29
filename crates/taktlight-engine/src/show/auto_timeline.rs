@@ -531,6 +531,13 @@ fn rewrite_element_palette_refs(el: &mut FxElementDef, pal_map: &HashMap<String,
         FxElementDef::SceneSequence { .. }
         | FxElementDef::Strobe { .. }
         | FxElementDef::StepPhaser { .. } => {}
+        FxElementDef::SceneStack {
+            inline_overrides, ..
+        } => {
+            for sub in inline_overrides {
+                rewrite_element_palette_refs(sub, pal_map);
+            }
+        }
     }
 }
 
@@ -549,6 +556,13 @@ fn collect_element_palette_refs(el: &FxElementDef, out: &mut Vec<String>) {
         FxElementDef::SceneSequence { .. }
         | FxElementDef::Strobe { .. }
         | FxElementDef::StepPhaser { .. } => {}
+        FxElementDef::SceneStack {
+            inline_overrides, ..
+        } => {
+            for sub in inline_overrides {
+                collect_element_palette_refs(sub, out);
+            }
+        }
     }
 }
 

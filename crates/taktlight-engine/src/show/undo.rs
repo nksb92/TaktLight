@@ -188,7 +188,16 @@ pub enum ShowCommand {
 /// Clears dangling `palette_ref`, `palette_override`, and energy-profile palette IDs
 /// referencing `palette_id` so saved `.takt.xml` files never fail deserialization.
 pub fn unlink_palette_references(state: &mut ShowState, palette_id: &str) {
-    let clear_el = |el: &mut FxElementDef| {
+    fn clear_el(el: &mut FxElementDef, palette_id: &str) {
+        if let FxElementDef::SceneStack {
+            inline_overrides, ..
+        } = el
+        {
+            for sub in inline_overrides {
+                clear_el(sub, palette_id);
+            }
+            return;
+        }
         let pref = match el {
             FxElementDef::StaticTrait { palette_ref, .. }
             | FxElementDef::Curve1D { palette_ref, .. }
@@ -198,17 +207,18 @@ pub fn unlink_palette_references(state: &mut ShowState, palette_id: &str) {
             | FxElementDef::AudioMeter { palette_ref, .. } => Some(palette_ref),
             FxElementDef::SceneSequence { .. }
             | FxElementDef::Strobe { .. }
-            | FxElementDef::StepPhaser { .. } => None,
+            | FxElementDef::StepPhaser { .. }
+            | FxElementDef::SceneStack { .. } => None,
         };
         if let Some(slot) = pref {
             if slot.as_deref() == Some(palette_id) {
                 *slot = None;
             }
         }
-    };
+    }
     for block in &mut state.fx_library {
         for el in &mut block.elements {
-            clear_el(el);
+            clear_el(el, palette_id);
         }
     }
     for tl in &mut state.timelines {
@@ -218,7 +228,7 @@ pub fn unlink_palette_references(state: &mut ShowState, palette_id: &str) {
                     clip.palette_override = None;
                 }
                 for el in &mut clip.inline_fx {
-                    clear_el(el);
+                    clear_el(el, palette_id);
                 }
             }
         }

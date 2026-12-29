@@ -118,6 +118,15 @@ pub struct BeamPaletteDef {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SceneStackEntryDef {
+    pub scene_id: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub muted: bool,
+    #[serde(default = "default_one")]
+    pub weight: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StepPhaserStepDef {
     #[serde(default = "default_one")]
     pub width: f32,
@@ -400,6 +409,13 @@ pub enum FxElementDef {
         order: Option<OrderRule>,
         #[serde(default)]
         steps: Vec<StepPhaserStepDef>,
+    },
+    #[serde(rename = "scene_stack")]
+    SceneStack {
+        #[serde(default)]
+        entries: Vec<SceneStackEntryDef>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        inline_overrides: Vec<FxElementDef>,
     },
 }
 
@@ -1986,12 +2002,38 @@ enum FxElementXml {
         #[serde(rename = "PhaserStep", default)]
         steps: Vec<StepPhaserStepXml>,
     },
+    SceneStack {
+        #[serde(rename = "Entry", default)]
+        entries: Vec<SceneStackEntryXml>,
+        #[serde(
+            rename = "InlineOverrides",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        inline_overrides: Option<InlineOverridesXml>,
+    },
     AutomationCurve {
         #[serde(rename = "@target")]
         target: String,
         #[serde(rename = "Keyframe", default)]
         keyframes: Vec<AutomationKeyframeXml>,
     },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SceneStackEntryXml {
+    #[serde(rename = "@scene_id")]
+    scene_id: String,
+    #[serde(rename = "@muted", default, skip_serializing_if = "is_false")]
+    muted: bool,
+    #[serde(rename = "@weight", default = "default_one")]
+    weight: f32,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct InlineOverridesXml {
+    #[serde(rename = "$value", default)]
+    elements: Vec<FxElementXml>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -2765,6 +2807,28 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
                 })
                 .collect(),
         }),
+        FxElementXml::SceneStack {
+            entries,
+            inline_overrides,
+        } => {
+            let mut overrides = Vec::new();
+            if let Some(ov) = inline_overrides {
+                for sub in ov.elements {
+                    overrides.push(fx_from_xml(sub)?);
+                }
+            }
+            Ok(FxElementDef::SceneStack {
+                entries: entries
+                    .into_iter()
+                    .map(|e| SceneStackEntryDef {
+                        scene_id: e.scene_id,
+                        muted: e.muted,
+                        weight: e.weight.clamp(0.0, 1.0),
+                    })
+                    .collect(),
+                inline_overrides: overrides,
+            })
+        }
         FxElementXml::AutomationCurve { .. } => Err(ShowError::Xml(
             "AutomationCurve is only valid inside a Timeline Clip".to_string(),
         )),
@@ -3055,6 +3119,26 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
                     shutter_hz: s.shutter_hz,
                 })
                 .collect(),
+        },
+        FxElementDef::SceneStack {
+            entries,
+            inline_overrides,
+        } => FxElementXml::SceneStack {
+            entries: entries
+                .iter()
+                .map(|e| SceneStackEntryXml {
+                    scene_id: e.scene_id.clone(),
+                    muted: e.muted,
+                    weight: e.weight.clamp(0.0, 1.0),
+                })
+                .collect(),
+            inline_overrides: if inline_overrides.is_empty() {
+                None
+            } else {
+                Some(InlineOverridesXml {
+                    elements: inline_overrides.iter().map(fx_to_xml).collect(),
+                })
+            },
         },
     }
 }
@@ -4513,6 +4597,14 @@ fn validate_fx_palette_ref(el: &FxElementDef, palette_ids: &HashSet<String>) -> 
         FxElementDef::SceneSequence { .. }
         | FxElementDef::Strobe { .. }
         | FxElementDef::StepPhaser { .. } => None,
+        FxElementDef::SceneStack {
+            inline_overrides, ..
+        } => {
+            for sub in inline_overrides {
+                validate_fx_palette_ref(sub, palette_ids)?;
+            }
+            None
+        }
     };
     if let Some(id) = pref {
         if !palette_ids.contains(id) {
@@ -5832,6 +5924,71 @@ mod tests {
                 assert_eq!(steps[1].shutter_mode.as_deref(), Some("strobe_hz"));
             }
             other => panic!("expected StepPhaser, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn drop11_5_phase3_scene_stack_xml_roundtrip() {
+        let mut show = ShowState::default();
+        show.fx_library.push(FxBlockDef {
+            id: "blk_stack".into(),
+            name: "Chorus Stack".into(),
+            target_group: None,
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![FxElementDef::SceneStack {
+                entries: vec![
+                    SceneStackEntryDef {
+                        scene_id: "sc_wash".into(),
+                        muted: false,
+                        weight: 1.0,
+                    },
+                    SceneStackEntryDef {
+                        scene_id: "sc_chase".into(),
+                        muted: true,
+                        weight: 0.6,
+                    },
+                ],
+                inline_overrides: vec![FxElementDef::StaticTrait {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    palette_ref: None,
+                    value_start: None,
+                    value_end: None,
+                    hex_start: Some("#00FFCC".into()),
+                    hex_end: Some("#00FFCC".into()),
+                    shutter_mode: None,
+                    order: None,
+                }],
+            }],
+        });
+
+        let xml = serialize_show_xml(&show).expect("serialize stack");
+        assert!(xml.contains("<SceneStack>"));
+        assert!(xml.contains("scene_id=\"sc_wash\""));
+        assert!(xml.contains("muted=\"true\""));
+        assert!(xml.contains("<InlineOverrides>"));
+
+        let parsed = deserialize_show_xml(&xml).expect("deserialize stack");
+        let blk = parsed
+            .fx_library
+            .iter()
+            .find(|b| b.id == "blk_stack")
+            .expect("blk_stack");
+        match &blk.elements[0] {
+            FxElementDef::SceneStack {
+                entries,
+                inline_overrides,
+            } => {
+                assert_eq!(entries.len(), 2);
+                assert_eq!(entries[0].scene_id, "sc_wash");
+                assert!(!entries[0].muted);
+                assert!(entries[1].muted);
+                assert!((entries[1].weight - 0.6).abs() < 1e-5);
+                assert_eq!(inline_overrides.len(), 1);
+            }
+            other => panic!("expected SceneStack, got {other:?}"),
         }
     }
 }
