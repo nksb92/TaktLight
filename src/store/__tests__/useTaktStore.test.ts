@@ -132,6 +132,7 @@ describe("useTaktStore", () => {
       universes: unisWithSacnU2,
     });
 
+    await useTaktStore.getState().setRolloverEnabled(true);
     await useTaktStore
       .getState()
       .patchFixtures(
@@ -436,6 +437,7 @@ describe("useTaktStore", () => {
   });
 
   it("moves split fixtures to valid unsplit addresses when rollover is off with Undo support", async () => {
+    await useTaktStore.getState().setRolloverEnabled(true);
     await useTaktStore
       .getState()
       .patchFixtures(

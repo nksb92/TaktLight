@@ -574,22 +574,47 @@ export function previewPlacement(
   };
 }
 
+export function normalizeOrderRule(rule: unknown): OrderRuleStr {
+  if (typeof rule === "string") {
+    const trimmed = rule.trim();
+    if (
+      trimmed === "linear" ||
+      trimmed === "reverse" ||
+      trimmed === "center_out" ||
+      trimmed === "mirror" ||
+      trimmed === "odd_even" ||
+      /^blocks\(\d+\)$/.test(trimmed)
+    ) {
+      return trimmed as OrderRuleStr;
+    }
+    return "linear";
+  }
+  if (rule && typeof rule === "object" && "blocks" in rule) {
+    const rawK = Number((rule as { blocks?: unknown }).blocks);
+    if (Number.isFinite(rawK) && rawK >= 1) {
+      return `blocks(${Math.max(1, Math.round(rawK))})` as OrderRuleStr;
+    }
+  }
+  return "linear";
+}
+
 export function computeOrderU(
-  rule: OrderRuleStr,
+  rule: OrderRuleStr | unknown,
   index: number,
   count: number,
 ): number {
   if (count <= 1 || index >= count) return 0;
   const maxIdx = count - 1;
   const c = maxIdx / 2;
+  const normalized = normalizeOrderRule(rule);
 
-  if (rule === "linear") return index / maxIdx;
-  if (rule === "reverse") return 1 - index / maxIdx;
-  if (rule === "center_out") return Math.abs(index - c) / c;
-  if (rule === "mirror") return 1 - Math.abs(index - c) / c;
-  if (rule === "odd_even") return index % 2;
+  if (normalized === "linear") return index / maxIdx;
+  if (normalized === "reverse") return 1 - index / maxIdx;
+  if (normalized === "center_out") return Math.abs(index - c) / c;
+  if (normalized === "mirror") return 1 - Math.abs(index - c) / c;
+  if (normalized === "odd_even") return index % 2;
 
-  const match = rule.match(/^blocks\((\d+)\)$/);
+  const match = normalized.match(/^blocks\((\d+)\)$/);
   if (match) {
     const k = Math.max(1, Number(match[1]));
     const numBlocks = Math.ceil(count / k);

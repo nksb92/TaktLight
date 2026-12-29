@@ -59,6 +59,10 @@ pub struct MidiBindingDef {
     pub feedback_on_value: u8,
     #[serde(default)]
     pub feedback_off_value: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback_idle_value: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback_channel: Option<u8>,
 }
 
 fn default_midi_channel() -> u8 {
@@ -109,6 +113,7 @@ pub enum MidiAction {
     ToggleSpeedFreeze,
     SetGroupDimmer { group_id: String, value: f32 },
     ToggleScene { scene_id: String },
+    ReleaseMomentaryScene { scene_id: String },
     ToggleAutoPilot,
     ToggleAutoPilotLockTier,
     AutoPilotNextScene,
@@ -174,6 +179,7 @@ impl Default for MidiDeviceStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MidiControllerPresetId {
+    AkaiApcMiniMk1,
     AkaiApcMiniMk2,
     NovationLaunchpad,
     BehringerXtouchMini,
@@ -190,15 +196,21 @@ pub struct MidiControllerPresetInfo {
 pub fn list_midi_controller_presets() -> Vec<MidiControllerPresetInfo> {
     vec![
         MidiControllerPresetInfo {
+            id: MidiControllerPresetId::AkaiApcMiniMk1,
+            name: "Akai APC Mini (mk1)".to_string(),
+            summary: "8x8 tri-color scene pads (2 banks, green idle / red active), 8 group faders (CC 48-55), GM fader (CC 56), track & scene launch buttons".to_string(),
+            banks: 2,
+        },
+        MidiControllerPresetInfo {
             id: MidiControllerPresetId::AkaiApcMiniMk2,
             name: "Akai APC Mini mk2".to_string(),
-            summary: "8x8 scene pads (2 banks), 8 group faders (CC 48-55), GM fader (CC 56), transport & Auto-Pilot row".to_string(),
+            summary: "8x8 RGB scene pads (2 banks, 0x96 100% brightness LEDs), 8 group faders (CC 48-55), GM fader (CC 56), transport & Auto-Pilot row".to_string(),
             banks: 2,
         },
         MidiControllerPresetInfo {
             id: MidiControllerPresetId::NovationLaunchpad,
             name: "Novation Launchpad".to_string(),
-            summary: "8x8 scene pads across 2 banks, top CC row (104-111) for Bank Prev/Next, Tap, Blackout, Flash & Auto-Pilot".to_string(),
+            summary: "8x8 Programmer-Mode scene pads across 2 banks, top CC row (104-111) for Bank Prev/Next, Tap, Blackout, Flash & Auto-Pilot".to_string(),
             banks: 2,
         },
         MidiControllerPresetInfo {
@@ -220,12 +232,14 @@ pub fn build_midi_controller_preset(
 ) -> Vec<MidiBindingDef> {
     let mut out = Vec::new();
     let mut next_idx = 1usize;
-    let mut push = |channel: u8,
-                    kind: MidiMessageKind,
-                    number: u8,
-                    target: MidiTarget,
-                    bank: Option<u8>,
-                    on_val: u8| {
+    let mut push_ex = |channel: u8,
+                       kind: MidiMessageKind,
+                       number: u8,
+                       target: MidiTarget,
+                       bank: Option<u8>,
+                       on_val: u8,
+                       idle_val: Option<u8>,
+                       feedback_channel: Option<u8>| {
         let id = format!("preset_{}_{}", format!("{preset:?}").to_lowercase(), next_idx);
         next_idx += 1;
         out.push(MidiBindingDef {
@@ -238,83 +252,160 @@ pub fn build_midi_controller_preset(
             feedback_enabled: true,
             feedback_on_value: on_val,
             feedback_off_value: 0,
+            feedback_idle_value: idle_val,
+            feedback_channel,
         });
     };
 
     match preset {
-        MidiControllerPresetId::AkaiApcMiniMk2 => {
+        MidiControllerPresetId::AkaiApcMiniMk1 => {
             // Global Master fader (CC 56)
-            push(0, MidiMessageKind::ControlChange, 56, MidiTarget::GrandMaster, None, 127);
-            // Group dimmer faders CC 48..55 across Bank 0 (first 8 groups) and Bank 1 (next 8 groups)
+            push_ex(0, MidiMessageKind::ControlChange, 56, MidiTarget::GrandMaster, None, 127, None, None);
+            // Group dimmer faders CC 48..55 across Bank 0 and Bank 1
             for (idx, gid) in group_ids.iter().take(16).enumerate() {
                 let bank = (idx / 8) as u8;
                 let cc = 48 + (idx % 8) as u8;
-                push(
+                push_ex(
                     0,
                     MidiMessageKind::ControlChange,
                     cc,
                     MidiTarget::GroupDimmer { group_id: gid.clone() },
                     Some(bank),
                     127,
+                    None,
+                    None,
                 );
             }
-            // Optional first hazer lane on fader 8 (CC 55) if <= 7 groups in bank 0
             if let Some(first_hazer) = hazer_lane_ids.first() {
                 if group_ids.len() < 8 {
-                    push(
+                    push_ex(
                         0,
                         MidiMessageKind::ControlChange,
                         55,
                         MidiTarget::HazerLevel { lane_id: first_hazer.clone() },
                         None,
                         127,
+                        None,
+                        None,
                     );
                 }
-                push(
+                push_ex(0, MidiMessageKind::Note, 88, MidiTarget::HazerArm { lane_id: first_hazer.clone() }, None, 1, None, None);
+                push_ex(0, MidiMessageKind::Note, 89, MidiTarget::HazerBurst { lane_id: first_hazer.clone() }, None, 1, None, None);
+            }
+            // 64-pad tri-color matrix Notes 0..63 (Ch 0 / 0x90: 1=Green Idle, 3=Red Active, 0=Off)
+            for (idx, sid) in scene_ids.iter().take(128).enumerate() {
+                let bank = (idx / 64) as u8;
+                let note = (idx % 64) as u8;
+                push_ex(
+                    0,
+                    MidiMessageKind::Note,
+                    note,
+                    MidiTarget::SceneTrigger { scene_id: sid.clone() },
+                    Some(bank),
+                    3,       // APC Mini mk1 solid Red (active)
+                    Some(1), // APC Mini mk1 solid Green (mapped idle)
+                    None,
+                );
+            }
+            // Bottom track buttons on APC Mini mk1 (Notes 64..71)
+            push_ex(0, MidiMessageKind::Note, 64, MidiTarget::MidiBankPrev, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 65, MidiTarget::MidiBankNext, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 66, MidiTarget::TapTempo, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 67, MidiTarget::FlashStrobe, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 68, MidiTarget::SpeedFreeze, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 69, MidiTarget::AutoPilotToggle, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 70, MidiTarget::AutoPilotNextScene, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 71, MidiTarget::Blackout, None, 2, None, None);
+            // Side scene launch buttons on APC Mini mk1 (Notes 82..86)
+            push_ex(0, MidiMessageKind::Note, 82, MidiTarget::SpeedMultiplier { multiplier: 0.5 }, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 83, MidiTarget::SpeedMultiplier { multiplier: 1.0 }, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 84, MidiTarget::SpeedMultiplier { multiplier: 2.0 }, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 85, MidiTarget::AutoPilotNextColor, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 86, MidiTarget::AutoPilotLockTier, None, 1, None, None);
+        }
+        MidiControllerPresetId::AkaiApcMiniMk2 => {
+            // Global Master fader (CC 56)
+            push_ex(0, MidiMessageKind::ControlChange, 56, MidiTarget::GrandMaster, None, 127, None, None);
+            // Group dimmer faders CC 48..55 across Bank 0 (first 8 groups) and Bank 1 (next 8 groups)
+            for (idx, gid) in group_ids.iter().take(16).enumerate() {
+                let bank = (idx / 8) as u8;
+                let cc = 48 + (idx % 8) as u8;
+                push_ex(
+                    0,
+                    MidiMessageKind::ControlChange,
+                    cc,
+                    MidiTarget::GroupDimmer { group_id: gid.clone() },
+                    Some(bank),
+                    127,
+                    None,
+                    None,
+                );
+            }
+            // Optional first hazer lane on fader 8 (CC 55) if <= 7 groups in bank 0
+            if let Some(first_hazer) = hazer_lane_ids.first() {
+                if group_ids.len() < 8 {
+                    push_ex(
+                        0,
+                        MidiMessageKind::ControlChange,
+                        55,
+                        MidiTarget::HazerLevel { lane_id: first_hazer.clone() },
+                        None,
+                        127,
+                        None,
+                        None,
+                    );
+                }
+                push_ex(
                     0,
                     MidiMessageKind::Note,
                     118,
                     MidiTarget::HazerArm { lane_id: first_hazer.clone() },
                     None,
                     1,
+                    None,
+                    None,
                 );
-                push(
+                push_ex(
                     0,
                     MidiMessageKind::Note,
                     119,
                     MidiTarget::HazerBurst { lane_id: first_hazer.clone() },
                     None,
                     1,
+                    None,
+                    None,
                 );
             }
-            // 64-pad matrix Notes 0..63 across 2 banks (up to 128 scenes)
+            // 64-pad RGB matrix Notes 0..63 across 2 banks (input Ch 0, LED output Ch 6 / 0x96 = 100% brightness)
             for (idx, sid) in scene_ids.iter().take(128).enumerate() {
                 let bank = (idx / 64) as u8;
                 let note = (idx % 64) as u8;
-                push(
+                push_ex(
                     0,
                     MidiMessageKind::Note,
                     note,
                     MidiTarget::SceneTrigger { scene_id: sid.clone() },
                     Some(bank),
-                    5, // APC Mini mk2 amber/ember LED color index
+                    5,       // APC Mini mk2 bright Red/Ember active LED
+                    Some(1), // APC Mini mk2 subtle standby/idle LED
+                    Some(6), // Status 0x96 = 100% full brightness on APC Mini mk2
                 );
             }
             // Bottom track buttons (Notes 100..107): Bank Prev/Next + Transport & Auto-Pilot
-            push(0, MidiMessageKind::Note, 100, MidiTarget::MidiBankPrev, None, 1);
-            push(0, MidiMessageKind::Note, 101, MidiTarget::MidiBankNext, None, 1);
-            push(0, MidiMessageKind::Note, 102, MidiTarget::TapTempo, None, 1);
-            push(0, MidiMessageKind::Note, 103, MidiTarget::FlashStrobe, None, 1);
-            push(0, MidiMessageKind::Note, 104, MidiTarget::SpeedFreeze, None, 1);
-            push(0, MidiMessageKind::Note, 105, MidiTarget::AutoPilotToggle, None, 1);
-            push(0, MidiMessageKind::Note, 106, MidiTarget::AutoPilotNextScene, None, 1);
-            push(0, MidiMessageKind::Note, 107, MidiTarget::Blackout, None, 1);
+            push_ex(0, MidiMessageKind::Note, 100, MidiTarget::MidiBankPrev, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 101, MidiTarget::MidiBankNext, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 102, MidiTarget::TapTempo, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 103, MidiTarget::FlashStrobe, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 104, MidiTarget::SpeedFreeze, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 105, MidiTarget::AutoPilotToggle, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 106, MidiTarget::AutoPilotNextScene, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 107, MidiTarget::Blackout, None, 2, None, None);
             // Side scene launch buttons (Notes 112..116): Speed presets + Next Color
-            push(0, MidiMessageKind::Note, 112, MidiTarget::SpeedMultiplier { multiplier: 0.5 }, None, 1);
-            push(0, MidiMessageKind::Note, 113, MidiTarget::SpeedMultiplier { multiplier: 1.0 }, None, 1);
-            push(0, MidiMessageKind::Note, 114, MidiTarget::SpeedMultiplier { multiplier: 2.0 }, None, 1);
-            push(0, MidiMessageKind::Note, 115, MidiTarget::AutoPilotNextColor, None, 1);
-            push(0, MidiMessageKind::Note, 116, MidiTarget::AutoPilotLockTier, None, 1);
+            push_ex(0, MidiMessageKind::Note, 112, MidiTarget::SpeedMultiplier { multiplier: 0.5 }, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 113, MidiTarget::SpeedMultiplier { multiplier: 1.0 }, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 114, MidiTarget::SpeedMultiplier { multiplier: 2.0 }, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 115, MidiTarget::AutoPilotNextColor, None, 1, None, None);
+            push_ex(0, MidiMessageKind::Note, 116, MidiTarget::AutoPilotLockTier, None, 1, None, None);
         }
         MidiControllerPresetId::NovationLaunchpad => {
             // 8x8 Launchpad programmer-mode note grid (rows 11..18, 21..28, ..., 81..88)
@@ -327,90 +418,102 @@ pub fn build_midi_controller_preset(
             for (idx, sid) in scene_ids.iter().take(128).enumerate() {
                 let bank = (idx / 64) as u8;
                 let note = pad_notes[idx % 64];
-                push(
+                push_ex(
                     0,
                     MidiMessageKind::Note,
                     note,
                     MidiTarget::SceneTrigger { scene_id: sid.clone() },
                     Some(bank),
-                    9, // Launchpad orange/ember LED
+                    9,       // Launchpad bright orange/ember LED
+                    Some(1), // Launchpad dim standby LED
+                    None,
                 );
             }
             // Top control row (CC 104..111)
-            push(0, MidiMessageKind::ControlChange, 104, MidiTarget::MidiBankPrev, None, 127);
-            push(0, MidiMessageKind::ControlChange, 105, MidiTarget::MidiBankNext, None, 127);
-            push(0, MidiMessageKind::ControlChange, 106, MidiTarget::TapTempo, None, 127);
-            push(0, MidiMessageKind::ControlChange, 107, MidiTarget::FlashStrobe, None, 127);
-            push(0, MidiMessageKind::ControlChange, 108, MidiTarget::SpeedFreeze, None, 127);
-            push(0, MidiMessageKind::ControlChange, 109, MidiTarget::AutoPilotToggle, None, 127);
-            push(0, MidiMessageKind::ControlChange, 110, MidiTarget::AutoPilotNextScene, None, 127);
-            push(0, MidiMessageKind::ControlChange, 111, MidiTarget::Blackout, None, 127);
+            push_ex(0, MidiMessageKind::ControlChange, 104, MidiTarget::MidiBankPrev, None, 127, None, None);
+            push_ex(0, MidiMessageKind::ControlChange, 105, MidiTarget::MidiBankNext, None, 127, None, None);
+            push_ex(0, MidiMessageKind::ControlChange, 106, MidiTarget::TapTempo, None, 127, None, None);
+            push_ex(0, MidiMessageKind::ControlChange, 107, MidiTarget::FlashStrobe, None, 127, None, None);
+            push_ex(0, MidiMessageKind::ControlChange, 108, MidiTarget::SpeedFreeze, None, 127, None, None);
+            push_ex(0, MidiMessageKind::ControlChange, 109, MidiTarget::AutoPilotToggle, None, 127, None, None);
+            push_ex(0, MidiMessageKind::ControlChange, 110, MidiTarget::AutoPilotNextScene, None, 127, None, None);
+            push_ex(0, MidiMessageKind::ControlChange, 111, MidiTarget::Blackout, None, 127, None, None);
             if let Some(first_hazer) = hazer_lane_ids.first() {
-                push(
+                push_ex(
                     0,
                     MidiMessageKind::Note,
                     89,
                     MidiTarget::HazerArm { lane_id: first_hazer.clone() },
                     None,
                     5,
+                    Some(1),
+                    None,
                 );
-                push(
+                push_ex(
                     0,
                     MidiMessageKind::Note,
                     79,
                     MidiTarget::HazerBurst { lane_id: first_hazer.clone() },
                     None,
                     9,
+                    Some(1),
+                    None,
                 );
             }
         }
         MidiControllerPresetId::BehringerXtouchMini => {
             // Main fader CC 9 -> Grand Master (Ch 11 / 0-based 10 is X-Touch Mini default, use Omni for plug-and-play)
-            push(MIDI_CHANNEL_OMNI, MidiMessageKind::ControlChange, 9, MidiTarget::GrandMaster, None, 127);
+            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::ControlChange, 9, MidiTarget::GrandMaster, None, 127, None, None);
             // 8 rotary encoders CC 1..8 -> Group dimmers across 2 banks
             for (idx, gid) in group_ids.iter().take(16).enumerate() {
                 let bank = (idx / 8) as u8;
                 let cc = 1 + (idx % 8) as u8;
-                push(
+                push_ex(
                     MIDI_CHANNEL_OMNI,
                     MidiMessageKind::ControlChange,
                     cc,
                     MidiTarget::GroupDimmer { group_id: gid.clone() },
                     Some(bank),
                     127,
+                    None,
+                    None,
                 );
             }
             // Top 8 buttons Notes 8..15 -> Scene triggers across 2 banks (up to 16 scenes)
             for (idx, sid) in scene_ids.iter().take(16).enumerate() {
                 let bank = (idx / 8) as u8;
                 let note = 8 + (idx % 8) as u8;
-                push(
+                push_ex(
                     MIDI_CHANNEL_OMNI,
                     MidiMessageKind::Note,
                     note,
                     MidiTarget::SceneTrigger { scene_id: sid.clone() },
                     Some(bank),
                     127,
+                    None,
+                    None,
                 );
             }
             // Bottom 8 buttons Notes 16..23 -> Live transport & banking
-            push(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 16, MidiTarget::MidiBankPrev, None, 127);
-            push(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 17, MidiTarget::MidiBankNext, None, 127);
-            push(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 18, MidiTarget::TapTempo, None, 127);
-            push(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 19, MidiTarget::FlashStrobe, None, 127);
-            push(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 20, MidiTarget::SpeedFreeze, None, 127);
-            push(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 21, MidiTarget::AutoPilotToggle, None, 127);
-            push(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 22, MidiTarget::AutoPilotNextScene, None, 127);
-            push(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 23, MidiTarget::Blackout, None, 127);
+            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 16, MidiTarget::MidiBankPrev, None, 127, None, None);
+            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 17, MidiTarget::MidiBankNext, None, 127, None, None);
+            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 18, MidiTarget::TapTempo, None, 127, None, None);
+            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 19, MidiTarget::FlashStrobe, None, 127, None, None);
+            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 20, MidiTarget::SpeedFreeze, None, 127, None, None);
+            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 21, MidiTarget::AutoPilotToggle, None, 127, None, None);
+            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 22, MidiTarget::AutoPilotNextScene, None, 127, None, None);
+            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 23, MidiTarget::Blackout, None, 127, None, None);
             if let Some(first_hazer) = hazer_lane_ids.first() {
                 if group_ids.len() < 8 {
-                    push(
+                    push_ex(
                         MIDI_CHANNEL_OMNI,
                         MidiMessageKind::ControlChange,
                         8,
                         MidiTarget::HazerLevel { lane_id: first_hazer.clone() },
                         None,
                         127,
+                        None,
+                        None,
                     );
                 }
             }
@@ -748,8 +851,16 @@ pub fn match_midi_bindings_in_bank(
                 if binding.channel != MIDI_CHANNEL_OMNI && binding.channel != channel {
                     continue;
                 }
-                if matches!(binding.target, MidiTarget::FlashStrobe) {
-                    actions.push(MidiAction::SetFlashStrobe { active: false });
+                match &binding.target {
+                    MidiTarget::FlashStrobe => {
+                        actions.push(MidiAction::SetFlashStrobe { active: false });
+                    }
+                    MidiTarget::SceneTrigger { scene_id } => {
+                        actions.push(MidiAction::ReleaseMomentaryScene {
+                            scene_id: scene_id.clone(),
+                        });
+                    }
+                    _ => {}
                 }
             }
             MidiEvent::ControlChange {
@@ -795,6 +906,10 @@ pub fn match_midi_bindings_in_bank(
                     MidiTarget::SceneTrigger { scene_id } => {
                         if pressed {
                             actions.push(MidiAction::ToggleScene {
+                                scene_id: scene_id.clone(),
+                            });
+                        } else {
+                            actions.push(MidiAction::ReleaseMomentaryScene {
                                 scene_id: scene_id.clone(),
                             });
                         }
@@ -896,40 +1011,43 @@ pub fn compute_midi_feedback_messages(
                 continue;
             }
         }
+        let idle_val = binding
+            .feedback_idle_value
+            .unwrap_or(binding.feedback_off_value);
         let val = match &binding.target {
             MidiTarget::SceneTrigger { scene_id } => {
                 if snapshot.active_scene_ids.iter().any(|id| id == scene_id) {
                     binding.feedback_on_value
                 } else {
-                    binding.feedback_off_value
+                    idle_val
                 }
             }
             MidiTarget::Blackout => {
                 if snapshot.blackout {
                     binding.feedback_on_value
                 } else {
-                    binding.feedback_off_value
+                    idle_val
                 }
             }
             MidiTarget::FlashStrobe => {
                 if snapshot.flash_strobe {
                     binding.feedback_on_value
                 } else {
-                    binding.feedback_off_value
+                    idle_val
                 }
             }
             MidiTarget::SpeedFreeze => {
                 if snapshot.speed_frozen {
                     binding.feedback_on_value
                 } else {
-                    binding.feedback_off_value
+                    idle_val
                 }
             }
             MidiTarget::SpeedMultiplier { multiplier } => {
                 if !snapshot.speed_frozen && (snapshot.speed_multiplier - *multiplier).abs() < 0.01 {
                     binding.feedback_on_value
                 } else {
-                    binding.feedback_off_value
+                    idle_val
                 }
             }
             MidiTarget::GrandMaster => {
@@ -944,19 +1062,19 @@ pub fn compute_midi_feedback_messages(
             | MidiTarget::AutoPilotNextColor
             | MidiTarget::MidiBankPrev
             | MidiTarget::MidiBankNext
-            | MidiTarget::HazerBurst { .. } => binding.feedback_off_value,
+            | MidiTarget::HazerBurst { .. } => idle_val,
             MidiTarget::MidiBankSelect { bank } => {
                 if *bank == snapshot.active_bank {
                     binding.feedback_on_value
                 } else {
-                    binding.feedback_off_value
+                    idle_val
                 }
             }
             MidiTarget::HazerArm { lane_id } => {
                 if snapshot.armed_hazer_ids.iter().any(|id| id == lane_id) {
                     binding.feedback_on_value
                 } else {
-                    binding.feedback_off_value
+                    idle_val
                 }
             }
             MidiTarget::HazerLevel { lane_id } => {
@@ -967,25 +1085,102 @@ pub fn compute_midi_feedback_messages(
                 if snapshot.autopilot_enabled {
                     binding.feedback_on_value
                 } else {
-                    binding.feedback_off_value
+                    idle_val
                 }
             }
             MidiTarget::AutoPilotLockTier => {
                 if snapshot.autopilot_tier_locked {
                     binding.feedback_on_value
                 } else {
-                    binding.feedback_off_value
+                    idle_val
                 }
             }
         };
+        let out_ch = binding.feedback_channel.unwrap_or(binding.channel);
         out.push(encode_midi_feedback(
-            binding.channel,
+            out_ch,
             binding.kind,
             binding.number,
             val,
         ));
     }
     out
+}
+
+/// Returns Novation Launchpad Programmer-Mode SysEx initialization message(s) when
+/// `port_name` matches a Novation Launchpad MIDI port.
+pub fn launchpad_programmer_mode_sysex(port_name: &str) -> Vec<&'static [u8]> {
+    const LP_MINI_MK3_PROG: &[u8] = &[0xF0, 0x00, 0x20, 0x29, 0x02, 0x0D, 0x0E, 0x01, 0xF7];
+    const LP_X_PROG: &[u8] = &[0xF0, 0x00, 0x20, 0x29, 0x02, 0x0C, 0x0E, 0x01, 0xF7];
+    const LP_PRO_MK3_PROG: &[u8] = &[0xF0, 0x00, 0x20, 0x29, 0x02, 0x0E, 0x0E, 0x01, 0xF7];
+    const LP_MK2_SESSION: &[u8] = &[0xF0, 0x00, 0x20, 0x29, 0x02, 0x18, 0x22, 0x00, 0xF7];
+
+    let lower = port_name.to_ascii_lowercase();
+    if !lower.contains("launchpad") {
+        return Vec::new();
+    }
+    if lower.contains("mini") {
+        vec![LP_MINI_MK3_PROG]
+    } else if lower.contains("pro") {
+        vec![LP_PRO_MK3_PROG, LP_MK2_SESSION]
+    } else if lower.contains("launchpad x") || lower.contains("lpx") {
+        vec![LP_X_PROG]
+    } else {
+        // Generic Launchpad port name: send Programmer-Mode SysEx for supported models
+        // (each Launchpad model ignores SysEx messages carrying another model's device ID).
+        vec![LP_MINI_MK3_PROG, LP_X_PROG, LP_PRO_MK3_PROG, LP_MK2_SESSION]
+    }
+}
+
+/// Computes the minimal outgoing MIDI frames to transition from `cache` to `next_frames`,
+/// automatically emitting LED-off (`0`) frames for any previously lit controls no longer
+/// present in `next_frames` (e.g. after switching MIDI banks or removing bindings).
+pub fn compute_midi_feedback_diff(
+    cache: &mut HashMap<(u8, MidiMessageKind, u8), u8>,
+    next_frames: &[[u8; 3]],
+) -> Vec<[u8; 3]> {
+    let mut next_map: HashMap<(u8, MidiMessageKind, u8), u8> =
+        HashMap::with_capacity(next_frames.len());
+    for &frame in next_frames {
+        let kind = if (frame[0] & 0xF0) == 0xB0 {
+            MidiMessageKind::ControlChange
+        } else {
+            MidiMessageKind::Note
+        };
+        let ch = frame[0] & 0x0F;
+        next_map.insert((ch, kind, frame[1]), frame[2]);
+    }
+
+    let mut to_send = Vec::new();
+
+    // 1. Turn off any previously lit LEDs that are no longer mapped in the active bank.
+    let stale_keys: Vec<(u8, MidiMessageKind, u8)> = cache
+        .iter()
+        .filter(|(k, &v)| v != 0 && !next_map.contains_key(*k))
+        .map(|(&k, _)| k)
+        .collect();
+    for (ch, kind, number) in stale_keys {
+        to_send.push(encode_midi_feedback(ch, kind, number, 0));
+        cache.remove(&(ch, kind, number));
+    }
+
+    // 2. Send all newly changed active-bank frames.
+    for &frame in next_frames {
+        let kind = if (frame[0] & 0xF0) == 0xB0 {
+            MidiMessageKind::ControlChange
+        } else {
+            MidiMessageKind::Note
+        };
+        let ch = frame[0] & 0x0F;
+        let key = (ch, kind, frame[1]);
+        if cache.get(&key).copied() == Some(frame[2]) {
+            continue;
+        }
+        to_send.push(frame);
+        cache.insert(key, frame[2]);
+    }
+
+    to_send
 }
 
 /// Enumerates MIDI input and output ports available on the host OS.
@@ -1073,10 +1268,25 @@ impl MidiDeviceManager {
         self.connected_input = None;
     }
 
+    /// Turns off every previously illuminated LED on the connected MIDI output port
+    /// and clears the local feedback cache.
+    pub fn clear_all_leds(&mut self) {
+        let mut cache = self.last_feedback_cache.lock();
+        if let Some(ref mut conn) = self.output_conn {
+            for (&(ch, kind, number), &val) in cache.iter() {
+                if val != 0 {
+                    let frame = encode_midi_feedback(ch, kind, number, 0);
+                    let _ = conn.send(&frame);
+                }
+            }
+        }
+        cache.clear();
+    }
+
     pub fn disconnect_output(&mut self) {
+        self.clear_all_leds();
         self.output_conn = None;
         self.connected_output = None;
-        self.last_feedback_cache.lock().clear();
     }
 
     pub fn connect_input(
@@ -1156,13 +1366,17 @@ impl MidiDeviceManager {
             return Err(msg);
         };
 
-        let conn = midi_out
+        let mut conn = midi_out
             .connect(&port, "taktlight-midi-out")
             .map_err(|e| {
                 let msg = format!("Failed to open MIDI output '{resolved_name}': {e}");
                 self.last_error = Some(msg.clone());
                 msg
             })?;
+
+        for sysex in launchpad_programmer_mode_sysex(&resolved_name) {
+            let _ = conn.send(sysex);
+        }
 
         self.output_conn = Some(conn);
         self.connected_output = Some(resolved_name.clone());
@@ -1171,28 +1385,25 @@ impl MidiDeviceManager {
         Ok(resolved_name)
     }
 
-    /// Sends changed LED/fader feedback frames to the connected MIDI output port.
+    /// Sends changed LED/fader feedback frames to the connected MIDI output port,
+    /// turning off previously lit LEDs that are no longer active (e.g. after bank switch).
     pub fn send_feedback(&mut self, bindings: &[MidiBindingDef], snapshot: &MidiFeedbackSnapshot) {
         let Some(ref mut conn) = self.output_conn else {
             return;
         };
         let frames = compute_midi_feedback_messages(bindings, snapshot);
         let mut cache = self.last_feedback_cache.lock();
-        for frame in frames {
-            let kind = if (frame[0] & 0xF0) == 0xB0 {
-                MidiMessageKind::ControlChange
-            } else {
-                MidiMessageKind::Note
-            };
-            let ch = frame[0] & 0x0F;
-            let key = (ch, kind, frame[1]);
-            if cache.get(&key).copied() == Some(frame[2]) {
-                continue;
-            }
-            if conn.send(&frame).is_ok() {
-                cache.insert(key, frame[2]);
-            }
+        let diff = compute_midi_feedback_diff(&mut cache, &frames);
+        for frame in diff {
+            let _ = conn.send(&frame);
         }
+    }
+}
+
+impl Drop for MidiDeviceManager {
+    fn drop(&mut self) {
+        self.disconnect_output();
+        self.disconnect_input();
     }
 }
 
@@ -1247,6 +1458,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
             MidiBindingDef {
                 id: "b2".into(),
@@ -1260,6 +1473,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
             MidiBindingDef {
                 id: "b3".into(),
@@ -1271,6 +1486,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
             MidiBindingDef {
                 id: "b4".into(),
@@ -1284,6 +1501,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
         ];
 
@@ -1364,6 +1583,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 64,
                 feedback_off_value: 5,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
             MidiBindingDef {
                 id: "b_bo".into(),
@@ -1375,6 +1596,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
         ];
         let snap = MidiFeedbackSnapshot {
@@ -1401,6 +1624,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
             MidiBindingDef {
                 id: "bank1_pad".into(),
@@ -1414,6 +1639,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
             MidiBindingDef {
                 id: "global_bo".into(),
@@ -1425,6 +1652,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
         ];
 
@@ -1501,5 +1730,120 @@ mod tests {
                 info.id
             );
         }
+    }
+
+    #[test]
+    fn apc_mini_mk1_vs_mk2_idle_led_and_0x96_full_brightness() {
+        let scenes = vec!["sc_a".to_string(), "sc_b".to_string()];
+        let mk1 = build_midi_controller_preset(MidiControllerPresetId::AkaiApcMiniMk1, &scenes, &[], &[]);
+        let mk2 = build_midi_controller_preset(MidiControllerPresetId::AkaiApcMiniMk2, &scenes, &[], &[]);
+
+        let snap = MidiFeedbackSnapshot {
+            active_scene_ids: vec!["sc_a".to_string()],
+            ..Default::default()
+        };
+        let mk1_frames = compute_midi_feedback_messages(&mk1, &snap);
+        // mk1 pad 0 (sc_a active) -> Ch 0 (0x90), Red=3; pad 1 (sc_b idle) -> Ch 0 (0x90), Green=1
+        assert!(mk1_frames.contains(&[0x90, 0, 3]));
+        assert!(mk1_frames.contains(&[0x90, 1, 1]));
+
+        let mk2_frames = compute_midi_feedback_messages(&mk2, &snap);
+        // mk2 pad 0 (sc_a active) -> Ch 6 (0x96, 100% brightness), velocity 5; pad 1 (sc_b idle) -> 0x96, velocity 1
+        assert!(mk2_frames.contains(&[0x96, 0, 5]));
+        assert!(mk2_frames.contains(&[0x96, 1, 1]));
+    }
+
+    #[test]
+    fn feedback_diff_clears_stale_leds_on_bank_switch() {
+        let bindings = vec![
+            MidiBindingDef {
+                id: "b0_0".into(),
+                channel: 0,
+                kind: MidiMessageKind::Note,
+                number: 0,
+                target: MidiTarget::SceneTrigger { scene_id: "s0".into() },
+                bank: Some(0),
+                feedback_enabled: true,
+                feedback_on_value: 5,
+                feedback_off_value: 0,
+                feedback_idle_value: Some(1),
+                feedback_channel: Some(6),
+            },
+            MidiBindingDef {
+                id: "b0_1".into(),
+                channel: 0,
+                kind: MidiMessageKind::Note,
+                number: 1,
+                target: MidiTarget::SceneTrigger { scene_id: "s1".into() },
+                bank: Some(0),
+                feedback_enabled: true,
+                feedback_on_value: 5,
+                feedback_off_value: 0,
+                feedback_idle_value: Some(1),
+                feedback_channel: Some(6),
+            },
+            MidiBindingDef {
+                id: "b1_0".into(),
+                channel: 0,
+                kind: MidiMessageKind::Note,
+                number: 0,
+                target: MidiTarget::SceneTrigger { scene_id: "s2".into() },
+                bank: Some(1),
+                feedback_enabled: true,
+                feedback_on_value: 5,
+                feedback_off_value: 0,
+                feedback_idle_value: Some(1),
+                feedback_channel: Some(6),
+            },
+        ];
+
+        let mut cache = HashMap::new();
+        let snap0 = MidiFeedbackSnapshot {
+            active_scene_ids: vec!["s0".into()],
+            active_bank: 0,
+            ..Default::default()
+        };
+        let diff0 = compute_midi_feedback_diff(&mut cache, &compute_midi_feedback_messages(&bindings, &snap0));
+        assert!(diff0.contains(&[0x96, 0, 5]));
+        assert!(diff0.contains(&[0x96, 1, 1]));
+
+        // Switch to bank 1: pad 1 is unmapped in bank 1 and MUST receive LED-off (0)!
+        let snap1 = MidiFeedbackSnapshot {
+            active_scene_ids: vec!["s0".into()],
+            active_bank: 1,
+            ..Default::default()
+        };
+        let diff1 = compute_midi_feedback_diff(&mut cache, &compute_midi_feedback_messages(&bindings, &snap1));
+        assert!(diff1.contains(&[0x96, 1, 0]), "stale bank-0 pad 1 must turn off: {diff1:?}");
+        assert!(diff1.contains(&[0x96, 0, 1]), "bank-1 pad 0 must show idle state: {diff1:?}");
+    }
+
+    #[test]
+    fn note_off_emits_release_momentary_scene_and_launchpad_sysex_matches_ports() {
+        let bindings = vec![MidiBindingDef {
+            id: "flash_sc".into(),
+            channel: 0,
+            kind: MidiMessageKind::Note,
+            number: 12,
+            target: MidiTarget::SceneTrigger { scene_id: "sc_flash".into() },
+            bank: None,
+            feedback_enabled: true,
+            feedback_on_value: 127,
+            feedback_off_value: 0,
+            feedback_idle_value: Some(1),
+            feedback_channel: None,
+        }];
+        let off_actions = match_midi_bindings(
+            &bindings,
+            MidiEvent::NoteOff { channel: 0, note: 12, velocity: 0 },
+        );
+        assert_eq!(
+            off_actions,
+            vec![MidiAction::ReleaseMomentaryScene { scene_id: "sc_flash".into() }]
+        );
+
+        assert!(!launchpad_programmer_mode_sysex("Launchpad Mini MK3 LPMiniMK3 MIDI").is_empty());
+        assert!(!launchpad_programmer_mode_sysex("Launchpad X LPX MIDI").is_empty());
+        assert!(launchpad_programmer_mode_sysex("APC mini mk2").is_empty());
     }
 }

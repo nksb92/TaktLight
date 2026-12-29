@@ -732,10 +732,21 @@ mod tests {
     async fn drop8_hazer_safety_lanes_and_midi_banking_presets_api_contract() {
         let (_app, router) = build_test_router(None);
 
-        // 1. List and apply MIDI controller preset
+        // 1. List and apply MIDI controller preset (mk1 + mk2 + Launchpad + X-Touch Mini)
         let (st, presets) = send_json(&router, Method::GET, "/api/v1/show/midi/presets", None, None).await;
         assert_eq!(st, StatusCode::OK);
-        assert_eq!(presets.as_array().unwrap().len(), 3);
+        assert_eq!(presets.as_array().unwrap().len(), 4);
+
+        let (st, applied_mk1) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/show/midi/presets",
+            Some(json!({ "preset_id": "akai_apc_mini_mk1", "replace_existing": true })),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(!applied_mk1["show"]["midi_mappings"].as_array().unwrap().is_empty());
 
         let (st, applied) = send_json(
             &router,

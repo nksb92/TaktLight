@@ -710,6 +710,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_cyber_wave".into()],
             timeline_ref: None,
+            flash_mode: false,
         };
         show.scenes.push(scene.clone());
 
@@ -914,6 +915,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_blue".into()],
             timeline_ref: None,
+            flash_mode: false,
         });
         show.timelines.push(TimelineDef {
             id: "tl_main".into(),
@@ -1108,6 +1110,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_o".into()],
             timeline_ref: None,
+            flash_mode: false,
         };
         show.scenes.push(sc.clone());
 
@@ -1196,6 +1199,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_col_only".into()],
             timeline_ref: None,
+            flash_mode: false,
         };
         show.scenes.push(sc_col.clone());
 
@@ -1229,6 +1233,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_master".into()],
             timeline_ref: None,
+            flash_mode: false,
         };
         show.scenes.push(sc_master.clone());
 
@@ -1349,6 +1354,7 @@ mod tests {
             duration_unit: DurationUnit::Seconds,
             block_refs: vec!["blk_saw".into()],
             timeline_ref: None,
+            flash_mode: false,
         };
         show.scenes.push(sc_sec.clone());
 
@@ -1441,6 +1447,7 @@ mod tests {
                 duration_unit: DurationUnit::Beats,
                 block_refs: vec!["blk_test".into()],
                 timeline_ref: None,
+                flash_mode: false,
             };
             show.scenes.push(sc.clone());
             let plan = compile_render_plan(1, &show, &lib).unwrap();
@@ -1917,6 +1924,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_dangling".into()],
             timeline_ref: None,
+            flash_mode: false,
         };
         empty_show.scenes.push(sc_empty.clone());
         let plan_empty = compile_render_plan(1, &empty_show, &lib).unwrap();
@@ -2021,6 +2029,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_split_fx".into()],
             timeline_ref: None,
+            flash_mode: false,
         };
         split_show.scenes.push(sc_split.clone());
 
@@ -2111,6 +2120,7 @@ mod tests {
                 duration_unit: DurationUnit::Beats,
                 block_refs: vec!["blk_static_map".into()],
                 timeline_ref: None,
+                flash_mode: false,
             };
             s.scenes.push(sc.clone());
             let plan = compile_render_plan(1, &s, &lib).unwrap();
@@ -2883,6 +2893,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_dim".into(), "blk_red".into()],
             timeline_ref: None,
+            flash_mode: false,
         });
         show.timelines.push(TimelineDef {
             id: "tl_1".into(),
@@ -3830,6 +3841,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_motion".into()],
             timeline_ref: None,
+            flash_mode: false,
         });
 
         let plan = compile_render_plan(1, &show, &lib).unwrap();

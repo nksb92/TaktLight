@@ -5,8 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ShowError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum OrderRule {
     #[default]
     Linear,
@@ -15,6 +14,14 @@ pub enum OrderRule {
     Mirror,
     OddEven,
     Blocks(u16),
+}
+
+impl Serialize for OrderRule {
+    /// Always serializes in the canonical textual form (`"linear"`, `"blocks(2)"`, etc.)
+    /// so frontend consumers, JSON APIs, and `.takt.xml` stay consistent with `Display`.
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
 }
 
 impl<'de> Deserialize<'de> for OrderRule {
@@ -163,6 +170,18 @@ mod tests {
             assert_eq!(parsed.to_string(), txt);
         }
         assert!("blocks(0)".parse::<OrderRule>().is_err());
+        assert_eq!(
+            serde_json::to_string(&OrderRule::Blocks(2)).unwrap(),
+            "\"blocks(2)\""
+        );
+        assert_eq!(
+            serde_json::to_string(&OrderRule::Blocks(4)).unwrap(),
+            "\"blocks(4)\""
+        );
+        assert_eq!(
+            serde_json::to_string(&OrderRule::CenterOut).unwrap(),
+            "\"center_out\""
+        );
         assert_eq!(
             serde_json::from_str::<OrderRule>("\"blocks(2)\"").unwrap(),
             OrderRule::Blocks(2)

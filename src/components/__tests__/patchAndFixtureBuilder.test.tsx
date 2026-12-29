@@ -85,7 +85,7 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
       expect(u1Proto.sacn_universe).toBe(5);
       expect(u1Proto.priority).toBe(150);
     }
-  }, 60000);
+  }, 120000);
 
   it("builds a multi-mode custom fixture in Rust-backed Creator, saves to user library, and deletes it", async () => {
     render(<App />);

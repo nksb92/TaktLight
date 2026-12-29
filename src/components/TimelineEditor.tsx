@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import {
   Activity,
   AudioWaveform,
@@ -79,10 +80,13 @@ import {
   computeZoomAdaptiveRulerTicks,
   ensureTrailingEmptyTrack,
   extractDroppedAudioPaths,
+  extractDroppedFile,
   formatWaveformRenderModeLabel,
   getEffectiveTransitionSec,
   isAbuttingClipPair,
+  isRedactedExternalFileDrop,
   maxTransitionSecForPair,
+  resolveNativeAudioDropTarget,
   resolveTrackHeightPx,
   sampleBandPeaksForColumn,
   sanitizeTrackTransitions,
@@ -757,6 +761,8 @@ export function TimelineEditor({
     null,
   );
   const [isFileDragOver, setIsFileDragOver] = useState(false);
+  const lastHandledAudioDropAtRef = useRef<number>(0);
+  const redactedDropTimerRef = useRef<number | null>(null);
 
   const [clipDurationSec] = useState(4.0);
   const [paletteSelectedSceneId, setPaletteSelectedSceneId] = useState(
@@ -2601,6 +2607,77 @@ export function TimelineEditor({
     const { asset, analysis } = await decodeAudioFile(file, sensitivity);
     await insertDecodedAudioClip(asset, analysis, trackId, atSec);
   };
+
+  const nativeDropHandlerRef = useRef<
+    (payload: { paths: string[]; x: number; y: number }) => void
+  >(() => {});
+  nativeDropHandlerRef.current = ({ paths, x, y }) => {
+    if (!currentTimeline || paths.length === 0) return;
+    const now = Date.now();
+    if (now - lastHandledAudioDropAtRef.current < 300) return;
+    const resolved = resolveNativeAudioDropTarget(
+      paths,
+      x,
+      y,
+      viewportWidthPx,
+      viewportDurationSec,
+      livePlayheadSecRef.current,
+    );
+    if (!resolved) return;
+    lastHandledAudioDropAtRef.current = now;
+    if (redactedDropTimerRef.current !== null) {
+      window.clearTimeout(redactedDropTimerRef.current);
+      redactedDropTimerRef.current = null;
+    }
+    setIsFileDragOver(false);
+    setDraggingSceneId(null);
+    void (async () => {
+      try {
+        setTimelineNotice(null);
+        const { asset, analysis } = await loadAudioFileFromPath(
+          resolved.audioPath,
+          sensitivity,
+        );
+        await insertDecodedAudioClip(
+          asset,
+          analysis,
+          resolved.targetTrackId,
+          resolved.dropSec,
+        );
+      } catch (err) {
+        setTimelineNotice(
+          err instanceof Error
+            ? `Failed to load dropped audio file: ${err.message}`
+            : "Failed to load dropped audio file.",
+        );
+      }
+    })();
+  };
+
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    if (isTauriEnvironment()) {
+      void listen<{ paths: string[]; x: number; y: number }>(
+        "taktlight://native-file-drop",
+        (event) => {
+          if (!active || !event.payload) return;
+          nativeDropHandlerRef.current(event.payload);
+        },
+      ).then((fn) => {
+        if (!active) fn();
+        else unlisten = fn;
+      });
+    }
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+      if (redactedDropTimerRef.current !== null) {
+        window.clearTimeout(redactedDropTimerRef.current);
+        redactedDropTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleAddMusicClick = async () => {
     if (!currentTimeline) return;
@@ -5077,8 +5154,9 @@ export function TimelineEditor({
                         : livePlayheadSecRef.current / Math.max(0.1, viewportDurationSec);
                     const dropSec = Number((frac * viewportDurationSec).toFixed(3));
 
-                    const droppedFile = e.dataTransfer?.files?.[0];
+                    const droppedFile = extractDroppedFile(e.dataTransfer);
                     if (droppedFile) {
+                      lastHandledAudioDropAtRef.current = Date.now();
                       setDraggingSceneId(null);
                       void dropAudioFileToTrack(droppedFile, track.id, dropSec);
                       return;
@@ -5086,6 +5164,7 @@ export function TimelineEditor({
 
                     const droppedAudioPaths = extractDroppedAudioPaths(e.dataTransfer);
                     if (droppedAudioPaths.length > 0) {
+                      lastHandledAudioDropAtRef.current = Date.now();
                       setDraggingSceneId(null);
                       void (async () => {
                         try {
@@ -5106,9 +5185,26 @@ export function TimelineEditor({
                       return;
                     }
 
+                    if (isRedactedExternalFileDrop(e.dataTransfer)) {
+                      setDraggingSceneId(null);
+                      const droppedAt = Date.now();
+                      if (redactedDropTimerRef.current !== null) {
+                        window.clearTimeout(redactedDropTimerRef.current);
+                      }
+                      redactedDropTimerRef.current = window.setTimeout(() => {
+                        redactedDropTimerRef.current = null;
+                        if (lastHandledAudioDropAtRef.current >= droppedAt - 250) return;
+                        setTimelineNotice(
+                          "File drop payload was blocked by the OS WebView — click '+ Add Music' to pick the audio file.",
+                        );
+                      }, 150);
+                      return;
+                    }
+
                     const isExternalFileDrag =
                       e.dataTransfer?.types?.includes("Files") ||
-                      e.dataTransfer?.types?.includes("text/uri-list");
+                      e.dataTransfer?.types?.includes("text/uri-list") ||
+                      e.dataTransfer?.types?.includes("x-special/gnome-copied-files");
                     if (isExternalFileDrag) {
                       setDraggingSceneId(null);
                       setTimelineNotice(
@@ -6105,14 +6201,16 @@ export function TimelineEditor({
                       : displayPlayheadSec / Math.max(0.1, viewportDurationSec);
                   const dropSec = Number((frac * viewportDurationSec).toFixed(3));
 
-                  const droppedFile = e.dataTransfer?.files?.[0];
+                  const droppedFile = extractDroppedFile(e.dataTransfer);
                   if (droppedFile) {
+                    lastHandledAudioDropAtRef.current = Date.now();
                     setDraggingSceneId(null);
                     void dropAudioFileToTrack(droppedFile, "__new__", dropSec);
                     return;
                   }
                   const droppedAudioPaths = extractDroppedAudioPaths(e.dataTransfer);
                   if (droppedAudioPaths.length > 0) {
+                    lastHandledAudioDropAtRef.current = Date.now();
                     setDraggingSceneId(null);
                     void (async () => {
                       try {
@@ -6132,9 +6230,25 @@ export function TimelineEditor({
                     })();
                     return;
                   }
+                  if (isRedactedExternalFileDrop(e.dataTransfer)) {
+                    setDraggingSceneId(null);
+                    const droppedAt = Date.now();
+                    if (redactedDropTimerRef.current !== null) {
+                      window.clearTimeout(redactedDropTimerRef.current);
+                    }
+                    redactedDropTimerRef.current = window.setTimeout(() => {
+                      redactedDropTimerRef.current = null;
+                      if (lastHandledAudioDropAtRef.current >= droppedAt - 250) return;
+                      setTimelineNotice(
+                        "File drop payload was blocked by the OS WebView — click '+ Add Music' to pick the audio file.",
+                      );
+                    }, 150);
+                    return;
+                  }
                   const isExternalFileDrag =
                     e.dataTransfer?.types?.includes("Files") ||
-                    e.dataTransfer?.types?.includes("text/uri-list");
+                    e.dataTransfer?.types?.includes("text/uri-list") ||
+                    e.dataTransfer?.types?.includes("x-special/gnome-copied-files");
                   if (isExternalFileDrag) {
                     setDraggingSceneId(null);
                     setTimelineNotice(

@@ -881,14 +881,14 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "apply_midi_preset",
-            "description": "Apply a built-in hardware USB-MIDI controller preset (akai_apc_mini_mk2, novation_launchpad, or behringer_xtouch_mini) wired to the show's current scenes, groups, and hazer lanes.",
+            "description": "Apply a built-in hardware USB-MIDI controller preset (akai_apc_mini_mk1, akai_apc_mini_mk2, novation_launchpad, or behringer_xtouch_mini) wired to the show's current scenes, groups, and hazer lanes.",
             "inputSchema": {
                 "type": "object",
                 "required": ["preset_id"],
                 "properties": {
                     "preset_id": {
                         "type": "string",
-                        "enum": ["akai_apc_mini_mk2", "novation_launchpad", "behringer_xtouch_mini"]
+                        "enum": ["akai_apc_mini_mk1", "akai_apc_mini_mk2", "novation_launchpad", "behringer_xtouch_mini"]
                     },
                     "replace_existing": { "type": "boolean" }
                 }

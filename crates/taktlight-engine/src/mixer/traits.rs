@@ -396,6 +396,39 @@ pub fn resolve_target_cells_and_fixtures(
         return (cells, fx_indices);
     }
 
+    if trimmed.contains(',') {
+        let mut seen_cells = std::collections::HashSet::new();
+        let mut raw_cells = Vec::new();
+        let mut touched_fixtures = BTreeSet::new();
+        for part in trimmed.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let (part_cells, part_fixtures) = resolve_target_cells_and_fixtures(
+                part,
+                None,
+                fixtures,
+                fixture_index_by_id,
+                cell_to_fixture,
+                groups,
+                cell_count,
+            );
+            for (cell_idx, _) in part_cells {
+                if seen_cells.insert(cell_idx) {
+                    raw_cells.push(cell_idx);
+                }
+            }
+            for fx_idx in part_fixtures {
+                touched_fixtures.insert(fx_idx);
+            }
+        }
+        let rule = order_override.unwrap_or(OrderRule::Linear);
+        let total = raw_cells.len();
+        let cells = raw_cells
+            .into_iter()
+            .enumerate()
+            .map(|(pos, cell_idx)| (cell_idx, compute_order_u(rule, pos, total)))
+            .collect();
+        return (cells, touched_fixtures.into_iter().collect());
+    }
+
     if let Some(group) = groups.iter().find(|g| g.id == trimmed) {
         let mut cells = Vec::with_capacity(group.cells.len());
         let mut touched_fixtures = BTreeSet::new();
@@ -931,5 +964,32 @@ mod tests {
         );
         assert_eq!(fx_bo[0].master_dimmer, 0.0);
         assert_eq!(cell_bo[0].dimmer, 0.0);
+    }
+
+    #[test]
+    fn resolves_comma_separated_multi_target_refs_and_deduplicates() {
+        let fixtures = vec![dummy_fixture("fx_1", 0, 2), dummy_fixture("fx_2", 2, 2)];
+        let mut fixture_index_by_id = HashMap::new();
+        fixture_index_by_id.insert("fx_1", 0);
+        fixture_index_by_id.insert("fx_2", 1);
+        let cell_to_fixture = vec![0, 0, 1, 1];
+
+        let (cells, fx_indices) = resolve_target_cells_and_fixtures(
+            "fx_1:0, fx_2, fx_1:0",
+            Some(OrderRule::Linear),
+            &fixtures,
+            &fixture_index_by_id,
+            &cell_to_fixture,
+            &[],
+            4,
+        );
+        assert_eq!(fx_indices, vec![0, 1]);
+        assert_eq!(cells.len(), 3);
+        assert_eq!(cells[0].0, 0);
+        assert_eq!(cells[1].0, 2);
+        assert_eq!(cells[2].0, 3);
+        assert!((cells[0].1 - 0.0).abs() < 1e-6);
+        assert!((cells[1].1 - 0.5).abs() < 1e-6);
+        assert!((cells[2].1 - 1.0).abs() < 1e-6);
     }
 }

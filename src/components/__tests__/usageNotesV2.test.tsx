@@ -90,9 +90,8 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
       DEFAULT_STUDIO_LAYOUT.inspectorWidthPx,
     );
 
-    // Settings > Workspace & View > Reset Layout restores defaults (and tests mini-map toggles)
+    // Settings > Appearance & Layout > Reset Layout restores defaults
     fireEvent.click(screen.getByTestId("topbar-settings-btn"));
-    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("settings-view-toggle-inspector"));
     expect(useTaktStore.getState().studioLayout.showInspector).toBe(false);
     fireEvent.click(screen.getByTestId("settings-view-toggle-inspector"));

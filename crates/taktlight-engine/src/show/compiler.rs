@@ -485,6 +485,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_no_target".into()],
             timeline_ref: None,
+            flash_mode: false,
         });
         show.timelines.push(TimelineDef {
             id: "tl_1".into(),

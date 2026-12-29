@@ -83,11 +83,11 @@ Structure your **Scene & FX Manager** into clean, color-coded banks that mirror 
 
 ### Workflow: Capturing a Live Mix (`Snapshot Live Output`)
 When you dial in a great combination of stacked scenes, live group dimmers, and hue shifts:
-1. Open **Settings (`Ctrl+,`) → Workspace & View → Snapshot Live Output**.
+1. Open **Settings (`Ctrl+,`) → Appearance & Layout → Snapshot Live**.
 2. TaktLight captures the current evaluated live state into a new authored scene in one undoable step so you can recall that exact look later from a single pad or MIDI button.
 
 ### Workflow: Binding Keyboard Shortcuts (`Key Mapping Overlay`)
-1. Open **Settings (`Ctrl+,`) → Workspace & View → Key Mapping Overlay** (click **Done** or press `Esc` on the Studio banner to exit).
+1. Open **Settings (`Ctrl+,`) → Appearance & Layout → Key Mapping Overlay** (click **Done** or press `Esc` on the Studio banner to exit).
 2. Click any scene tile in Studio, then press a keyboard key to bind it (stored in `.takt.xml` `<KeyBindings>`).
 3. Close the overlay when finished; press **`?`** anytime to view built-in Global, Live Control, and Timeline shortcuts.
 

@@ -1,7 +1,10 @@
 import {
   AlertTriangle,
+  ArrowRight,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   FolderOpen,
   Move,
@@ -11,6 +14,7 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -43,6 +47,25 @@ import { HelpTooltip } from "./HelpTooltip";
 import { ArtNetRdmPanel, StageBoundsInspector } from "./RdmAndStageBoundsPanel";
 import { RigCheckModal } from "./RigCheckModal";
 
+const PATCH_AI_BANNER_KEY = "taktlight.patchAiBannerDismissed.v1";
+const PATCH_AI_MIGRATION_PROMPT = `Convert my existing lighting show (Daslight .dvc, QLC+ .qxw, SoundSwitch, or DMX patch sheet) into a valid TaktLight .takt.xml (schema version 1.5) show file.
+Include:
+- <NetworkOutputs> with <Universe id="1" ... />
+- <Patch> with each <Fixture id="fx_001" name="..." profile="..." mode="..." universe="1" address="1" x="0.5" y="0.5" />
+- <Groups> with fixture targets and <Palettes> / <FxLibrary> / <Scenes> for core color & dimmer looks.
+Keep DMX addresses non-overlapping and output clean UTF-8 XML (or use TaktLight's Local MCP tools directly).`;
+
+function loadPatchAiBannerDismissed(): boolean {
+  try {
+    return (
+      typeof window !== "undefined" &&
+      window.localStorage.getItem(PATCH_AI_BANNER_KEY) === "1"
+    );
+  } catch {
+    return false;
+  }
+}
+
 interface CellOwnership {
   fixture: FixtureInstance;
   segment: "head" | "tail";
@@ -69,6 +92,21 @@ export function PatchView() {
   const fixtureSummaries = useTaktStore((s) => s.fixtureSummaries);
   const fixtureDetailsCache = useTaktStore((s) => s.fixtureDetailsCache);
   const rolloverEnabled = useTaktStore((s) => s.rolloverEnabled);
+  const openSettingsModal = useTaktStore((s) => s.openSettingsModal);
+  const [patchAiBannerDismissed, setPatchAiBannerDismissed] = useState(
+    loadPatchAiBannerDismissed,
+  );
+  const [migrationPromptCopied, setMigrationPromptCopied] = useState(false);
+
+  const handleCopyMigrationPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(PATCH_AI_MIGRATION_PROMPT);
+    } catch {
+      // Clipboard may be unavailable in headless tests
+    }
+    setMigrationPromptCopied(true);
+    window.setTimeout(() => setMigrationPromptCopied(false), 1800);
+  };
   const crossProtocolWarning = useTaktStore((s) => s.crossProtocolWarning);
   const selectedFixtureInstanceId = useTaktStore(
     (s) => s.selectedFixtureInstanceId,
@@ -513,6 +551,68 @@ export function PatchView() {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Dismissible AI Show-Migration Hint Banner (#85) */}
+      {!patchAiBannerDismissed && (
+        <div
+          data-testid="patch-ai-migration-banner"
+          className="bg-ember/15 border border-ember/70 rounded-panel px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+        >
+          <div className="flex items-center gap-2 text-frost">
+            <Sparkles className="w-3.5 h-3.5 text-ember shrink-0" />
+            <span>
+              Migrating an existing show (Daslight, QLC+, etc.)? An AI coding
+              agent can convert your patch, groups &amp; basic scenes into a{" "}
+              <code className="font-mono">.takt.xml</code> file.
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="patch-copy-migration-prompt-btn"
+              onClick={() => void handleCopyMigrationPrompt()}
+              className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border border-ember/80 bg-ink text-xs text-frost hover:bg-ember/25"
+            >
+              {migrationPromptCopied ? (
+                <>
+                  <Check className="w-3 h-3 text-pine" />
+                  <span>Copied Prompt</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3 text-ember" />
+                  <span>Copy Migration Prompt</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="patch-setup-mcp-btn"
+              onClick={() => openSettingsModal("automation")}
+              className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border border-steel bg-slate-dark text-xs text-frost hover:border-ember"
+            >
+              <span>Setup MCP / API</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss AI Migration Tip"
+              data-testid="patch-dismiss-ai-banner-btn"
+              onClick={() => {
+                setPatchAiBannerDismissed(true);
+                try {
+                  window.localStorage.setItem(PATCH_AI_BANNER_KEY, "1");
+                } catch {
+                  // ignore storage errors
+                }
+              }}
+              className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-slate-dark text-fog hover:text-frost"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Patch View Toolbar */}
       <section className="bg-slate border border-steel rounded-panel p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">

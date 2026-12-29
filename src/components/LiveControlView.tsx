@@ -40,6 +40,7 @@ import {
   type MidiTarget,
   SPEED_MULTIPLIER_PRESETS,
 } from "../lib/liveControlLogic";
+import { useClampScroll } from "../lib/useClampScroll";
 import { useLiveBeatPhase } from "../lib/useLiveBeatPhase";
 import {
   type EngineSnapshotDto,
@@ -120,22 +121,22 @@ function saveLiveLayoutPrefs(prefs: LiveLayoutPrefs) {
 
 const PAD_SIZE_GRID: Record<LivePadSize, { grid: string; pad: string; title: string }> = {
   s: {
-    grid: "grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-1.5",
+    grid: "grid-cols-[repeat(auto-fill,minmax(115px,1fr))] gap-1.5",
     pad: "min-h-[44px] px-2 py-1.5",
     title: "text-[11px]",
   },
   m: {
-    grid: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2",
+    grid: "grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2",
     pad: "min-h-[56px] px-3 py-2",
     title: "text-xs",
   },
   l: {
-    grid: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5",
+    grid: "grid-cols-[repeat(auto-fill,minmax(195px,1fr))] gap-2.5",
     pad: "min-h-[76px] px-3.5 py-3",
     title: "text-sm",
   },
   xl: {
-    grid: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3",
+    grid: "grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3",
     pad: "min-h-[104px] px-4 py-3.5",
     title: "text-base",
   },
@@ -216,6 +217,23 @@ export function LiveControlView() {
       return next;
     });
   };
+
+  useEffect(() => {
+    const onResetLayout = () => {
+      setLiveLayout({ ...DEFAULT_LIVE_LAYOUT });
+    };
+    window.addEventListener("taktlight:reset-layout", onResetLayout);
+    return () => {
+      window.removeEventListener("taktlight:reset-layout", onResetLayout);
+    };
+  }, []);
+
+  const padScrollRef = useRef<HTMLDivElement | null>(null);
+  const sidebarScrollRef = useRef<HTMLDivElement | null>(null);
+  useClampScroll(padScrollRef, [liveLayout.padSize, padBankFilter], {
+    resetToTop: true,
+  });
+  useClampScroll(sidebarScrollRef, [ioTab]);
 
   const [bpmDraft, setBpmDraft] = useState<string>(
     String(Math.round(liveBpm * 10) / 10),
@@ -729,7 +747,12 @@ export function LiveControlView() {
             </div>
           )}
 
-          <div className="flex-1 overflow-y-auto flex flex-col gap-3 pr-1">
+          <div
+            ref={padScrollRef}
+            data-testid="live-scene-pads-scroll"
+            className="flex-1 min-h-0 overflow-y-auto pr-1"
+          >
+            <div className="flex flex-col gap-3">
             {filteredScenesByBank.length === 0 ? (
               <p className="font-mono text-xs text-fog py-4">
                 No scenes in show. Create scenes in Studio to trigger them live
@@ -931,6 +954,7 @@ export function LiveControlView() {
                 </div>
               ))
             )}
+            </div>
           </div>
           </section>
 
@@ -1038,10 +1062,12 @@ export function LiveControlView() {
               }
             />
             <div
+              ref={sidebarScrollRef}
               data-testid="live-right-sidebar"
               style={{ width: `${liveLayout.rightSidebarPx}px` }}
-              className="w-full lg:shrink-0 flex flex-col gap-2.5 min-h-0 overflow-y-auto pr-0.5"
+              className="w-full lg:shrink-0 min-h-0 overflow-y-auto pr-0.5"
             >
+            <div className="flex flex-col gap-2.5">
           {/* Beat Sync & Speed Master Card */}
           <section
             aria-label="Beat Sync and Speed Master"
@@ -1298,7 +1324,8 @@ export function LiveControlView() {
               </button>
             </div>
 
-            <div className="flex flex-col gap-1 max-h-28 overflow-y-auto pr-1">
+            <div className="max-h-28 overflow-y-auto pr-1">
+              <div className="flex flex-col gap-1">
               {showState.groups.length === 0 ? (
                 <p className="font-mono text-xs text-fog py-1.5">
                   No fixture groups defined yet. Create groups in Studio to
@@ -1332,6 +1359,7 @@ export function LiveControlView() {
                   );
                 })
               )}
+              </div>
             </div>
             {showState.groups.length > 3 && (
               <div className="font-mono text-[9px] text-fog text-right">
@@ -1907,6 +1935,7 @@ export function LiveControlView() {
         {/* Sub-Tab 3: Atmospheric Hazer / Fogger Safety Lanes */}
         {ioTab === "hazer" && <HazerSafetyPanel />}
       </section>
+            </div>
             </div>
           </>
         )}

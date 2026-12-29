@@ -239,7 +239,7 @@ TaktLight speaks MCP protocol **`2025-03-26`** over two transports:
 * **Built-in Streamable HTTP (`POST http://127.0.0.1:8765/mcp`):** Zero extra binary required — ideal for Cursor, Antigravity, and modern HTTP MCP hosts.
 * **Standalone stdio wrapper (`taktlight-mcp`):** Lightweight Rust binary shipped alongside every release — ideal for Claude Desktop and stdio-only MCP hosts.
 
-You can copy pre-filled configs anytime from **Settings (`Ctrl+,`) → Automation & API**.
+You can copy direct **REST / MCP / OpenAPI / WebSocket** endpoint URLs (plus a collapsed generic MCP JSON / `taktlight-mcp` stdio hint) anytime from **Settings (`Ctrl+,`) → Automation & API**.
 
 ### Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`)
 ```json

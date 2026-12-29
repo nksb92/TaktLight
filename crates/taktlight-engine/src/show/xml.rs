@@ -382,6 +382,8 @@ pub struct SceneDef {
     pub block_refs: Vec<String>,
     #[serde(default)]
     pub timeline_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub flash_mode: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1005,6 +1007,10 @@ struct MidiBindingXml {
     feedback_on_value: u8,
     #[serde(rename = "@feedback_off", default)]
     feedback_off_value: u8,
+    #[serde(rename = "@feedback_idle", default, skip_serializing_if = "Option::is_none")]
+    feedback_idle_value: Option<u8>,
+    #[serde(rename = "@feedback_channel", default, skip_serializing_if = "Option::is_none")]
+    feedback_channel: Option<u8>,
 }
 
 fn default_xml_midi_channel() -> u8 {
@@ -1851,6 +1857,8 @@ struct SceneXml {
         skip_serializing_if = "Option::is_none"
     )]
     timeline_ref: Option<String>,
+    #[serde(rename = "@flash_mode", default, skip_serializing_if = "is_false")]
+    flash_mode: bool,
     #[serde(rename = "BlockRef", default)]
     block_refs: Vec<BlockRefXml>,
 }
@@ -2835,6 +2843,7 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                 DurationUnit::Seconds => "seconds".to_string(),
             }),
             timeline_ref: s.timeline_ref.clone(),
+            flash_mode: s.flash_mode,
             block_refs: s
                 .block_refs
                 .iter()
@@ -3168,6 +3177,8 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                         feedback_enabled: b.feedback_enabled,
                         feedback_on_value: b.feedback_on_value & 0x7F,
                         feedback_off_value: b.feedback_off_value & 0x7F,
+                        feedback_idle_value: b.feedback_idle_value.map(|v| v & 0x7F),
+                        feedback_channel: b.feedback_channel.map(|ch| ch & 0x0F),
                     }
                 })
                 .collect(),
@@ -3535,6 +3546,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
             duration_unit,
             block_refs: refs,
             timeline_ref: s.timeline_ref,
+            flash_mode: s.flash_mode,
         });
     }
 
@@ -3904,6 +3916,8 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 feedback_enabled: entry.feedback_enabled,
                 feedback_on_value: entry.feedback_on_value & 0x7F,
                 feedback_off_value: entry.feedback_off_value & 0x7F,
+                feedback_idle_value: entry.feedback_idle_value.map(|v| v & 0x7F),
+                feedback_channel: entry.feedback_channel.map(|ch| ch & 0x0F),
             });
         }
     }
@@ -4381,6 +4395,7 @@ mod tests {
             duration_unit: DurationUnit::Seconds,
             block_refs: vec!["blk_fx".into()],
             timeline_ref: None,
+            flash_mode: true,
         });
 
         let xml_out = serialize_show_xml(&show).expect("serialize");
@@ -4388,6 +4403,7 @@ mod tests {
         assert_eq!(parsed.color_palettes[0].colors.len(), 4);
         assert_eq!(parsed.scenes[0].duration_value, 2.5);
         assert_eq!(parsed.scenes[0].duration_unit, DurationUnit::Seconds);
+        assert!(parsed.scenes[0].flash_mode);
         assert_eq!(parsed.fx_library[0].duration_sec, Some(2.5));
         assert_eq!(parsed.fx_library[0].elements, show.fx_library[0].elements);
     }
@@ -4451,6 +4467,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_a".into()],
             timeline_ref: None,
+            flash_mode: false,
         });
         show.scenes.push(SceneDef {
             id: "sc_seq".into(),
@@ -4464,6 +4481,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_seq".into()],
             timeline_ref: None,
+            flash_mode: false,
         });
 
         let xml_out = serialize_show_xml(&show).expect("serialize");
@@ -4577,6 +4595,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
             MidiBindingDef {
                 id: "m_scene".into(),
@@ -4590,6 +4610,8 @@ mod tests {
                 feedback_enabled: false,
                 feedback_on_value: 64,
                 feedback_off_value: 2,
+                feedback_idle_value: Some(1),
+                feedback_channel: Some(6),
             },
             MidiBindingDef {
                 id: "m_spd".into(),
@@ -4601,6 +4623,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
             MidiBindingDef {
                 id: "m_bank_next".into(),
@@ -4612,6 +4636,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
             MidiBindingDef {
                 id: "m_hz_burst".into(),
@@ -4625,6 +4651,8 @@ mod tests {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             },
         ];
         show.hazer_lanes = vec![HazerLaneDef {

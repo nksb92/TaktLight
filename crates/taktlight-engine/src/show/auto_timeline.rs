@@ -1747,6 +1747,7 @@ mod tests {
                     duration_unit: DurationUnit::Beats,
                     block_refs: vec![blk_id],
                     timeline_ref: None,
+                    flash_mode: false,
                 });
             };
             add_scene(&mut show, "sc_col_1", "Colors", "grp_all", true);
@@ -2406,6 +2407,7 @@ mod tests {
             fade_out_sec: 0.0,
             duration_value: 0.0,
             duration_unit: crate::show::xml::DurationUnit::Beats,
+            flash_mode: false,
         });
         show.bank_energy_tiers
             .insert("Bank 1".into(), EnergyTier::High);

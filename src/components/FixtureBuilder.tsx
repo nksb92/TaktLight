@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Check,
   Copy,
   Database,
   Download,
@@ -35,6 +36,49 @@ import { useTaktStore } from "../store/useTaktStore";
 import { ConfirmModal } from "./ConfirmModal";
 import { FixtureCreatorView } from "./FixtureCreatorView";
 import { HelpLink } from "./HelpLink";
+import { SplitHandle } from "./SplitHandle";
+
+const FIXTURES_LAYOUT_KEY = "taktlight.fixturesLayout.v1";
+const DEFAULT_FIXTURES_LAYOUT = { leftPx: 270, rightPx: 360 };
+const FIXTURES_AI_OFL_PROMPT = `Convert the attached DMX fixture manual (PDF/photo/.ssl2/.qxf) into a valid Open Fixture Library (OFL) JSON file for TaktLight.
+Requirements:
+- Include "name", "categories", "availableChannels", "modes" (and "matrix" if multi-cell).
+- Use accurate OFL capability types: Intensity, ColorIntensity (Red/Green/Blue/White/Amber/UV/Lime), ShutterStrobe, Pan, Tilt, PanFine, TiltFine, Zoom, Focus, Iris, WheelSlot, Prism, Frost, NoFunction.
+- Keep channel counts exact for every DMX mode and ensure no duplicate channel names.
+- Output ONLY valid JSON (or call TaktLight MCP's validate_fixture_profile / create_or_update_fixture tools directly).`;
+
+function loadFixturesLayout(): { leftPx: number; rightPx: number } {
+  try {
+    const raw =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(FIXTURES_LAYOUT_KEY)
+        : null;
+    if (!raw) return { ...DEFAULT_FIXTURES_LAYOUT };
+    const parsed = JSON.parse(raw) as Partial<{ leftPx: number; rightPx: number }>;
+    return {
+      leftPx:
+        typeof parsed.leftPx === "number" && Number.isFinite(parsed.leftPx)
+          ? Math.max(200, Math.min(480, Math.round(parsed.leftPx)))
+          : DEFAULT_FIXTURES_LAYOUT.leftPx,
+      rightPx:
+        typeof parsed.rightPx === "number" && Number.isFinite(parsed.rightPx)
+          ? Math.max(280, Math.min(540, Math.round(parsed.rightPx)))
+          : DEFAULT_FIXTURES_LAYOUT.rightPx,
+    };
+  } catch {
+    return { ...DEFAULT_FIXTURES_LAYOUT };
+  }
+}
+
+function saveFixturesLayout(layout: { leftPx: number; rightPx: number }) {
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(FIXTURES_LAYOUT_KEY, JSON.stringify(layout));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 type SourceFilter = "all" | "project" | "ofl" | "qlcplus";
 type ChannelRangeFilter = "all" | "1-8" | "9-24" | "25-64" | "65+";
@@ -103,6 +147,41 @@ export function FixtureBuilder() {
     inspectedId ? (fixtureDetailsCache[inspectedId] ?? null) : null,
   );
   const [selectedModeIdx, setSelectedModeIdx] = useState(0);
+  const [fixturesLayout, setFixturesLayout] = useState(loadFixturesLayout);
+  const [aiPromptCopied, setAiPromptCopied] = useState(false);
+
+  const updateFixturesLayout = (
+    updater: (prev: { leftPx: number; rightPx: number }) => {
+      leftPx: number;
+      rightPx: number;
+    },
+  ) => {
+    setFixturesLayout((prev) => {
+      const next = updater(prev);
+      saveFixturesLayout(next);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const onResetLayout = () => {
+      setFixturesLayout({ ...DEFAULT_FIXTURES_LAYOUT });
+    };
+    window.addEventListener("taktlight:reset-layout", onResetLayout);
+    return () => {
+      window.removeEventListener("taktlight:reset-layout", onResetLayout);
+    };
+  }, []);
+
+  const handleCopyAiOflPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(FIXTURES_AI_OFL_PROMPT);
+    } catch {
+      // Clipboard may be unavailable in headless tests
+    }
+    setAiPromptCopied(true);
+    window.setTimeout(() => setAiPromptCopied(false), 1800);
+  };
   const [aliasPrefix, setAliasPrefix] = useState("");
   const [defaultGroupName, setDefaultGroupName] = useState("");
   const [dragActive, setDragActive] = useState(false);
@@ -398,21 +477,40 @@ export function FixtureBuilder() {
         </div>
       </header>
 
-      {/* Dismissible AI-Agent Tip Banner */}
+      {/* Dismissible AI-Agent Tip Banner (#85 / #90 subtle orange highlight) */}
       {!aiBannerDismissed && (
         <div
           data-testid="fixtures-ai-agent-banner"
-          className="bg-ink border border-steel rounded-panel px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+          className="bg-ember/15 border border-ember/70 rounded-panel px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
         >
-          <div className="flex items-center gap-2 text-mist">
+          <div className="flex items-center gap-2 text-frost">
             <Sparkles className="w-3.5 h-3.5 text-ember shrink-0" />
             <span>
-              Have a PDF or photo DMX manual? Feed it to Antigravity, Claude
-              Code, or any MCP agent to build and validate the fixture profile
-              automatically.
+              Have a PDF manual or <code className="font-mono">.ssl2</code> /{" "}
+              <code className="font-mono">.qxf</code> profile? An AI coding
+              agent can convert it directly into a TaktLight OFL JSON file —
+              then click <strong>Import</strong>.
             </span>
           </div>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="fixtures-copy-ai-prompt-btn"
+              onClick={() => void handleCopyAiOflPrompt()}
+              className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border border-ember/80 bg-ink text-xs text-frost hover:bg-ember/25"
+            >
+              {aiPromptCopied ? (
+                <>
+                  <Check className="w-3 h-3 text-pine" />
+                  <span>Copied Prompt</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3 text-ember" />
+                  <span>Copy Prompt</span>
+                </>
+              )}
+            </button>
             <button
               type="button"
               data-testid="fixtures-setup-mcp-btn"
@@ -438,13 +536,14 @@ export function FixtureBuilder() {
         </div>
       )}
 
-      {/* 3-Column Master-Detail Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)_360px] gap-3 flex-1 min-h-[540px]">
+      {/* 3-Column Resizable Master-Detail Workspace (#78) */}
+      <div className="flex flex-col lg:flex-row gap-2 lg:gap-0 flex-1 min-h-[540px] min-w-0">
         {/* LEFT COLUMN: Project Fixtures */}
         <section
           aria-label="Project Fixtures"
           data-testid="project-fixtures-column"
-          className="bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
+          style={{ width: `${fixturesLayout.leftPx}px` }}
+          className="w-full lg:w-auto lg:shrink-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
         >
           <div className="px-3 py-2 border-b border-steel bg-ink flex items-center justify-between">
             <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-frost">
@@ -452,7 +551,8 @@ export function FixtureBuilder() {
             </h2>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-1.5">
+          <div className="flex-1 min-h-0 overflow-y-auto p-2">
+            <div className="flex flex-col gap-1.5">
             {fixtureSummaries.map((fx) => {
               const patchedCount = patchedCountsByProfile.get(fx.id) ?? 0;
               const isSelected = inspectedId === fx.id;
@@ -563,14 +663,34 @@ export function FixtureBuilder() {
                 </div>
               );
             })}
+            </div>
           </div>
         </section>
+
+        <SplitHandle
+          orientation="vertical"
+          ariaLabel="Resize Project Fixtures sidebar"
+          testId="fixtures-left-splitter"
+          className="hidden lg:flex"
+          onDragDelta={(deltaPx) =>
+            updateFixturesLayout((prev) => ({
+              ...prev,
+              leftPx: Math.max(200, Math.min(480, prev.leftPx + deltaPx)),
+            }))
+          }
+          onDoubleClick={() =>
+            updateFixturesLayout((prev) => ({
+              ...prev,
+              leftPx: DEFAULT_FIXTURES_LAYOUT.leftPx,
+            }))
+          }
+        />
 
         {/* CENTER COLUMN: Unified Fixture Database */}
         <section
           aria-label="Unified Fixture Database"
           data-testid="unified-fixture-db-column"
-          className="bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
+          className="flex-1 min-w-[260px] bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
         >
           <div className="p-2.5 border-b border-steel bg-ink flex flex-col gap-2">
             {/* Search Input */}
@@ -679,7 +799,8 @@ export function FixtureBuilder() {
           </div>
 
           {/* Search Results List */}
-          <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-1">
+          <div className="flex-1 min-h-0 overflow-y-auto p-2">
+            <div className="flex flex-col gap-1">
             {searchResult && searchResult.items.length === 0 ? (
               <div className="p-6 text-center flex flex-col items-center gap-2 text-xs text-fog">
                 <Database className="w-6 h-6 text-steel" />
@@ -780,6 +901,7 @@ export function FixtureBuilder() {
                 Load More ({searchResult.items.length} of {searchResult.total})
               </button>
             )}
+            </div>
           </div>
 
           <div className="px-3 py-1.5 border-t border-steel bg-ink flex items-center justify-between text-[11px] text-fog">
@@ -795,11 +917,31 @@ export function FixtureBuilder() {
           </div>
         </section>
 
+        <SplitHandle
+          orientation="vertical"
+          ariaLabel="Resize Fixture Details pane"
+          testId="fixtures-right-splitter"
+          className="hidden lg:flex"
+          onDragDelta={(deltaPx) =>
+            updateFixturesLayout((prev) => ({
+              ...prev,
+              rightPx: Math.max(280, Math.min(540, prev.rightPx - deltaPx)),
+            }))
+          }
+          onDoubleClick={() =>
+            updateFixturesLayout((prev) => ({
+              ...prev,
+              rightPx: DEFAULT_FIXTURES_LAYOUT.rightPx,
+            }))
+          }
+        />
+
         {/* RIGHT COLUMN: Fixture Details & Import Settings */}
         <aside
           aria-label="Fixture Details"
           data-testid="fixture-details-column"
-          className="bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
+          style={{ width: `${fixturesLayout.rightPx}px` }}
+          className="w-full lg:w-auto lg:shrink-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
         >
           {inspectedDetail ? (
             <>

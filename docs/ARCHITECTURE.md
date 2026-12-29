@@ -688,3 +688,18 @@ All additions are backward-compatible (`#[serde(default)]` + `skip_serializing_i
 * **Four-Surface Fixture API & UI (`FixtureBuilder.tsx`, `FixtureCreatorView.tsx`, `BottomNavBar.tsx`):**
   * Exposes 7 structured fixture tools (`search_fixture_database`, `get_fixture_profile`, `validate_fixture_profile`, `create_or_update_fixture`, `clone_fixture_from_database`, `import_fixture_file`, `delete_fixture`) across Tauri IPC, Local HTTP/OpenAPI (`/api/v1/fixtures/{search,clone,import,creator/*}`), MCP (`35` total tools), and Zustand with Web Simulation fallbacks.
   * Reorders bottom workspace navigation to the real-world setup flow: **`Fixtures → Patch → Studio → Live → Monitor`** (`Alt+1`–`Alt+5`).
+
+---
+
+## 17. Drop 11 Architecture: Stabilization, Linux WebKitGTK Parity & MIDI LED Lifecycle
+
+* **Canonical `OrderRule` Serialization & Multi-Target `TargetRef` (`show/spatial.rs`, `mixer/traits.rs`, `patchLogic.ts`, `mixerLogic.ts`):**
+  * `OrderRule` implements explicit `Serialize` via `Display` (always emitting `"blocks(k)"`, never `{"blocks": k}`), paired with a defensive `normalizeOrderRule()` guard in TypeScript.
+  * `resolve_target_cells_and_fixtures` (Rust) and `resolveTarget` (TypeScript) support comma-separated target references (e.g., `"fx_001,fx_002"` or `"fx_001:0..3,fx_002"`) with order-preserving cell deduplication, enabling ad-hoc 2D `Use Selection` scene targets without auto-generating hidden groups.
+* **MIDI Output LED Lifecycle & Momentary Flash Persistence (`midi/mod.rs`, `show/xml.rs`, `src-tauri/src/lib.rs`):**
+  * `MidiBindingDef` adds optional backward-compatible `feedback_idle_value` (`@feedback_idle`) and `feedback_channel` (`@feedback_channel`), splitting **`AkaiApcMiniMk1`** (Ch 0 tri-color) and **`AkaiApcMiniMk2`** (`0x96` full-brightness RGB LEDs on Ch 6) presets and sending Novation Launchpad Programmer-Mode SysEx on output connect.
+  * `compute_midi_feedback_diff` emits explicit LED-off (`0`) frames for any previously lit controls absent from the newly active bank, and `MidiDeviceManager::clear_all_leds()` flushes all lit LEDs on disconnect and application exit.
+  * `SceneDef` persists `flash_mode` (`@flash_mode="true"` in `.takt.xml`) so `MidiAction::ReleaseMomentaryScene` cleanly releases momentary Flash scenes on `MidiEvent::NoteOff` without affecting toggle scenes.
+* **Linux WebKitGTK 4.1 Native Drop & `scrollTop` Guards (`src-tauri/src/lib.rs`, `useClampScroll.ts`):**
+  * Registers a non-blocking GTK3 `connect_drag_data_received` listener (`#[cfg(target_os = "linux")]`) emitting `"taktlight://native-file-drop"` with unredacted `file://` paths + coordinates while keeping `dragDropEnabled: false` so internal HTML5 drags stay intact.
+  * Separates `flex-col` from `overflow-y-auto` scroll containers across modals and dynamic lists, backed by a `ResizeObserver`-powered `useClampScroll` hook and safe `rollover_enabled: false` default.
