@@ -76,7 +76,13 @@ function saveFixturesLayout(layout: { rightPx: number }) {
   }
 }
 
-type SourceFilter = "all" | "custom" | "standard" | "ofl" | "qlcplus";
+type CatalogFilterTab =
+  | "all"
+  | "custom"
+  | "standard"
+  | "ofl"
+  | "qlcplus"
+  | "favorites";
 type ChannelRangeFilter = "all" | "1-8" | "9-24" | "25-64" | "65+";
 
 function parseChannelRange(
@@ -121,8 +127,8 @@ export function FixtureBuilder() {
 
   // Unified Database Search State
   const [searchQuery, setSearchQuery] = useState("");
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [activeFilterTab, setActiveFilterTab] =
+    useState<CatalogFilterTab>("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [channelRangeFilter, setChannelRangeFilter] =
     useState<ChannelRangeFilter>("all");
@@ -213,11 +219,11 @@ export function FixtureBuilder() {
       parseChannelRange(channelRangeFilter);
     void searchFixtureDatabase({
       query: searchQuery,
-      source: sourceFilter,
+      source: activeFilterTab === "favorites" ? "all" : activeFilterTab,
       category: categoryFilter === "all" ? undefined : categoryFilter,
       min_channels,
       max_channels,
-      favorites_only: favoritesOnly,
+      favorites_only: activeFilterTab === "favorites",
       favorite_ids: favoriteFixtureIds,
       limit: resultLimit,
       offset: 0,
@@ -230,16 +236,15 @@ export function FixtureBuilder() {
       cancelled = true;
     };
   }, [
+    activeFilterTab,
     categoryFilter,
     channelRangeFilter,
     favoriteFixtureIds,
-    favoritesOnly,
     fixtureLibraryRevision,
     fixtureSummaries,
     resultLimit,
     searchFixtureDatabase,
     searchQuery,
-    sourceFilter,
   ]);
 
   // Load full Rust-expanded detail for inspected fixture
@@ -529,7 +534,7 @@ export function FixtureBuilder() {
               )}
             </div>
 
-            {/* Filter Bar: All | Custom | Standard | OFL | QLC+ | Favorites + Category + Channels */}
+            {/* Filter Bar: Mutually Exclusive Tab Strip (All | Custom | Standard | OFL | QLC+ | Favorites) + Category + Channels */}
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -545,11 +550,11 @@ export function FixtureBuilder() {
                   type="button"
                   data-testid={`fixture-source-filter-${pill.id}`}
                   onClick={() => {
-                    setSourceFilter(pill.id);
+                    setActiveFilterTab(pill.id);
                     setResultLimit(60);
                   }}
                   className={`h-7 inline-flex items-center justify-center px-2.5 rounded border text-xs font-sans ${
-                    sourceFilter === pill.id
+                    activeFilterTab === pill.id
                       ? "border-ember bg-ember text-frost font-medium"
                       : "border-steel bg-pitch text-fog hover:text-mist"
                   }`}
@@ -561,9 +566,12 @@ export function FixtureBuilder() {
               <button
                 type="button"
                 data-testid="fixture-favorites-filter-btn"
-                onClick={() => setFavoritesOnly((v) => !v)}
+                onClick={() => {
+                  setActiveFilterTab("favorites");
+                  setResultLimit(60);
+                }}
                 className={`h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border text-xs font-sans ${
-                  favoritesOnly
+                  activeFilterTab === "favorites"
                     ? "border-ember bg-ember text-frost font-medium"
                     : "border-steel bg-pitch text-fog hover:text-mist"
                 }`}

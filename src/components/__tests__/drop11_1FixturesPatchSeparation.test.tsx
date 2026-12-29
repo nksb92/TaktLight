@@ -331,4 +331,77 @@ describe("Drop 11.1 — Fixtures & Patch Clean Separation", () => {
       );
     }
   });
+
+  it("keeps + Universe stationary on the left outside the scrollable tab strip and renders a zero-shift move pill in the Patch header", async () => {
+    const store = useTaktStore.getState();
+    await store.patchFixtures(
+      "standard/generic_rgb_3ch.json",
+      "3ch RGB",
+      "Par",
+      1,
+      1,
+      1,
+    );
+    render(<PatchView />);
+
+    const addUniBtn = screen.getByTestId("patch-add-universe-btn");
+    const tabStrip = screen.getByTestId("patch-universe-tab-strip");
+    // + Universe is stationary to the left, outside the scrollable strip
+    expect(tabStrip.contains(addUniBtn)).toBe(false);
+    expect(
+      addUniBtn.compareDocumentPosition(tabStrip) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Vertical mouse wheel scrolls universe strip horizontally
+    tabStrip.scrollLeft = 0;
+    fireEvent.wheel(tabStrip, { deltaY: 80, deltaX: 0 });
+    expect(tabStrip.scrollLeft).toBe(80);
+
+    // Pick Address on Grid renders zero-shift move pill inside the Patch header bar
+    fireEvent.click(screen.getByTestId("inspector-pick-grid-btn"));
+    const movePill = screen.getByTestId("patch-moving-indicator");
+    expect(movePill).toHaveTextContent(/Moving Par/i);
+
+    // Hovering a cell updates the live destination readout inside the pill
+    fireEvent.mouseEnter(screen.getByTestId("patch-u1-ch42"));
+    expect(movePill).toHaveTextContent(/U1\.042/);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel Move$/i }));
+    expect(
+      screen.queryByTestId("patch-moving-indicator"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("omits global AUTO button from TopStatusBar and enforces mutually exclusive Fixtures filter strip with pinned Favorites", async () => {
+    render(<App />);
+    // Global AUTO pill belongs strictly inside Live, never in TopStatusBar
+    expect(
+      screen.queryByTestId("topbar-autopilot-toggle"),
+    ).not.toBeInTheDocument();
+
+    // Switch to Fixtures workspace
+    fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
+    const favTargetId = "qlcplus/eurolite/led_bar_8_qcl";
+    const euroliteRow = await screen.findByTestId(`catalog-item-${favTargetId}`);
+    const starBtn = euroliteRow.querySelector("button");
+    expect(starBtn).not.toBeNull();
+    fireEvent.click(starBtn!);
+
+    // Pinning: starred fixture moves to index 0 under All
+    await waitFor(() => {
+      const items = screen.getAllByTestId(/^catalog-item-/);
+      expect(items[0]).toHaveAttribute("data-testid", `catalog-item-${favTargetId}`);
+    });
+
+    // Mutually exclusive tabs: clicking Favorites shows only starred, clicking All exits Favorites
+    fireEvent.click(screen.getByTestId("fixture-favorites-filter-btn"));
+    await waitFor(() => {
+      expect(screen.getAllByTestId(/^catalog-item-/)).toHaveLength(1);
+    });
+    fireEvent.click(screen.getByTestId("fixture-source-filter-all"));
+    await waitFor(() => {
+      expect(screen.getAllByTestId(/^catalog-item-/).length).toBeGreaterThan(1);
+    });
+  });
 });

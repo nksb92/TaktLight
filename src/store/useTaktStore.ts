@@ -4494,6 +4494,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
               selectedFixtureIds: [],
               selectedFixtureInstanceId: null,
               selectedCellIndices: [],
+              focusedPatchUniverse: nextUniverses[0]?.id ?? 1,
+              selectedUniverse: nextUniverses[0]?.id ?? 1,
             }
           : {}),
         selectedSceneId: nextSelectedSceneId,

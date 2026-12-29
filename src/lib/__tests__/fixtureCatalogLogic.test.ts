@@ -5,6 +5,7 @@ import {
   formatFixtureSourceBadge,
   loadAiBannerDismissed,
   loadFavoriteFixtureIds,
+  normalizeManufacturerDisplay,
   saveAiBannerDismissed,
   saveFavoriteFixtureIds,
   webSimCompileCreatorSpec,
@@ -98,6 +99,29 @@ describe("Drop 10.5 — fixtureCatalogLogic & Unbounded 2D Gizmo Extents", () =>
       favorite_ids: ["ofl/chauvet_dj/slimpar_pro_h_usb"],
     });
     expect(favOnly.items).toHaveLength(1);
+
+    // Issue #90 #2: matching ★ favorites are always pinned first (browsing and searching)
+    const pinnedBrowse = webSimSearchFixtureDatabase(project, {
+      favorite_ids: ["qlcplus/eurolite/led_bar_8_qcl"],
+    });
+    expect(pinnedBrowse.items[0].id).toBe("qlcplus/eurolite/led_bar_8_qcl");
+
+    const pinnedSearch = webSimSearchFixtureDatabase(project, {
+      query: "mh",
+      favorite_ids: ["qlcplus/stairville/mh_x25_led_spot"],
+    });
+    expect(pinnedSearch.items[0].id).toBe("qlcplus/stairville/mh_x25_led_spot");
+
+    // Issue #90 #9: manufacturer display casing normalization & search aliases
+    expect(normalizeManufacturerDisplay("cameo")).toBe("Cameo");
+    expect(normalizeManufacturerDisplay("beamz")).toBe("BeamZ");
+    expect(normalizeManufacturerDisplay("eurolite")).toBe("Eurolite");
+    expect(normalizeManufacturerDisplay("adj")).toBe("ADJ");
+    expect(normalizeManufacturerDisplay("glp")).toBe("GLP");
+    expect(normalizeManufacturerDisplay("jb-lighting")).toBe("JB-Lighting");
+    expect(normalizeManufacturerDisplay("stage-line")).toBe("Stage-Line");
+    expect(normalizeManufacturerDisplay("Chauvet DJ")).toBe("Chauvet DJ");
+    expect(normalizeManufacturerDisplay("")).toBe("");
 
     const detail = webSimGetCatalogFixtureDetail(
       "ofl/chauvet_dj/slimpar_pro_h_usb",

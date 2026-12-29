@@ -158,7 +158,7 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     expect(screen.getByTestId("patch-universe-2")).toBeInTheDocument();
     expect(screen.getAllByText(/512 free · block 512/)).toHaveLength(2);
 
-    const rolloverSwitch = screen.getByRole("switch", { name: /Rollover/i });
+    const rolloverSwitch = screen.getByTestId("toggle-rollover-split");
     expect(rolloverSwitch).toHaveAttribute("aria-checked", "false");
     fireEvent.click(rolloverSwitch);
     expect(rolloverSwitch).toHaveAttribute("aria-checked", "true");
@@ -174,7 +174,7 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     fireEvent.change(screen.getByLabelText("Start Address"), {
       target: { value: "505" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Patch Fixtures/i }));
+    fireEvent.click(screen.getByText("Patch Fixtures"));
 
     expect(useTaktStore.getState().showState.patch).toHaveLength(1);
     expect(useTaktStore.getState().showState.patch[0].address).toBe(505);
@@ -202,7 +202,7 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     expect(screen.queryByText(/CROSS PROTOCOL SPLIT/i)).not.toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getAllByRole("button", { name: /^Undo$/i })[0]);
+      fireEvent.click(screen.getByLabelText("Undo"));
       await Promise.resolve();
     });
     expect(useTaktStore.getState().showState.patch[0].universe).toBe(1);
@@ -211,10 +211,10 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     fireEvent.keyDown(window, { key: "r" });
     expect(screen.queryByText(/CROSS PROTOCOL SPLIT/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole("button", { name: /^Undo$/i })[0]);
+    fireEvent.click(screen.getByLabelText("Undo"));
     expect(useTaktStore.getState().showState.patch).toHaveLength(0);
 
-    fireEvent.click(screen.getAllByRole("button", { name: /^Redo$/i })[0]);
+    fireEvent.click(screen.getByLabelText("Redo"));
     expect(useTaktStore.getState().showState.patch).toHaveLength(1);
 
     fireEvent.change(screen.getByLabelText("Gamma"), {
@@ -1278,8 +1278,8 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
     fireEvent.blur(screen.getByTestId("topbar-gm-help"));
 
     // Patch 2 fixtures and open Studio
-    fireEvent.click(screen.getByRole("button", { name: /Patch Fixtures/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Patch Fixtures/i }));
+    fireEvent.click(screen.getByText("Patch Fixtures"));
+    fireEvent.click(screen.getByText("Patch Fixtures"));
     fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     // 2D Grid Clr leaves zero fixtures selected (reveal selection panel via Select toggle)

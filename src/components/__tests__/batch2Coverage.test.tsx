@@ -130,7 +130,7 @@ describe("Batch 2 Coverage — FixtureBuilder & Rust-Backed Creator", () => {
     fireEvent.click(screen.getByTestId("fixture-detail-mode-1"));
     fireEvent.click(screen.getByLabelText("Toggle Favorite"));
     fireEvent.click(screen.getByTestId("fixture-favorites-filter-btn"));
-    fireEvent.click(screen.getByTestId("fixture-favorites-filter-btn"));
+    fireEvent.click(screen.getByTestId("fixture-source-filter-all"));
 
     await waitFor(() => {
       expect(screen.getByTestId("fixture-detail-export-btn")).toBeInTheDocument();

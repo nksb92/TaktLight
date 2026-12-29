@@ -243,6 +243,60 @@ export function saveAiBannerDismissed(dismissed: boolean): void {
   }
 }
 
+const CANONICAL_MANUFACTURER_DISPLAY: Record<string, string> = {
+  adj: "ADJ",
+  "american dj": "American DJ",
+  ayrton: "Ayrton",
+  beamz: "BeamZ",
+  cameo: "Cameo",
+  "cameo light": "Cameo",
+  "chauvet dj": "Chauvet DJ",
+  "chauvet professional": "Chauvet Professional",
+  "clay paky": "Clay Paky",
+  dts: "DTS",
+  elation: "Elation",
+  etc: "ETC",
+  etec: "ETEC",
+  eurolite: "Eurolite",
+  futurelight: "Futurelight",
+  glp: "GLP",
+  "jb-lighting": "JB-Lighting",
+  lanta: "Lanta",
+  lightmaxx: "LightmaXX",
+  martin: "Martin",
+  prolights: "Prolights",
+  robe: "Robe",
+  sgm: "SGM",
+  showtec: "Showtec",
+  stairville: "Stairville",
+  "taktlight standard": "TaktLight Standard",
+  varytec: "Varytec",
+};
+
+const SEARCH_TOKEN_ALIASES: Record<string, string[]> = {
+  adj: ["american dj"],
+  mh: ["moving head"],
+  glp: ["german light products"],
+  jb: ["jb-lighting"],
+};
+
+export function normalizeManufacturerDisplay(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const canonical = CANONICAL_MANUFACTURER_DISPLAY[trimmed.toLowerCase()];
+  if (canonical) return canonical;
+  if (/[A-Z]/.test(trimmed)) return trimmed;
+  return trimmed.replace(/(^|[\s\-/_])([a-z])/g, (_, sep: string, ch: string) => {
+    return `${sep}${ch.toUpperCase()}`;
+  });
+}
+
+function tokenMatchesHaystack(haystack: string, token: string): boolean {
+  if (haystack.includes(token)) return true;
+  const aliases = SEARCH_TOKEN_ALIASES[token];
+  return aliases ? aliases.some((alias) => haystack.includes(alias)) : false;
+}
+
 export function formatFixtureSourceBadge(source: FixtureSource): {
   label: string;
   className: string;
@@ -628,7 +682,7 @@ export function webSimSearchFixtureDatabase(
     allItems.push({
       id: entry.id,
       source: entry.source,
-      manufacturer: entry.manufacturer,
+      manufacturer: normalizeManufacturerDisplay(entry.manufacturer),
       name: detail.summary.name,
       short_name: detail.summary.short_name,
       categories: detail.summary.categories,
@@ -684,9 +738,16 @@ export function webSimSearchFixtureDatabase(
     if (tokens.length > 0) {
       const hay =
         `${item.manufacturer} ${item.name} ${item.categories.join(" ")}`.toLowerCase();
-      if (!tokens.every((t) => hay.includes(t))) return false;
+      if (!tokens.every((t) => tokenMatchesHaystack(hay, t))) return false;
     }
     return true;
+  });
+
+  // Always pin matching ★ Favorites ahead of non-favorites (when browsing and when searching)
+  filtered.sort((a, b) => {
+    const aFav = favSet.has(a.id) ? 0 : 1;
+    const bFav = favSet.has(b.id) ? 0 : 1;
+    return aFav - bFav;
   });
 
   const offset = params.offset ?? 0;

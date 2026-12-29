@@ -6,6 +6,7 @@ import {
 } from "../../lib/liveControlLogic";
 import { defaultCalibration } from "../../lib/patchLogic";
 import { useTaktStore } from "../../store/useTaktStore";
+import { AutoPilotPlayerDock } from "../AutoPilotPlayerDock";
 import { EnergyAutoPilotPanel } from "../EnergyAutoPilotPanel";
 import { TopStatusBar } from "../TopStatusBar";
 
@@ -147,7 +148,7 @@ describe("Energy Auto-Pilot UI & Store Workflow", () => {
     expect(screen.getByTestId("autopilot-tuning-panel")).toBeInTheDocument();
   });
 
-  it("supports 1-click TopStatusBar AUTO toggle with zero-config live audio auto-start and procedural fallback", () => {
+  it("keeps Auto-Pilot transport strictly in Live AutoPilotPlayerDock (omitted from TopStatusBar) with zero-config live audio auto-start and procedural fallback", () => {
     const state = useTaktStore.getState();
     useTaktStore.setState({
       liveAudioConfig: {
@@ -179,12 +180,21 @@ describe("Energy Auto-Pilot UI & Store Workflow", () => {
       },
     });
 
-    render(<TopStatusBar />);
-    const autoPill = screen.getByTestId("topbar-autopilot-toggle");
-    expect(autoPill).toHaveTextContent("AUTO");
+    render(
+      <>
+        <TopStatusBar />
+        <AutoPilotPlayerDock />
+      </>,
+    );
+    expect(
+      screen.queryByTestId("topbar-autopilot-toggle"),
+    ).not.toBeInTheDocument();
+
+    const playBtn = screen.getByTestId("autopilot-player-play-btn");
+    expect(playBtn).toHaveTextContent(/START/i);
 
     // 1-click enable Auto-Pilot with zero authored scenes -> auto-starts audio + beat sync + __auto_* procedural scene
-    fireEvent.click(autoPill);
+    fireEvent.click(playBtn);
 
     const afterEnable = useTaktStore.getState();
     expect(afterEnable.autopilotStatus.enabled).toBe(true);
@@ -192,10 +202,10 @@ describe("Energy Auto-Pilot UI & Store Workflow", () => {
     expect(afterEnable.liveAudioConfig.enabled).toBe(true);
     expect(afterEnable.liveAudioConfig.beat_sync_enabled).toBe(true);
     expect(afterEnable.liveAudioConfig.auto_gain).toBe(true);
-    expect(autoPill).toHaveTextContent(/AUTO\s*·/);
+    expect(playBtn).toHaveTextContent(/STOP/i);
 
     // 1-click disable cleanly stops Auto-Pilot
-    fireEvent.click(autoPill);
+    fireEvent.click(playBtn);
     expect(useTaktStore.getState().autopilotStatus.enabled).toBe(false);
   });
 
