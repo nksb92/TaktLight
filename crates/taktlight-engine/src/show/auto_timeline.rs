@@ -526,8 +526,11 @@ fn rewrite_element_palette_refs(el: &mut FxElementDef, pal_map: &HashMap<String,
         | FxElementDef::Curve1D { palette_ref, .. }
         | FxElementDef::StepChase { palette_ref, .. }
         | FxElementDef::SpatialShader2D { palette_ref, .. }
-        | FxElementDef::Motion2D { palette_ref, .. } => remap(palette_ref),
-        FxElementDef::SceneSequence { .. } | FxElementDef::Strobe { .. } => {}
+        | FxElementDef::Motion2D { palette_ref, .. }
+        | FxElementDef::AudioMeter { palette_ref, .. } => remap(palette_ref),
+        FxElementDef::SceneSequence { .. }
+        | FxElementDef::Strobe { .. }
+        | FxElementDef::StepPhaser { .. } => {}
     }
 }
 
@@ -537,12 +540,15 @@ fn collect_element_palette_refs(el: &FxElementDef, out: &mut Vec<String>) {
         | FxElementDef::Curve1D { palette_ref, .. }
         | FxElementDef::StepChase { palette_ref, .. }
         | FxElementDef::SpatialShader2D { palette_ref, .. }
-        | FxElementDef::Motion2D { palette_ref, .. } => {
+        | FxElementDef::Motion2D { palette_ref, .. }
+        | FxElementDef::AudioMeter { palette_ref, .. } => {
             if let Some(id) = palette_ref {
                 out.push(id.clone());
             }
         }
-        FxElementDef::SceneSequence { .. } | FxElementDef::Strobe { .. } => {}
+        FxElementDef::SceneSequence { .. }
+        | FxElementDef::Strobe { .. }
+        | FxElementDef::StepPhaser { .. } => {}
     }
 }
 

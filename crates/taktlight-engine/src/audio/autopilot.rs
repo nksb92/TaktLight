@@ -1305,6 +1305,20 @@ pub(crate) fn classify_scene_intensity_and_kind(
                         has_dynamic_motion = true;
                         max_rate_score = max_rate_score.max(0.95);
                     }
+                    FxElementDef::AudioMeter { .. } => {
+                        has_dynamic_motion = true;
+                        max_rate_score = max_rate_score.max(0.65);
+                    }
+                    FxElementDef::StepPhaser {
+                        rate_beats,
+                        speed_hz,
+                        ..
+                    } => {
+                        has_dynamic_motion = true;
+                        let fast = rate_beats.is_some_and(|rb| rb <= 4.0)
+                            || speed_hz.is_some_and(|hz| hz >= 1.0);
+                        max_rate_score = max_rate_score.max(if fast { 0.72 } else { 0.45 });
+                    }
                 }
             }
         }

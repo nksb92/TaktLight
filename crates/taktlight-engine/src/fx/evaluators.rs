@@ -424,6 +424,97 @@ pub fn evaluate_strobe_software_on(
     }
 }
 
+/// Interpolates 3-band timeline peaks (`low`, `mid`, `high`) smoothly into 24 log-spaced bands
+/// for `AudioMeter` Spectrum mode when timeline audio plays without live mic/loopback capture.
+pub fn synthesize_24_bands_from_3_band(low: f32, mid: f32, high: f32) -> [f32; 24] {
+    let mut out = [0.0f32; 24];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let x = i as f32;
+        let w_low = (-(x - 3.0).powi(2) / 18.0).exp();
+        let w_mid = (-(x - 11.5).powi(2) / 22.0).exp();
+        let w_high = (-(x - 19.5).powi(2) / 18.0).exp();
+        let w_sum = (w_low + w_mid + w_high).max(1e-5);
+        *slot = ((low * w_low + mid * w_mid + high * w_high) / w_sum).clamp(0.0, 1.0);
+    }
+    out
+}
+
+/// Max-Pools adjacent FFT bins from `bands[24]` for cell `u` when `cell_count < 24` so narrow
+/// frequency peaks are never missed on short bars.
+pub fn sample_spectrum_band_max_pool(bands: &[f32; 24], u: f32, cell_count: usize) -> f32 {
+    let n = cell_count.max(1);
+    let u_clamped = u.clamp(0.0, 1.0);
+    if n >= 24 {
+        let idx = ((u_clamped * 23.0).round() as usize).min(23);
+        return bands[idx].clamp(0.0, 1.0);
+    }
+    let bin_span = 24.0 / (n as f32);
+    let center_cell = (u_clamped * ((n - 1) as f32)).round() as usize;
+    let start = ((center_cell as f32) * bin_span).floor() as usize;
+    let end = ((((center_cell + 1) as f32) * bin_span).ceil() as usize)
+        .max(start + 1)
+        .min(24);
+    let mut peak = 0.0f32;
+    for b in bands.iter().take(end).skip(start.min(23)) {
+        peak = peak.max(*b);
+    }
+    peak.clamp(0.0, 1.0)
+}
+
+/// Evaluates a `StepPhaser` phase coordinate into `(step_idx, next_idx, blend)` using per-step
+/// relative `width`, `hold` flat region, and `transition` (`snap` | `linear` | `smooth`).
+pub fn evaluate_step_phaser_position(
+    base_phase_cycles: f64,
+    u_i: f32,
+    phase_deg: f32,
+    phase_spread_deg: f32,
+    widths_holds_transitions: &[(f32, f32, &str)],
+) -> Option<(usize, usize, f32)> {
+    let n = widths_holds_transitions.len();
+    if n == 0 {
+        return None;
+    }
+    if n == 1 {
+        return Some((0, 0, 0.0));
+    }
+    let total_w: f32 = widths_holds_transitions
+        .iter()
+        .map(|(w, _, _)| w.max(0.05))
+        .sum();
+    let phi = (base_phase_cycles
+        + (phase_deg as f64) / 360.0
+        + (u_i as f64) * ((phase_spread_deg as f64) / 360.0))
+        .rem_euclid(1.0) as f32;
+    let target_w = phi * total_w;
+    let mut acc = 0.0f32;
+    let mut idx = n - 1;
+    let mut local_f = 0.0f32;
+    for (i, (w, _, _)) in widths_holds_transitions.iter().enumerate() {
+        let sw = w.max(0.05);
+        if target_w < acc + sw || i == n - 1 {
+            idx = i;
+            local_f = ((target_w - acc) / sw).clamp(0.0, 1.0);
+            break;
+        }
+        acc += sw;
+    }
+    let next_idx = (idx + 1) % n;
+    let (_, hold, trans) = widths_holds_transitions[idx];
+    let h = hold.clamp(0.0, 0.95);
+    let blend = if trans.eq_ignore_ascii_case("snap") || local_f <= h {
+        0.0
+    } else {
+        let raw = ((local_f - h) / (1.0 - h).max(1e-4)).clamp(0.0, 1.0);
+        if trans.eq_ignore_ascii_case("linear") {
+            raw
+        } else {
+            // Smooth sine ease-in-out
+            (0.5 - 0.5 * (std::f32::consts::PI * raw).cos()).clamp(0.0, 1.0)
+        }
+    };
+    Some((idx, next_idx, blend))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_step_chase_scalar(
     b_block: f64,
@@ -1039,5 +1130,37 @@ mod tests {
             }
         }
         assert!(any_diff, "async_random strobe should differentiate fixtures");
+    }
+
+    #[test]
+    fn audio_meter_3band_synthesis_and_max_pool_preserve_narrow_peaks() {
+        let bands = synthesize_24_bands_from_3_band(1.0, 0.2, 0.0);
+        assert!(bands[3] > 0.85);
+        assert!(bands[20] < 0.25);
+
+        // Max-pool picks up a narrow single-bin spike even on a 4-cell bar
+        let mut spike = [0.0f32; 24];
+        spike[2] = 0.95;
+        let pooled = sample_spectrum_band_max_pool(&spike, 0.0, 4);
+        assert!((pooled - 0.95).abs() < 1e-5);
+    }
+
+    #[test]
+    fn step_phaser_position_respects_width_hold_and_transitions() {
+        let steps = [(1.0f32, 0.5f32, "linear"), (1.0f32, 0.0f32, "snap")];
+        // At phi = 0.125 (25% into step 0, which has hold=0.5): blend == 0.0
+        let (i0, j0, b0) = evaluate_step_phaser_position(0.125, 0.0, 0.0, 0.0, &steps).unwrap();
+        assert_eq!((i0, j0), (0, 1));
+        assert_eq!(b0, 0.0);
+
+        // At phi = 0.375 (75% into step 0, halfway past hold=0.5): blend == 0.5
+        let (i1, j1, b1) = evaluate_step_phaser_position(0.375, 0.0, 0.0, 0.0, &steps).unwrap();
+        assert_eq!((i1, j1), (0, 1));
+        assert!((b1 - 0.5).abs() < 1e-5);
+
+        // Step 1 uses "snap", so even at phi = 0.90 blend stays 0.0
+        let (i2, j2, b2) = evaluate_step_phaser_position(0.90, 0.0, 0.0, 0.0, &steps).unwrap();
+        assert_eq!((i2, j2), (1, 0));
+        assert_eq!(b2, 0.0);
     }
 }

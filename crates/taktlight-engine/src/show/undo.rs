@@ -194,8 +194,11 @@ pub fn unlink_palette_references(state: &mut ShowState, palette_id: &str) {
             | FxElementDef::Curve1D { palette_ref, .. }
             | FxElementDef::StepChase { palette_ref, .. }
             | FxElementDef::SpatialShader2D { palette_ref, .. }
-            | FxElementDef::Motion2D { palette_ref, .. } => Some(palette_ref),
-            FxElementDef::SceneSequence { .. } | FxElementDef::Strobe { .. } => None,
+            | FxElementDef::Motion2D { palette_ref, .. }
+            | FxElementDef::AudioMeter { palette_ref, .. } => Some(palette_ref),
+            FxElementDef::SceneSequence { .. }
+            | FxElementDef::Strobe { .. }
+            | FxElementDef::StepPhaser { .. } => None,
         };
         if let Some(slot) = pref {
             if slot.as_deref() == Some(palette_id) {

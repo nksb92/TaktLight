@@ -4765,7 +4765,10 @@ impl AppState {
                 fx_speed_mod_depth: live_cfg.fx_speed_mod_depth.clamp(0.0, 1.0),
                 rms_level: m.rms_level,
                 bass_energy: m.bass_energy,
+                mid_energy: m.mid_energy,
                 high_energy: m.high_energy,
+                spectrum_bands: m.spectrum_bands,
+                timeline_band_sample: None,
                 kick_pulse: m.kick_pulse,
                 snare_pulse: m.snare_pulse,
             };
