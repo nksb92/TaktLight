@@ -66,6 +66,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   - Technical & project docs: `docs/FEATURES.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, and `README.md`.
   - User manual & How-To guides: `docs/index.md`, `docs/guide/{quickstart,workspaces,starter-shows}.md`, and `docs/howto/{hardware-and-network,show-programming,api-and-mcp,troubleshooting}.md` (covering new workflows, API/MCP/WebSocket endpoints, `.takt.xml` elements, and troubleshooting entries).
   - Starter shows & contextual in-app help: update curated `.takt.xml` starter shows in `examples/` when applicable, keep `src/lib/helpLinks.ts` and contextual `<HelpLink>` buttons synchronized with heading anchors, and keep `mkdocs.yml` navigation in sync.
+- **Branch Hygiene:** Always switch to `main` and pull the latest changes (`git checkout main; git pull --ff-only origin main`) before creating a new feature branch (`git checkout -b ...`); never branch off a stale local branch or work directly on `main`.
 - **Versioning:** Release versions follow calendar versioning (`YYYY.M.D`, no leading zeros) synchronized via `scripts/sync-version.mjs` (`npm run version:sync`). Do not hand-edit divergent versions across `Cargo.toml`, `package.json`, `package-lock.json`, and `src-tauri/tauri.conf.json`.
 
 ---

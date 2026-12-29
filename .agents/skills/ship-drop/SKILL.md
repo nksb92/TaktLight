@@ -19,8 +19,10 @@ Use this runbook to take a TaktLight roadmap Drop (from `docs/ROADMAP.md`), phas
 
 ## Step 1: Branch & Phase Planning
 
-1. **Create or switch to a dedicated feature branch** (never work directly on `main`):
+1. **Always pull the latest `main` before creating a new feature branch** (never branch off a stale local branch or work directly on `main`):
    ```powershell
+   git checkout main
+   git pull --ff-only origin main
    git checkout -b feat/drop-<N>-<short-slug>
    ```
 2. **Decompose multi-phase drops into sequential vertical phases** (e.g., Phase 1 -> Phase N). Complete the full **Implement -> Automated Gates -> Real-App Test & Iterate -> Commit & Push** loop for each phase before starting the next phase so regressions stay isolated and bisect-friendly.
