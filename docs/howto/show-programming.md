@@ -81,10 +81,11 @@ Structure your **Scene & FX Manager** into clean, color-coded banks that mirror 
 * **Exclusive Within a Bank:** Triggering a scene inside a bank crossfades smoothly out of the previously active scene in that same bank using each scene's `Fade In` / `Fade Out` times.
 * **Overlay Across Banks:** Scenes in *different* banks stack concurrently using HTP/LTP mixing, letting you combine any `Colors` scene with any `Dimmer FX` or `Spot FX` scene on the fly.
 
-### Workflow: Capturing a Live Mix (`Snapshot Live Output`)
-When you dial in a great combination of stacked scenes, live group dimmers, and hue shifts:
-1. Open **Settings (`Ctrl+,`) → Appearance & Layout → Snapshot Live**.
-2. TaktLight captures the current evaluated live state into a new authored scene in one undoable step so you can recall that exact look later from a single pad or MIDI button.
+### Workflow: Capturing a Live Mix (`Save Look as Scene Stack`)
+When you dial in a great combination of stacked scenes, quick colors, live group dimmers, or position/beam overrides:
+1. Click **`Save Look`** in the **Live Scene Pads** toolbar.
+2. Select which active scenes (active stacks are auto-flattened) and live inline overrides to include, choose **Create New Stack** or **Update** an active stack, and leave **Save & Switch** enabled for a seamless handover.
+3. TaktLight saves a reusable parallel **`Scene Stack`** (`<SceneStack>`) with bottom-overrides-top LTP and switches cleanly without releasing global safety controls (`Grand Master`, `Blackout`, `Hazer`, or `Channel Park`).
 
 ### Workflow: Binding Keyboard Shortcuts (`Key Mapping Overlay`)
 1. Open **Settings (`Ctrl+,`) → Appearance & Layout → Key Mapping Overlay** (click **Done** or press `Esc` on the Studio banner to exit).

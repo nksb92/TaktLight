@@ -1618,8 +1618,9 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
           const vs = el.value_start !== null ? ` value_start="${el.value_start}"` : "";
           const ve = el.value_end !== null ? ` value_end="${el.value_end}"` : "";
+          const sm = el.shutter_mode ? ` shutter_mode="${escFn(el.shutter_mode)}"` : "";
           const ord = el.order ? ` order="${escFn(el.order)}"` : "";
-          return `${indent}<StaticTrait trait="${escFn(el.trait)}" op="${escFn(el.op)}"${pr}${vs}${ve}${ord} />`;
+          return `${indent}<StaticTrait trait="${escFn(el.trait)}" op="${escFn(el.op)}"${pr}${vs}${ve}${sm}${ord} />`;
         }
         if (el.kind === "curve_1d") {
           const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
@@ -1648,8 +1649,15 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
           const cc = el.chase_color_hex ? ` chase_color="${escFn(el.chase_color_hex)}"` : "";
           const bc = el.bg_color_hex ? ` bg_color="${escFn(el.bg_color_hex)}"` : "";
+          const ccs =
+            el.chase_colors && el.chase_colors.length > 0
+              ? ` chase_colors="${escFn(el.chase_colors.join(","))}"`
+              : "";
+          const cm = el.color_mode ? ` color_mode="${escFn(el.color_mode)}"` : "";
+          const lf = el.lead_fade != null ? ` lead_fade="${el.lead_fade}"` : "";
+          const tf = el.tail_fade != null ? ` tail_fade="${el.tail_fade}"` : "";
           const ord = el.order ? ` order="${escFn(el.order)}"` : "";
-          return `${indent}<StepChase trait="${escFn(el.trait)}" op="${escFn(el.op)}"${sb}${sh}${rc}${ow}${px}${ar} fade="${el.fade}" amplitude="${el.amplitude}"${pr}${cc}${bc}${ord} />`;
+          return `${indent}<StepChase trait="${escFn(el.trait)}" op="${escFn(el.op)}"${sb}${sh}${rc}${ow}${px}${ar} fade="${el.fade}" amplitude="${el.amplitude}"${pr}${cc}${bc}${ccs}${cm}${lf}${tf}${ord} />`;
         }
         if (el.kind === "scene_sequence") {
           const pm = el.playback_mode ? ` playback_mode="${escFn(el.playback_mode)}"` : "";
@@ -1673,6 +1681,65 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
           const ord = el.order ? ` order="${escFn(el.order)}"` : "";
           return `${indent}<Motion2D op="${escFn(el.op)}" shape="${escFn(el.shape)}" center_pan="${el.center_pan}" center_tilt="${el.center_tilt}" pan_amplitude="${el.pan_amplitude}" tilt_amplitude="${el.tilt_amplitude}"${rb}${sh}${rc}${pd} phase_spread_deg="${el.phase_spread_deg}" lissajous_ratio_x="${el.lissajous_ratio_x ?? 2}" lissajous_ratio_y="${el.lissajous_ratio_y ?? 3}" lissajous_phase_deg="${el.lissajous_phase_deg ?? 90}"${pr}${ord} />`;
+        }
+        if (el.kind === "strobe") {
+          const md = el.mode ? ` mode="${escFn(el.mode)}"` : "";
+          const hw = el.hardware_shutter ? ` hardware_shutter="true"` : "";
+          const rh = el.rate_hz != null ? ` rate_hz="${el.rate_hz}"` : "";
+          const rb = el.rate_beats != null ? ` rate_beats="${el.rate_beats}"` : "";
+          const dy = el.duty != null ? ` duty="${el.duty}"` : "";
+          const amp = el.amplitude != null ? ` amplitude="${el.amplitude}"` : "";
+          const fc = el.flash_color_hex ? ` flash_color="${escFn(el.flash_color_hex)}"` : "";
+          const ord = el.order ? ` order="${escFn(el.order)}"` : "";
+          return `${indent}<Strobe op="${escFn(el.op)}"${md}${hw}${rh}${rb}${dy}${amp}${fc}${ord} />`;
+        }
+        if (el.kind === "audio_meter") {
+          const src = el.source ? ` source="${escFn(el.source)}"` : "";
+          const cm = el.color_mode ? ` color_mode="${escFn(el.color_mode)}"` : "";
+          const ch = el.color_hex ? ` color_hex="${escFn(el.color_hex)}"` : "";
+          const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
+          const sn = el.sensitivity != null ? ` sensitivity="${el.sensitivity}"` : "";
+          const ph = el.peak_hold === false ? ` peak_hold="false"` : "";
+          const sp = el.studio_preview ? ` studio_preview="true"` : "";
+          const ord = el.order ? ` order="${escFn(el.order)}"` : "";
+          return `${indent}<AudioMeter op="${escFn(el.op)}"${src}${cm}${ch}${pr}${sn}${ph}${sp}${ord} />`;
+        }
+        if (el.kind === "step_phaser") {
+          const rb = el.rate_beats != null ? ` rate_beats="${el.rate_beats}"` : "";
+          const sh = el.speed_hz != null ? ` speed_hz="${el.speed_hz}"` : "";
+          const rc = el.rate_cycles != null ? ` rate_cycles="${el.rate_cycles}"` : "";
+          const pd = el.phase_deg ? ` phase_deg="${el.phase_deg}"` : "";
+          const ps = el.phase_spread_deg ? ` phase_spread_deg="${el.phase_spread_deg}"` : "";
+          const ord = el.order ? ` order="${escFn(el.order)}"` : "";
+          const stepLines = el.steps
+            .map((s) => {
+              const dm = s.dimmer != null ? ` dimmer="${s.dimmer}"` : "";
+              const co = s.color ? ` color="${escFn(s.color)}"` : "";
+              const pn = s.pan != null ? ` pan="${s.pan}"` : "";
+              const tl = s.tilt != null ? ` tilt="${s.tilt}"` : "";
+              const pp = s.position_palette_ref ? ` position_palette_ref="${escFn(s.position_palette_ref)}"` : "";
+              const zm = s.zoom != null ? ` zoom="${s.zoom}"` : "";
+              const fc = s.focus != null ? ` focus="${s.focus}"` : "";
+              const sm = s.shutter_mode ? ` shutter_mode="${escFn(s.shutter_mode)}"` : "";
+              const shz = s.shutter_hz != null ? ` shutter_hz="${s.shutter_hz}"` : "";
+              return `${indent}  <PhaserStep width="${s.width}" hold="${s.hold}" transition="${escFn(s.transition)}"${dm}${co}${pn}${tl}${pp}${zm}${fc}${sm}${shz} />`;
+            })
+            .join("\n");
+          return `${indent}<StepPhaser op="${escFn(el.op)}"${rb}${sh}${rc}${pd}${ps}${ord}>\n${stepLines}\n${indent}</StepPhaser>`;
+        }
+        if (el.kind === "scene_stack") {
+          const entryLines = (el.entries ?? [])
+            .map((e) => {
+              const m = e.muted ? ` muted="true"` : "";
+              const w = e.weight != null && e.weight !== 1 ? ` weight="${e.weight}"` : "";
+              return `${indent}  <Entry scene_id="${escFn(e.scene_id)}"${m}${w} />`;
+            })
+            .join("\n");
+          const ovLines =
+            el.inline_overrides && el.inline_overrides.length > 0
+              ? `\n${indent}  <InlineOverrides>\n${serializeFxElementsXml(el.inline_overrides, `${indent}    `, escFn)}\n${indent}  </InlineOverrides>`
+              : "";
+          return `${indent}<SceneStack>\n${entryLines}${ovLines}\n${indent}</SceneStack>`;
         }
         const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
         const sh = el.speed_hz !== null ? ` speed_hz="${el.speed_hz}"` : "";
@@ -2433,6 +2500,17 @@ function parseShowXmlLocally(
           palette_ref,
           chase_color_hex: child.getAttribute("chase_color") || null,
           bg_color_hex: child.getAttribute("bg_color") || null,
+          chase_colors: (child.getAttribute("chase_colors") ?? "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+          color_mode: child.getAttribute("color_mode") || null,
+          lead_fade: child.getAttribute("lead_fade")
+            ? Number(child.getAttribute("lead_fade"))
+            : null,
+          tail_fade: child.getAttribute("tail_fade")
+            ? Number(child.getAttribute("tail_fade"))
+            : null,
           order: (child.getAttribute("order") as OrderRuleStr) ?? null,
         });
       } else if (tag === "SpatialShader2D") {
@@ -2573,6 +2651,94 @@ function parseShowXmlLocally(
           ),
           palette_ref: child.getAttribute("palette_ref") ?? null,
           order: (child.getAttribute("order") as OrderRuleStr) ?? null,
+        });
+      } else if (tag === "Strobe") {
+        elements.push({
+          kind: "strobe",
+          op,
+          mode: child.getAttribute("mode") ?? "sync",
+          hardware_shutter: child.getAttribute("hardware_shutter") === "true",
+          rate_hz: child.getAttribute("rate_hz")
+            ? Number(child.getAttribute("rate_hz"))
+            : 8,
+          rate_beats: child.getAttribute("rate_beats")
+            ? Number(child.getAttribute("rate_beats"))
+            : null,
+          duty: child.getAttribute("duty")
+            ? Number(child.getAttribute("duty"))
+            : 0.25,
+          amplitude: child.getAttribute("amplitude")
+            ? Number(child.getAttribute("amplitude"))
+            : 1,
+          flash_color_hex: child.getAttribute("flash_color") || null,
+          order: (child.getAttribute("order") as OrderRuleStr) ?? null,
+        });
+      } else if (tag === "AudioMeter") {
+        elements.push({
+          kind: "audio_meter",
+          op,
+          source: child.getAttribute("source") ?? "bass",
+          color_mode: child.getAttribute("color_mode") ?? "classic_vu",
+          color_hex: child.getAttribute("color_hex") || null,
+          palette_ref: child.getAttribute("palette_ref") || null,
+          sensitivity: child.getAttribute("sensitivity")
+            ? Number(child.getAttribute("sensitivity"))
+            : 1,
+          peak_hold: child.getAttribute("peak_hold") !== "false",
+          studio_preview: child.getAttribute("studio_preview") === "true",
+          order: (child.getAttribute("order") as OrderRuleStr) ?? null,
+        });
+      } else if (tag === "StepPhaser") {
+        const steps = Array.from(child.children)
+          .filter((c) => c.tagName === "PhaserStep")
+          .map((c) => ({
+            width: c.getAttribute("width") ? Number(c.getAttribute("width")) : 1,
+            hold: c.getAttribute("hold") ? Number(c.getAttribute("hold")) : 0,
+            transition: c.getAttribute("transition") ?? "smooth",
+            dimmer: c.getAttribute("dimmer") != null ? Number(c.getAttribute("dimmer")) : null,
+            color: c.getAttribute("color") || null,
+            pan: c.getAttribute("pan") != null ? Number(c.getAttribute("pan")) : null,
+            tilt: c.getAttribute("tilt") != null ? Number(c.getAttribute("tilt")) : null,
+            position_palette_ref: c.getAttribute("position_palette_ref") || null,
+            zoom: c.getAttribute("zoom") != null ? Number(c.getAttribute("zoom")) : null,
+            focus: c.getAttribute("focus") != null ? Number(c.getAttribute("focus")) : null,
+            shutter_mode: c.getAttribute("shutter_mode") || null,
+            shutter_hz: c.getAttribute("shutter_hz") != null ? Number(c.getAttribute("shutter_hz")) : null,
+          }));
+        elements.push({
+          kind: "step_phaser",
+          op,
+          rate_beats: child.getAttribute("rate_beats")
+            ? Number(child.getAttribute("rate_beats"))
+            : 4,
+          speed_hz: child.getAttribute("speed_hz")
+            ? Number(child.getAttribute("speed_hz"))
+            : null,
+          rate_cycles: child.getAttribute("rate_cycles")
+            ? Number(child.getAttribute("rate_cycles"))
+            : null,
+          phase_deg: Number(child.getAttribute("phase_deg") ?? 0),
+          phase_spread_deg: Number(child.getAttribute("phase_spread_deg") ?? 0),
+          order: (child.getAttribute("order") as OrderRuleStr) ?? null,
+          steps,
+        });
+      } else if (tag === "SceneStack") {
+        const entries = Array.from(child.children)
+          .filter((c) => c.tagName === "Entry")
+          .map((c) => ({
+            scene_id: c.getAttribute("scene_id") ?? "",
+            muted: c.getAttribute("muted") === "true",
+            weight: c.getAttribute("weight") != null ? Number(c.getAttribute("weight")) : 1,
+          }))
+          .filter((e) => e.scene_id.length > 0);
+        const ovEl = Array.from(child.children).find(
+          (c) => c.tagName === "InlineOverrides",
+        );
+        const inline_overrides = ovEl ? parseFxElementsXml(ovEl) : [];
+        elements.push({
+          kind: "scene_stack",
+          entries,
+          ...(inline_overrides.length > 0 ? { inline_overrides } : {}),
         });
       }
     });

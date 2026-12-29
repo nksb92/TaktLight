@@ -613,6 +613,7 @@ pub fn build_procedural_autopilot_assets_for_roles(
             value_end: Some(1.0),
             hex_start: Some(hex_start.into()),
             hex_end: Some(hex_end.into()),
+            shutter_mode: None,
             order: None,
         }
     };
@@ -765,6 +766,10 @@ pub fn build_procedural_autopilot_assets_for_roles(
                                 palette_ref: None,
                                 chase_color_hex: None,
                                 bg_color_hex: None,
+                                chase_colors: Vec::new(),
+                                color_mode: None,
+                                lead_fade: None,
+                                tail_fade: None,
                                 order: None,
                             }
                         } else {
@@ -808,6 +813,10 @@ pub fn build_procedural_autopilot_assets_for_roles(
                                 palette_ref: None,
                                 chase_color_hex: None,
                                 bg_color_hex: None,
+                                chase_colors: Vec::new(),
+                                color_mode: None,
+                                lead_fade: None,
+                                tail_fade: None,
                                 order: None,
                             }
                         } else {
@@ -884,6 +893,7 @@ pub fn build_procedural_autopilot_assets_for_roles(
                             value_end: Some(1.0),
                             hex_start: None,
                             hex_end: None,
+                            shutter_mode: None,
                             order: None,
                         },
                         make_curve("strobe", "pulse", 0.65, 0.0, 2.0, 0.0, Some(0.35)),
@@ -1078,6 +1088,10 @@ fn build_generic_procedural_autopilot_assets(
                         palette_ref: None,
                         chase_color_hex: None,
                         bg_color_hex: None,
+                        chase_colors: Vec::new(),
+                        color_mode: None,
+                        lead_fade: None,
+                        tail_fade: None,
                         order: None,
                     }
                 } else {
@@ -1113,6 +1127,10 @@ fn build_generic_procedural_autopilot_assets(
                         palette_ref: None,
                         chase_color_hex: None,
                         bg_color_hex: None,
+                        chase_colors: Vec::new(),
+                        color_mode: None,
+                        lead_fade: None,
+                        tail_fade: None,
                         order: None,
                     }
                 } else {
@@ -1282,6 +1300,28 @@ pub(crate) fn classify_scene_intensity_and_kind(
                         } else {
                             0.50
                         });
+                    }
+                    FxElementDef::Strobe { .. } => {
+                        has_dynamic_motion = true;
+                        max_rate_score = max_rate_score.max(0.95);
+                    }
+                    FxElementDef::AudioMeter { .. } => {
+                        has_dynamic_motion = true;
+                        max_rate_score = max_rate_score.max(0.65);
+                    }
+                    FxElementDef::StepPhaser {
+                        rate_beats,
+                        speed_hz,
+                        ..
+                    } => {
+                        has_dynamic_motion = true;
+                        let fast = rate_beats.is_some_and(|rb| rb <= 4.0)
+                            || speed_hz.is_some_and(|hz| hz >= 1.0);
+                        max_rate_score = max_rate_score.max(if fast { 0.72 } else { 0.45 });
+                    }
+                    FxElementDef::SceneStack { .. } => {
+                        has_dynamic_motion = true;
+                        max_rate_score = max_rate_score.max(0.60);
                     }
                 }
             }
@@ -5148,6 +5188,10 @@ mod tests {
                     palette_ref: None,
                     chase_color_hex: None,
                     bg_color_hex: None,
+                    chase_colors: Vec::new(),
+                    color_mode: None,
+                    lead_fade: None,
+                    tail_fade: None,
                     order: None,
                 }],
             },

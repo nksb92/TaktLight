@@ -644,16 +644,10 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
       fireEvent.click(pb);
     }
 
-    // 3. BEAM tab
-    fireEvent.click(screen.getByTestId("trait-tab-beam"));
-    fireEvent.change(screen.getByLabelText("Beam Strobe Hz"), { target: { value: "14" } });
-    // Toggle shutter button
-    const beamButtons = screen.getAllByRole("button");
-    const shutterBtn = beamButtons.find((b) => b.querySelector("svg.lucide-zap"));
-    if (shutterBtn) {
-      fireEvent.click(shutterBtn);
-      fireEvent.click(shutterBtn);
-    }
+    // 3. DIMMER tab Hardware Shutter control (Open/Closed only)
+    fireEvent.click(screen.getByTestId("trait-tab-dimmer"));
+    fireEvent.click(screen.getByTestId("scene-shutter-mode-closed"));
+    fireEvent.click(screen.getByTestId("toggle-scene-controls-shutter"));
 
     // 4. FADER tab
     fireEvent.click(screen.getByTestId("trait-tab-fader"));

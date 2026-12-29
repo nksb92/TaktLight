@@ -60,7 +60,7 @@ The **Studio** workspace is TaktLight's main show-authoring environment combinin
 ### Palettes & Controls
 * Create named **Color Palettes** (multi-stop OKLAB gradients via the visual Color Palette Builder) and **Dimmer Palettes** (`0.0..1.0`) alongside quick **`0% / 50% / 100%`** dimmer presets.
 * **Moving Heads (`POSITION` Tab):** Author static 16-bit **2D Pan/Tilt XY** positions (synced automatically with your active Studio selection), save/recall **Position & Beam Palettes**, tune **Beam & Optics** (`Zoom`, `Focus`, `Iris`, `Frost`, `Prism`, `Prism Rot`, `Gobo Rot`, and `Gobo Wheel` slots), or click **`+ Add Motion 2D FX`** to jump directly into the main FX Inspector's procedural Motion 2D oscillator.
-* **Shutter & Strobe (`BEAM` Tab):** Configure hardware or software strobe rates (`1–25 Hz`) scoped to the active scene.
+* **Hardware Shutter (`DIMMER` Tab):** Automatically appears when patched fixtures expose a hardware `ShutterStrobe` channel, providing static **`Open`** / **`Closed`** shutter states scoped to the active scene (procedural software and hardware strobing lives in **`FX → STROBE`**).
 * **Manual Override Layers & Dimmer Palettes (`FADER` Tab):** Stack manual dimmer/color/shutter override layers and create or delete reusable **Dimmer Palettes** (`0.0..1.0`).
 * Editing a palette automatically updates every FX block, scene, and timeline clip that references it.
 * Manage **Fixture Groups** and 1D spatial ordering (`Linear`, `Reverse`, `Center Out`, `Mirror`, `Odd/Even`, `Blocks`).
@@ -155,7 +155,7 @@ Open **Settings** (**`⚙`** in the Top Status Bar or **`Ctrl+,`**) to configure
 
 ![Automation, Local HTTP/WebSocket API and MCP Settings Modal](../assets/screenshots/automation-api-modal.png)
 
-* **Appearance & Layout:** Configure persistent **UI Scale** (`90%–130%` or `Ctrl++` / `Ctrl+-` / `Ctrl+0`), toggle **Show Help Tooltips**, toggle **Show FX Inspector**, **Show 2D Grid & Bottom Dock**, and **Key Mapping Overlay**, trigger **Snapshot Live**, or click **Reset Layout** to restore default Studio, Live, and Fixtures split widths.
+* **Appearance & Layout:** Configure persistent **UI Scale** (`90%–130%` or `Ctrl++` / `Ctrl+-` / `Ctrl+0`), toggle **Show Help Tooltips**, toggle **Show FX Inspector**, **Show 2D Grid & Bottom Dock**, and **Key Mapping Overlay**, or click **Reset Layout** to restore default Studio, Live, and Fixtures split widths. (To capture a live mix, use **`Live → Save Look`** to save a reusable **Scene Stack**.)
 * **Project & Safety / Updates:** Manage **Automatic Show Autosave**, toggle **DMX Universe Rollover Split** (defaults to `OFF`), view Keyboard Shortcuts (`?`), and run read-only GitHub release checks inside a consistent fixed-height Settings modal.
 * **Audio / MIDI / Net:** Configure the Network DMX interface, USB-DMX adapters, MIDI Soft-Takeover, and full **Live Audio Input & Reactive Settings** (`cpal` microphone / line-in / system loopback, Auto-Gain AGC, Beat Sync, Kick Flash, Input Gain, Sensitivity, Reaction Speed, Phase Lead, RMS Dimmer Mod, and FX Speed Mod).
 * **Auto-Pilot:** Tune 4-tier Music Energy Auto-Pilot (`Silence`, `Low`, `Medium`, `High`), named Mood Profiles, Tier Rules (Auto/Hold/Fixed rotation & per-tier modifiers), Managed Bank, and Detector Tuning sliders (`Silence Gate`, `Low to Med`, `Med to High`, `Drop Attack`, `Breakdown Hold`, `AGC Window`, `Palette Fade`, `Style Adapt`).

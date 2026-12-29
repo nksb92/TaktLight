@@ -102,7 +102,8 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
     expect(useTaktStore.getState().studioLayout.showBottomDock).toBe(true);
     fireEvent.click(screen.getByTestId("settings-reset-layout-btn"));
     expect(useTaktStore.getState().studioLayout).toEqual(DEFAULT_STUDIO_LAYOUT);
-    fireEvent.click(screen.getByTestId("snapshot-live-scene-btn"));
+    // Drop 11.5 (#81 Part 2): Snapshot Live retired from Settings in favor of Live Save Look as Scene Stack
+    expect(screen.queryByTestId("snapshot-live-scene-btn")).not.toBeInTheDocument();
   });
 
   it("4: Fixture Calibration Inspector renders hover/focus help tooltips", async () => {

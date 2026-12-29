@@ -26,7 +26,7 @@ use super::patch::{
 use super::spatial::{GridPos, OrderRule};
 use super::ShowError;
 
-pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.5";
+pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.6";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColorPaletteDef {
@@ -118,6 +118,55 @@ pub struct BeamPaletteDef {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SceneStackEntryDef {
+    pub scene_id: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub muted: bool,
+    #[serde(default = "default_one")]
+    pub weight: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepPhaserStepDef {
+    #[serde(default = "default_one")]
+    pub width: f32,
+    #[serde(default)]
+    pub hold: f32,
+    #[serde(default = "default_smooth")]
+    pub transition: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dimmer: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pan: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position_palette_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shutter_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shutter_hz: Option<f32>,
+}
+
+fn default_smooth() -> String {
+    "smooth".to_string()
+}
+
+fn default_audio_source() -> String {
+    "bass".to_string()
+}
+
+fn default_audio_color_mode() -> String {
+    "classic_vu".to_string()
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FxElementDef {
     StaticTrait {
@@ -134,6 +183,8 @@ pub enum FxElementDef {
         hex_start: Option<String>,
         #[serde(default)]
         hex_end: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shutter_mode: Option<String>,
         #[serde(default)]
         order: Option<OrderRule>,
     },
@@ -203,6 +254,14 @@ pub enum FxElementDef {
         chase_color_hex: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bg_color_hex: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        chase_colors: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color_mode: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lead_fade: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tail_fade: Option<f32>,
         #[serde(default)]
         order: Option<OrderRule>,
     },
@@ -290,6 +349,82 @@ pub enum FxElementDef {
         #[serde(default)]
         order: Option<OrderRule>,
     },
+    #[serde(rename = "strobe")]
+    Strobe {
+        #[serde(default = "default_ltp")]
+        op: String,
+        #[serde(default = "default_strobe_mode")]
+        mode: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        hardware_shutter: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rate_hz: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rate_beats: Option<f32>,
+        #[serde(default = "default_strobe_duty")]
+        duty: f32,
+        #[serde(default = "default_one")]
+        amplitude: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flash_color_hex: Option<String>,
+        #[serde(default)]
+        order: Option<OrderRule>,
+    },
+    #[serde(rename = "audio_meter")]
+    AudioMeter {
+        #[serde(default = "default_ltp")]
+        op: String,
+        #[serde(default = "default_audio_source")]
+        source: String,
+        #[serde(default = "default_audio_color_mode")]
+        color_mode: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color_hex: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        palette_ref: Option<String>,
+        #[serde(default = "default_one")]
+        sensitivity: f32,
+        #[serde(default = "default_true")]
+        peak_hold: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        studio_preview: bool,
+        #[serde(default)]
+        order: Option<OrderRule>,
+    },
+    #[serde(rename = "step_phaser")]
+    StepPhaser {
+        #[serde(default = "default_ltp")]
+        op: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rate_beats: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speed_hz: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rate_cycles: Option<f32>,
+        #[serde(default)]
+        phase_deg: f32,
+        #[serde(default)]
+        phase_spread_deg: f32,
+        #[serde(default)]
+        order: Option<OrderRule>,
+        #[serde(default)]
+        steps: Vec<StepPhaserStepDef>,
+    },
+    #[serde(rename = "scene_stack")]
+    SceneStack {
+        #[serde(default)]
+        entries: Vec<SceneStackEntryDef>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        inline_overrides: Vec<FxElementDef>,
+    },
+}
+
+fn default_strobe_mode() -> String {
+    "sync".to_string()
+}
+
+fn default_strobe_duty() -> f32 {
+    0.25
 }
 
 fn default_ltp() -> String {
@@ -1488,6 +1623,12 @@ enum FxElementXml {
         hex_start: Option<String>,
         #[serde(rename = "@hex_end", default, skip_serializing_if = "Option::is_none")]
         hex_end: Option<String>,
+        #[serde(
+            rename = "@shutter_mode",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        shutter_mode: Option<String>,
         #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
         order: Option<String>,
     },
@@ -1612,6 +1753,30 @@ enum FxElementXml {
             skip_serializing_if = "Option::is_none"
         )]
         bg_color_hex: Option<String>,
+        #[serde(
+            rename = "@chase_colors",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        chase_colors: Option<String>,
+        #[serde(
+            rename = "@color_mode",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        color_mode: Option<String>,
+        #[serde(
+            rename = "@lead_fade",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        lead_fade: Option<f32>,
+        #[serde(
+            rename = "@tail_fade",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        tail_fade: Option<f32>,
         #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
         order: Option<String>,
     },
@@ -1755,12 +1920,160 @@ enum FxElementXml {
         #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
         order: Option<String>,
     },
+    Strobe {
+        #[serde(rename = "@op", default = "default_ltp")]
+        op: String,
+        #[serde(rename = "@mode", default = "default_strobe_mode")]
+        mode: String,
+        #[serde(
+            rename = "@hardware_shutter",
+            default,
+            skip_serializing_if = "is_false"
+        )]
+        hardware_shutter: bool,
+        #[serde(rename = "@rate_hz", default, skip_serializing_if = "Option::is_none")]
+        rate_hz: Option<f32>,
+        #[serde(
+            rename = "@rate_beats",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        rate_beats: Option<f32>,
+        #[serde(rename = "@duty", default = "default_strobe_duty")]
+        duty: f32,
+        #[serde(rename = "@amplitude", default = "default_one")]
+        amplitude: f32,
+        #[serde(
+            rename = "@flash_color",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        flash_color_hex: Option<String>,
+        #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
+        order: Option<String>,
+    },
+    AudioMeter {
+        #[serde(rename = "@op", default = "default_ltp")]
+        op: String,
+        #[serde(rename = "@source", default = "default_audio_source")]
+        source: String,
+        #[serde(rename = "@color_mode", default = "default_audio_color_mode")]
+        color_mode: String,
+        #[serde(rename = "@color_hex", default, skip_serializing_if = "Option::is_none")]
+        color_hex: Option<String>,
+        #[serde(
+            rename = "@palette_ref",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        palette_ref: Option<String>,
+        #[serde(rename = "@sensitivity", default = "default_one")]
+        sensitivity: f32,
+        #[serde(rename = "@peak_hold", default = "default_true")]
+        peak_hold: bool,
+        #[serde(rename = "@studio_preview", default, skip_serializing_if = "is_false")]
+        studio_preview: bool,
+        #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
+        order: Option<String>,
+    },
+    StepPhaser {
+        #[serde(rename = "@op", default = "default_ltp")]
+        op: String,
+        #[serde(
+            rename = "@rate_beats",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        rate_beats: Option<f32>,
+        #[serde(rename = "@speed_hz", default, skip_serializing_if = "Option::is_none")]
+        speed_hz: Option<f32>,
+        #[serde(
+            rename = "@rate_cycles",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        rate_cycles: Option<f32>,
+        #[serde(rename = "@phase_deg", default)]
+        phase_deg: f32,
+        #[serde(rename = "@phase_spread_deg", default)]
+        phase_spread_deg: f32,
+        #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
+        order: Option<String>,
+        #[serde(rename = "PhaserStep", default)]
+        steps: Vec<StepPhaserStepXml>,
+    },
+    SceneStack {
+        #[serde(rename = "Entry", default)]
+        entries: Vec<SceneStackEntryXml>,
+        #[serde(
+            rename = "InlineOverrides",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        inline_overrides: Option<InlineOverridesXml>,
+    },
     AutomationCurve {
         #[serde(rename = "@target")]
         target: String,
         #[serde(rename = "Keyframe", default)]
         keyframes: Vec<AutomationKeyframeXml>,
     },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SceneStackEntryXml {
+    #[serde(rename = "@scene_id")]
+    scene_id: String,
+    #[serde(rename = "@muted", default, skip_serializing_if = "is_false")]
+    muted: bool,
+    #[serde(rename = "@weight", default = "default_one")]
+    weight: f32,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct InlineOverridesXml {
+    #[serde(rename = "$value", default)]
+    elements: Vec<FxElementXml>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct StepPhaserStepXml {
+    #[serde(rename = "@width", default = "default_one")]
+    width: f32,
+    #[serde(rename = "@hold", default)]
+    hold: f32,
+    #[serde(rename = "@transition", default = "default_smooth")]
+    transition: String,
+    #[serde(rename = "@dimmer", default, skip_serializing_if = "Option::is_none")]
+    dimmer: Option<f32>,
+    #[serde(rename = "@color", default, skip_serializing_if = "Option::is_none")]
+    color: Option<String>,
+    #[serde(rename = "@pan", default, skip_serializing_if = "Option::is_none")]
+    pan: Option<f32>,
+    #[serde(rename = "@tilt", default, skip_serializing_if = "Option::is_none")]
+    tilt: Option<f32>,
+    #[serde(
+        rename = "@position_palette_ref",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    position_palette_ref: Option<String>,
+    #[serde(rename = "@zoom", default, skip_serializing_if = "Option::is_none")]
+    zoom: Option<f32>,
+    #[serde(rename = "@focus", default, skip_serializing_if = "Option::is_none")]
+    focus: Option<f32>,
+    #[serde(
+        rename = "@shutter_mode",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    shutter_mode: Option<String>,
+    #[serde(
+        rename = "@shutter_hz",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    shutter_hz: Option<f32>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -2201,6 +2514,7 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             value_end,
             hex_start,
             hex_end,
+            shutter_mode,
             order,
         } => Ok(FxElementDef::StaticTrait {
             trait_name,
@@ -2210,6 +2524,7 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             value_end,
             hex_start,
             hex_end,
+            shutter_mode,
             order: order.as_deref().map(OrderRule::from_str).transpose()?,
         }),
         FxElementXml::Curve1D {
@@ -2269,6 +2584,10 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             palette_ref,
             chase_color_hex,
             bg_color_hex,
+            chase_colors,
+            color_mode,
+            lead_fade,
+            tail_fade,
             order,
         } => Ok(FxElementDef::StepChase {
             trait_name,
@@ -2284,6 +2603,10 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             palette_ref,
             chase_color_hex,
             bg_color_hex,
+            chase_colors: parse_csv_strings(chase_colors),
+            color_mode,
+            lead_fade,
+            tail_fade,
             order: order.as_deref().map(OrderRule::from_str).transpose()?,
         }),
         FxElementXml::SpatialShader2D {
@@ -2407,6 +2730,105 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             palette_ref,
             order: order.as_deref().map(OrderRule::from_str).transpose()?,
         }),
+        FxElementXml::Strobe {
+            op,
+            mode,
+            hardware_shutter,
+            rate_hz,
+            rate_beats,
+            duty,
+            amplitude,
+            flash_color_hex,
+            order,
+        } => Ok(FxElementDef::Strobe {
+            op,
+            mode,
+            hardware_shutter,
+            rate_hz,
+            rate_beats,
+            duty,
+            amplitude,
+            flash_color_hex,
+            order: order.as_deref().map(OrderRule::from_str).transpose()?,
+        }),
+        FxElementXml::AudioMeter {
+            op,
+            source,
+            color_mode,
+            color_hex,
+            palette_ref,
+            sensitivity,
+            peak_hold,
+            studio_preview,
+            order,
+        } => Ok(FxElementDef::AudioMeter {
+            op,
+            source,
+            color_mode,
+            color_hex,
+            palette_ref,
+            sensitivity,
+            peak_hold,
+            studio_preview,
+            order: order.as_deref().map(OrderRule::from_str).transpose()?,
+        }),
+        FxElementXml::StepPhaser {
+            op,
+            rate_beats,
+            speed_hz,
+            rate_cycles,
+            phase_deg,
+            phase_spread_deg,
+            order,
+            steps,
+        } => Ok(FxElementDef::StepPhaser {
+            op,
+            rate_beats,
+            speed_hz,
+            rate_cycles,
+            phase_deg,
+            phase_spread_deg,
+            order: order.as_deref().map(OrderRule::from_str).transpose()?,
+            steps: steps
+                .into_iter()
+                .map(|s| StepPhaserStepDef {
+                    width: s.width,
+                    hold: s.hold,
+                    transition: s.transition,
+                    dimmer: s.dimmer,
+                    color: s.color,
+                    pan: s.pan,
+                    tilt: s.tilt,
+                    position_palette_ref: s.position_palette_ref,
+                    zoom: s.zoom,
+                    focus: s.focus,
+                    shutter_mode: s.shutter_mode,
+                    shutter_hz: s.shutter_hz,
+                })
+                .collect(),
+        }),
+        FxElementXml::SceneStack {
+            entries,
+            inline_overrides,
+        } => {
+            let mut overrides = Vec::new();
+            if let Some(ov) = inline_overrides {
+                for sub in ov.elements {
+                    overrides.push(fx_from_xml(sub)?);
+                }
+            }
+            Ok(FxElementDef::SceneStack {
+                entries: entries
+                    .into_iter()
+                    .map(|e| SceneStackEntryDef {
+                        scene_id: e.scene_id,
+                        muted: e.muted,
+                        weight: e.weight.clamp(0.0, 1.0),
+                    })
+                    .collect(),
+                inline_overrides: overrides,
+            })
+        }
         FxElementXml::AutomationCurve { .. } => Err(ShowError::Xml(
             "AutomationCurve is only valid inside a Timeline Clip".to_string(),
         )),
@@ -2423,6 +2845,7 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             value_end,
             hex_start,
             hex_end,
+            shutter_mode,
             order,
         } => FxElementXml::StaticTrait {
             trait_name: trait_name.clone(),
@@ -2432,6 +2855,7 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             value_end: *value_end,
             hex_start: hex_start.clone(),
             hex_end: hex_end.clone(),
+            shutter_mode: shutter_mode.clone(),
             order: order.map(|o| o.to_string()),
         },
         FxElementDef::Curve1D {
@@ -2491,6 +2915,10 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             palette_ref,
             chase_color_hex,
             bg_color_hex,
+            chase_colors,
+            color_mode,
+            lead_fade,
+            tail_fade,
             order,
         } => FxElementXml::StepChase {
             trait_name: trait_name.clone(),
@@ -2506,6 +2934,10 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             palette_ref: palette_ref.clone(),
             chase_color_hex: chase_color_hex.clone(),
             bg_color_hex: bg_color_hex.clone(),
+            chase_colors: serialize_csv_strings(chase_colors),
+            color_mode: color_mode.clone(),
+            lead_fade: *lead_fade,
+            tail_fade: *tail_fade,
             order: order.map(|o| o.to_string()),
         },
         FxElementDef::SpatialShader2D {
@@ -2610,6 +3042,103 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             lissajous_phase_deg: *lissajous_phase_deg,
             palette_ref: palette_ref.clone(),
             order: order.map(|o| o.to_string()),
+        },
+        FxElementDef::Strobe {
+            op,
+            mode,
+            hardware_shutter,
+            rate_hz,
+            rate_beats,
+            duty,
+            amplitude,
+            flash_color_hex,
+            order,
+        } => FxElementXml::Strobe {
+            op: op.clone(),
+            mode: mode.clone(),
+            hardware_shutter: *hardware_shutter,
+            rate_hz: *rate_hz,
+            rate_beats: *rate_beats,
+            duty: *duty,
+            amplitude: *amplitude,
+            flash_color_hex: flash_color_hex.clone(),
+            order: order.map(|o| o.to_string()),
+        },
+        FxElementDef::AudioMeter {
+            op,
+            source,
+            color_mode,
+            color_hex,
+            palette_ref,
+            sensitivity,
+            peak_hold,
+            studio_preview,
+            order,
+        } => FxElementXml::AudioMeter {
+            op: op.clone(),
+            source: source.clone(),
+            color_mode: color_mode.clone(),
+            color_hex: color_hex.clone(),
+            palette_ref: palette_ref.clone(),
+            sensitivity: *sensitivity,
+            peak_hold: *peak_hold,
+            studio_preview: *studio_preview,
+            order: order.map(|o| o.to_string()),
+        },
+        FxElementDef::StepPhaser {
+            op,
+            rate_beats,
+            speed_hz,
+            rate_cycles,
+            phase_deg,
+            phase_spread_deg,
+            order,
+            steps,
+        } => FxElementXml::StepPhaser {
+            op: op.clone(),
+            rate_beats: *rate_beats,
+            speed_hz: *speed_hz,
+            rate_cycles: *rate_cycles,
+            phase_deg: *phase_deg,
+            phase_spread_deg: *phase_spread_deg,
+            order: order.map(|o| o.to_string()),
+            steps: steps
+                .iter()
+                .map(|s| StepPhaserStepXml {
+                    width: s.width,
+                    hold: s.hold,
+                    transition: s.transition.clone(),
+                    dimmer: s.dimmer,
+                    color: s.color.clone(),
+                    pan: s.pan,
+                    tilt: s.tilt,
+                    position_palette_ref: s.position_palette_ref.clone(),
+                    zoom: s.zoom,
+                    focus: s.focus,
+                    shutter_mode: s.shutter_mode.clone(),
+                    shutter_hz: s.shutter_hz,
+                })
+                .collect(),
+        },
+        FxElementDef::SceneStack {
+            entries,
+            inline_overrides,
+        } => FxElementXml::SceneStack {
+            entries: entries
+                .iter()
+                .map(|e| SceneStackEntryXml {
+                    scene_id: e.scene_id.clone(),
+                    muted: e.muted,
+                    weight: e.weight.clamp(0.0, 1.0),
+                })
+                .collect(),
+            inline_overrides: if inline_overrides.is_empty() {
+                None
+            } else {
+                Some(InlineOverridesXml {
+                    elements: inline_overrides.iter().map(fx_to_xml).collect(),
+                })
+            },
         },
     }
 }
@@ -4063,8 +4592,19 @@ fn validate_fx_palette_ref(el: &FxElementDef, palette_ids: &HashSet<String>) -> 
         | FxElementDef::Curve1D { palette_ref, .. }
         | FxElementDef::StepChase { palette_ref, .. }
         | FxElementDef::SpatialShader2D { palette_ref, .. }
-        | FxElementDef::Motion2D { palette_ref, .. } => palette_ref.as_deref(),
-        FxElementDef::SceneSequence { .. } => None,
+        | FxElementDef::Motion2D { palette_ref, .. }
+        | FxElementDef::AudioMeter { palette_ref, .. } => palette_ref.as_deref(),
+        FxElementDef::SceneSequence { .. }
+        | FxElementDef::Strobe { .. }
+        | FxElementDef::StepPhaser { .. } => None,
+        FxElementDef::SceneStack {
+            inline_overrides, ..
+        } => {
+            for sub in inline_overrides {
+                validate_fx_palette_ref(sub, palette_ids)?;
+            }
+            None
+        }
     };
     if let Some(id) = pref {
         if !palette_ids.contains(id) {
@@ -4357,6 +4897,10 @@ mod tests {
                     palette_ref: None,
                     chase_color_hex: None,
                     bg_color_hex: None,
+                    chase_colors: Vec::new(),
+                    color_mode: None,
+                    lead_fade: None,
+                    tail_fade: None,
                     order: None,
                 },
                 FxElementDef::SpatialShader2D {
@@ -4426,6 +4970,7 @@ mod tests {
                 value_end: Some(1.0),
                 hex_start: None,
                 hex_end: None,
+                shutter_mode: None,
                 order: None,
             }],
         });
@@ -5046,7 +5591,7 @@ mod tests {
         });
 
         let xml_out = serialize_show_xml(&show).expect("serialize v1.5 moving head show");
-        assert!(xml_out.contains("version=\"1.5\""));
+        assert!(xml_out.contains(&format!("version=\"{CURRENT_SHOW_SCHEMA_VERSION}\"")));
         assert!(xml_out.contains("<PositionPalette"));
         assert!(xml_out.contains("<BeamPalette"));
         assert!(xml_out.contains("<StageBounds"));
@@ -5103,6 +5648,10 @@ mod tests {
                     palette_ref: None,
                     chase_color_hex: Some("#00FFAA".into()),
                     bg_color_hex: Some("#110033".into()),
+                    chase_colors: Vec::new(),
+                    color_mode: None,
+                    lead_fade: None,
+                    tail_fade: None,
                     order: Some(OrderRule::Linear),
                 },
                 FxElementDef::SceneSequence {
@@ -5151,6 +5700,295 @@ mod tests {
                 assert!(*random_next_scene);
             }
             other => panic!("expected SceneSequence, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn drop11_5_phase1_xml_v1_6_roundtrip_and_v1_5_compat() {
+        let mut show = ShowState::default();
+        assert_eq!(show.version, "1.6");
+        show.fx_library.push(FxBlockDef {
+            id: "blk_d115_p1".into(),
+            name: "Club FX".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![
+                FxElementDef::StaticTrait {
+                    trait_name: "shutter".into(),
+                    op: "ltp".into(),
+                    palette_ref: None,
+                    value_start: Some(10.0),
+                    value_end: None,
+                    hex_start: None,
+                    hex_end: None,
+                    shutter_mode: Some("strobe_hz".into()),
+                    order: None,
+                },
+                FxElementDef::StepChase {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    step_beats: Some(1.0),
+                    speed_hz: None,
+                    rate_cycles: Some(1.0),
+                    one_way: true,
+                    pixels_on: Some(2),
+                    active_ratio: None,
+                    fade: 0.2,
+                    amplitude: 1.0,
+                    palette_ref: None,
+                    chase_color_hex: None,
+                    bg_color_hex: Some("#000022".into()),
+                    chase_colors: vec!["#FF0000".into(), "#00FF00".into(), "#0088FF".into()],
+                    color_mode: Some("random_fixture".into()),
+                    lead_fade: Some(0.05),
+                    tail_fade: Some(0.75),
+                    order: Some(OrderRule::Random),
+                },
+                FxElementDef::Strobe {
+                    op: "ltp".into(),
+                    mode: "async_random".into(),
+                    hardware_shutter: false,
+                    rate_hz: Some(15.0),
+                    rate_beats: None,
+                    duty: 0.25,
+                    amplitude: 0.9,
+                    flash_color_hex: Some("#FFFFFF".into()),
+                    order: Some(OrderRule::Linear),
+                },
+            ],
+        });
+
+        let xml = serialize_show_xml(&show).expect("serialize v1.6");
+        assert!(xml.contains("version=\"1.6\""));
+        assert!(xml.contains("shutter_mode=\"strobe_hz\""));
+        assert!(xml.contains("chase_colors=\"#FF0000,#00FF00,#0088FF\""));
+        assert!(xml.contains("color_mode=\"random_fixture\""));
+        assert!(xml.contains("lead_fade=\"0.05\""));
+        assert!(xml.contains("tail_fade=\"0.75\""));
+        assert!(xml.contains("order=\"random\""));
+        assert!(xml.contains("<Strobe "));
+
+        let parsed = deserialize_show_xml(&xml).expect("deserialize v1.6");
+        let blk = parsed
+            .fx_library
+            .iter()
+            .find(|b| b.id == "blk_d115_p1")
+            .expect("blk_d115_p1");
+        assert_eq!(blk.elements.len(), 3);
+        match &blk.elements[0] {
+            FxElementDef::StaticTrait { shutter_mode, .. } => {
+                assert_eq!(shutter_mode.as_deref(), Some("strobe_hz"));
+            }
+            other => panic!("expected StaticTrait, got {other:?}"),
+        }
+        match &blk.elements[1] {
+            FxElementDef::StepChase {
+                chase_colors,
+                color_mode,
+                lead_fade,
+                tail_fade,
+                order,
+                ..
+            } => {
+                assert_eq!(chase_colors, &vec!["#FF0000", "#00FF00", "#0088FF"]);
+                assert_eq!(color_mode.as_deref(), Some("random_fixture"));
+                assert_eq!(*lead_fade, Some(0.05));
+                assert_eq!(*tail_fade, Some(0.75));
+                assert_eq!(*order, Some(OrderRule::Random));
+            }
+            other => panic!("expected StepChase, got {other:?}"),
+        }
+        match &blk.elements[2] {
+            FxElementDef::Strobe {
+                mode,
+                hardware_shutter,
+                rate_hz,
+                flash_color_hex,
+                ..
+            } => {
+                assert_eq!(mode, "async_random");
+                assert!(!hardware_shutter);
+                assert_eq!(*rate_hz, Some(15.0));
+                assert_eq!(flash_color_hex.as_deref(), Some("#FFFFFF"));
+            }
+            other => panic!("expected Strobe, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn drop11_5_phase2_audio_meter_and_step_phaser_xml_roundtrip() {
+        let mut show = ShowState::default();
+        show.fx_library.push(FxBlockDef {
+            id: "blk_d115_p2".into(),
+            name: "Audio & Phaser".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![
+                FxElementDef::AudioMeter {
+                    op: "ltp".into(),
+                    source: "spectrum".into(),
+                    color_mode: "classic_vu".into(),
+                    color_hex: None,
+                    palette_ref: None,
+                    sensitivity: 1.5,
+                    peak_hold: true,
+                    studio_preview: true,
+                    order: Some(OrderRule::Mirror),
+                },
+                FxElementDef::StepPhaser {
+                    op: "ltp".into(),
+                    rate_beats: Some(4.0),
+                    speed_hz: None,
+                    rate_cycles: None,
+                    phase_deg: 0.0,
+                    phase_spread_deg: 180.0,
+                    order: Some(OrderRule::CenterOut),
+                    steps: vec![
+                        StepPhaserStepDef {
+                            width: 1.0,
+                            hold: 0.25,
+                            transition: "smooth".into(),
+                            dimmer: Some(1.0),
+                            color: Some("var:main".into()),
+                            pan: Some(0.25),
+                            tilt: Some(0.5),
+                            position_palette_ref: None,
+                            zoom: Some(0.2),
+                            focus: None,
+                            shutter_mode: None,
+                            shutter_hz: None,
+                        },
+                        StepPhaserStepDef {
+                            width: 2.0,
+                            hold: 0.0,
+                            transition: "snap".into(),
+                            dimmer: Some(0.2),
+                            color: Some("var:accent".into()),
+                            pan: Some(0.75),
+                            tilt: Some(0.5),
+                            position_palette_ref: None,
+                            zoom: Some(0.8),
+                            focus: None,
+                            shutter_mode: Some("strobe_hz".into()),
+                            shutter_hz: Some(12.0),
+                        },
+                    ],
+                },
+            ],
+        });
+
+        let xml = serialize_show_xml(&show).expect("serialize p2");
+        assert!(xml.contains("<AudioMeter "));
+        assert!(xml.contains("source=\"spectrum\""));
+        assert!(xml.contains("<StepPhaser "));
+        assert!(xml.contains("color=\"var:main\""));
+        assert!(xml.contains("color=\"var:accent\""));
+
+        let parsed = deserialize_show_xml(&xml).expect("deserialize p2");
+        let blk = parsed
+            .fx_library
+            .iter()
+            .find(|b| b.id == "blk_d115_p2")
+            .expect("blk_d115_p2");
+        assert_eq!(blk.elements.len(), 2);
+        match &blk.elements[0] {
+            FxElementDef::AudioMeter {
+                source,
+                sensitivity,
+                peak_hold,
+                studio_preview,
+                order,
+                ..
+            } => {
+                assert_eq!(source, "spectrum");
+                assert!((*sensitivity - 1.5).abs() < 1e-5);
+                assert!(*peak_hold);
+                assert!(*studio_preview);
+                assert_eq!(*order, Some(OrderRule::Mirror));
+            }
+            other => panic!("expected AudioMeter, got {other:?}"),
+        }
+        match &blk.elements[1] {
+            FxElementDef::StepPhaser {
+                phase_spread_deg,
+                steps,
+                ..
+            } => {
+                assert!((*phase_spread_deg - 180.0).abs() < 1e-5);
+                assert_eq!(steps.len(), 2);
+                assert_eq!(steps[0].color.as_deref(), Some("var:main"));
+                assert_eq!(steps[1].shutter_mode.as_deref(), Some("strobe_hz"));
+            }
+            other => panic!("expected StepPhaser, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn drop11_5_phase3_scene_stack_xml_roundtrip() {
+        let mut show = ShowState::default();
+        show.fx_library.push(FxBlockDef {
+            id: "blk_stack".into(),
+            name: "Chorus Stack".into(),
+            target_group: None,
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![FxElementDef::SceneStack {
+                entries: vec![
+                    SceneStackEntryDef {
+                        scene_id: "sc_wash".into(),
+                        muted: false,
+                        weight: 1.0,
+                    },
+                    SceneStackEntryDef {
+                        scene_id: "sc_chase".into(),
+                        muted: true,
+                        weight: 0.6,
+                    },
+                ],
+                inline_overrides: vec![FxElementDef::StaticTrait {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    palette_ref: None,
+                    value_start: None,
+                    value_end: None,
+                    hex_start: Some("#00FFCC".into()),
+                    hex_end: Some("#00FFCC".into()),
+                    shutter_mode: None,
+                    order: None,
+                }],
+            }],
+        });
+
+        let xml = serialize_show_xml(&show).expect("serialize stack");
+        assert!(xml.contains("<SceneStack>"));
+        assert!(xml.contains("scene_id=\"sc_wash\""));
+        assert!(xml.contains("muted=\"true\""));
+        assert!(xml.contains("<InlineOverrides>"));
+
+        let parsed = deserialize_show_xml(&xml).expect("deserialize stack");
+        let blk = parsed
+            .fx_library
+            .iter()
+            .find(|b| b.id == "blk_stack")
+            .expect("blk_stack");
+        match &blk.elements[0] {
+            FxElementDef::SceneStack {
+                entries,
+                inline_overrides,
+            } => {
+                assert_eq!(entries.len(), 2);
+                assert_eq!(entries[0].scene_id, "sc_wash");
+                assert!(!entries[0].muted);
+                assert!(entries[1].muted);
+                assert!((entries[1].weight - 0.6).abs() < 1e-5);
+                assert_eq!(inline_overrides.len(), 1);
+            }
+            other => panic!("expected SceneStack, got {other:?}"),
         }
     }
 }

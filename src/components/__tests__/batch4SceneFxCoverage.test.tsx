@@ -453,10 +453,11 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
     fireEvent.change(screen.getByLabelText("Spatial Phase Offset"), { target: { value: "25" } });
     fireEvent.change(screen.getByTestId("scene-target-select"), { target: { value: "grp_1" } });
 
-    // 2. CHASER FX sliders: Fading + Step Softness Pct, Rate, Target Group
+    // 2. CHASER FX sliders: Fading + Lead/Tail Fade Pct, Rate, Target Group
     await pickFx("chaser_fx");
     fireEvent.click(screen.getByLabelText("Chaser Fading"));
-    fireEvent.change(screen.getByLabelText("Step Softness Pct"), { target: { value: "40" } });
+    fireEvent.change(screen.getByLabelText("Step Chase Lead Fade Pct"), { target: { value: "15" } });
+    fireEvent.change(screen.getByLabelText("Step Chase Tail Fade Pct"), { target: { value: "70" } });
     fireEvent.change(screen.getByLabelText("FX Rate Cycles"), { target: { value: "2" } });
     fireEvent.change(screen.getByTestId("scene-target-select"), { target: { value: "all" } });
 

@@ -19,9 +19,12 @@ import {
   Plus,
   RotateCcw,
   Settings,
+  Sliders,
   Sparkles,
   Square,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from "lucide-react";
@@ -43,6 +46,9 @@ import {
   type FxKindTag,
   linearRgbToSrgbHex,
   type MergeOp,
+  type SceneStackEntryDef,
+  snapSoftwareStrobeHz,
+  type StepPhaserStepDef,
   patternScaleToSpatialFreq,
   rangePctToAmplitudeOffset,
   sampleOklabStopsLinear,
@@ -102,7 +108,11 @@ type DaslightFxSubmenu =
   | "curve_fx"
   | "mappings"
   | "motion_2d"
-  | "scene_sequence";
+  | "strobe"
+  | "audio_meter"
+  | "step_phaser"
+  | "scene_sequence"
+  | "scene_stack";
 type InspectorRailTab = "fx" | "properties" | "settings";
 
 export function classifySceneMode(
@@ -120,10 +130,21 @@ export function classifySceneMode(
       : (blk.elements.find(
           (e) =>
             e.kind === "scene_sequence" ||
+            e.kind === "scene_stack" ||
             e.kind === "motion_2d" ||
+            e.kind === "strobe" ||
+            e.kind === "audio_meter" ||
+            e.kind === "step_phaser" ||
             e.trait !== "dimmer",
         ) ?? blk.elements[0]);
-  if (primary.kind === "scene_sequence" || primary.kind === "motion_2d") {
+  if (
+    primary.kind === "scene_sequence" ||
+    primary.kind === "scene_stack" ||
+    primary.kind === "motion_2d" ||
+    primary.kind === "strobe" ||
+    primary.kind === "audio_meter" ||
+    primary.kind === "step_phaser"
+  ) {
     return "effect";
   }
   if (primary.trait === "color") {
@@ -141,6 +162,7 @@ function isStaticDockElement(el: FxElementDef): boolean {
     el.kind === "static_trait" &&
     (el.trait === "dimmer" ||
       el.trait === "master_dimmer" ||
+      el.trait === "shutter" ||
       el.trait === "color")
   );
 }
@@ -150,8 +172,20 @@ function classifyElementSubmenu(el: FxElementDef | undefined): DaslightFxSubmenu
   if (el.kind === "scene_sequence") {
     return "scene_sequence";
   }
+  if (el.kind === "scene_stack") {
+    return "scene_stack";
+  }
   if (el.kind === "motion_2d") {
     return "motion_2d";
+  }
+  if (el.kind === "strobe") {
+    return "strobe";
+  }
+  if (el.kind === "audio_meter") {
+    return "audio_meter";
+  }
+  if (el.kind === "step_phaser") {
+    return "step_phaser";
   }
   if (el.kind === "spatial_shader_2d") {
     return el.trait === "color" ? "color_mappings" : "mappings";
@@ -176,10 +210,20 @@ function describeElementShort(el: FxElementDef | undefined): string {
   if (!el) return "BLANK";
   if (el.kind === "static_trait") {
     if (el.trait === "color") return "STATIC COLOR";
+    if (el.trait === "shutter") return "SHUTTER";
     return "DIMMER";
   }
   if (el.kind === "motion_2d") {
     return "MOTION 2D";
+  }
+  if (el.kind === "strobe") {
+    return "STROBE";
+  }
+  if (el.kind === "audio_meter") {
+    return "AUDIO METER";
+  }
+  if (el.kind === "step_phaser") {
+    return "STEP PHASER";
   }
   switch (classifyElementSubmenu(el)) {
     case "color_fx":
@@ -196,8 +240,16 @@ function describeElementShort(el: FxElementDef | undefined): string {
       return "MAPPINGS";
     case "motion_2d":
       return "MOTION 2D";
+    case "strobe":
+      return "STROBE";
+    case "audio_meter":
+      return "AUDIO METER";
+    case "step_phaser":
+      return "STEP PHASER";
     case "scene_sequence":
       return "SEQUENCE";
+    case "scene_stack":
+      return "SCENE STACK";
   }
 }
 
@@ -217,8 +269,16 @@ function submenuLabel(submenu: DaslightFxSubmenu): string {
       return "2D VALUE MAP";
     case "motion_2d":
       return "MOTION 2D";
+    case "strobe":
+      return "STROBE";
+    case "audio_meter":
+      return "AUDIO METER";
+    case "step_phaser":
+      return "STEP PHASER";
     case "scene_sequence":
       return "SCENE SEQUENCE";
+    case "scene_stack":
+      return "SCENE STACK";
   }
 }
 
@@ -244,6 +304,10 @@ function buildElementFromForm(params: {
   fade: number;
   chaseColorHex?: string | null;
   bgColorHex?: string | null;
+  chaseColors?: string[];
+  chaseColorMode?: string | null;
+  leadFade?: number | null;
+  tailFade?: number | null;
   shader: Shader2DKind;
   spatialFreq: number;
   directionDeg: number;
@@ -274,6 +338,20 @@ function buildElementFromForm(params: {
   motionLissajousX?: number;
   motionLissajousY?: number;
   motionLissajousPhaseDeg?: number;
+  strobeMode?: "sync" | "async_random";
+  strobeHardware?: boolean;
+  strobeRateHz?: number;
+  strobeDuty?: number;
+  strobeFlashColor?: string | null;
+  audioSource?: string;
+  audioColorMode?: string;
+  audioColorHex?: string | null;
+  audioSensitivity?: number;
+  audioPeakHold?: boolean;
+  audioStudioPreview?: boolean;
+  phaserSteps?: StepPhaserStepDef[];
+  stackEntries?: SceneStackEntryDef[];
+  stackInlineOverrides?: FxElementDef[];
 }): FxElementDef {
   const paletteRef = params.paletteRef.trim() ? params.paletteRef.trim() : null;
   const useHz = params.timingMode === "hz";
@@ -295,7 +373,9 @@ function buildElementFromForm(params: {
         phase_deg: params.phaseDeg,
         phase_spread_deg: params.phaseSpreadDeg,
         duty:
-          params.waveform === "pulse" || params.waveform === "square"
+          params.waveform === "pulse" ||
+          params.waveform === "square" ||
+          params.waveform === "exp_decay"
             ? params.duty
             : null,
         grayscale: params.grayscale,
@@ -340,6 +420,16 @@ function buildElementFromForm(params: {
         palette_ref: paletteRef,
         chase_color_hex: params.chaseColorHex ?? null,
         bg_color_hex: params.bgColorHex ?? null,
+        ...(params.chaseColors && params.chaseColors.length > 0
+          ? { chase_colors: params.chaseColors }
+          : {}),
+        ...(params.chaseColorMode ? { color_mode: params.chaseColorMode } : {}),
+        ...(params.leadFade !== undefined && params.leadFade !== null
+          ? { lead_fade: params.leadFade }
+          : {}),
+        ...(params.tailFade !== undefined && params.tailFade !== null
+          ? { tail_fade: params.tailFade }
+          : {}),
         order: params.order,
       };
     case "spatial_shader_2d":
@@ -392,6 +482,52 @@ function buildElementFromForm(params: {
         lissajous_phase_deg: params.motionLissajousPhaseDeg ?? 90,
         palette_ref: paletteRef,
         order: params.order,
+      };
+    case "strobe":
+      return {
+        kind: "strobe",
+        op: params.op,
+        mode: params.strobeMode ?? "sync",
+        hardware_shutter: params.strobeHardware ?? false,
+        rate_hz: params.strobeRateHz ?? 8,
+        rate_beats: null,
+        duty: params.strobeDuty ?? 0.25,
+        amplitude: params.amplitude,
+        flash_color_hex: params.strobeFlashColor || null,
+        order: params.order,
+      };
+    case "audio_meter":
+      return {
+        kind: "audio_meter",
+        op: params.op,
+        source: params.audioSource ?? "bass",
+        color_mode: params.audioColorMode ?? "classic_vu",
+        color_hex: params.audioColorHex || null,
+        palette_ref: paletteRef,
+        sensitivity: params.audioSensitivity ?? 1,
+        peak_hold: params.audioPeakHold ?? true,
+        studio_preview: params.audioStudioPreview ?? false,
+        order: params.order,
+      };
+    case "step_phaser":
+      return {
+        kind: "step_phaser",
+        op: params.op,
+        rate_beats: useBeats ? params.rateBeats : null,
+        speed_hz: useHz ? params.speedHz : null,
+        rate_cycles: !useHz && !useBeats ? rateCycles : null,
+        phase_deg: params.phaseDeg,
+        phase_spread_deg: params.phaseSpreadDeg,
+        order: params.order,
+        steps: params.phaserSteps ?? [],
+      };
+    case "scene_stack":
+      return {
+        kind: "scene_stack",
+        entries: params.stackEntries ?? [],
+        ...(params.stackInlineOverrides && params.stackInlineOverrides.length > 0
+          ? { inline_overrides: params.stackInlineOverrides }
+          : {}),
       };
   }
 }
@@ -588,6 +724,31 @@ export function SceneAndFxManager({
   const [fxFade, setFxFade] = useState(0);
   const [fxChaseColorHex, setFxChaseColorHex] = useState<string>("");
   const [fxBgColorHex, setFxBgColorHex] = useState<string>("");
+  const [fxChaseColors, setFxChaseColors] = useState<string[]>([]);
+  const [fxChaseColorMode, setFxChaseColorMode] = useState<string>("cycle");
+  const [fxLeadFade, setFxLeadFade] = useState<number | null>(null);
+  const [fxTailFade, setFxTailFade] = useState<number | null>(null);
+  const [fxStrobeMode, setFxStrobeMode] = useState<"sync" | "async_random">("sync");
+  const [fxStrobeHardware, setFxStrobeHardware] = useState<boolean>(false);
+  const [fxStrobeRateHz, setFxStrobeRateHz] = useState<number>(8);
+  const [fxStrobeDuty, setFxStrobeDuty] = useState<number>(0.25);
+  const [fxStrobeFlashColor, setFxStrobeFlashColor] = useState<string>("");
+  const [fxAudioSource, setFxAudioSource] = useState<string>("bass");
+  const [fxAudioColorMode, setFxAudioColorMode] = useState<string>("classic_vu");
+  const [fxAudioColorHex, setFxAudioColorHex] = useState<string>("#00FF88");
+  const [fxAudioSensitivity, setFxAudioSensitivity] = useState<number>(1.0);
+  const [fxAudioPeakHold, setFxAudioPeakHold] = useState<boolean>(true);
+  const [fxAudioStudioPreview, setFxAudioStudioPreview] = useState<boolean>(false);
+  const [fxPhaserSteps, setFxPhaserSteps] = useState<StepPhaserStepDef[]>([
+    { width: 1, hold: 0, transition: "smooth", dimmer: 1, color: "#FF5500" },
+    { width: 1, hold: 0, transition: "smooth", dimmer: 0.2, color: "#00AAFF" },
+  ]);
+  const [selectedPhaserStepIdx, setSelectedPhaserStepIdx] = useState<number>(0);
+  const [fxStackEntries, setFxStackEntries] = useState<SceneStackEntryDef[]>([]);
+  const [fxStackInlineOverrides, setFxStackInlineOverrides] = useState<
+    FxElementDef[]
+  >([]);
+  const [stackAddSceneId, setStackAddSceneId] = useState<string>("");
   const [darkHintDismissedForScene, setDarkHintDismissedForScene] = useState<
     string | null
   >(null);
@@ -998,6 +1159,59 @@ export function SceneAndFxManager({
       }
       return;
     }
+    if (el.kind === "strobe") {
+      setFxOp(el.op);
+      setFxStrobeMode(el.mode === "async_random" ? "async_random" : "sync");
+      setFxStrobeHardware(Boolean(el.hardware_shutter));
+      setFxStrobeRateHz(el.rate_hz ?? 8);
+      setFxStrobeDuty(el.duty ?? 0.25);
+      setFxAmplitude(el.amplitude ?? 1);
+      setFxStrobeFlashColor(el.flash_color_hex ?? "");
+      if (el.order) setFxOrder(el.order);
+      setActiveShaderGizmoBlockId(null);
+      return;
+    }
+    if (el.kind === "audio_meter") {
+      setFxOp(el.op);
+      setFxAudioSource(el.source ?? "bass");
+      setFxAudioColorMode(el.color_mode ?? "classic_vu");
+      setFxAudioColorHex(el.color_hex ?? "#00FF88");
+      if (el.palette_ref) setFxPaletteRef(el.palette_ref);
+      setFxAudioSensitivity(el.sensitivity ?? 1);
+      setFxAudioPeakHold(el.peak_hold ?? true);
+      setFxAudioStudioPreview(Boolean(el.studio_preview));
+      setFxOrder(el.order ?? "linear");
+      setActiveShaderGizmoBlockId(null);
+      return;
+    }
+    if (el.kind === "step_phaser") {
+      setFxOp(el.op);
+      setFxPhaseDeg(el.phase_deg ?? 0);
+      setFxPhaseSpreadDeg(el.phase_spread_deg ?? 0);
+      setFxOrder(el.order ?? "linear");
+      setFxPhaserSteps(el.steps ?? []);
+      setSelectedPhaserStepIdx(0);
+      if (el.speed_hz && el.speed_hz > 0) {
+        setFxTimingMode("hz");
+        setFxSpeedHz(el.speed_hz);
+        setFxRateCycles(el.rate_cycles ?? 1);
+      } else if (el.rate_beats && el.rate_beats > 0) {
+        setFxTimingMode("beats");
+        setFxRateBeats(el.rate_beats);
+        setFxRateCycles(el.rate_cycles ?? 1);
+      } else {
+        setFxTimingMode("cycles");
+        setFxRateCycles(el.rate_cycles ?? 1);
+      }
+      setActiveShaderGizmoBlockId(null);
+      return;
+    }
+    if (el.kind === "scene_stack") {
+      setFxStackEntries(el.entries ?? []);
+      setFxStackInlineOverrides(el.inline_overrides ?? []);
+      setActiveShaderGizmoBlockId(null);
+      return;
+    }
     setFxTrait(el.trait);
     setFxOp(el.op);
     if (el.palette_ref) {
@@ -1050,6 +1264,10 @@ export function SceneAndFxManager({
       setFxFade(el.fade ?? 0);
       setFxChaseColorHex(el.chase_color_hex ?? "");
       setFxBgColorHex(el.bg_color_hex ?? "");
+      setFxChaseColors(el.chase_colors ?? []);
+      setFxChaseColorMode(el.color_mode ?? "cycle");
+      setFxLeadFade(el.lead_fade ?? null);
+      setFxTailFade(el.tail_fade ?? null);
       setFxAmplitude(el.amplitude);
       if (el.speed_hz && el.speed_hz > 0) {
         setFxTimingMode("hz");
@@ -1207,6 +1425,10 @@ export function SceneAndFxManager({
     loopBlock: boolean;
     chaseColorHex: string | null;
     bgColorHex: string | null;
+    chaseColors: string[];
+    chaseColorMode: string | null;
+    leadFade: number | null;
+    tailFade: number | null;
     sequencePlaybackMode: SequencePlaybackMode;
     sequenceSteps: SceneSequenceStepDef[];
     sequenceRandomNextScene: boolean;
@@ -1218,6 +1440,20 @@ export function SceneAndFxManager({
     motionLissajousX: number;
     motionLissajousY: number;
     motionLissajousPhaseDeg: number;
+    strobeMode: "sync" | "async_random";
+    strobeHardware: boolean;
+    strobeRateHz: number;
+    strobeDuty: number;
+    strobeFlashColor: string | null;
+    audioSource: string;
+    audioColorMode: string;
+    audioColorHex: string | null;
+    audioSensitivity: number;
+    audioPeakHold: boolean;
+    audioStudioPreview: boolean;
+    phaserSteps: StepPhaserStepDef[];
+    stackEntries: SceneStackEntryDef[];
+    stackInlineOverrides: FxElementDef[];
   }>;
 
   const getSceneBlockDurationFields = (sc: SceneDef, fallbackBeats: number) => {
@@ -1288,6 +1524,18 @@ export function SceneAndFxManager({
         overrides.bgColorHex !== undefined
           ? overrides.bgColorHex
           : fxBgColorHex || null,
+      chaseColors:
+        overrides.chaseColors !== undefined
+          ? overrides.chaseColors
+          : fxChaseColors,
+      chaseColorMode:
+        overrides.chaseColorMode !== undefined
+          ? overrides.chaseColorMode
+          : fxChaseColorMode,
+      leadFade:
+        overrides.leadFade !== undefined ? overrides.leadFade : fxLeadFade,
+      tailFade:
+        overrides.tailFade !== undefined ? overrides.tailFade : fxTailFade,
       shader: overrides.shader ?? fxShader,
       spatialFreq:
         overrides.spatialFreq ?? liveSpatial?.spatial_freq ?? fxSpatialFreq,
@@ -1343,6 +1591,36 @@ export function SceneAndFxManager({
       motionLissajousY: overrides.motionLissajousY ?? fxMotionLissajousY,
       motionLissajousPhaseDeg:
         overrides.motionLissajousPhaseDeg ?? fxMotionLissajousPhaseDeg,
+      strobeMode: overrides.strobeMode ?? fxStrobeMode,
+      strobeHardware:
+        overrides.strobeHardware !== undefined
+          ? overrides.strobeHardware
+          : fxStrobeHardware,
+      strobeRateHz: overrides.strobeRateHz ?? fxStrobeRateHz,
+      strobeDuty: overrides.strobeDuty ?? fxStrobeDuty,
+      strobeFlashColor:
+        overrides.strobeFlashColor !== undefined
+          ? overrides.strobeFlashColor
+          : fxStrobeFlashColor || null,
+      audioSource: overrides.audioSource ?? fxAudioSource,
+      audioColorMode: overrides.audioColorMode ?? fxAudioColorMode,
+      audioColorHex:
+        overrides.audioColorHex !== undefined
+          ? overrides.audioColorHex
+          : fxAudioColorHex || null,
+      audioSensitivity: overrides.audioSensitivity ?? fxAudioSensitivity,
+      audioPeakHold:
+        overrides.audioPeakHold !== undefined
+          ? overrides.audioPeakHold
+          : fxAudioPeakHold,
+      audioStudioPreview:
+        overrides.audioStudioPreview !== undefined
+          ? overrides.audioStudioPreview
+          : fxAudioStudioPreview,
+      phaserSteps: overrides.phaserSteps ?? fxPhaserSteps,
+      stackEntries: overrides.stackEntries ?? fxStackEntries,
+      stackInlineOverrides:
+        overrides.stackInlineOverrides ?? fxStackInlineOverrides,
     };
 
     const isColorTarget = snap.trait === "color";
@@ -1440,17 +1718,20 @@ export function SceneAndFxManager({
       (el) => !isStaticDockElement(el),
     );
     if (prevProc.length === 0) return;
-    const nextProc = prevProc.filter((_, i) => i !== activeElementIdx);
+    const safeIdx = Math.max(0, Math.min(activeElementIdx, prevProc.length - 1));
+    const nextProc = prevProc.filter((_, i) => i !== safeIdx);
     const updatedBlk: FxBlockDef = {
       ...selectedScenePrimaryBlock,
       elements: [...prevStatic, ...nextProc],
     };
     await upsertFxBlock(updatedBlk);
     if (nextProc.length === 0) {
+      setActiveShaderGizmoBlockId(null);
+      setFxAppendMode(false);
       setFxPickerMode(true);
       setActiveElementIdx(0);
     } else {
-      const nextIdx = Math.min(activeElementIdx, nextProc.length - 1);
+      const nextIdx = Math.min(safeIdx, nextProc.length - 1);
       setActiveElementIdx(nextIdx);
       loadElementIntoEditor(updatedBlk, nextIdx);
     }
@@ -1656,11 +1937,65 @@ export function SceneAndFxManager({
         };
         break;
       }
+      case "strobe": {
+        elem = {
+          kind: "strobe",
+          op: "ltp",
+          mode: "sync",
+          hardware_shutter: false,
+          rate_hz: 8,
+          rate_beats: null,
+          duty: 0.25,
+          amplitude: 1,
+          flash_color_hex: null,
+          order: "linear",
+        };
+        break;
+      }
+      case "audio_meter": {
+        elem = {
+          kind: "audio_meter",
+          op: "ltp",
+          source: "bass",
+          color_mode: "classic_vu",
+          color_hex: "#00FF88",
+          palette_ref: palId,
+          sensitivity: 1,
+          peak_hold: true,
+          studio_preview: true,
+          order: "linear",
+        };
+        break;
+      }
+      case "step_phaser": {
+        elem = {
+          kind: "step_phaser",
+          op: "ltp",
+          rate_beats: 4,
+          speed_hz: null,
+          rate_cycles: null,
+          phase_deg: 0,
+          phase_spread_deg: 90,
+          order: "linear",
+          steps: [
+            { width: 1, hold: 0, transition: "smooth", dimmer: 1, color: "var:main" },
+            { width: 1, hold: 0, transition: "smooth", dimmer: 0.2, color: "var:accent" },
+          ],
+        };
+        break;
+      }
       case "scene_sequence": {
         elem = {
           kind: "scene_sequence",
           playback_mode: "loop",
           steps: [],
+        };
+        break;
+      }
+      case "scene_stack": {
+        elem = {
+          kind: "scene_stack",
+          entries: [],
         };
         break;
       }
@@ -1928,7 +2263,13 @@ export function SceneAndFxManager({
               : null;
             if (!stBlk) continue;
             for (const subEl of stBlk.elements) {
-              if (subEl.kind === "scene_sequence") continue;
+              if (
+                subEl.kind === "scene_sequence" ||
+                subEl.kind === "scene_stack" ||
+                subEl.kind === "strobe" ||
+                subEl.kind === "step_phaser"
+              )
+                continue;
               if (
                 "inline_colors" in subEl &&
                 subEl.inline_colors &&
@@ -1954,6 +2295,19 @@ export function SceneAndFxManager({
               }
             }
           }
+          continue;
+        }
+        if (el.kind === "scene_stack") continue;
+        if (el.kind === "strobe") {
+          if (el.flash_color_hex) return [el.flash_color_hex, el.flash_color_hex];
+          continue;
+        }
+        if (el.kind === "step_phaser") {
+          const cols = el.steps
+            .map((s) => s.color)
+            .filter((c): c is string => Boolean(c && c.startsWith("#")));
+          if (cols.length >= 2) return [cols[0], cols[cols.length - 1]];
+          if (cols.length === 1) return [cols[0], cols[0]];
           continue;
         }
         if (el.palette_ref) {
@@ -2018,7 +2372,11 @@ export function SceneAndFxManager({
         ? (blk.elements.find(
             (e) =>
               e.kind !== "scene_sequence" &&
+              e.kind !== "scene_stack" &&
               e.kind !== "motion_2d" &&
+              e.kind !== "strobe" &&
+              e.kind !== "audio_meter" &&
+              e.kind !== "step_phaser" &&
               e.trait === "color",
           ) ?? blk.elements[0])
         : undefined);
@@ -3045,7 +3403,7 @@ export function SceneAndFxManager({
               {selectedScene &&
                 !selectedScene.timeline_ref &&
                 !selectedScenePrimaryBlock?.elements.some(
-                  (el) => el.kind === "scene_sequence",
+                  (el) => el.kind === "scene_sequence" || el.kind === "scene_stack",
                 ) && (() => {
                   const applySceneTarget = (nextTarget: string) => {
                     const resolved = nextTarget || "all";
@@ -3160,9 +3518,16 @@ export function SceneAndFxManager({
                   const els = selectedScenePrimaryBlock?.elements ?? [];
                   const hasColorEl = els.some(
                     (el) =>
-                      el.kind !== "scene_sequence" &&
-                      el.kind !== "motion_2d" &&
-                      el.trait === "color",
+                      el.kind === "audio_meter" ||
+                      el.kind === "scene_stack" ||
+                      (el.kind === "step_phaser" &&
+                        el.steps.some((s) => Boolean(s.color))) ||
+                      (el.kind !== "scene_sequence" &&
+                        el.kind !== "motion_2d" &&
+                        el.kind !== "strobe" &&
+                        el.kind !== "step_phaser" &&
+                        el.trait === "color") ||
+                      (el.kind === "strobe" && Boolean(el.flash_color_hex)),
                   );
                   const staticDimmerEl = els.find(
                     (el): el is Extract<FxElementDef, { kind: "static_trait" }> =>
@@ -3171,10 +3536,16 @@ export function SceneAndFxManager({
                   );
                   const hasDimmerFx = els.some(
                     (el) =>
-                      el.kind !== "static_trait" &&
-                      el.kind !== "scene_sequence" &&
-                      el.kind !== "motion_2d" &&
-                      (el.trait === "dimmer" || el.trait === "master_dimmer"),
+                      el.kind === "strobe" ||
+                      el.kind === "audio_meter" ||
+                      el.kind === "scene_stack" ||
+                      (el.kind === "step_phaser" &&
+                        el.steps.some((s) => s.dimmer != null)) ||
+                      (el.kind !== "static_trait" &&
+                        el.kind !== "scene_sequence" &&
+                        el.kind !== "motion_2d" &&
+                        el.kind !== "step_phaser" &&
+                        (el.trait === "dimmer" || el.trait === "master_dimmer")),
                   );
                   const hasFixtureMasterDimmer = showState.patch.some((fx) => {
                     const detail = fixtureDetailsCache[fx.profile];
@@ -3366,111 +3737,180 @@ export function SceneAndFxManager({
                       <div className="flex flex-col gap-2 pt-1">
                         <div
                           data-testid="daslight-fx-picker-grid"
-                          className="flex flex-col gap-1.5"
+                          className="flex flex-col gap-2"
                         >
-                          <button
-                            type="button"
-                            data-testid="fx-picker-tile-color_mappings"
-                            onClick={() =>
-                              void pickDaslightFxTile(
-                                "color_mappings",
-                                fxAppendMode,
-                              )
-                            }
-                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
-                          >
-                            <Palette className="w-3.5 h-3.5 text-ember shrink-0" />
-                            <span>COLOR FX</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-testid="fx-picker-tile-mappings"
-                            onClick={() =>
-                              void pickDaslightFxTile("mappings", fxAppendMode)
-                            }
-                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
-                          >
-                            <Activity className="w-3.5 h-3.5 text-ember shrink-0" />
-                            <span>DIMMER WAVE</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-testid="fx-picker-tile-chaser_fx"
-                            onClick={() =>
-                              void pickDaslightFxTile("chaser_fx", fxAppendMode)
-                            }
-                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
-                          >
-                            <Sparkles className="w-3.5 h-3.5 text-ember shrink-0" />
-                            <span>STEP CHASER</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-testid="fx-picker-tile-value_fx"
-                            onClick={() =>
-                              void pickDaslightFxTile("value_fx", fxAppendMode)
-                            }
-                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
-                          >
-                            <BarChart3 className="w-3.5 h-3.5 text-ember shrink-0" />
-                            <span>DIMMER STEP</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-testid="fx-picker-tile-motion_2d"
-                            title="Procedural Circle, Figure-8, and Lissajous Pan/Tilt motion for Moving Heads"
-                            onClick={() =>
-                              void pickDaslightFxTile("motion_2d", fxAppendMode)
-                            }
-                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
-                          >
-                            <Orbit className="w-3.5 h-3.5 text-ember shrink-0" />
-                            <span>MOTION 2D</span>
-                          </button>
-
-                          <div className="border-t border-steel/50 my-0.5" />
-
-                          <button
-                            type="button"
-                            data-testid="fx-picker-tile-scene_sequence"
-                            title="Chain existing scenes into a timeline-compatible step sequence"
-                            onClick={() =>
-                              void pickDaslightFxTile(
-                                "scene_sequence",
-                                fxAppendMode,
-                              )
-                            }
-                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
-                          >
-                            <ListOrdered className="w-3.5 h-3.5 text-ember shrink-0" />
-                            <span>SCENE SEQUENCE</span>
-                          </button>
-
-                          {!fxAppendMode && (
+                          <div className="font-mono text-[9px] uppercase tracking-wider text-fog">
+                            FX Generators
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
                             <button
                               type="button"
-                              data-testid="fx-picker-tile-timeline"
-                              title="Convert this scene into a multi-track audio and lighting Timeline"
-                              onClick={() => {
-                                void (async () => {
-                                  const sc =
-                                    selectedScene ??
-                                    (await createQuickSceneInBank(
-                                      allBanks[0] ?? "Bank 1",
-                                    ));
-                                  await convertSceneToTimeline(sc.id);
-                                })();
-                              }}
-                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
+                              data-testid="fx-picker-tile-color_mappings"
+                              onClick={() =>
+                                void pickDaslightFxTile(
+                                  "color_mappings",
+                                  fxAppendMode,
+                                )
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
                             >
-                              <AudioWaveform className="w-3.5 h-3.5 text-ember shrink-0" />
-                              <span>TIMELINE</span>
+                              <Palette className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">COLOR FX</span>
                             </button>
-                          )}
+
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-mappings"
+                              onClick={() =>
+                                void pickDaslightFxTile("mappings", fxAppendMode)
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <Activity className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">DIMMER WAVE</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-chaser_fx"
+                              onClick={() =>
+                                void pickDaslightFxTile("chaser_fx", fxAppendMode)
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <Sparkles className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">STEP CHASER</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-value_fx"
+                              onClick={() =>
+                                void pickDaslightFxTile("value_fx", fxAppendMode)
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <BarChart3 className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">DIMMER STEP</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-motion_2d"
+                              title="Procedural Circle, Figure-8, and Lissajous Pan/Tilt motion for Moving Heads"
+                              onClick={() =>
+                                void pickDaslightFxTile("motion_2d", fxAppendMode)
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <Orbit className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">MOTION 2D</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-strobe"
+                              title="Dedicated Strobe FX with Software 44 Hz sync, Async Random, and Hardware Shutter opt-in"
+                              onClick={() =>
+                                void pickDaslightFxTile("strobe", fxAppendMode)
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <Zap className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">STROBE</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-audio_meter"
+                              title="Audio-reactive VU / Bass / 24-Band Spectrum meter FX"
+                              onClick={() =>
+                                void pickDaslightFxTile(
+                                  "audio_meter",
+                                  fxAppendMode,
+                                )
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <Volume2 className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">AUDIO METER</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-step_phaser"
+                              title="Multi-attribute 2..N step phaser (Dimmer, Color, Pan/Tilt, Beam, Shutter)"
+                              onClick={() =>
+                                void pickDaslightFxTile(
+                                  "step_phaser",
+                                  fxAppendMode,
+                                )
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <Sliders className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">STEP PHASER</span>
+                            </button>
+                          </div>
+
+                          <div className="border-t border-steel/50 pt-1.5 font-mono text-[9px] uppercase tracking-wider text-fog">
+                            Composite Scenes
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-scene_sequence"
+                              title="Chain existing scenes into a timeline-compatible step sequence"
+                              onClick={() =>
+                                void pickDaslightFxTile(
+                                  "scene_sequence",
+                                  fxAppendMode,
+                                )
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <ListOrdered className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">SEQUENCE</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-scene_stack"
+                              title="Layer multiple scenes in parallel with isolated bottom-overrides-top LTP"
+                              onClick={() =>
+                                void pickDaslightFxTile(
+                                  "scene_stack",
+                                  fxAppendMode,
+                                )
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <Layers className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">SCENE STACK</span>
+                            </button>
+
+                            {!fxAppendMode && (
+                              <button
+                                type="button"
+                                data-testid="fx-picker-tile-timeline"
+                                title="Convert this scene into a multi-track audio and lighting Timeline"
+                                onClick={() => {
+                                  void (async () => {
+                                    const sc =
+                                      selectedScene ??
+                                      (await createQuickSceneInBank(
+                                        allBanks[0] ?? "Bank 1",
+                                      ));
+                                    await convertSceneToTimeline(sc.id);
+                                  })();
+                                }}
+                                className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                              >
+                                <AudioWaveform className="w-3.5 h-3.5 text-ember shrink-0" />
+                                <span className="truncate">TIMELINE</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {fxAppendMode && proceduralElements.length > 0 && (
@@ -3519,13 +3959,10 @@ export function SceneAndFxManager({
                           <button
                             type="button"
                             data-testid="toggle-fx-picker-btn"
-                            aria-label="Back to FX Picker"
-                            onClick={() => {
-                              setFxAppendMode(false);
-                              setFxPickerMode(true);
-                            }}
-                            title="Back to FX Choice Matrix (keeps current FX layer; use trash button below to delete)"
-                            className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink shrink-0"
+                            aria-label="Remove FX Layer"
+                            onClick={() => void removeActiveFxElement()}
+                            title="Remove active FX layer"
+                            className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-signal hover:bg-ink shrink-0"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -4192,6 +4629,123 @@ export function SceneAndFxManager({
                                   </label>
                                 </div>
                               )}
+                              {fxTrait === "color" && (
+                                <div
+                                  data-testid="step-chase-multi-colors"
+                                  className="flex flex-col gap-1.5 pt-1 border-t border-steel/40"
+                                >
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="text-[9px] text-fog uppercase">
+                                      Multi-Color List
+                                    </span>
+                                    <button
+                                      type="button"
+                                      data-testid="step-chase-add-color-btn"
+                                      onClick={() => {
+                                        const defaults = [
+                                          "#FF3300",
+                                          "#00AAFF",
+                                          "#00FF88",
+                                          "#FFCC00",
+                                        ];
+                                        const next = [
+                                          ...fxChaseColors,
+                                          defaults[
+                                            fxChaseColors.length %
+                                              defaults.length
+                                          ],
+                                        ];
+                                        setFxChaseColors(next);
+                                        void syncSelectedSceneBlock({
+                                          trait: "color",
+                                          chaseColors: next,
+                                        });
+                                      }}
+                                      className="h-5 px-1.5 rounded bg-ink border border-steel hover:border-ember text-[9px] text-frost inline-flex items-center gap-0.5"
+                                    >
+                                      <Plus className="w-2.5 h-2.5" />
+                                      <span>Color</span>
+                                    </button>
+                                  </div>
+                                  {fxChaseColors.length > 0 && (
+                                    <>
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        {fxChaseColors.map((hex, cIdx) => (
+                                          <div
+                                            key={cIdx}
+                                            className="inline-flex items-center gap-0.5 bg-ink border border-steel rounded px-1 h-6"
+                                          >
+                                            <input
+                                              type="color"
+                                              aria-label={`Chase Color ${cIdx + 1}`}
+                                              value={hex}
+                                              onChange={(e) => {
+                                                const next = fxChaseColors.map(
+                                                  (c, i) =>
+                                                    i === cIdx
+                                                      ? e.target.value.toUpperCase()
+                                                      : c,
+                                                );
+                                                setFxChaseColors(next);
+                                                void syncSelectedSceneBlock({
+                                                  trait: "color",
+                                                  chaseColors: next,
+                                                });
+                                              }}
+                                              className="w-4 h-4 bg-transparent border-0 cursor-pointer"
+                                            />
+                                            <button
+                                              type="button"
+                                              aria-label={`Remove Chase Color ${cIdx + 1}`}
+                                              onClick={() => {
+                                                const next =
+                                                  fxChaseColors.filter(
+                                                    (_, i) => i !== cIdx,
+                                                  );
+                                                setFxChaseColors(next);
+                                                void syncSelectedSceneBlock({
+                                                  trait: "color",
+                                                  chaseColors: next,
+                                                });
+                                              }}
+                                              className="text-[9px] text-fog hover:text-signal"
+                                            >
+                                              ×
+                                            </button>
+                                          </div>
+                                        ))}
+                                      </div>
+                                      <label className="flex items-center justify-between gap-2">
+                                        <span className="text-[9px] text-fog">
+                                          Assign
+                                        </span>
+                                        <select
+                                          aria-label="Step Chase Multi-Color Mode"
+                                          data-testid="step-chase-color-mode-select"
+                                          value={fxChaseColorMode}
+                                          onChange={(e) => {
+                                            const m = e.target.value;
+                                            setFxChaseColorMode(m);
+                                            void syncSelectedSceneBlock({
+                                              trait: "color",
+                                              chaseColorMode: m,
+                                            });
+                                          }}
+                                          className="h-6 bg-ink border border-steel rounded px-1.5 text-[10px] text-frost"
+                                        >
+                                          <option value="cycle">Cycle</option>
+                                          <option value="random_step">
+                                            Random (per Step)
+                                          </option>
+                                          <option value="random_fixture">
+                                            Random (per Fixture)
+                                          </option>
+                                        </select>
+                                      </label>
+                                    </>
+                                  )}
+                                </div>
+                              )}
                             </div>
 
                             <div className="flex items-center justify-between gap-2">
@@ -4207,38 +4761,77 @@ export function SceneAndFxManager({
                             </div>
 
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-fog">Fading</span>
+                              <span className="text-fog">Fading / Comet</span>
                               <Switch
                                 ariaLabel="Chaser Fading"
-                                checked={fxFade > 0}
+                                checked={
+                                  fxFade > 0 ||
+                                  (fxLeadFade ?? 0) > 0 ||
+                                  (fxTailFade ?? 0) > 0
+                                }
                                 onChange={(checked) => {
                                   const nextFade = checked ? 0.5 : 0;
                                   setFxFade(nextFade);
+                                  setFxLeadFade(checked ? 0 : null);
+                                  setFxTailFade(checked ? 0.65 : null);
                                   void syncSelectedSceneBlock({
                                     fade: nextFade,
+                                    leadFade: checked ? 0 : null,
+                                    tailFade: checked ? 0.65 : null,
                                   });
                                 }}
                               />
                             </div>
 
-                            {fxFade > 0 && (
-                              <NumericSlider
-                                layout="stacked"
-                                label="Fade"
-                                ariaLabel="Step Softness Pct"
-                                value={Math.round(fxFade * 100)}
-                                defaultValue={0}
-                                min={0}
-                                max={100}
-                                step={5}
-                                unit="%"
-                                precision={0}
-                                onChange={(pct) => {
-                                  const fd = pct / 100;
-                                  setFxFade(fd);
-                                  void syncSelectedSceneBlock({ fade: fd });
-                                }}
-                              />
+                            {(fxFade > 0 ||
+                              fxLeadFade !== null ||
+                              fxTailFade !== null) && (
+                              <div className="flex flex-col gap-1.5">
+                                <NumericSlider
+                                  layout="stacked"
+                                  label="Lead Fade"
+                                  ariaLabel="Step Chase Lead Fade Pct"
+                                  value={Math.round(
+                                    (fxLeadFade ?? fxFade) * 100,
+                                  )}
+                                  defaultValue={0}
+                                  min={0}
+                                  max={100}
+                                  step={5}
+                                  unit="%"
+                                  precision={0}
+                                  onChange={(pct) => {
+                                    const lf = pct / 100;
+                                    setFxLeadFade(lf);
+                                    void syncSelectedSceneBlock({
+                                      leadFade: lf,
+                                      tailFade: fxTailFade ?? fxFade,
+                                    });
+                                  }}
+                                />
+                                <NumericSlider
+                                  layout="stacked"
+                                  label="Tail Fade"
+                                  ariaLabel="Step Chase Tail Fade Pct"
+                                  value={Math.round(
+                                    (fxTailFade ?? fxFade) * 100,
+                                  )}
+                                  defaultValue={65}
+                                  min={0}
+                                  max={100}
+                                  step={5}
+                                  unit="%"
+                                  precision={0}
+                                  onChange={(pct) => {
+                                    const tf = pct / 100;
+                                    setFxTailFade(tf);
+                                    void syncSelectedSceneBlock({
+                                      leadFade: fxLeadFade ?? fxFade,
+                                      tailFade: tf,
+                                    });
+                                  }}
+                                />
+                              </div>
                             )}
 
                             <NumericSlider
@@ -4300,6 +4893,7 @@ export function SceneAndFxManager({
                                   <option value="mirror">Mirror</option>
                                   <option value="odd_even">Odd / Even</option>
                                   <option value="blocks(2)">Blocks (2)</option>
+                                  <option value="random">Random</option>
                                 </select>
                               </label>
                             </div>
@@ -4562,6 +5156,8 @@ export function SceneAndFxManager({
                                 <option value="sine">Sinus</option>
                                 <option value="triangle">Triangle</option>
                                 <option value="saw">Saw</option>
+                                <option value="reverse_saw">Reverse Saw</option>
+                                <option value="exp_decay">Exp Decay</option>
                                 <option value="square">Square</option>
                                 <option value="pulse">Strobe Pulse</option>
                               </select>
@@ -4712,13 +5308,22 @@ export function SceneAndFxManager({
                             />
 
                             {(fxWaveform === "pulse" ||
-                              fxWaveform === "square") && (
+                              fxWaveform === "square" ||
+                              fxWaveform === "exp_decay") && (
                               <NumericSlider
                                 layout="stacked"
-                                label="Duty"
-                                ariaLabel="Curve Duty Pct"
+                                label={
+                                  fxWaveform === "exp_decay" ? "Decay" : "Duty"
+                                }
+                                ariaLabel={
+                                  fxWaveform === "exp_decay"
+                                    ? "Curve Exp Decay Steepness Pct"
+                                    : "Curve Duty Pct"
+                                }
                                 value={Math.round(fxDuty * 100)}
-                                defaultValue={50}
+                                defaultValue={
+                                  fxWaveform === "exp_decay" ? 30 : 50
+                                }
                                 min={5}
                                 max={95}
                                 step={5}
@@ -4771,6 +5376,7 @@ export function SceneAndFxManager({
                                   <option value="mirror">Mirror</option>
                                   <option value="odd_even">Odd / Even</option>
                                   <option value="blocks(2)">Blocks (2)</option>
+                                  <option value="random">Random</option>
                                 </select>
                               </label>
                             </div>
@@ -5358,8 +5964,1057 @@ export function SceneAndFxManager({
                                 <option value="odd_even">Odd / Even</option>
                                 <option value="blocks(2)">Blocks (2)</option>
                                 <option value="blocks(4)">Blocks (4)</option>
+                                <option value="random">Random</option>
                               </select>
                             </label>
+                          </div>
+                        )}
+
+                        {activeSubmenu === "strobe" && (
+                          <div
+                            data-testid="strobe-fx-inspector"
+                            className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2.5 font-mono text-[10px]"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-fog">Mode</span>
+                              <div className="inline-flex h-7 items-center gap-0.5 px-0.5 rounded border border-steel bg-ink">
+                                {(
+                                  [
+                                    { id: "sync", label: "Sync" },
+                                    { id: "async_random", label: "Async Rand" },
+                                  ] as const
+                                ).map((m) => (
+                                  <button
+                                    key={m.id}
+                                    type="button"
+                                    data-testid={`strobe-mode-${m.id}`}
+                                    aria-pressed={fxStrobeMode === m.id}
+                                    onClick={() => {
+                                      setFxStrobeMode(m.id);
+                                      void syncSelectedSceneBlock({
+                                        kind: "strobe",
+                                        strobeMode: m.id,
+                                      });
+                                    }}
+                                    className={`h-5 px-2 rounded inline-flex items-center justify-center transition-colors ${
+                                      fxStrobeMode === m.id
+                                        ? "bg-ember/25 text-frost font-semibold"
+                                        : "text-fog hover:text-mist"
+                                    }`}
+                                  >
+                                    {m.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-fog">Hardware Shutter</span>
+                              <Switch
+                                testId="strobe-hardware-toggle"
+                                ariaLabel="Use Hardware Shutter Channel"
+                                checked={fxStrobeHardware}
+                                onChange={(hw) => {
+                                  setFxStrobeHardware(hw);
+                                  void syncSelectedSceneBlock({
+                                    kind: "strobe",
+                                    strobeHardware: hw,
+                                  });
+                                }}
+                              />
+                            </div>
+
+                            <div className="flex flex-col gap-1">
+                              <NumericSlider
+                                layout="stacked"
+                                label="Rate"
+                                ariaLabel="Strobe Rate Hz"
+                                value={fxStrobeRateHz}
+                                defaultValue={8}
+                                min={0.5}
+                                max={fxStrobeHardware ? 25 : 22}
+                                step={0.5}
+                                unit="Hz"
+                                precision={1}
+                                onChange={(hz) => {
+                                  setFxStrobeRateHz(hz);
+                                  void syncSelectedSceneBlock({
+                                    kind: "strobe",
+                                    strobeRateHz: hz,
+                                  });
+                                }}
+                              />
+                              {!fxStrobeHardware && fxStrobeRateHz > 11 && (
+                                <div
+                                  data-testid="strobe-snapped-hz-hint"
+                                  className="text-[9px] text-amber-300"
+                                >
+                                  44 Hz divisor:{" "}
+                                  {snapSoftwareStrobeHz(fxStrobeRateHz).toFixed(
+                                    2,
+                                  )}{" "}
+                                  Hz
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex flex-col gap-1.5">
+                              <NumericSlider
+                                layout="stacked"
+                                label="Duty"
+                                ariaLabel="Strobe Duty Pct"
+                                value={Math.round(fxStrobeDuty * 100)}
+                                defaultValue={25}
+                                min={5}
+                                max={95}
+                                step={5}
+                                unit="%"
+                                precision={0}
+                                onChange={(pct) => {
+                                  const dt = pct / 100;
+                                  setFxStrobeDuty(dt);
+                                  void syncSelectedSceneBlock({
+                                    kind: "strobe",
+                                    strobeDuty: dt,
+                                  });
+                                }}
+                              />
+                              <NumericSlider
+                                layout="stacked"
+                                label="Intensity"
+                                ariaLabel="Strobe Amplitude Pct"
+                                value={Math.round(fxAmplitude * 100)}
+                                defaultValue={100}
+                                min={0}
+                                max={100}
+                                step={5}
+                                unit="%"
+                                precision={0}
+                                onChange={(pct) => {
+                                  const amp = pct / 100;
+                                  setFxAmplitude(amp);
+                                  void syncSelectedSceneBlock({
+                                    kind: "strobe",
+                                    amplitude: amp,
+                                  });
+                                }}
+                              />
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-steel/60">
+                              <span className="text-fog">Flash Color</span>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="color"
+                                  aria-label="Strobe Flash Color"
+                                  data-testid="strobe-flash-color-input"
+                                  value={fxStrobeFlashColor || "#FFFFFF"}
+                                  onChange={(e) => {
+                                    const hex = e.target.value.toUpperCase();
+                                    setFxStrobeFlashColor(hex);
+                                    void syncSelectedSceneBlock({
+                                      kind: "strobe",
+                                      strobeFlashColor: hex,
+                                    });
+                                  }}
+                                  className="w-6 h-6 bg-transparent border border-steel rounded cursor-pointer"
+                                />
+                                {fxStrobeFlashColor ? (
+                                  <button
+                                    type="button"
+                                    data-testid="strobe-clear-flash-color-btn"
+                                    onClick={() => {
+                                      setFxStrobeFlashColor("");
+                                      void syncSelectedSceneBlock({
+                                        kind: "strobe",
+                                        strobeFlashColor: null,
+                                      });
+                                    }}
+                                    className="h-6 px-1.5 rounded bg-ink border border-steel text-[9px] text-fog hover:text-frost"
+                                  >
+                                    Clear
+                                  </button>
+                                ) : (
+                                  <span className="text-[9px] text-fog">
+                                    Inherit
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {activeSubmenu === "audio_meter" && (
+                          <div
+                            data-testid="audio-meter-fx-inspector"
+                            className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2 font-mono text-[10px]"
+                          >
+                            <label className="flex flex-col gap-0.5">
+                              <span className="text-fog">Audio Source</span>
+                              <select
+                                aria-label="Audio Meter Source"
+                                data-testid="audio-meter-source-select"
+                                value={fxAudioSource}
+                                onChange={(e) => {
+                                  const src = e.target.value;
+                                  setFxAudioSource(src);
+                                  void syncSelectedSceneBlock({
+                                    kind: "audio_meter",
+                                    audioSource: src,
+                                  });
+                                }}
+                                className="h-7 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
+                              >
+                                <option value="bass">Bass (Sub/Kick)</option>
+                                <option value="rms">Full (RMS)</option>
+                                <option value="mid">Mid</option>
+                                <option value="high">High (Treble)</option>
+                                <option value="spectrum">Spectrum (24-Band)</option>
+                              </select>
+                            </label>
+
+                            <label className="flex flex-col gap-0.5">
+                              <span className="text-fog">Color Mode</span>
+                              <select
+                                aria-label="Audio Meter Color Mode"
+                                data-testid="audio-meter-color-mode-select"
+                                value={fxAudioColorMode}
+                                onChange={(e) => {
+                                  const cm = e.target.value;
+                                  setFxAudioColorMode(cm);
+                                  void syncSelectedSceneBlock({
+                                    kind: "audio_meter",
+                                    audioColorMode: cm,
+                                  });
+                                }}
+                                className="h-7 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
+                              >
+                                <option value="classic_vu">Classic VU (G/Y/R)</option>
+                                <option value="single_color">Single Color</option>
+                                <option value="palette">Palette</option>
+                              </select>
+                            </label>
+
+                            {fxAudioColorMode === "single_color" && (
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-fog">Meter Color</span>
+                                <input
+                                  type="color"
+                                  aria-label="Audio Meter Single Color"
+                                  data-testid="audio-meter-single-color-input"
+                                  value={fxAudioColorHex || "#00FF88"}
+                                  onChange={(e) => {
+                                    const hex = e.target.value.toUpperCase();
+                                    setFxAudioColorHex(hex);
+                                    void syncSelectedSceneBlock({
+                                      kind: "audio_meter",
+                                      audioColorHex: hex,
+                                    });
+                                  }}
+                                  className="w-6 h-6 bg-transparent border border-steel rounded cursor-pointer"
+                                />
+                              </div>
+                            )}
+
+                            {fxAudioColorMode === "palette" && (
+                              <label className="flex flex-col gap-0.5">
+                                <span className="text-fog">Palette</span>
+                                <select
+                                  aria-label="Audio Meter Palette"
+                                  value={fxPaletteRef}
+                                  onChange={(e) => {
+                                    setFxPaletteRef(e.target.value);
+                                    void syncSelectedSceneBlock({
+                                      kind: "audio_meter",
+                                      paletteRef: e.target.value,
+                                    });
+                                  }}
+                                  className="h-7 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
+                                >
+                                  {showState.color_palettes.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
+
+                            <NumericSlider
+                              layout="stacked"
+                              label="Sensitivity"
+                              ariaLabel="Audio Meter Sensitivity"
+                              value={fxAudioSensitivity}
+                              defaultValue={1}
+                              min={0.2}
+                              max={4}
+                              step={0.1}
+                              unit="×"
+                              precision={1}
+                              onChange={(v) => {
+                                setFxAudioSensitivity(v);
+                                void syncSelectedSceneBlock({
+                                  kind: "audio_meter",
+                                  audioSensitivity: v,
+                                });
+                              }}
+                            />
+
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-fog">Peak Hold</span>
+                              <Switch
+                                testId="audio-meter-peak-hold-toggle"
+                                ariaLabel="Audio Meter Peak Hold"
+                                checked={fxAudioPeakHold}
+                                onChange={(ph) => {
+                                  setFxAudioPeakHold(ph);
+                                  void syncSelectedSceneBlock({
+                                    kind: "audio_meter",
+                                    audioPeakHold: ph,
+                                  });
+                                }}
+                              />
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-fog">Studio Beat Preview</span>
+                              <Switch
+                                testId="audio-meter-studio-preview-toggle"
+                                ariaLabel="Audio Meter Studio Preview"
+                                checked={fxAudioStudioPreview}
+                                onChange={(sp) => {
+                                  setFxAudioStudioPreview(sp);
+                                  void syncSelectedSceneBlock({
+                                    kind: "audio_meter",
+                                    audioStudioPreview: sp,
+                                  });
+                                }}
+                              />
+                            </div>
+
+                            <label className="flex items-center justify-between gap-2 pt-1 border-t border-steel/60">
+                              <span className="text-fog">Order</span>
+                              <select
+                                aria-label="Audio Meter Order"
+                                data-testid="audio-meter-order-select"
+                                value={fxOrder}
+                                onChange={(e) => {
+                                  const ord = e.target.value as OrderRuleStr;
+                                  setFxOrder(ord);
+                                  void syncSelectedSceneBlock({
+                                    kind: "audio_meter",
+                                    order: ord,
+                                  });
+                                }}
+                                className="h-6 bg-ink border border-steel rounded px-1.5 text-[10px] text-frost"
+                              >
+                                <option value="linear">1→N Forward</option>
+                                <option value="reverse">N→1 Reverse</option>
+                                <option value="center_out">Center Out</option>
+                                <option value="mirror">Mirror</option>
+                                <option value="odd_even">Odd / Even</option>
+                                <option value="blocks(2)">Blocks (2)</option>
+                              </select>
+                            </label>
+                          </div>
+                        )}
+
+                        {activeSubmenu === "step_phaser" && (
+                          <div
+                            data-testid="step-phaser-fx-inspector"
+                            className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2 font-mono text-[10px]"
+                          >
+                            <NumericSlider
+                              layout="stacked"
+                              label="Rate (Beats)"
+                              ariaLabel="Step Phaser Rate Beats"
+                              value={fxRateBeats}
+                              defaultValue={4}
+                              min={0.5}
+                              max={32}
+                              step={0.5}
+                              unit="b"
+                              precision={1}
+                              onChange={(v) => {
+                                setFxTimingMode("beats");
+                                setFxRateBeats(v);
+                                void syncSelectedSceneBlock({
+                                  kind: "step_phaser",
+                                  timingMode: "beats",
+                                  rateBeats: v,
+                                });
+                              }}
+                            />
+
+                            <NumericSlider
+                              layout="stacked"
+                              label="Phase Spread"
+                              ariaLabel="Step Phaser Phase Spread"
+                              value={fxPhaseSpreadDeg}
+                              defaultValue={90}
+                              min={0}
+                              max={360}
+                              step={15}
+                              unit="°"
+                              precision={0}
+                              onChange={(v) => {
+                                setFxPhaseSpreadDeg(v);
+                                void syncSelectedSceneBlock({
+                                  kind: "step_phaser",
+                                  phaseSpreadDeg: v,
+                                });
+                              }}
+                            />
+
+                            <label className="flex items-center justify-between gap-2">
+                              <span className="text-fog">Order</span>
+                              <select
+                                aria-label="Step Phaser Order"
+                                data-testid="step-phaser-order-select"
+                                value={fxOrder}
+                                onChange={(e) => {
+                                  const ord = e.target.value as OrderRuleStr;
+                                  setFxOrder(ord);
+                                  void syncSelectedSceneBlock({
+                                    kind: "step_phaser",
+                                    order: ord,
+                                  });
+                                }}
+                                className="h-6 bg-ink border border-steel rounded px-1.5 text-[10px] text-frost"
+                              >
+                                <option value="linear">1→N Forward</option>
+                                <option value="reverse">N→1 Reverse</option>
+                                <option value="center_out">Center Out</option>
+                                <option value="mirror">Mirror</option>
+                                <option value="odd_even">Odd / Even</option>
+                                <option value="blocks(2)">Blocks (2)</option>
+                                <option value="random">Random</option>
+                              </select>
+                            </label>
+
+                            <div className="border-t border-steel/60 pt-2 flex flex-col gap-1.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-fog uppercase text-[9px]">
+                                  Steps ({fxPhaserSteps.length})
+                                </span>
+                                <button
+                                  type="button"
+                                  data-testid="step-phaser-add-step-btn"
+                                  onClick={() => {
+                                    const next: StepPhaserStepDef[] = [
+                                      ...fxPhaserSteps,
+                                      {
+                                        width: 1,
+                                        hold: 0,
+                                        transition: "smooth",
+                                        dimmer: 1,
+                                        color: "#FFFFFF",
+                                      },
+                                    ];
+                                    setFxPhaserSteps(next);
+                                    setSelectedPhaserStepIdx(next.length - 1);
+                                    void syncSelectedSceneBlock({
+                                      kind: "step_phaser",
+                                      phaserSteps: next,
+                                    });
+                                  }}
+                                  className="h-5 px-1.5 rounded bg-ink border border-steel hover:border-ember text-[9px] text-frost inline-flex items-center gap-0.5"
+                                >
+                                  <Plus className="w-2.5 h-2.5" />
+                                  <span>Step</span>
+                                </button>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1">
+                                {fxPhaserSteps.map((_, idx) => (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    data-testid={`step-phaser-tab-${idx}`}
+                                    onClick={() => setSelectedPhaserStepIdx(idx)}
+                                    className={`h-6 px-2 rounded border text-[10px] inline-flex items-center gap-1 ${
+                                      selectedPhaserStepIdx === idx
+                                        ? "bg-ember/25 border-ember text-frost font-semibold"
+                                        : "bg-ink border-steel text-fog hover:text-mist"
+                                    }`}
+                                  >
+                                    <span>S{idx + 1}</span>
+                                  </button>
+                                ))}
+                              </div>
+
+                              {(() => {
+                                const safeIdx = Math.min(
+                                  selectedPhaserStepIdx,
+                                  Math.max(0, fxPhaserSteps.length - 1),
+                                );
+                                const curStep = fxPhaserSteps[safeIdx];
+                                if (!curStep) return null;
+                                const patchStep = (
+                                  patch: Partial<StepPhaserStepDef>,
+                                ) => {
+                                  const next = fxPhaserSteps.map((s, i) =>
+                                    i === safeIdx ? { ...s, ...patch } : s,
+                                  );
+                                  setFxPhaserSteps(next);
+                                  void syncSelectedSceneBlock({
+                                    kind: "step_phaser",
+                                    phaserSteps: next,
+                                  });
+                                };
+                                return (
+                                  <div className="bg-ink/70 border border-steel/70 rounded p-2 flex flex-col gap-2">
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="text-frost font-semibold">
+                                        Step {safeIdx + 1}
+                                      </span>
+                                      {fxPhaserSteps.length > 2 && (
+                                        <button
+                                          type="button"
+                                          data-testid="step-phaser-remove-step-btn"
+                                          onClick={() => {
+                                            const next = fxPhaserSteps.filter(
+                                              (_, i) => i !== safeIdx,
+                                            );
+                                            setFxPhaserSteps(next);
+                                            setSelectedPhaserStepIdx(
+                                              Math.max(0, safeIdx - 1),
+                                            );
+                                            void syncSelectedSceneBlock({
+                                              kind: "step_phaser",
+                                              phaserSteps: next,
+                                            });
+                                          }}
+                                          className="h-5 px-1.5 rounded border border-steel hover:border-signal text-[9px] text-fog hover:text-signal"
+                                        >
+                                          Remove
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    <label className="flex items-center justify-between gap-2">
+                                      <span className="text-fog">Transition</span>
+                                      <select
+                                        aria-label="Phaser Step Transition"
+                                        data-testid="step-phaser-transition-select"
+                                        value={curStep.transition}
+                                        onChange={(e) =>
+                                          patchStep({
+                                            transition: e.target.value,
+                                          })
+                                        }
+                                        className="h-6 bg-ink border border-steel rounded px-1.5 text-[10px] text-frost"
+                                      >
+                                        <option value="smooth">Smooth (Sine)</option>
+                                        <option value="linear">Linear</option>
+                                        <option value="snap">Snap</option>
+                                      </select>
+                                    </label>
+
+                                    <NumericSlider
+                                      layout="stacked"
+                                      label="Width"
+                                      ariaLabel="Phaser Step Width"
+                                      value={curStep.width}
+                                      defaultValue={1}
+                                      min={0.25}
+                                      max={4}
+                                      step={0.25}
+                                      unit="×"
+                                      precision={2}
+                                      onChange={(v) => patchStep({ width: v })}
+                                    />
+
+                                    <NumericSlider
+                                      layout="stacked"
+                                      label="Hold"
+                                      ariaLabel="Phaser Step Hold Pct"
+                                      value={Math.round((curStep.hold ?? 0) * 100)}
+                                      defaultValue={0}
+                                      min={0}
+                                      max={95}
+                                      step={5}
+                                      unit="%"
+                                      precision={0}
+                                      onChange={(pct) =>
+                                        patchStep({ hold: pct / 100 })
+                                      }
+                                    />
+
+                                    {/* Dimmer attribute */}
+                                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-steel/40">
+                                      <span className="text-fog">Dimmer</span>
+                                      <Switch
+                                        testId="step-phaser-dimmer-toggle"
+                                        ariaLabel="Phaser Step Dimmer Enabled"
+                                        checked={curStep.dimmer != null}
+                                        onChange={(on) =>
+                                          patchStep({ dimmer: on ? 1 : null })
+                                        }
+                                      />
+                                    </div>
+                                    {curStep.dimmer != null && (
+                                      <NumericSlider
+                                        layout="stacked"
+                                        label="Dimmer Level"
+                                        ariaLabel="Phaser Step Dimmer Level"
+                                        value={Math.round(curStep.dimmer * 100)}
+                                        defaultValue={100}
+                                        min={0}
+                                        max={100}
+                                        step={5}
+                                        unit="%"
+                                        precision={0}
+                                        onChange={(pct) =>
+                                          patchStep({ dimmer: pct / 100 })
+                                        }
+                                      />
+                                    )}
+
+                                    {/* Color attribute (Hex or var:main / var:accent) */}
+                                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-steel/40">
+                                      <span className="text-fog">Color</span>
+                                      <div className="flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          data-testid="step-phaser-color-var-main"
+                                          onClick={() =>
+                                            patchStep({ color: "var:main" })
+                                          }
+                                          className={`h-5 px-1.5 rounded border text-[9px] ${
+                                            curStep.color === "var:main"
+                                              ? "bg-ember/25 border-ember text-frost"
+                                              : "bg-ink border-steel text-fog"
+                                          }`}
+                                        >
+                                          MAIN
+                                        </button>
+                                        <button
+                                          type="button"
+                                          data-testid="step-phaser-color-var-accent"
+                                          onClick={() =>
+                                            patchStep({ color: "var:accent" })
+                                          }
+                                          className={`h-5 px-1.5 rounded border text-[9px] ${
+                                            curStep.color === "var:accent"
+                                              ? "bg-ember/25 border-ember text-frost"
+                                              : "bg-ink border-steel text-fog"
+                                          }`}
+                                        >
+                                          ACCENT
+                                        </button>
+                                        <input
+                                          type="color"
+                                          aria-label="Phaser Step Color"
+                                          value={
+                                            curStep.color?.startsWith("#")
+                                              ? curStep.color
+                                              : "#FF5500"
+                                          }
+                                          onChange={(e) =>
+                                            patchStep({
+                                              color: e.target.value.toUpperCase(),
+                                            })
+                                          }
+                                          className="w-5 h-5 bg-transparent border border-steel rounded cursor-pointer"
+                                        />
+                                        {curStep.color && (
+                                          <button
+                                            type="button"
+                                            aria-label="Clear Phaser Step Color"
+                                            onClick={() =>
+                                              patchStep({ color: null })
+                                            }
+                                            className="text-[9px] text-fog hover:text-signal"
+                                          >
+                                            ×
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {/* Pan / Tilt attribute */}
+                                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-steel/40">
+                                      <span className="text-fog">Pan / Tilt</span>
+                                      <Switch
+                                        testId="step-phaser-pos-toggle"
+                                        ariaLabel="Phaser Step Position Enabled"
+                                        checked={
+                                          curStep.pan != null ||
+                                          curStep.tilt != null
+                                        }
+                                        onChange={(on) =>
+                                          patchStep(
+                                            on
+                                              ? { pan: 0.5, tilt: 0.5 }
+                                              : {
+                                                  pan: null,
+                                                  tilt: null,
+                                                  position_palette_ref: null,
+                                                },
+                                          )
+                                        }
+                                      />
+                                    </div>
+                                    {(curStep.pan != null ||
+                                      curStep.tilt != null) && (
+                                      <div className="flex flex-col gap-1.5">
+                                        <NumericSlider
+                                          layout="stacked"
+                                          label="Pan"
+                                          ariaLabel="Phaser Step Pan"
+                                          value={Math.round(
+                                            (curStep.pan ?? 0.5) * 100,
+                                          )}
+                                          defaultValue={50}
+                                          min={0}
+                                          max={100}
+                                          step={1}
+                                          unit="%"
+                                          precision={0}
+                                          onChange={(pct) =>
+                                            patchStep({ pan: pct / 100 })
+                                          }
+                                        />
+                                        <NumericSlider
+                                          layout="stacked"
+                                          label="Tilt"
+                                          ariaLabel="Phaser Step Tilt"
+                                          value={Math.round(
+                                            (curStep.tilt ?? 0.5) * 100,
+                                          )}
+                                          defaultValue={50}
+                                          min={0}
+                                          max={100}
+                                          step={1}
+                                          unit="%"
+                                          precision={0}
+                                          onChange={(pct) =>
+                                            patchStep({ tilt: pct / 100 })
+                                          }
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+                            </div>
+                          </div>
+                        )}
+
+                        {activeSubmenu === "scene_stack" && (
+                          <div
+                            data-testid="scene-stack-editor"
+                            className="bg-pitch border border-steel rounded p-2 flex flex-col gap-2 font-mono text-[10px]"
+                          >
+                            {(() => {
+                              // Cycle guard: disallow self and any scene that transitively references selectedScene
+                              const wouldCycle = (candidateId: string): boolean => {
+                                if (!selectedScene) return false;
+                                if (candidateId === selectedScene.id) return true;
+                                const visited = new Set<string>();
+                                const queue = [candidateId];
+                                while (queue.length > 0) {
+                                  const cur = queue.shift()!;
+                                  if (visited.has(cur)) continue;
+                                  visited.add(cur);
+                                  const sc = showState.scenes.find((s) => s.id === cur);
+                                  if (!sc) continue;
+                                  for (const bref of sc.block_refs) {
+                                    const b = showState.fx_library.find((x) => x.id === bref);
+                                    for (const el of b?.elements ?? []) {
+                                      if (el.kind === "scene_stack") {
+                                        for (const e of el.entries) {
+                                          if (e.scene_id === selectedScene.id) return true;
+                                          queue.push(e.scene_id);
+                                        }
+                                      } else if (el.kind === "scene_sequence") {
+                                        for (const st of el.steps) {
+                                          if (st.scene_id === selectedScene.id) return true;
+                                          queue.push(st.scene_id);
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                                return false;
+                              };
+
+                              const addableScenes = showState.scenes.filter(
+                                (s) => !s.timeline_ref && !wouldCycle(s.id),
+                              );
+
+                              const commitEntries = (next: SceneStackEntryDef[]) => {
+                                setFxStackEntries(next);
+                                void syncSelectedSceneBlock({
+                                  kind: "scene_stack",
+                                  stackEntries: next,
+                                });
+                              };
+
+                              // Compute target overlap count between non-muted entries
+                              const activeTargets = fxStackEntries
+                                .filter((e) => !e.muted)
+                                .map((e) => {
+                                  const sc = showState.scenes.find(
+                                    (s) => s.id === e.scene_id,
+                                  );
+                                  return sc?.target_group || "all";
+                                });
+                              const hasTargetOverlap = (target: string, selfIdx: number) => {
+                                let matches = 0;
+                                activeTargets.forEach((t, i) => {
+                                  if (i === selfIdx) return;
+                                  if (t === "all" || target === "all" || t === target) {
+                                    matches += 1;
+                                  }
+                                });
+                                return matches > 0;
+                              };
+
+                              return (
+                                <>
+                                  <div className="flex items-center gap-1">
+                                    <select
+                                      aria-label="Add Scene to Stack"
+                                      data-testid="scene-stack-add-select"
+                                      value={stackAddSceneId}
+                                      onChange={(e) => setStackAddSceneId(e.target.value)}
+                                      className="flex-1 min-w-0 h-7 bg-ink border border-steel rounded px-1.5 text-[10px] text-frost"
+                                    >
+                                      <option value="">Add child scene...</option>
+                                      {addableScenes.map((sc) => (
+                                        <option key={sc.id} value={sc.id}>
+                                          {sc.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      data-testid="scene-stack-add-btn"
+                                      disabled={!stackAddSceneId}
+                                      onClick={() => {
+                                        if (!stackAddSceneId) return;
+                                        commitEntries([
+                                          ...fxStackEntries,
+                                          {
+                                            scene_id: stackAddSceneId,
+                                            muted: false,
+                                            weight: 1,
+                                          },
+                                        ]);
+                                        setStackAddSceneId("");
+                                      }}
+                                      className="h-7 px-2 rounded bg-ink border border-steel hover:border-ember text-frost disabled:opacity-40 inline-flex items-center gap-1"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span>Add</span>
+                                    </button>
+                                  </div>
+
+                                  {fxStackEntries.length === 0 ? (
+                                    <div className="text-[10px] text-fog py-2 text-center border border-dashed border-steel/60 rounded">
+                                      No stacked scenes yet.
+                                    </div>
+                                  ) : (
+                                    <div className="flex flex-col gap-1.5">
+                                      {fxStackEntries.map((entry, idx) => {
+                                        const childSc = showState.scenes.find(
+                                          (s) => s.id === entry.scene_id,
+                                        );
+                                        const targetLabel =
+                                          childSc?.target_group
+                                            ? (showState.groups.find(
+                                                (g) => g.id === childSc.target_group,
+                                              )?.name ?? childSc.target_group)
+                                            : "All";
+                                        const overlaps =
+                                          !entry.muted &&
+                                          hasTargetOverlap(
+                                            childSc?.target_group || "all",
+                                            idx,
+                                          );
+                                        return (
+                                          <div
+                                            key={`${entry.scene_id}-${idx}`}
+                                            data-testid={`scene-stack-entry-${idx}`}
+                                            className={`rounded border p-1.5 flex flex-col gap-1 ${
+                                              entry.muted
+                                                ? "border-steel/40 bg-ink/40 opacity-60"
+                                                : "border-steel bg-ink"
+                                            }`}
+                                          >
+                                            <div className="flex items-center justify-between gap-1">
+                                              <div className="min-w-0 flex items-center gap-1">
+                                                <span className="text-fog text-[9px]">
+                                                  #{idx + 1}
+                                                </span>
+                                                <span className="text-frost font-semibold truncate">
+                                                  {childSc?.name ?? entry.scene_id}
+                                                </span>
+                                              </div>
+                                              <div className="flex items-center gap-0.5 shrink-0">
+                                                <button
+                                                  type="button"
+                                                  data-testid={`scene-stack-mute-${idx}`}
+                                                  title={entry.muted ? "Unmute entry" : "Mute entry"}
+                                                  onClick={() =>
+                                                    commitEntries(
+                                                      fxStackEntries.map((e, i) =>
+                                                        i === idx
+                                                          ? { ...e, muted: !e.muted }
+                                                          : e,
+                                                      ),
+                                                    )
+                                                  }
+                                                  className={`h-5 w-5 rounded border inline-flex items-center justify-center ${
+                                                    entry.muted
+                                                      ? "border-signal text-signal"
+                                                      : "border-steel text-fog hover:text-frost"
+                                                  }`}
+                                                >
+                                                  {entry.muted ? (
+                                                    <VolumeX className="w-3 h-3" />
+                                                  ) : (
+                                                    <Volume2 className="w-3 h-3" />
+                                                  )}
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  data-testid={`scene-stack-up-${idx}`}
+                                                  disabled={idx === 0}
+                                                  title="Move up (lower LTP priority)"
+                                                  onClick={() => {
+                                                    const next = [...fxStackEntries];
+                                                    [next[idx - 1], next[idx]] = [
+                                                      next[idx],
+                                                      next[idx - 1],
+                                                    ];
+                                                    commitEntries(next);
+                                                  }}
+                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-frost disabled:opacity-30 inline-flex items-center justify-center"
+                                                >
+                                                  <ArrowUp className="w-3 h-3" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  data-testid={`scene-stack-down-${idx}`}
+                                                  disabled={
+                                                    idx === fxStackEntries.length - 1
+                                                  }
+                                                  title="Move down (higher LTP priority)"
+                                                  onClick={() => {
+                                                    const next = [...fxStackEntries];
+                                                    [next[idx], next[idx + 1]] = [
+                                                      next[idx + 1],
+                                                      next[idx],
+                                                    ];
+                                                    commitEntries(next);
+                                                  }}
+                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-frost disabled:opacity-30 inline-flex items-center justify-center"
+                                                >
+                                                  <ArrowDown className="w-3 h-3" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  data-testid={`scene-stack-edit-${idx}`}
+                                                  title="Jump to edit child scene"
+                                                  onClick={() => {
+                                                    if (childSc) {
+                                                      useTaktStore.setState({
+                                                        selectedSceneId: childSc.id,
+                                                      });
+                                                    }
+                                                  }}
+                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-ember inline-flex items-center justify-center"
+                                                >
+                                                  <Pencil className="w-2.5 h-2.5" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  data-testid={`scene-stack-remove-${idx}`}
+                                                  title="Remove from stack"
+                                                  onClick={() =>
+                                                    commitEntries(
+                                                      fxStackEntries.filter(
+                                                        (_, i) => i !== idx,
+                                                      ),
+                                                    )
+                                                  }
+                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-signal inline-flex items-center justify-center"
+                                                >
+                                                  <Trash2 className="w-2.5 h-2.5" />
+                                                </button>
+                                              </div>
+                                            </div>
+
+                                            <div className="flex items-center justify-between gap-1 text-[9px]">
+                                              <span className="text-fog truncate">
+                                                Target: {targetLabel}
+                                              </span>
+                                              {overlaps && (
+                                                <span
+                                                  data-testid={`scene-stack-overlap-${idx}`}
+                                                  className="px-1 rounded bg-ember/20 border border-ember/70 text-ember"
+                                                >
+                                                  LTP Overlap
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            <NumericSlider
+                                              layout="stacked"
+                                              label="Weight"
+                                              ariaLabel={`Stack Entry ${idx + 1} Weight`}
+                                              value={Math.round(
+                                                (entry.weight ?? 1) * 100,
+                                              )}
+                                              defaultValue={100}
+                                              min={0}
+                                              max={100}
+                                              step={5}
+                                              unit="%"
+                                              precision={0}
+                                              onChange={(pct) =>
+                                                commitEntries(
+                                                  fxStackEntries.map((e, i) =>
+                                                    i === idx
+                                                      ? { ...e, weight: pct / 100 }
+                                                      : e,
+                                                  ),
+                                                )
+                                              }
+                                            />
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+
+                                  {fxStackInlineOverrides.length > 0 && (
+                                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-steel/60 text-[9px]">
+                                      <span className="text-fog">
+                                        Inline Overrides ({fxStackInlineOverrides.length})
+                                      </span>
+                                      <button
+                                        type="button"
+                                        data-testid="scene-stack-clear-overrides-btn"
+                                        onClick={() => {
+                                          setFxStackInlineOverrides([]);
+                                          void syncSelectedSceneBlock({
+                                            kind: "scene_stack",
+                                            stackInlineOverrides: [],
+                                          });
+                                        }}
+                                        className="h-5 px-1.5 rounded border border-steel text-fog hover:text-signal"
+                                      >
+                                        Clear
+                                      </button>
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
                         )}
 

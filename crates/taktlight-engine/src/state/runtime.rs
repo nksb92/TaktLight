@@ -16,7 +16,15 @@ pub struct AudioReactiveRuntime {
     pub fx_speed_mod_depth: f32,
     pub rms_level: f32,
     pub bass_energy: f32,
+    #[serde(default)]
+    pub mid_energy: f32,
     pub high_energy: f32,
+    #[serde(default)]
+    pub spectrum_bands: [f32; 24],
+    /// Optional `[low, mid, high]` 3-band peak sample fed from Timeline `AudioAnalysisCache`
+    /// when timeline audio plays without live mic/loopback capture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline_band_sample: Option<[f32; 3]>,
     pub kick_pulse: f32,
     pub snare_pulse: f32,
 }

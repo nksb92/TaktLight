@@ -14,6 +14,7 @@ pub enum OrderRule {
     Mirror,
     OddEven,
     Blocks(u16),
+    Random,
 }
 
 impl Serialize for OrderRule {
@@ -58,6 +59,7 @@ impl fmt::Display for OrderRule {
             Self::Mirror => write!(f, "mirror"),
             Self::OddEven => write!(f, "odd_even"),
             Self::Blocks(k) => write!(f, "blocks({k})"),
+            Self::Random => write!(f, "random"),
         }
     }
 }
@@ -73,6 +75,7 @@ impl FromStr for OrderRule {
             "center_out" => Ok(Self::CenterOut),
             "mirror" => Ok(Self::Mirror),
             "odd_even" => Ok(Self::OddEven),
+            "random" => Ok(Self::Random),
             other => {
                 if let Some(inner) = other
                     .strip_prefix("blocks(")
@@ -90,6 +93,18 @@ impl FromStr for OrderRule {
             }
         }
     }
+}
+
+/// Deterministic 32-bit integer hash shared bit-for-bit with TypeScript (`Math.imul`).
+#[inline]
+pub fn hash_u32(mut x: u32) -> u32 {
+    x = x.wrapping_mul(0x27d4_eb2d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x85eb_ca6b);
+    x ^= x >> 13;
+    x = x.wrapping_mul(0xc2b2_ae35);
+    x ^= x >> 16;
+    x
 }
 
 pub fn compute_order_u(rule: OrderRule, index: usize, count: usize) -> f32 {
@@ -115,6 +130,10 @@ pub fn compute_order_u(rule: OrderRule, index: usize, count: usize) -> f32 {
             } else {
                 (index / k) as f32 / (num_blocks - 1) as f32
             }
+        }
+        OrderRule::Random => {
+            let h = hash_u32((index as u32).wrapping_add(1).wrapping_mul(0x9e37_79b1));
+            (h as f32) / (u32::MAX as f32)
         }
     }
 }
