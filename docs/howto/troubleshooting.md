@@ -188,3 +188,7 @@ No. TaktLight is strictly offline-first: OFL JSON schemas, fonts (`DM Sans` / `F
 
 ### Can I move shows between Windows and Linux?
 Yes. `.takt.xml` and `.takt.zip` bundles are 100% cross-platform. Use **File → Export Bundle (.takt.zip)...** to package your `.takt.xml`, custom OFL `.json` fixture profiles, and timeline audio files into one SHA-256 verified archive.
+
+### Linux WebKitGTK Audio Drag-and-Drop or MIDI Controller LED Issues
+* **Dragging MP3/WAV from Linux File Manager (Nemo/Nautilus/Dolphin):** TaktLight listens directly to native GTK `drag-data-received` URIs (`taktlight://native-file-drop`) so OS file drops work even when WebKitGTK 4.1 redacts DOM `dataTransfer` payloads. If a sandboxed portal or compositor blocks drag payloads, use **`+ Add Music`** to select the file via the native dialog.
+* **Launchpad or APC Mini LEDs Stay Dark:** Ensure the matching **MIDI Output** port is selected in **Live → MIDI**. For **Novation Launchpad** controllers, connecting the MIDI output port automatically sends Programmer-Mode SysEx; for **Akai APC Mini**, pick **`Akai APC Mini (mk1)`** (Ch 0 tri-color) or **`Akai APC Mini mk2`** (`0x96` full-brightness RGB) to match your hardware revision.

@@ -124,12 +124,13 @@ Before pushing the final drop (or any major stabilization milestone), verify the
   npm run tauri -- build
   cargo build --release -p taktlight-mcp
   ```
+- **Keep release build outputs:** Do **not** delete, clean, or revert release build outputs (`target/release/...`) or build-related changes after verifying the build; leave them intact for the user.
 
 ---
 
 ## Step 7: Commit in Logical Groups, Push & Report Scorecard
 
-1. **Inspect `git status --short`** to verify no stray scratch files, screenshots, or unintended version bumps are present.
+1. **Inspect `git status --short`** to verify no stray scratch files or debug screenshots are left in the repo. Do **not** revert or discard release-build changes or generated release artifacts.
 2. **Stage and commit in logical, reviewable groups** (for example):
    - Group 1 (`feat(engine,api): ...` or `fix(engine,app): ...`): Rust engine (`crates/taktlight-engine/`), Tauri IPC/API/MCP (`src-tauri/`, `crates/taktlight-mcp/`).
    - Group 2 (`feat(ui): ...` or `fix(ui): ...`): React components, Zustand store, pure logic helpers, and Vitest tests (`src/`).

@@ -118,7 +118,7 @@ For a `192.168.1.x` sACN/Art-Net network, replace `2.0.0.1/8` with `192.168.1.10
 TaktLight uses **`midir`** for zero-driver USB-MIDI input and outgoing LED feedback.
 
 ### Connecting & Mapping via MIDI Learn
-1. Plug in your USB-MIDI controller (e.g., **Akai APC Mini mk2**, **Novation Launchpad**, **Korg nanoKONTROL2**, **Behringer X-Touch Mini**) before or while TaktLight is running.
+1. Plug in your USB-MIDI controller (e.g., **Akai APC Mini (mk1)**, **Akai APC Mini mk2**, **Novation Launchpad**, **Korg nanoKONTROL2**, **Behringer X-Touch Mini**) before or while TaktLight is running.
 2. Open **Live → MIDI**.
 3. Click **Refresh** if the controller was plugged in after launch, then select its **Input Port** (and **Output Port** for LED feedback).
 4. Click **Learn** next to any bindable target:
@@ -130,7 +130,7 @@ TaktLight uses **`midir`** for zero-driver USB-MIDI input and outgoing LED feedb
 6. With an **Output Port** connected, TaktLight sends Note/CC feedback back to your controller so active scenes, Blackout, armed hazers, and Auto-Pilot pads stay illuminated in sync with the engine.
 
 ### MIDI Presets, Banking, and Soft-Takeover
-1. **One-Click Controller Presets:** In **Live → MIDI**, pick a built-in hardware template (**Akai APC Mini mk2**, **Novation Launchpad**, or **Behringer X-Touch Mini**) and click **Apply Preset**. TaktLight maps your show's current scenes, fixture groups, transport buttons, Auto-Pilot controls, and first Hazer lane across **Banks 1–2** in one undoable transaction (`Ctrl+Z`).
+1. **One-Click Controller Presets:** In **Live → MIDI**, pick a built-in hardware template (**Akai APC Mini (mk1)**, **Akai APC Mini mk2** with `0x96` full-brightness RGB LEDs, **Novation Launchpad** with automatic Programmer-Mode SysEx initialization on output connect, or **Behringer X-Touch Mini**) and click **Apply Preset**. TaktLight maps your show's current scenes, fixture groups, transport buttons, Auto-Pilot controls, and first Hazer lane across **Banks 1–2** in one undoable transaction (`Ctrl+Z`), illuminating mapped pads in their `Idle` standby color and clearing stale LEDs automatically on bank switch, disconnect, or shutdown.
 2. **Multi-Bank Pages (`Bank 1–8`):** Switch pages with the `Bank 1–8` buttons, keys `1`–`8` (when the MIDI tab is open), or bound hardware `MIDI Bank Prev` / `MIDI Bank Next` pads.
    * **Global vs. Banked Bindings:** Leave safety controls (`Grand Master`, `Blackout`, `Tap / Sync`, `Hazer E-Stop`) unbanked (global) so they always work regardless of which page is selected, while putting different scene sets and group faders on `Bank 1`, `Bank 2`, etc.
 3. **Fader Pickup / Soft-Takeover:** Leave **Pickup: ON** enabled when using non-motorized faders. After switching MIDI banks or adjusting a slider in the UI, moving a physical fader will **not** jump DMX levels until the physical knob/fader crosses or reaches the current software value (indicated by the `Pickup ↑/↓` badge). Toggle **Pickup: OFF** only if you use motorized faders.
