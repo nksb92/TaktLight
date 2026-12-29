@@ -3139,6 +3139,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_1".to_string()],
             timeline_ref: None,
+            flash_mode: false,
         }
     }
 
@@ -3365,6 +3366,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec![blk.into()],
             timeline_ref: None,
+            flash_mode: false,
         };
         show.scenes.push(make_sc("sc_1", "grp_a", "blk_1"));
         show.scenes.push(make_sc("sc_2", "grp_b", "blk_2"));
@@ -3602,6 +3604,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_color_chase".into()],
             timeline_ref: None,
+            flash_mode: false,
         });
         let plan = compile_render_plan(1, &show, &lib).expect("compile");
         let mut rt = RuntimeControl::new();
@@ -4346,6 +4349,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["fx_mirror".into()],
             timeline_ref: None,
+            flash_mode: false,
         };
         plan.scenes.push(scene.clone());
 

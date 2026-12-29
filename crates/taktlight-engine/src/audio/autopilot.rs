@@ -643,6 +643,7 @@ pub fn build_procedural_autopilot_assets_for_roles(
                 duration_unit: DurationUnit::Beats,
                 block_refs: vec![block_id],
                 timeline_ref: None,
+                flash_mode: false,
             });
         }
     };
@@ -1163,6 +1164,7 @@ fn build_generic_procedural_autopilot_assets(
             duration_unit: DurationUnit::Beats,
             block_refs: vec![block_id],
             timeline_ref: None,
+            flash_mode: false,
         });
     }
 
@@ -5077,6 +5079,7 @@ mod tests {
                 duration_unit: DurationUnit::Beats,
                 block_refs: vec!["blk_slow".into()],
                 timeline_ref: None,
+                flash_mode: false,
             },
             SceneDef {
                 id: "sc_fast".into(),
@@ -5090,6 +5093,7 @@ mod tests {
                 duration_unit: DurationUnit::Beats,
                 block_refs: vec!["blk_fast".into()],
                 timeline_ref: None,
+                flash_mode: false,
             },
         ];
         let fx_lib = vec![

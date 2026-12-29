@@ -1657,6 +1657,7 @@ mod tests {
             duration_unit: DurationUnit::Beats,
             block_refs: vec!["blk_1".into()],
             timeline_ref: None,
+            flash_mode: false,
         };
         history
             .execute(
@@ -1934,6 +1935,7 @@ mod tests {
             duration_unit: super::super::xml::DurationUnit::Beats,
             block_refs: Vec::new(),
             timeline_ref: None,
+            flash_mode: false,
         };
 
         let batch = ShowCommand::Batch {
@@ -2035,6 +2037,7 @@ mod tests {
             duration_unit: super::super::xml::DurationUnit::Beats,
             block_refs: Vec::new(),
             timeline_ref: None,
+            flash_mode: false,
         });
         show.scenes.push(SceneDef {
             id: "sc_b".into(),
@@ -2048,6 +2051,7 @@ mod tests {
             duration_unit: super::super::xml::DurationUnit::Beats,
             block_refs: Vec::new(),
             timeline_ref: None,
+            flash_mode: false,
         });
         // BankB has color, tier, and autopilot color-bank entry; BankA has its own color & autopilot entry
         show.bank_colors.insert("BankA".into(), "#AA0000".into());

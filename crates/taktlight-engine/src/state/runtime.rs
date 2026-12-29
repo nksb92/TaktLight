@@ -859,6 +859,7 @@ mod tests {
             duration_unit: crate::show::xml::DurationUnit::Beats,
             block_refs: vec![],
             timeline_ref: None,
+            flash_mode: false,
         };
         rt.trigger_scene_in_bank_with_fade_ex(&sc, Some("__autopilot__"), Some(0.2), true, 2.685);
         assert!((rt.active_scenes[0].trigger_beat - 4.0).abs() < 1e-6);

@@ -757,7 +757,7 @@ impl AppState {
             autosave_enabled: AtomicBool::new(true),
             has_pending_recovery: AtomicBool::new(false),
             fallback_autosave_path: Mutex::new(fallback_autosave_path),
-            rollover_enabled: AtomicBool::new(true),
+            rollover_enabled: AtomicBool::new(false),
             output_enabled: AtomicBool::new(false),
             app_epoch,
             audio_clock,
@@ -919,6 +919,7 @@ impl AppState {
             duration_unit: DurationUnit::Beats,
             block_refs: Vec::new(),
             timeline_ref: None,
+            flash_mode: false,
         });
         let lib = self.fixture_library.read();
         let rev = self.undo_history.lock().revision();
@@ -4029,6 +4030,8 @@ impl AppState {
                 feedback_enabled: true,
                 feedback_on_value: 127,
                 feedback_off_value: 0,
+                feedback_idle_value: None,
+                feedback_channel: None,
             };
             {
                 let mut show = show_state.write();
@@ -4234,9 +4237,11 @@ impl AppState {
                             .active_scenes
                             .iter()
                             .any(|s| s.scene_id == *scene_id && s.release_t_sec.is_none());
-                        if is_active {
+                        let scene_opt = cur_plan.scenes.iter().find(|s| s.id == *scene_id);
+                        let is_flash = scene_opt.map(|s| s.flash_mode).unwrap_or(false);
+                        if is_active && !is_flash {
                             next.release_scene(scene_id, t_now);
-                        } else if let Some(scene) = cur_plan.scenes.iter().find(|s| s.id == *scene_id) {
+                        } else if let Some(scene) = scene_opt {
                             let profiles = profiles_cache.load();
                             let dec_opt = {
                                 let mut ap = autopilot_ctrl.lock();
@@ -4254,6 +4259,17 @@ impl AppState {
                                 apply_autopilot_decision(&mut next, &cur_plan, dec, t_now);
                             }
                             next.trigger_scene(scene, t_now);
+                        }
+                    }
+                    MidiAction::ReleaseMomentaryScene { scene_id } => {
+                        let is_flash = cur_plan
+                            .scenes
+                            .iter()
+                            .find(|s| s.id == *scene_id)
+                            .map(|s| s.flash_mode)
+                            .unwrap_or(false);
+                        if is_flash {
+                            next.release_scene(scene_id, t_now);
                         }
                     }
                     MidiAction::ToggleAutoPilot
@@ -7021,6 +7037,58 @@ fn open_docs_url(url: String) -> Result<(), String> {
     Err("Opening documentation URLs is unsupported on this platform".to_string())
 }
 
+#[allow(dead_code)]
+#[derive(Debug, Clone, Serialize)]
+struct NativeFileDropPayload {
+    paths: Vec<String>,
+    x: f64,
+    y: f64,
+}
+
+/// Converts a `file://` URI (e.g. from GTK `SelectionData::uris()`) into a local path string.
+#[allow(dead_code)]
+fn parse_file_uri_to_path(uri: &str) -> Option<String> {
+    let trimmed = uri.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return None;
+    }
+    let rest = trimmed
+        .strip_prefix("file://localhost")
+        .or_else(|| trimmed.strip_prefix("file://"))
+        .or_else(|| trimmed.strip_prefix("FILE://localhost"))
+        .or_else(|| trimmed.strip_prefix("FILE://"))?;
+    let mut bytes = Vec::with_capacity(rest.len());
+    let raw = rest.as_bytes();
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%' && i + 2 < raw.len() {
+            if let Ok(hex) = std::str::from_utf8(&raw[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    bytes.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        bytes.push(raw[i]);
+        i += 1;
+    }
+    let mut decoded = String::from_utf8_lossy(&bytes).into_owned();
+    // Windows file URI: `/C:/Users/...` -> `C:/Users/...`
+    if decoded.len() >= 3
+        && decoded.as_bytes()[0] == b'/'
+        && decoded.as_bytes()[1].is_ascii_alphabetic()
+        && decoded.as_bytes()[2] == b':'
+    {
+        decoded.remove(0);
+    }
+    if decoded.is_empty() {
+        None
+    } else {
+        Some(decoded)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if let Some(app_data) = resolve_app_data_dir() {
@@ -7080,6 +7148,31 @@ pub fn run() {
                     }
                 })
                 .ok();
+            #[cfg(target_os = "linux")]
+            if let Some(main_win) = app.get_webview_window("main") {
+                let drop_handle = app.handle().clone();
+                let _ = main_win.with_webview(move |webview| {
+                    use gtk::prelude::WidgetExt;
+                    let widget = webview.inner();
+                    widget.connect_drag_data_received(move |_w, _ctx, x, y, data, _info, _time| {
+                        let paths: Vec<String> = data
+                            .uris()
+                            .into_iter()
+                            .filter_map(|uri| parse_file_uri_to_path(uri.as_str()))
+                            .collect();
+                        if !paths.is_empty() {
+                            let _ = drop_handle.emit(
+                                "taktlight://native-file-drop",
+                                NativeFileDropPayload {
+                                    paths,
+                                    x: x as f64,
+                                    y: y as f64,
+                                },
+                            );
+                        }
+                    });
+                });
+            }
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(6));
@@ -7257,6 +7350,8 @@ pub fn run() {
                     let _ = th.join();
                 }
                 state.live_audio_capture.lock().stop();
+                state.midi_manager.lock().disconnect_output();
+                state.midi_manager.lock().disconnect_input();
                 if let Some(handle) = state.engine_handle.lock().take() {
                     handle.shutdown();
                 }
@@ -7276,6 +7371,8 @@ impl Drop for AppStateInner {
             let _ = th.join();
         }
         self.live_audio_capture.lock().stop();
+        self.midi_manager.lock().disconnect_output();
+        self.midi_manager.lock().disconnect_input();
         if let Some(handle) = self.engine_handle.lock().take() {
             handle.shutdown();
         }
@@ -7706,6 +7803,7 @@ mod tests {
                 duration_unit: DurationUnit::Beats,
                 block_refs: vec!["blk_wave".into()],
                 timeline_ref: None,
+                flash_mode: false,
             })
             .unwrap();
         state
@@ -7721,6 +7819,7 @@ mod tests {
                 duration_unit: DurationUnit::Beats,
                 block_refs: vec!["blk_wave".into()],
                 timeline_ref: None,
+                flash_mode: false,
             })
             .unwrap();
 
@@ -9186,5 +9285,136 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn drop11_rollover_defaults_false_file_uri_parses_and_flash_scene_releases_on_note_off() {
+        // 1) DMX Universe Rollover Split defaults to false (#79)
+        let state = AppState::new(false);
+        assert!(!state.show_snapshot().rollover_enabled);
+
+        // 2) Linux/Windows file:// URI decoding (#74)
+        assert_eq!(
+            parse_file_uri_to_path("file:///home/dj/My%20Track%20%231.mp3").as_deref(),
+            Some("/home/dj/My Track #1.mp3")
+        );
+        assert_eq!(
+            parse_file_uri_to_path("file://localhost/C:/Music/Set%201.wav").as_deref(),
+            Some("C:/Music/Set 1.wav")
+        );
+        assert_eq!(parse_file_uri_to_path("https://example.com/a.mp3"), None);
+
+        // 3) Momentary Flash SceneTrigger releases on MIDI NoteOff, while Toggle scene stays active (#77)
+        let show = state.show_state.read().clone();
+        let mut after = show.clone();
+        after.scenes.push(SceneDef {
+            id: "sc_flash_midi".into(),
+            name: "Flash Hit".into(),
+            bank: Some("FX".into()),
+            priority: 20,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: Vec::new(),
+            timeline_ref: None,
+            target_group: Some("all".into()),
+            flash_mode: true,
+        });
+        after.scenes.push(SceneDef {
+            id: "sc_toggle_midi".into(),
+            name: "Toggle Look".into(),
+            bank: Some("FX".into()),
+            priority: 10,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: Vec::new(),
+            timeline_ref: None,
+            target_group: Some("all".into()),
+            flash_mode: false,
+        });
+        after.midi_mappings.push(MidiBindingDef {
+            id: "b_flash".into(),
+            channel: 0,
+            kind: MidiMessageKind::Note,
+            number: 10,
+            target: MidiTarget::SceneTrigger {
+                scene_id: "sc_flash_midi".into(),
+            },
+            bank: None,
+            feedback_enabled: true,
+            feedback_on_value: 5,
+            feedback_off_value: 0,
+            feedback_idle_value: Some(1),
+            feedback_channel: Some(6),
+        });
+        after.midi_mappings.push(MidiBindingDef {
+            id: "b_toggle".into(),
+            channel: 0,
+            kind: MidiMessageKind::Note,
+            number: 11,
+            target: MidiTarget::SceneTrigger {
+                scene_id: "sc_toggle_midi".into(),
+            },
+            bank: None,
+            feedback_enabled: true,
+            feedback_on_value: 5,
+            feedback_off_value: 0,
+            feedback_idle_value: Some(1),
+            feedback_channel: Some(6),
+        });
+        state
+            .execute_show_command(
+                ShowCommand::ReplaceShowState {
+                    before: Box::new(show),
+                    after: Box::new(after),
+                },
+                None,
+                false,
+            )
+            .unwrap();
+        state.sync_midi_bindings_cache();
+
+        // Press Flash pad -> active
+        state.process_midi_event(
+            MidiEvent::NoteOn { channel: 0, note: 10, velocity: 127 },
+            Some(1.0),
+        );
+        assert!(state
+            .runtime
+            .load()
+            .active_scenes
+            .iter()
+            .any(|s| s.scene_id == "sc_flash_midi" && s.release_t_sec.is_none()));
+
+        // Release Flash pad -> released!
+        state.process_midi_event(
+            MidiEvent::NoteOff { channel: 0, note: 10, velocity: 0 },
+            Some(1.2),
+        );
+        assert!(state
+            .runtime
+            .load()
+            .active_scenes
+            .iter()
+            .all(|s| s.scene_id != "sc_flash_midi" || s.release_t_sec.is_some()));
+
+        // Press Toggle pad -> active; Release Toggle pad -> STILL active!
+        state.process_midi_event(
+            MidiEvent::NoteOn { channel: 0, note: 11, velocity: 127 },
+            Some(2.0),
+        );
+        state.process_midi_event(
+            MidiEvent::NoteOff { channel: 0, note: 11, velocity: 0 },
+            Some(2.1),
+        );
+        assert!(state
+            .runtime
+            .load()
+            .active_scenes
+            .iter()
+            .any(|s| s.scene_id == "sc_toggle_midi" && s.release_t_sec.is_none()));
     }
 }
