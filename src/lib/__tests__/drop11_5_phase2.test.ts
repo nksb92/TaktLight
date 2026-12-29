@@ -241,6 +241,7 @@ describe("Drop 11.5 Phase 2 — AudioMeter & Step Phaser (TS parity)", () => {
           scene_id: "sc_stack_eval",
           bank: "Bank 1",
           trigger_t_sec: 0,
+          trigger_beat: 0,
           release_t_sec: null,
           release_start_alpha: 1,
           trigger_order: 1,
