@@ -26,9 +26,10 @@ const FREQ_GRID_TICKS: ReadonlyArray<{ hz: number; label: string; normX: number 
 }));
 
 const DB_GRID_TICKS: ReadonlyArray<{ label: string; normY: number }> = [
-  { label: "-10", normY: 0.22 },
-  { label: "-30", normY: 0.5 },
-  { label: "-50", normY: 0.78 },
+  { label: "-10", normY: 0.16 },
+  { label: "-25", normY: 0.4 },
+  { label: "-40", normY: 0.64 },
+  { label: "-55", normY: 0.88 },
 ];
 
 export interface EnergyTierCurvePalette {
@@ -71,18 +72,6 @@ export function getEnergyTierCurveColors(
         peakStroke: "rgba(136, 152, 168, 0.42)",
       };
   }
-}
-
-export function bandIndexToHz(idx: number, count = BAND_COUNT): number {
-  const norm = (idx + 0.5) / Math.max(1, count);
-  return FFT_MIN_HZ * Math.exp(norm * FFT_LOG_RATIO);
-}
-
-export function formatFrequencyHz(hz: number): string {
-  if (hz >= 1_000) {
-    return `${(hz / 1_000).toFixed(hz >= 10_000 ? 0 : 1)} kHz`;
-  }
-  return `${Math.round(hz)} Hz`;
 }
 
 /**
@@ -141,9 +130,9 @@ function tierBadgeClass(tier: EnergyTier): string {
 }
 
 const SVG_W = 320;
-const SVG_H = 96;
-const PLOT_TOP = 15;
-const PLOT_BOTTOM = 92;
+const SVG_H = 144;
+const PLOT_TOP = 16;
+const PLOT_BOTTOM = 138;
 const PLOT_SPAN = PLOT_BOTTOM - PLOT_TOP;
 
 export function LiveSpectrumDisplay({
@@ -224,21 +213,6 @@ export function LiveSpectrumDisplay({
     PLOT_BOTTOM,
   );
 
-  // Locate dominant live spectral peak for the HOFA-style peak ring & Hz readout
-  let dominantIdx = 0;
-  let dominantVal = 0;
-  for (let i = 0; i < bands.length; i++) {
-    if (bands[i] > dominantVal) {
-      dominantVal = bands[i];
-      dominantIdx = i;
-    }
-  }
-  const hasActivePeak = dominantVal >= 0.12;
-  const peakPoint = livePoints[dominantIdx] ?? { x: 0, y: PLOT_BOTTOM };
-  const peakNormX = peakPoint.x / SVG_W;
-  const peakNormY = peakPoint.y / SVG_H;
-  const peakHzLabel = formatFrequencyHz(bandIndexToHz(dominantIdx, BAND_COUNT));
-
   return (
     <div
       data-testid="live-spectrum-display"
@@ -293,7 +267,7 @@ export function LiveSpectrumDisplay({
           data-energy-tier={tier}
           aria-label="Real-time 24-band FFT spectrum"
           className={`relative w-full bg-void rounded border border-steel/60 overflow-hidden select-none ${
-            compact ? "h-24" : "h-28"
+            compact ? "h-36" : "h-40"
           }`}
         >
           {/* SVG Logarithmic Grid + Smooth Peak-Hold Dashed Trace + Live Energy-Tier Spline */}
@@ -409,32 +383,6 @@ export function LiveSpectrumDisplay({
               );
             })}
           </div>
-
-          {/* Dominant spectral peak ring + compact Hz callout (shown when signal is active) */}
-          {hasActivePeak && (
-            <>
-              <span
-                data-testid="live-spectrum-peak-dot"
-                className="pointer-events-none absolute w-2.5 h-2.5 rounded-full border-[1.5px] -translate-x-1/2 -translate-y-1/2"
-                style={{
-                  left: `${peakNormX * 100}%`,
-                  top: `${peakNormY * 100}%`,
-                  borderColor: curveColors.stroke,
-                  boxShadow: `0 0 6px ${curveColors.fillTop}`,
-                }}
-              />
-              <span
-                data-testid="live-spectrum-peak-label"
-                className="pointer-events-none absolute top-3.5 px-1.5 py-0.5 rounded bg-pitch/90 border font-mono text-[8px] leading-none text-frost whitespace-nowrap -translate-x-1/2"
-                style={{
-                  left: `${Math.max(16, Math.min(82, peakNormX * 100))}%`,
-                  borderColor: curveColors.stroke,
-                }}
-              >
-                {peakHzLabel}
-              </span>
-            </>
-          )}
         </div>
       ) : (
         <div

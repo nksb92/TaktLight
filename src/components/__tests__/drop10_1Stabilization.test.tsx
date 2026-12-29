@@ -8,7 +8,6 @@ import { HazerSafetyPanel } from "../HazerSafetyPanel";
 import { LiveControlView } from "../LiveControlView";
 import {
   buildSmoothSpectrumCurve,
-  formatFrequencyHz,
   getEnergyTierCurveColors,
   LiveSpectrumDisplay,
 } from "../LiveSpectrumDisplay";
@@ -920,17 +919,12 @@ describe("Drop 10.1 Stabilization & Stage Safety Regressions", () => {
       "C ",
     );
     expect(view.getByTestId("live-spectrum-peak-curve")).toBeTruthy();
-    expect(view.getByTestId("live-spectrum-peak-dot")).toBeTruthy();
-    expect(view.getByTestId("live-spectrum-peak-label")).toHaveTextContent(
-      /Hz|kHz/,
-    );
+    expect(view.queryByTestId("live-spectrum-peak-dot")).toBeNull();
+    expect(view.queryByTestId("live-spectrum-peak-label")).toBeNull();
     expect(buildSmoothSpectrumCurve([], 0, 100)).toBe("");
     expect(buildSmoothSpectrumCurve([{ x: 10, y: 20 }], 0, 100)).toBe(
       "M 10.00 20.00",
     );
-    expect(formatFrequencyHz(399)).toBe("399 Hz");
-    expect(formatFrequencyHz(2400)).toBe("2.4 kHz");
-    expect(formatFrequencyHz(10500)).toBe("11 kHz");
 
     rerender(<LiveSpectrumDisplay metrics={activeMetrics} tier="medium" />);
     expect(view.getByTestId("live-spectrum-curve")).toHaveAttribute(
