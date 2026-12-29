@@ -527,7 +527,7 @@ fn rewrite_element_palette_refs(el: &mut FxElementDef, pal_map: &HashMap<String,
         | FxElementDef::StepChase { palette_ref, .. }
         | FxElementDef::SpatialShader2D { palette_ref, .. }
         | FxElementDef::Motion2D { palette_ref, .. } => remap(palette_ref),
-        FxElementDef::SceneSequence { .. } => {}
+        FxElementDef::SceneSequence { .. } | FxElementDef::Strobe { .. } => {}
     }
 }
 
@@ -542,7 +542,7 @@ fn collect_element_palette_refs(el: &FxElementDef, out: &mut Vec<String>) {
                 out.push(id.clone());
             }
         }
-        FxElementDef::SceneSequence { .. } => {}
+        FxElementDef::SceneSequence { .. } | FxElementDef::Strobe { .. } => {}
     }
 }
 
@@ -1149,6 +1149,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
             value_end: Some(1.0),
             hex_start: None,
             hex_end: None,
+            shutter_mode: None,
             palette_ref: None,
             order: None,
         }],
@@ -1719,6 +1720,7 @@ mod tests {
                             value_end: None,
                             hex_start: None,
                             hex_end: None,
+                            shutter_mode: None,
                             palette_ref: Some("pal_warm".into()),
                             order: None,
                         }]
@@ -1730,6 +1732,7 @@ mod tests {
                             value_end: Some(0.9),
                             hex_start: None,
                             hex_end: None,
+                            shutter_mode: None,
                             palette_ref: None,
                             order: None,
                         }]

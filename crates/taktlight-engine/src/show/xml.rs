@@ -26,7 +26,7 @@ use super::patch::{
 use super::spatial::{GridPos, OrderRule};
 use super::ShowError;
 
-pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.5";
+pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.6";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColorPaletteDef {
@@ -134,6 +134,8 @@ pub enum FxElementDef {
         hex_start: Option<String>,
         #[serde(default)]
         hex_end: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shutter_mode: Option<String>,
         #[serde(default)]
         order: Option<OrderRule>,
     },
@@ -203,6 +205,14 @@ pub enum FxElementDef {
         chase_color_hex: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bg_color_hex: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        chase_colors: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color_mode: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lead_fade: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tail_fade: Option<f32>,
         #[serde(default)]
         order: Option<OrderRule>,
     },
@@ -290,6 +300,35 @@ pub enum FxElementDef {
         #[serde(default)]
         order: Option<OrderRule>,
     },
+    #[serde(rename = "strobe")]
+    Strobe {
+        #[serde(default = "default_ltp")]
+        op: String,
+        #[serde(default = "default_strobe_mode")]
+        mode: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        hardware_shutter: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rate_hz: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rate_beats: Option<f32>,
+        #[serde(default = "default_strobe_duty")]
+        duty: f32,
+        #[serde(default = "default_one")]
+        amplitude: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flash_color_hex: Option<String>,
+        #[serde(default)]
+        order: Option<OrderRule>,
+    },
+}
+
+fn default_strobe_mode() -> String {
+    "sync".to_string()
+}
+
+fn default_strobe_duty() -> f32 {
+    0.25
 }
 
 fn default_ltp() -> String {
@@ -1488,6 +1527,12 @@ enum FxElementXml {
         hex_start: Option<String>,
         #[serde(rename = "@hex_end", default, skip_serializing_if = "Option::is_none")]
         hex_end: Option<String>,
+        #[serde(
+            rename = "@shutter_mode",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        shutter_mode: Option<String>,
         #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
         order: Option<String>,
     },
@@ -1612,6 +1657,30 @@ enum FxElementXml {
             skip_serializing_if = "Option::is_none"
         )]
         bg_color_hex: Option<String>,
+        #[serde(
+            rename = "@chase_colors",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        chase_colors: Option<String>,
+        #[serde(
+            rename = "@color_mode",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        color_mode: Option<String>,
+        #[serde(
+            rename = "@lead_fade",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        lead_fade: Option<f32>,
+        #[serde(
+            rename = "@tail_fade",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        tail_fade: Option<f32>,
         #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
         order: Option<String>,
     },
@@ -1752,6 +1821,38 @@ enum FxElementXml {
             skip_serializing_if = "Option::is_none"
         )]
         palette_ref: Option<String>,
+        #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
+        order: Option<String>,
+    },
+    Strobe {
+        #[serde(rename = "@op", default = "default_ltp")]
+        op: String,
+        #[serde(rename = "@mode", default = "default_strobe_mode")]
+        mode: String,
+        #[serde(
+            rename = "@hardware_shutter",
+            default,
+            skip_serializing_if = "is_false"
+        )]
+        hardware_shutter: bool,
+        #[serde(rename = "@rate_hz", default, skip_serializing_if = "Option::is_none")]
+        rate_hz: Option<f32>,
+        #[serde(
+            rename = "@rate_beats",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        rate_beats: Option<f32>,
+        #[serde(rename = "@duty", default = "default_strobe_duty")]
+        duty: f32,
+        #[serde(rename = "@amplitude", default = "default_one")]
+        amplitude: f32,
+        #[serde(
+            rename = "@flash_color",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        flash_color_hex: Option<String>,
         #[serde(rename = "@order", default, skip_serializing_if = "Option::is_none")]
         order: Option<String>,
     },
@@ -2201,6 +2302,7 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             value_end,
             hex_start,
             hex_end,
+            shutter_mode,
             order,
         } => Ok(FxElementDef::StaticTrait {
             trait_name,
@@ -2210,6 +2312,7 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             value_end,
             hex_start,
             hex_end,
+            shutter_mode,
             order: order.as_deref().map(OrderRule::from_str).transpose()?,
         }),
         FxElementXml::Curve1D {
@@ -2269,6 +2372,10 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             palette_ref,
             chase_color_hex,
             bg_color_hex,
+            chase_colors,
+            color_mode,
+            lead_fade,
+            tail_fade,
             order,
         } => Ok(FxElementDef::StepChase {
             trait_name,
@@ -2284,6 +2391,10 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             palette_ref,
             chase_color_hex,
             bg_color_hex,
+            chase_colors: parse_csv_strings(chase_colors),
+            color_mode,
+            lead_fade,
+            tail_fade,
             order: order.as_deref().map(OrderRule::from_str).transpose()?,
         }),
         FxElementXml::SpatialShader2D {
@@ -2407,6 +2518,27 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
             palette_ref,
             order: order.as_deref().map(OrderRule::from_str).transpose()?,
         }),
+        FxElementXml::Strobe {
+            op,
+            mode,
+            hardware_shutter,
+            rate_hz,
+            rate_beats,
+            duty,
+            amplitude,
+            flash_color_hex,
+            order,
+        } => Ok(FxElementDef::Strobe {
+            op,
+            mode,
+            hardware_shutter,
+            rate_hz,
+            rate_beats,
+            duty,
+            amplitude,
+            flash_color_hex,
+            order: order.as_deref().map(OrderRule::from_str).transpose()?,
+        }),
         FxElementXml::AutomationCurve { .. } => Err(ShowError::Xml(
             "AutomationCurve is only valid inside a Timeline Clip".to_string(),
         )),
@@ -2423,6 +2555,7 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             value_end,
             hex_start,
             hex_end,
+            shutter_mode,
             order,
         } => FxElementXml::StaticTrait {
             trait_name: trait_name.clone(),
@@ -2432,6 +2565,7 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             value_end: *value_end,
             hex_start: hex_start.clone(),
             hex_end: hex_end.clone(),
+            shutter_mode: shutter_mode.clone(),
             order: order.map(|o| o.to_string()),
         },
         FxElementDef::Curve1D {
@@ -2491,6 +2625,10 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             palette_ref,
             chase_color_hex,
             bg_color_hex,
+            chase_colors,
+            color_mode,
+            lead_fade,
+            tail_fade,
             order,
         } => FxElementXml::StepChase {
             trait_name: trait_name.clone(),
@@ -2506,6 +2644,10 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             palette_ref: palette_ref.clone(),
             chase_color_hex: chase_color_hex.clone(),
             bg_color_hex: bg_color_hex.clone(),
+            chase_colors: serialize_csv_strings(chase_colors),
+            color_mode: color_mode.clone(),
+            lead_fade: *lead_fade,
+            tail_fade: *tail_fade,
             order: order.map(|o| o.to_string()),
         },
         FxElementDef::SpatialShader2D {
@@ -2609,6 +2751,27 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             lissajous_ratio_y: *lissajous_ratio_y,
             lissajous_phase_deg: *lissajous_phase_deg,
             palette_ref: palette_ref.clone(),
+            order: order.map(|o| o.to_string()),
+        },
+        FxElementDef::Strobe {
+            op,
+            mode,
+            hardware_shutter,
+            rate_hz,
+            rate_beats,
+            duty,
+            amplitude,
+            flash_color_hex,
+            order,
+        } => FxElementXml::Strobe {
+            op: op.clone(),
+            mode: mode.clone(),
+            hardware_shutter: *hardware_shutter,
+            rate_hz: *rate_hz,
+            rate_beats: *rate_beats,
+            duty: *duty,
+            amplitude: *amplitude,
+            flash_color_hex: flash_color_hex.clone(),
             order: order.map(|o| o.to_string()),
         },
     }
@@ -4064,7 +4227,7 @@ fn validate_fx_palette_ref(el: &FxElementDef, palette_ids: &HashSet<String>) -> 
         | FxElementDef::StepChase { palette_ref, .. }
         | FxElementDef::SpatialShader2D { palette_ref, .. }
         | FxElementDef::Motion2D { palette_ref, .. } => palette_ref.as_deref(),
-        FxElementDef::SceneSequence { .. } => None,
+        FxElementDef::SceneSequence { .. } | FxElementDef::Strobe { .. } => None,
     };
     if let Some(id) = pref {
         if !palette_ids.contains(id) {
@@ -4357,6 +4520,10 @@ mod tests {
                     palette_ref: None,
                     chase_color_hex: None,
                     bg_color_hex: None,
+                    chase_colors: Vec::new(),
+                    color_mode: None,
+                    lead_fade: None,
+                    tail_fade: None,
                     order: None,
                 },
                 FxElementDef::SpatialShader2D {
@@ -4426,6 +4593,7 @@ mod tests {
                 value_end: Some(1.0),
                 hex_start: None,
                 hex_end: None,
+                shutter_mode: None,
                 order: None,
             }],
         });
@@ -5046,7 +5214,7 @@ mod tests {
         });
 
         let xml_out = serialize_show_xml(&show).expect("serialize v1.5 moving head show");
-        assert!(xml_out.contains("version=\"1.5\""));
+        assert!(xml_out.contains(&format!("version=\"{CURRENT_SHOW_SCHEMA_VERSION}\"")));
         assert!(xml_out.contains("<PositionPalette"));
         assert!(xml_out.contains("<BeamPalette"));
         assert!(xml_out.contains("<StageBounds"));
@@ -5103,6 +5271,10 @@ mod tests {
                     palette_ref: None,
                     chase_color_hex: Some("#00FFAA".into()),
                     bg_color_hex: Some("#110033".into()),
+                    chase_colors: Vec::new(),
+                    color_mode: None,
+                    lead_fade: None,
+                    tail_fade: None,
                     order: Some(OrderRule::Linear),
                 },
                 FxElementDef::SceneSequence {
@@ -5151,6 +5323,120 @@ mod tests {
                 assert!(*random_next_scene);
             }
             other => panic!("expected SceneSequence, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn drop11_5_phase1_xml_v1_6_roundtrip_and_v1_5_compat() {
+        let mut show = ShowState::default();
+        assert_eq!(show.version, "1.6");
+        show.fx_library.push(FxBlockDef {
+            id: "blk_d115_p1".into(),
+            name: "Club FX".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![
+                FxElementDef::StaticTrait {
+                    trait_name: "shutter".into(),
+                    op: "ltp".into(),
+                    palette_ref: None,
+                    value_start: Some(10.0),
+                    value_end: None,
+                    hex_start: None,
+                    hex_end: None,
+                    shutter_mode: Some("strobe_hz".into()),
+                    order: None,
+                },
+                FxElementDef::StepChase {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    step_beats: Some(1.0),
+                    speed_hz: None,
+                    rate_cycles: Some(1.0),
+                    one_way: true,
+                    pixels_on: Some(2),
+                    active_ratio: None,
+                    fade: 0.2,
+                    amplitude: 1.0,
+                    palette_ref: None,
+                    chase_color_hex: None,
+                    bg_color_hex: Some("#000022".into()),
+                    chase_colors: vec!["#FF0000".into(), "#00FF00".into(), "#0088FF".into()],
+                    color_mode: Some("random_fixture".into()),
+                    lead_fade: Some(0.05),
+                    tail_fade: Some(0.75),
+                    order: Some(OrderRule::Random),
+                },
+                FxElementDef::Strobe {
+                    op: "ltp".into(),
+                    mode: "async_random".into(),
+                    hardware_shutter: false,
+                    rate_hz: Some(15.0),
+                    rate_beats: None,
+                    duty: 0.25,
+                    amplitude: 0.9,
+                    flash_color_hex: Some("#FFFFFF".into()),
+                    order: Some(OrderRule::Linear),
+                },
+            ],
+        });
+
+        let xml = serialize_show_xml(&show).expect("serialize v1.6");
+        assert!(xml.contains("version=\"1.6\""));
+        assert!(xml.contains("shutter_mode=\"strobe_hz\""));
+        assert!(xml.contains("chase_colors=\"#FF0000,#00FF00,#0088FF\""));
+        assert!(xml.contains("color_mode=\"random_fixture\""));
+        assert!(xml.contains("lead_fade=\"0.05\""));
+        assert!(xml.contains("tail_fade=\"0.75\""));
+        assert!(xml.contains("order=\"random\""));
+        assert!(xml.contains("<Strobe "));
+
+        let parsed = deserialize_show_xml(&xml).expect("deserialize v1.6");
+        let blk = parsed
+            .fx_library
+            .iter()
+            .find(|b| b.id == "blk_d115_p1")
+            .expect("blk_d115_p1");
+        assert_eq!(blk.elements.len(), 3);
+        match &blk.elements[0] {
+            FxElementDef::StaticTrait { shutter_mode, .. } => {
+                assert_eq!(shutter_mode.as_deref(), Some("strobe_hz"));
+            }
+            other => panic!("expected StaticTrait, got {other:?}"),
+        }
+        match &blk.elements[1] {
+            FxElementDef::StepChase {
+                chase_colors,
+                color_mode,
+                lead_fade,
+                tail_fade,
+                order,
+                ..
+            } => {
+                assert_eq!(chase_colors, &vec!["#FF0000", "#00FF00", "#0088FF"]);
+                assert_eq!(color_mode.as_deref(), Some("random_fixture"));
+                assert_eq!(*lead_fade, Some(0.05));
+                assert_eq!(*tail_fade, Some(0.75));
+                assert_eq!(*order, Some(OrderRule::Random));
+            }
+            other => panic!("expected StepChase, got {other:?}"),
+        }
+        match &blk.elements[2] {
+            FxElementDef::Strobe {
+                mode,
+                hardware_shutter,
+                rate_hz,
+                flash_color_hex,
+                ..
+            } => {
+                assert_eq!(mode, "async_random");
+                assert!(!hardware_shutter);
+                assert_eq!(*rate_hz, Some(15.0));
+                assert_eq!(flash_color_hex.as_deref(), Some("#FFFFFF"));
+            }
+            other => panic!("expected Strobe, got {other:?}"),
         }
     }
 }

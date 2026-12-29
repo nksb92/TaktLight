@@ -8130,6 +8130,7 @@ mod tests {
                                 value_end: Some(1.0),
                                 hex_start: None,
                                 hex_end: None,
+                                shutter_mode: None,
                                 order: None,
                             }],
                             ..Default::default()

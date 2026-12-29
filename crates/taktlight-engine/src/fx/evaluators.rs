@@ -4,6 +4,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::show::spatial::hash_u32;
 use crate::show::ShowError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -13,6 +14,8 @@ pub enum Waveform1D {
     Sine,
     Triangle,
     Saw,
+    ReverseSaw,
+    ExpDecay,
     Square,
     Pulse,
 }
@@ -23,6 +26,8 @@ impl fmt::Display for Waveform1D {
             Self::Sine => write!(f, "sine"),
             Self::Triangle => write!(f, "triangle"),
             Self::Saw => write!(f, "saw"),
+            Self::ReverseSaw => write!(f, "reverse_saw"),
+            Self::ExpDecay => write!(f, "exp_decay"),
             Self::Square => write!(f, "square"),
             Self::Pulse => write!(f, "pulse"),
         }
@@ -37,6 +42,8 @@ impl FromStr for Waveform1D {
             "sine" => Ok(Self::Sine),
             "triangle" => Ok(Self::Triangle),
             "saw" => Ok(Self::Saw),
+            "reverse_saw" => Ok(Self::ReverseSaw),
+            "exp_decay" => Ok(Self::ExpDecay),
             "square" => Ok(Self::Square),
             "pulse" => Ok(Self::Pulse),
             other => Err(ShowError::Xml(format!("invalid 1D waveform '{other}'"))),
@@ -45,12 +52,29 @@ impl FromStr for Waveform1D {
 }
 
 impl Waveform1D {
+    /// Impulse waveforms (`ReverseSaw`, `ExpDecay`) stay strictly unipolar `[0..1]` even under
+    /// `op == Add` so dimmer/accent kicks never dip negative.
+    #[inline]
+    pub fn is_impulse(self) -> bool {
+        matches!(self, Self::ReverseSaw | Self::ExpDecay)
+    }
+
     pub fn eval_unipolar(self, phi: f32, duty: Option<f32>) -> f32 {
         let p = phi.rem_euclid(1.0);
         match self {
             Self::Sine => (0.5 + 0.5 * (TAU * p).sin()).clamp(0.0, 1.0),
             Self::Triangle => (1.0 - (2.0 * p - 1.0).abs()).clamp(0.0, 1.0),
             Self::Saw => p.clamp(0.0, 1.0),
+            Self::ReverseSaw => (1.0 - p).clamp(0.0, 1.0),
+            Self::ExpDecay => {
+                // Reuse `duty` (0.05..=0.95, default 0.30) for decay steepness; normalized so
+                // p = 0.0 -> 1.0 and p = 1.0 -> exact 0.0.
+                let d = duty.unwrap_or(0.30).clamp(0.05, 0.95);
+                let k = (2.5 / d).clamp(1.0, 25.0);
+                let e_end = (-k).exp();
+                let denom = (1.0 - e_end).max(1e-6);
+                (((-k * p).exp() - e_end) / denom).clamp(0.0, 1.0)
+            }
             Self::Square => {
                 if p < 0.5 {
                     1.0
@@ -102,7 +126,7 @@ pub fn evaluate_curve_1d_phase(
         + (u_i as f64) * ((phase_spread_deg as f64) / 360.0))
         .rem_euclid(1.0) as f32;
     let w_uni = waveform.eval_unipolar(phi, duty);
-    let w = if is_bipolar_add_dimmer {
+    let w = if is_bipolar_add_dimmer && !waveform.is_impulse() {
         2.0 * w_uni - 1.0
     } else {
         w_uni
@@ -149,13 +173,48 @@ pub fn evaluate_step_chase_phase(
     fade: f32,
     amplitude: f32,
 ) -> f32 {
+    evaluate_step_chase_phase_ex(
+        base_phase_cycles,
+        u_i,
+        cell_count,
+        active_ratio,
+        pixels_on,
+        one_way,
+        fade,
+        None,
+        None,
+        amplitude,
+    )
+}
+
+/// Extended `StepChase` phase evaluator supporting asymmetric `lead_fade` / `tail_fade` comet
+/// trails via signed ring distance while preserving exact backward compatibility when both are `None`.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_step_chase_phase_ex(
+    base_phase_cycles: f64,
+    u_i: f32,
+    cell_count: usize,
+    active_ratio: Option<f32>,
+    pixels_on: Option<u16>,
+    one_way: bool,
+    fade: f32,
+    lead_fade: Option<f32>,
+    tail_fade: Option<f32>,
+    amplitude: f32,
+) -> f32 {
     let p = base_phase_cycles.rem_euclid(1.0) as f32;
-    let abs_d = if one_way {
+    let signed_d = if one_way {
         let phi_chase = p;
-        ((u_i - phi_chase + 0.5).rem_euclid(1.0) - 0.5).abs()
+        // Positive = ahead of head (leading edge), negative = behind head (trailing tail)
+        (u_i - phi_chase + 0.5).rem_euclid(1.0) - 0.5
     } else {
-        let phi_chase = if p < 0.5 { p * 2.0 } else { (1.0 - p) * 2.0 };
-        (u_i - phi_chase).abs()
+        let forward = p < 0.5;
+        let phi_chase = if forward { p * 2.0 } else { (1.0 - p) * 2.0 };
+        if forward {
+            u_i - phi_chase
+        } else {
+            phi_chase - u_i
+        }
     };
 
     let ratio = if let Some(px) = pixels_on {
@@ -170,17 +229,199 @@ pub fn evaluate_step_chase_phase(
             .clamp(1e-4, 1.0)
     };
     let half_w = 0.5 * ratio;
-    let ramp_w = fade.clamp(0.0, 1.0) * half_w;
-    let flat_half = half_w - ramp_w;
+    let abs_d = signed_d.abs();
 
-    let window = if abs_d <= flat_half + 1e-6 {
-        1.0
-    } else if abs_d < half_w && ramp_w > 1e-6 {
-        ((half_w - abs_d) / ramp_w).clamp(0.0, 1.0)
+    if lead_fade.is_none() && tail_fade.is_none() {
+        let ramp_w = fade.clamp(0.0, 1.0) * half_w;
+        let flat_half = half_w - ramp_w;
+        let window = if abs_d <= flat_half + 1e-6 {
+            1.0
+        } else if abs_d < half_w && ramp_w > 1e-6 {
+            ((half_w - abs_d) / ramp_w).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        return window * amplitude;
+    }
+
+    let window = if signed_d >= 0.0 {
+        let lf = lead_fade.unwrap_or(fade).clamp(0.0, 1.0);
+        let ramp_w = lf * half_w;
+        let flat_half = half_w - ramp_w;
+        if abs_d <= flat_half + 1e-6 {
+            1.0
+        } else if abs_d < half_w && ramp_w > 1e-6 {
+            ((half_w - abs_d) / ramp_w).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    } else {
+        let tf = tail_fade.unwrap_or(fade).clamp(0.0, 1.0);
+        // Trailing comet tail extends up to `half_w + tf * 0.5` behind the head (clamped <= 0.5)
+        let tail_reach = (half_w + tf * 0.5).min(0.5);
+        let ramp_w = (tail_reach - half_w * (1.0 - tf)).max(0.0);
+        let flat_half = (tail_reach - ramp_w).max(0.0);
+        if abs_d <= flat_half + 1e-6 {
+            1.0
+        } else if abs_d < tail_reach && ramp_w > 1e-6 {
+            ((tail_reach - abs_d) / ramp_w).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    window * amplitude
+}
+
+/// Deterministic random-order `StepChase` evaluator with 1-step lookback for smooth lingering
+/// sparkles. Matches TypeScript (`Math.imul`) bit-for-bit.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_step_chase_random_phase(
+    base_phase_cycles: f64,
+    cell_pos: usize,
+    cell_count: usize,
+    active_ratio: Option<f32>,
+    pixels_on: Option<u16>,
+    fade: f32,
+    lead_fade: Option<f32>,
+    tail_fade: Option<f32>,
+    amplitude: f32,
+) -> (f32, i64) {
+    let total = cell_count.max(1);
+    let step_float = base_phase_cycles * (total as f64);
+    let step_idx = step_float.floor() as i64;
+    let step_frac = (step_float - (step_idx as f64)) as f32;
+
+    let k = if let Some(px) = pixels_on {
+        (px.max(1) as usize).min(total)
+    } else {
+        let r = active_ratio.unwrap_or(1.0 / (total as f32)).clamp(1e-4, 1.0);
+        ((r * (total as f32)).round() as usize).clamp(1, total)
+    };
+
+    let is_active_in_step = |step_s: i64, idx: usize| -> bool {
+        if k >= total {
+            return true;
+        }
+        let s_u32 = step_s as u32;
+        if k == 1 {
+            return (hash_u32(s_u32.wrapping_mul(0x9e37_79b1)) as usize) % total == idx;
+        }
+        let my_score = hash_u32(s_u32.wrapping_mul(0x9e37_79b1) ^ ((idx as u32).wrapping_add(1)));
+        let mut smaller = 0usize;
+        for j in 0..total {
+            if j == idx {
+                continue;
+            }
+            let sc = hash_u32(s_u32.wrapping_mul(0x9e37_79b1) ^ ((j as u32).wrapping_add(1)));
+            if sc < my_score || (sc == my_score && j < idx) {
+                smaller += 1;
+                if smaller >= k {
+                    return false;
+                }
+            }
+        }
+        true
+    };
+
+    let cur_on = is_active_in_step(step_idx, cell_pos);
+    let prev_on = is_active_in_step(step_idx - 1, cell_pos);
+
+    let lf = lead_fade.unwrap_or(fade).clamp(0.0, 1.0);
+    let tf = tail_fade.unwrap_or(fade).clamp(0.0, 1.0);
+
+    let cur_val = if cur_on {
+        if lf > 1e-4 && !prev_on {
+            (step_frac / lf).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
     } else {
         0.0
     };
-    window * amplitude
+
+    let prev_val = if prev_on && !cur_on {
+        if tf > 1e-4 {
+            (1.0 - step_frac / tf).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    };
+
+    (cur_val.max(prev_val) * amplitude, step_idx)
+}
+
+/// Snaps software strobe frequencies `> 11.0 Hz` to clean integer frame divisors of the 44 Hz
+/// engine loop (`14.6667 Hz` = 3 frames, `22.0 Hz` = 2 frames). Frequencies `<= 11.0 Hz` pass
+/// through unchanged (clamped to `>= 0.25 Hz`).
+#[inline]
+pub fn snap_software_strobe_hz(hz: f32) -> f32 {
+    if !hz.is_finite() {
+        return 8.0;
+    }
+    let clamped = hz.clamp(0.25, 22.0);
+    if clamped <= 11.0 {
+        clamped
+    } else {
+        let period_frames = (44.0 / clamped).round().clamp(2.0, 4.0);
+        44.0 / period_frames
+    }
+}
+
+/// Evaluates whether a dedicated software `Strobe` FX is currently in its flash-ON window for
+/// fixture index `fx_pos`. Supports `"sync"` and `"async_random"` modes.
+pub fn evaluate_strobe_software_on(
+    t_local: f64,
+    b_block: f64,
+    rate_hz: Option<f32>,
+    rate_beats: Option<f32>,
+    duty: f32,
+    async_random: bool,
+    fx_pos: usize,
+) -> bool {
+    let eff_duty = duty.clamp(0.05, 0.95);
+    let phase = if let Some(hz) = rate_hz {
+        let snapped = snap_software_strobe_hz(hz);
+        if snapped > 11.0 {
+            let period_frames = (44.0 / snapped).round().clamp(2.0, 4.0) as i64;
+            let frame_idx = (t_local * 44.0).floor() as i64;
+            if async_random {
+                let cycle = frame_idx.div_euclid(period_frames);
+                let h = hash_u32(
+                    (cycle as u32).wrapping_mul(0x9e37_79b1) ^ ((fx_pos as u32).wrapping_add(7)),
+                );
+                let offset = (h as i64).rem_euclid(period_frames);
+                let on_frames = ((eff_duty * period_frames as f32).round() as i64)
+                    .clamp(1, period_frames - 1);
+                let local_f = (frame_idx + offset).rem_euclid(period_frames);
+                return local_f < on_frames && ((h >> 8) & 1) == 0;
+            }
+            let on_frames = ((eff_duty * period_frames as f32).round() as i64)
+                .clamp(1, period_frames - 1);
+            return frame_idx.rem_euclid(period_frames) < on_frames;
+        }
+        t_local * (snapped as f64)
+    } else {
+        b_block / (rate_beats.unwrap_or(0.5).max(0.0625) as f64)
+    };
+
+    if async_random {
+        // Offset each fixture's strobe cycle deterministically and fire with 50%+ density
+        let seed_phase =
+            (hash_u32((fx_pos as u32).wrapping_add(1).wrapping_mul(0x45d9_f3b)) as f64)
+                / (u32::MAX as f64);
+        let shifted = phase + seed_phase;
+        let cycle = shifted.floor() as i64;
+        let frac = (shifted - (cycle as f64)) as f32;
+        let fire_hash = hash_u32(
+            (cycle as u32).wrapping_mul(0x9e37_79b1) ^ ((fx_pos as u32).wrapping_add(19)),
+        );
+        let fires = (fire_hash % 100) < 65;
+        fires && frac < eff_duty
+    } else {
+        (phase.rem_euclid(1.0) as f32) < eff_duty
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -683,5 +924,120 @@ mod tests {
         let (nan_x, inf_y) = resolve_gizmo_half_extents(1.0, Some(f32::NAN), Some(f32::INFINITY));
         assert!((nan_x - fallback).abs() < 1e-6);
         assert!((inf_y - fallback).abs() < 1e-6);
+    }
+
+    #[test]
+    fn impulse_waveforms_reverse_saw_and_exp_decay_stay_unipolar_on_add() {
+        // ReverseSaw: 1.0 at p=0.0, 0.5 at p=0.5, approaches 0.0 near p=1.0
+        assert!((Waveform1D::ReverseSaw.eval_unipolar(0.0, None) - 1.0).abs() < 1e-6);
+        assert!((Waveform1D::ReverseSaw.eval_unipolar(0.5, None) - 0.5).abs() < 1e-6);
+        assert!(Waveform1D::ReverseSaw.eval_unipolar(0.999, None) < 0.01);
+
+        // ExpDecay: 1.0 at p=0.0, strictly decreasing, exact 0.0 at p=0.999999..1.0
+        let e0 = Waveform1D::ExpDecay.eval_unipolar(0.0, Some(0.25));
+        let e_mid = Waveform1D::ExpDecay.eval_unipolar(0.5, Some(0.25));
+        let e_end = Waveform1D::ExpDecay.eval_unipolar(0.999999, Some(0.25));
+        assert!((e0 - 1.0).abs() < 1e-6);
+        assert!(e_mid > 0.0 && e_mid < 0.1);
+        assert!(e_end < 1e-4);
+
+        // Even when is_bipolar_add_dimmer = true (op == Add), impulse waveforms stay [0..+amp]
+        for wf in [Waveform1D::ReverseSaw, Waveform1D::ExpDecay] {
+            for step in 0..16 {
+                let val = evaluate_curve_1d_phase(
+                    wf,
+                    step as f64 / 16.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    Some(0.3),
+                    0.8,
+                    0.0,
+                    true,
+                );
+                assert!(val >= 0.0 && val <= 0.8001, "{wf} went out of [0..0.8]: {val}");
+            }
+        }
+    }
+
+    #[test]
+    fn step_chase_asymmetric_comet_and_random_order_lookback() {
+        // Hard leading edge (lead_fade = 0.0), long trailing comet tail (tail_fade = 0.8)
+        // Head at phi = 0.5: ahead (u = 0.65) is 0, behind (u = 0.35) has lingering tail > 0
+        let ahead = evaluate_step_chase_phase_ex(
+            0.5,
+            0.65,
+            10,
+            None,
+            Some(1),
+            true,
+            0.0,
+            Some(0.0),
+            Some(0.8),
+            1.0,
+        );
+        let behind = evaluate_step_chase_phase_ex(
+            0.5,
+            0.35,
+            10,
+            None,
+            Some(1),
+            true,
+            0.0,
+            Some(0.0),
+            Some(0.8),
+            1.0,
+        );
+        assert_eq!(ahead, 0.0);
+        assert!(behind > 0.2, "comet tail behind head should glow, got {behind}");
+
+        // Random order selects exactly k=2 cells per step deterministically and supports 1-step lookback
+        let mut active_step0 = 0usize;
+        for i in 0..8 {
+            let (v, s) = evaluate_step_chase_random_phase(
+                0.05 / 8.0,
+                i,
+                8,
+                None,
+                Some(2),
+                0.0,
+                Some(0.0),
+                Some(0.0),
+                1.0,
+            );
+            assert_eq!(s, 0);
+            if v > 0.5 {
+                active_step0 += 1;
+            }
+        }
+        assert_eq!(active_step0, 2);
+    }
+
+    #[test]
+    fn software_strobe_snaps_high_hz_to_44hz_divisors_and_supports_async_random() {
+        assert!((snap_software_strobe_hz(8.0) - 8.0).abs() < 1e-6);
+        assert!((snap_software_strobe_hz(11.0) - 11.0).abs() < 1e-6);
+        // 15 Hz snaps to 3-frame divisor (44/3 = 14.6667 Hz)
+        assert!((snap_software_strobe_hz(15.0) - (44.0 / 3.0)).abs() < 1e-4);
+        // 22 Hz snaps to 2-frame Nyquist divisor (22.0 Hz)
+        assert!((snap_software_strobe_hz(22.0) - 22.0).abs() < 1e-4);
+
+        // Sync 22 Hz alternates ON / OFF every 44 Hz frame
+        let f0 = evaluate_strobe_software_on(0.0, 0.0, Some(22.0), None, 0.5, false, 0);
+        let f1 = evaluate_strobe_software_on(1.0 / 44.0 + 1e-4, 0.0, Some(22.0), None, 0.5, false, 0);
+        assert_ne!(f0, f1);
+
+        // Async random produces fixture-dependent deterministic firing
+        let mut any_diff = false;
+        for step in 0..20 {
+            let t = step as f64 * 0.07;
+            let a = evaluate_strobe_software_on(t, 0.0, Some(6.0), None, 0.35, true, 0);
+            let b = evaluate_strobe_software_on(t, 0.0, Some(6.0), None, 0.35, true, 1);
+            if a != b {
+                any_diff = true;
+                break;
+            }
+        }
+        assert!(any_diff, "async_random strobe should differentiate fixtures");
     }
 }

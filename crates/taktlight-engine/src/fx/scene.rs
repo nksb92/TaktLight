@@ -14,6 +14,7 @@ use crate::mixer::traits::{
     FixtureTraitDelta, FixtureTraitState, MergeOp, ShutterState,
 };
 use crate::show::patch::FixtureRole;
+use crate::show::spatial::{hash_u32, OrderRule};
 use crate::show::xml::{
     AutomationTarget, ClipDef, ClipSourceKind, DurationUnit, FxBlockDef, FxElementDef, SceneDef,
     SceneSequenceStepDef, SequencePlaybackMode, TempoPointDef, TrackType,
@@ -24,7 +25,8 @@ use crate::state::runtime::RuntimeControl;
 use super::automation::{evaluate_automation_curve, CompiledClipPhaseLut};
 use super::evaluators::{
     evaluate_curve_1d_phase, evaluate_motion_2d_phase, evaluate_spatial_shader_2d_phase_with_bounds,
-    evaluate_step_chase_phase, resolve_gizmo_half_extents, MotionShape2D, Shader2DKind, Waveform1D,
+    evaluate_step_chase_phase_ex, evaluate_step_chase_random_phase, evaluate_strobe_software_on,
+    resolve_gizmo_half_extents, MotionShape2D, Shader2DKind, Waveform1D,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1062,6 +1064,7 @@ fn fold_fx_block_into_states(
                 value_end,
                 hex_start,
                 hex_end,
+                shutter_mode,
                 order,
             } => {
                 let parsed_op = MergeOp::from_str(op).unwrap_or(MergeOp::Htp);
@@ -1081,6 +1084,23 @@ fn fold_fx_block_into_states(
                     };
                     for fx_idx in target_fixtures {
                         fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
+                    }
+                } else if trait_name == "shutter" {
+                    if scene_alpha > 0.01 {
+                        let hz = value_start.unwrap_or(8.0).clamp(0.5, 25.0);
+                        let state = match shutter_mode.as_deref().unwrap_or("open") {
+                            "closed" => ShutterState::Closed,
+                            "strobe_hz" => ShutterState::StrobeHz(hz),
+                            "random_strobe" => ShutterState::RandomStrobe(hz),
+                            _ => ShutterState::Open,
+                        };
+                        let delta = FixtureTraitDelta {
+                            shutter: Some(state),
+                            ..FixtureTraitDelta::default()
+                        };
+                        for fx_idx in target_fixtures {
+                            fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
+                        }
                     }
                 } else if trait_name == "position" {
                     let (pan, tilt) = palette_ref
@@ -1461,6 +1481,10 @@ fn fold_fx_block_into_states(
                 palette_ref,
                 chase_color_hex,
                 bg_color_hex,
+                chase_colors,
+                color_mode,
+                lead_fade,
+                tail_fade,
                 order,
             } => {
                 let parsed_op = MergeOp::from_str(op).unwrap_or(MergeOp::Htp);
@@ -1472,6 +1496,7 @@ fn fold_fx_block_into_states(
                     *speed_hz,
                     *rate_cycles,
                 );
+                let is_random_order = matches!(order, Some(OrderRule::Random));
                 let (target_cells, target_fixtures) = resolve_target_cells_and_fixtures(
                     effective_target_group,
                     *order,
@@ -1484,21 +1509,38 @@ fn fold_fx_block_into_states(
                 if trait_name == "master_dimmer" {
                     let total = target_fixtures.len();
                     for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
-                        let u = if total > 1 {
-                            (pos as f32) / ((total - 1) as f32)
+                        let val = if is_random_order {
+                            evaluate_step_chase_random_phase(
+                                base_phase,
+                                pos,
+                                total.max(1),
+                                *active_ratio,
+                                *pixels_on,
+                                *fade,
+                                *lead_fade,
+                                *tail_fade,
+                                *amplitude,
+                            )
+                            .0
                         } else {
-                            0.0
+                            let u = if total > 1 {
+                                (pos as f32) / ((total - 1) as f32)
+                            } else {
+                                0.0
+                            };
+                            evaluate_step_chase_phase_ex(
+                                base_phase,
+                                u,
+                                total.max(1),
+                                *active_ratio,
+                                *pixels_on,
+                                *one_way,
+                                *fade,
+                                *lead_fade,
+                                *tail_fade,
+                                *amplitude,
+                            )
                         };
-                        let val = evaluate_step_chase_phase(
-                            base_phase,
-                            u,
-                            total.max(1),
-                            *active_ratio,
-                            *pixels_on,
-                            *one_way,
-                            *fade,
-                            *amplitude,
-                        );
                         let delta = FixtureTraitDelta {
                             master_dimmer: Some((parsed_op, val)),
                             ..FixtureTraitDelta::default()
@@ -1507,8 +1549,15 @@ fn fold_fx_block_into_states(
                     }
                 } else {
                     let total = target_cells.len();
-                    let use_trait_color_mode =
-                        trait_name == "color" && (chase_color_hex.is_some() || bg_color_hex.is_some());
+                    let parsed_chase_list: Vec<[f32; 3]> = chase_colors
+                        .iter()
+                        .filter_map(|hex| crate::mixer::color::parse_hex_to_linear_rgb(hex))
+                        .collect();
+                    let use_multi_color = trait_name == "color" && !parsed_chase_list.is_empty();
+                    let use_trait_color_mode = trait_name == "color"
+                        && (use_multi_color
+                            || chase_color_hex.is_some()
+                            || bg_color_hex.is_some());
                     let chase_rgb = chase_color_hex
                         .as_deref()
                         .and_then(crate::mixer::color::parse_hex_to_linear_rgb)
@@ -1517,17 +1566,38 @@ fn fold_fx_block_into_states(
                         .as_deref()
                         .and_then(crate::mixer::color::parse_hex_to_linear_rgb)
                         .unwrap_or([0.0, 0.0, 0.0]);
-                    for (cell_idx, u) in target_cells {
-                        let val = evaluate_step_chase_phase(
-                            base_phase,
-                            u,
-                            total,
-                            *active_ratio,
-                            *pixels_on,
-                            *one_way,
-                            *fade,
-                            *amplitude,
-                        );
+                    let step_idx_linear = (base_phase * (total.max(1) as f64)).floor() as i64;
+                    let cmode = color_mode.as_deref().unwrap_or("cycle");
+                    for (pos, (cell_idx, u)) in target_cells.into_iter().enumerate() {
+                        let (val, step_idx) = if is_random_order {
+                            evaluate_step_chase_random_phase(
+                                base_phase,
+                                pos,
+                                total.max(1),
+                                *active_ratio,
+                                *pixels_on,
+                                *fade,
+                                *lead_fade,
+                                *tail_fade,
+                                *amplitude,
+                            )
+                        } else {
+                            (
+                                evaluate_step_chase_phase_ex(
+                                    base_phase,
+                                    u,
+                                    total,
+                                    *active_ratio,
+                                    *pixels_on,
+                                    *one_way,
+                                    *fade,
+                                    *lead_fade,
+                                    *tail_fade,
+                                    *amplitude,
+                                ),
+                                step_idx_linear,
+                            )
+                        };
                         if trait_name == "color" {
                             let (rgb, dim_opt) = if use_trait_color_mode {
                                 let fg = if palette_override.is_some() {
@@ -1537,6 +1607,24 @@ fn fold_fx_block_into_states(
                                         u,
                                         palette_override,
                                     )
+                                } else if use_multi_color {
+                                    let len = parsed_chase_list.len();
+                                    let c_idx = match cmode {
+                                        "random_step" => {
+                                            (hash_u32((step_idx as u32).wrapping_add(0x1337))
+                                                as usize)
+                                                % len
+                                        }
+                                        "random_fixture" => {
+                                            (hash_u32(
+                                                (step_idx as u32).wrapping_mul(0x9e37_79b1)
+                                                    ^ ((pos as u32).wrapping_add(0x42)),
+                                            ) as usize)
+                                                % len
+                                        }
+                                        _ => step_idx.rem_euclid(len as i64) as usize,
+                                    };
+                                    parsed_chase_list[c_idx]
                                 } else {
                                     chase_rgb
                                 };
@@ -1804,6 +1892,113 @@ fn fold_fx_block_into_states(
                         ..FixtureTraitDelta::default()
                     };
                     fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
+                }
+            }
+            FxElementDef::Strobe {
+                op,
+                mode,
+                hardware_shutter,
+                rate_hz,
+                rate_beats,
+                duty,
+                amplitude,
+                flash_color_hex,
+                order,
+            } => {
+                let parsed_op = MergeOp::from_str(op).unwrap_or(MergeOp::Ltp);
+                let async_random = mode.eq_ignore_ascii_case("async_random");
+                let flash_rgb = flash_color_hex
+                    .as_deref()
+                    .and_then(parse_hex_to_linear_rgb);
+                let (target_cells, target_fixtures) = resolve_target_cells_and_fixtures(
+                    effective_target_group,
+                    *order,
+                    &plan.fixtures,
+                    fixture_index_by_id,
+                    cell_to_fixture,
+                    &plan.groups,
+                    cell_count,
+                );
+                if *hardware_shutter {
+                    if scene_alpha > 0.01 {
+                        let hz = rate_hz.unwrap_or(8.0).clamp(0.5, 25.0);
+                        let state = if async_random {
+                            ShutterState::RandomStrobe(hz)
+                        } else {
+                            ShutterState::StrobeHz(hz)
+                        };
+                        let delta = FixtureTraitDelta {
+                            shutter: Some(state),
+                            master_dimmer: Some((MergeOp::Htp, amplitude.clamp(0.0, 1.0))),
+                            ..FixtureTraitDelta::default()
+                        };
+                        for fx_idx in target_fixtures {
+                            fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
+                        }
+                        if let Some(rgb) = flash_rgb {
+                            let c_delta = CellTraitDelta {
+                                dimmer: None,
+                                color: Some((parsed_op, rgb)),
+                            };
+                            for (cell_idx, _) in target_cells {
+                                if cell_states[cell_idx].apply_cell_delta(&c_delta, scene_alpha) {
+                                    if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
+                                        fixture_states[fx_idx].any_cell_touched = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Software Phase-Synced Strobe (default): snaps > 11 Hz to clean 44 Hz divisors
+                    let amp = amplitude.clamp(0.0, 1.0);
+                    let mut fx_pos_map: HashMap<usize, usize> =
+                        HashMap::with_capacity(target_fixtures.len());
+                    for (pos, &fx_idx) in target_fixtures.iter().enumerate() {
+                        fx_pos_map.insert(fx_idx, pos);
+                    }
+                    for (pos, &fx_idx) in target_fixtures.iter().enumerate() {
+                        let is_on = evaluate_strobe_software_on(
+                            t_local,
+                            b_block,
+                            *rate_hz,
+                            *rate_beats,
+                            *duty,
+                            async_random,
+                            pos,
+                        );
+                        let delta = FixtureTraitDelta {
+                            master_dimmer: Some((parsed_op, if is_on { amp } else { 0.0 })),
+                            ..FixtureTraitDelta::default()
+                        };
+                        fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
+                    }
+                    for (cell_idx, _) in target_cells {
+                        let fx_idx = cell_to_fixture.get(cell_idx).copied().unwrap_or(0);
+                        let pos = fx_pos_map.get(&fx_idx).copied().unwrap_or(0);
+                        let is_on = evaluate_strobe_software_on(
+                            t_local,
+                            b_block,
+                            *rate_hz,
+                            *rate_beats,
+                            *duty,
+                            async_random,
+                            pos,
+                        );
+                        let delta = CellTraitDelta {
+                            dimmer: Some((parsed_op, if is_on { amp } else { 0.0 })),
+                            color: if is_on {
+                                flash_rgb.map(|rgb| (parsed_op, rgb))
+                            } else {
+                                None
+                            },
+                        };
+                        if cell_states[cell_idx].apply_cell_delta(&delta, scene_alpha) {
+                            if let Some(&fx_i) = cell_to_fixture.get(cell_idx) {
+                                fixture_states[fx_i].any_cell_touched = true;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -3314,6 +3509,7 @@ mod tests {
                 value_end: Some(dim),
                 hex_start: None,
                 hex_end: None,
+                shutter_mode: None,
                 order: None,
             }],
         };
@@ -3589,6 +3785,10 @@ mod tests {
                 palette_ref: None,
                 chase_color_hex: Some("#00FF00".into()),
                 bg_color_hex: Some("#0000FF".into()),
+                chase_colors: Vec::new(),
+                color_mode: None,
+                lead_fade: None,
+                tail_fade: None,
                 order: Some(OrderRule::Linear),
             }],
         });
@@ -3718,6 +3918,7 @@ mod tests {
                     value_end: Some(1.0),
                     hex_start: None,
                     hex_end: None,
+                    shutter_mode: None,
                     order: None,
                 },
                 FxElementDef::StaticTrait {
@@ -3728,6 +3929,7 @@ mod tests {
                     value_end: Some(1.0),
                     hex_start: None,
                     hex_end: None,
+                    shutter_mode: None,
                     order: None,
                 },
             ],
@@ -3863,6 +4065,7 @@ mod tests {
                     value_end: Some(1.0),
                     hex_start: None,
                     hex_end: None,
+                    shutter_mode: None,
                     order: None,
                 },
                 FxElementDef::StaticTrait {
@@ -3873,6 +4076,7 @@ mod tests {
                     value_end: Some(1.0),
                     hex_start: None,
                     hex_end: None,
+                    shutter_mode: None,
                     order: None,
                 },
             ],
@@ -3893,6 +4097,7 @@ mod tests {
                 value_end: Some(0.20),
                 hex_start: None,
                 hex_end: None,
+                shutter_mode: None,
                 order: None,
             }],
         });
@@ -4145,6 +4350,7 @@ mod tests {
                     value_end: Some(1.0),
                     hex_start: None,
                     hex_end: None,
+                    shutter_mode: None,
                     palette_ref: None,
                     order: None,
                 },
@@ -4155,6 +4361,7 @@ mod tests {
                     value_end: None,
                     hex_start: Some("#FF0000".into()),
                     hex_end: Some("#FF0000".into()),
+                    shutter_mode: None,
                     palette_ref: None,
                     order: None,
                 },
@@ -4175,6 +4382,7 @@ mod tests {
                     value_end: Some(1.0),
                     hex_start: None,
                     hex_end: None,
+                    shutter_mode: None,
                     palette_ref: None,
                     order: None,
                 },
@@ -4185,6 +4393,7 @@ mod tests {
                     value_end: None,
                     hex_start: Some("#0000FF".into()),
                     hex_end: Some("#0000FF".into()),
+                    shutter_mode: None,
                     palette_ref: None,
                     order: None,
                 },
