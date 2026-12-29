@@ -78,8 +78,9 @@ use taktlight_engine::show::bundle::{
 };
 use taktlight_engine::show::compiler::compile_render_plan;
 use taktlight_engine::show::patch::{
-    auto_patch_batch, find_placement, suggest_fixture_role, validate_patch_no_collisions,
-    FixtureCalibration, FixtureRole, StageBounds,
+    auto_patch_batch, find_placement, plan_mode_switch, suggest_fixture_role,
+    validate_patch_no_collisions, FixtureCalibration, FixtureRole, ModeSwitchOutcome,
+    ModeSwitchStrategy, StageBounds,
 };
 use taktlight_engine::show::spatial::GridPos;
 use taktlight_engine::show::undo::{AutosaveManager, ShowCommand, UndoHistory};
@@ -1588,8 +1589,8 @@ impl AppState {
     }
 
     pub fn get_fixture_profile(&self, id: &str) -> Result<FixtureDetail, String> {
-        if let Some(detail) = self.fixture_library.read().get_entry(id).cloned() {
-            return Ok(detail);
+        if let Some(detail) = self.fixture_library.read().resolve_entry(id) {
+            return Ok((*detail).clone());
         }
         get_catalog_fixture_detail(id)
     }
@@ -1600,7 +1601,7 @@ impl AppState {
         slug_override: Option<&str>,
         new_name: Option<&str>,
     ) -> Result<FixtureDetail, String> {
-        let mut raw_json = if let Some(entry) = self.fixture_library.read().get_entry(source_id) {
+        let mut raw_json = if let Some(entry) = self.fixture_library.read().resolve_entry(source_id) {
             entry.raw_json.clone()
         } else {
             get_catalog_fixture_json(source_id)?
@@ -1959,7 +1960,7 @@ impl AppState {
         let mut grouped: std::collections::BTreeMap<(String, String), MissingFixtureDto> =
             std::collections::BTreeMap::new();
         for fx in &show.patch {
-            let reason = match lib.get_entry(&fx.profile) {
+            let reason = match lib.resolve_entry(&fx.profile) {
                 None => Some("missing_profile"),
                 Some(detail) => {
                     if detail.expanded_modes.iter().any(|m| m.name == fx.mode) {
@@ -1995,7 +1996,7 @@ impl AppState {
                 if show.embedded_fixtures.contains_key(&fx.profile) {
                     continue;
                 }
-                if let Some(detail) = lib.get_entry(&fx.profile) {
+                if let Some(detail) = lib.resolve_entry(&fx.profile) {
                     show.embedded_fixtures
                         .insert(fx.profile.clone(), detail.raw_json.clone());
                 }
@@ -2117,7 +2118,7 @@ impl AppState {
         let (channel_count, pixel_count) = {
             let lib = self.fixture_library.read();
             let detail = lib
-                .get_entry(profile_id)
+                .resolve_entry(profile_id)
                 .ok_or_else(|| format!("profile '{profile_id}' not found"))?;
             let mode = detail
                 .expanded_modes
@@ -2255,6 +2256,211 @@ impl AppState {
             },
             toast,
             outcome.cross_protocol_warning,
+        )
+    }
+
+    pub fn change_fixture_mode(
+        &self,
+        fixture_id: &str,
+        new_mode: &str,
+        strategy: ModeSwitchStrategy,
+        rollover_split: bool,
+    ) -> Result<ShowSnapshotDto, String> {
+        let show = self.show_state.read().clone();
+        let fx = show
+            .patch
+            .iter()
+            .find(|f| f.id == fixture_id)
+            .ok_or_else(|| format!("fixture '{fixture_id}' not found"))?
+            .clone();
+
+        let new_channel_count = {
+            let lib = self.fixture_library.read();
+            let detail = lib
+                .resolve_entry(&fx.profile)
+                .ok_or_else(|| format!("profile '{}' not found", fx.profile))?;
+            let mode = detail
+                .expanded_modes
+                .iter()
+                .find(|m| m.name == new_mode)
+                .ok_or_else(|| format!("mode '{new_mode}' not found on '{}'", fx.profile))?;
+            mode.channel_count as u16
+        };
+
+        if fx.mode == new_mode && fx.channel_count == new_channel_count {
+            return Ok(self.build_show_snapshot(None, false));
+        }
+
+        let outcome = plan_mode_switch(
+            &show.patch,
+            &show.network_outputs.universes,
+            fixture_id,
+            new_channel_count,
+            strategy,
+            rollover_split,
+        )
+        .map_err(|e| e.to_string())?;
+
+        match outcome {
+            ModeSwitchOutcome::Conflict(conflict) => {
+                if conflict.overflows_universe_boundary && conflict.colliding_fixtures.is_empty() {
+                    Err(format!(
+                        "Mode '{new_mode}' ({new_channel_count}ch) overflows Universe {} channel 512 at address {:03}; use 'move_to_next_free' or enable Rollover Split",
+                        fx.universe, fx.address
+                    ))
+                } else {
+                    let names: Vec<String> = conflict
+                        .colliding_fixtures
+                        .iter()
+                        .map(|c| format!("{} (U{}.{:03})", c.name, c.universe, c.address))
+                        .collect();
+                    let extra = if conflict.overflows_universe_boundary {
+                        " and overflows channel 512"
+                    } else {
+                        ""
+                    };
+                    Err(format!(
+                        "Mode '{new_mode}' ({new_channel_count}ch) collides with {}{extra}; choose 'shift_following' or 'move_to_next_free'",
+                        names.join(", ")
+                    ))
+                }
+            }
+            ModeSwitchOutcome::Ready(plan) => {
+                let toast = if !plan.shifted_fixtures.is_empty() {
+                    format!(
+                        "Switched {} to {} ({}ch) and shifted {} following fixture(s)",
+                        fx.name,
+                        new_mode,
+                        new_channel_count,
+                        plan.shifted_fixtures.len()
+                    )
+                } else if plan.target_universe != fx.universe || plan.target_address != fx.address {
+                    format!(
+                        "Switched {} to {} ({}ch) and moved to U{}.{:03}",
+                        fx.name,
+                        new_mode,
+                        new_channel_count,
+                        plan.target_universe,
+                        plan.target_address
+                    )
+                } else {
+                    format!(
+                        "Switched {} to {} ({}ch)",
+                        fx.name, new_mode, new_channel_count
+                    )
+                };
+
+                self.execute_show_command(
+                    ShowCommand::ChangeFixtureMode {
+                        fixture_id: fixture_id.to_string(),
+                        before_mode: fx.mode,
+                        before_channel_count: fx.channel_count,
+                        before_universe: fx.universe,
+                        before_address: fx.address,
+                        after_mode: new_mode.to_string(),
+                        after_channel_count: new_channel_count,
+                        after_universe: plan.target_universe,
+                        after_address: plan.target_address,
+                        shifted_fixtures: plan.shifted_fixtures,
+                        auto_created_universes: plan.auto_create_universes,
+                    },
+                    Some(toast),
+                    plan.cross_protocol_warning,
+                )
+            }
+        }
+    }
+
+    pub fn batch_unpatch_fixtures(
+        &self,
+        fixture_ids: &[String],
+    ) -> Result<ShowSnapshotDto, String> {
+        let cmds: Vec<ShowCommand> = {
+            let show = self.show_state.read();
+            let id_set: std::collections::HashSet<&str> =
+                fixture_ids.iter().map(String::as_str).collect();
+            show.patch
+                .iter()
+                .filter(|f| id_set.contains(f.id.as_str()))
+                .cloned()
+                .map(|removed| ShowCommand::UnpatchFixture { removed })
+                .collect()
+        };
+        if cmds.is_empty() {
+            return Ok(self.build_show_snapshot(None, false));
+        }
+        let count = cmds.len();
+        self.execute_show_command(
+            ShowCommand::Batch {
+                label: format!("Unpatch {count} fixture(s)"),
+                commands: cmds,
+            },
+            Some(format!("Unpatched {count} fixture(s)")),
+            false,
+        )
+    }
+
+    pub fn batch_update_fixture_roles(
+        &self,
+        fixture_ids: &[String],
+        role: Option<FixtureRole>,
+    ) -> Result<ShowSnapshotDto, String> {
+        let changes: Vec<(String, Option<FixtureRole>, Option<FixtureRole>)> = {
+            let show = self.show_state.read();
+            let id_set: std::collections::HashSet<&str> =
+                fixture_ids.iter().map(String::as_str).collect();
+            show.patch
+                .iter()
+                .filter(|f| id_set.contains(f.id.as_str()) && f.role != role)
+                .map(|f| (f.id.clone(), f.role, role))
+                .collect()
+        };
+        if changes.is_empty() {
+            return Ok(self.build_show_snapshot(None, false));
+        }
+        let count = changes.len();
+        let label = match role {
+            Some(r) => format!("Set Auto-Pilot category to {} on {count} fixture(s)", r.as_str()),
+            None => format!("Cleared Auto-Pilot category on {count} fixture(s)"),
+        };
+        self.execute_show_command(
+            ShowCommand::UpdateFixtureRoles { changes },
+            Some(label),
+            false,
+        )
+    }
+
+    pub fn batch_update_fixture_calibration(
+        &self,
+        fixture_ids: &[String],
+        calibration: FixtureCalibration,
+    ) -> Result<ShowSnapshotDto, String> {
+        let cmds: Vec<ShowCommand> = {
+            let show = self.show_state.read();
+            let id_set: std::collections::HashSet<&str> =
+                fixture_ids.iter().map(String::as_str).collect();
+            show.patch
+                .iter()
+                .filter(|f| id_set.contains(f.id.as_str()))
+                .map(|f| ShowCommand::UpdateFixtureCalibration {
+                    fixture_id: f.id.clone(),
+                    before: f.calibration,
+                    after: calibration,
+                    coalesce_key: None,
+                })
+                .collect()
+        };
+        if cmds.is_empty() {
+            return Ok(self.build_show_snapshot(None, false));
+        }
+        let count = cmds.len();
+        self.execute_show_command(
+            ShowCommand::Batch {
+                label: format!("Update calibration on {count} fixture(s)"),
+                commands: cmds,
+            },
+            Some(format!("Updated calibration on {count} fixture(s)")),
+            false,
         )
     }
 
@@ -2462,7 +2668,7 @@ impl AppState {
         {
             let lib = self.fixture_library.read();
             for fx in &mut parsed.patch {
-                if let Some(detail) = lib.get_entry(&fx.profile) {
+                if let Some(detail) = lib.resolve_entry(&fx.profile) {
                     if let Some(mode) = detail.expanded_modes.iter().find(|m| m.name == fx.mode) {
                         fx.channel_count = mode.channel_count as u16;
                         continue;
@@ -2511,11 +2717,11 @@ impl AppState {
 
     pub fn import_show_xml(&self, xml_str: &str) -> Result<ShowSnapshotDto, String> {
         let mut parsed = deserialize_show_xml(xml_str).map_err(|e| e.to_string())?;
-        // Auto-install any embedded OFL profiles that are not already in the library
+        // Auto-install any embedded OFL profiles that are not already resolvable natively
         if !parsed.embedded_fixtures.is_empty() {
             let mut lib = self.fixture_library.write();
             for (profile_id, raw_json) in &parsed.embedded_fixtures {
-                if lib.get_entry(profile_id).is_none() {
+                if lib.resolve_entry(profile_id).is_none() {
                     if let Err(err) = lib.import_fixture_with_id(profile_id, raw_json) {
                         logging::log_warn(&format!(
                             "Failed to restore embedded fixture '{profile_id}': {err}"
@@ -2528,7 +2734,7 @@ impl AppState {
         {
             let lib = self.fixture_library.read();
             for fx in &mut parsed.patch {
-                if let Some(detail) = lib.get_entry(&fx.profile) {
+                if let Some(detail) = lib.resolve_entry(&fx.profile) {
                     if let Some(mode) = detail.expanded_modes.iter().find(|m| m.name == fx.mode) {
                         fx.channel_count = mode.channel_count as u16;
                         continue;
@@ -2606,7 +2812,7 @@ impl AppState {
         let new_channel_count = {
             let lib = self.fixture_library.read();
             let detail = lib
-                .get_entry(new_profile)
+                .resolve_entry(new_profile)
                 .ok_or_else(|| format!("profile '{new_profile}' not found"))?;
             let mode = detail
                 .expanded_modes
@@ -5444,6 +5650,49 @@ fn move_fixture_patch_command(
 }
 
 #[tauri::command]
+fn change_fixture_mode_command(
+    state: State<'_, AppState>,
+    fixture_id: String,
+    mode: String,
+    strategy: Option<ModeSwitchStrategy>,
+    rollover_split: Option<bool>,
+) -> Result<ShowSnapshotDto, String> {
+    let rollover = rollover_split.unwrap_or_else(|| state.rollover_enabled.load(Ordering::Acquire));
+    state.change_fixture_mode(
+        &fixture_id,
+        &mode,
+        strategy.unwrap_or(ModeSwitchStrategy::Strict),
+        rollover,
+    )
+}
+
+#[tauri::command]
+fn batch_unpatch_fixtures_command(
+    state: State<'_, AppState>,
+    fixture_ids: Vec<String>,
+) -> Result<ShowSnapshotDto, String> {
+    state.batch_unpatch_fixtures(&fixture_ids)
+}
+
+#[tauri::command]
+fn batch_update_fixture_roles_command(
+    state: State<'_, AppState>,
+    fixture_ids: Vec<String>,
+    role: Option<FixtureRole>,
+) -> Result<ShowSnapshotDto, String> {
+    state.batch_update_fixture_roles(&fixture_ids, role)
+}
+
+#[tauri::command]
+fn batch_update_fixture_calibration_command(
+    state: State<'_, AppState>,
+    fixture_ids: Vec<String>,
+    calibration: FixtureCalibration,
+) -> Result<ShowSnapshotDto, String> {
+    state.batch_update_fixture_calibration(&fixture_ids, calibration)
+}
+
+#[tauri::command]
 fn unpatch_fixture_command(
     state: State<'_, AppState>,
     fixture_id: String,
@@ -5580,7 +5829,7 @@ fn auto_detect_fixture_roles_command(
             if !overwrite && fx.role.is_some() {
                 continue;
             }
-            let Some(detail) = lib.get_entry(&fx.profile) else {
+            let Some(detail) = lib.resolve_entry(&fx.profile) else {
                 continue;
             };
             let mode_opt = detail.expanded_modes.iter().find(|m| m.name == fx.mode);
@@ -7216,7 +7465,11 @@ pub fn run() {
             get_show_snapshot,
             patch_fixtures_command,
             move_fixture_patch_command,
+            change_fixture_mode_command,
             unpatch_fixture_command,
+            batch_unpatch_fixtures_command,
+            batch_update_fixture_roles_command,
+            batch_update_fixture_calibration_command,
             rename_fixture_command,
             batch_update_fixture_grid_pos_command,
             update_fixture_grid_pos_command,

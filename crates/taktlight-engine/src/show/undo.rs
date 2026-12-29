@@ -38,6 +38,19 @@ pub enum ShowCommand {
         after_address: u16,
         auto_created_universes: Vec<UniverseConfig>,
     },
+    ChangeFixtureMode {
+        fixture_id: String,
+        before_mode: String,
+        before_channel_count: u16,
+        before_universe: u16,
+        before_address: u16,
+        after_mode: String,
+        after_channel_count: u16,
+        after_universe: u16,
+        after_address: u16,
+        shifted_fixtures: Vec<(String, u16, u16, u16, u16)>,
+        auto_created_universes: Vec<UniverseConfig>,
+    },
     UpdateFixtureGridPos {
         fixture_id: String,
         before: GridPos,
@@ -402,6 +415,46 @@ impl ShowCommand {
                 validate_patch_no_collisions(&state.patch)?;
                 Ok(())
             }
+            Self::ChangeFixtureMode {
+                fixture_id,
+                after_mode,
+                after_channel_count,
+                after_universe,
+                after_address,
+                shifted_fixtures,
+                auto_created_universes,
+                ..
+            } => {
+                for u in auto_created_universes {
+                    if !state.network_outputs.universes.iter().any(|e| e.id == u.id) {
+                        state.network_outputs.universes.push(u.clone());
+                    }
+                }
+                state.network_outputs.universes.sort_by_key(|u| u.id);
+
+                let fx = state
+                    .patch
+                    .iter_mut()
+                    .find(|f| f.id == *fixture_id)
+                    .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
+                fx.mode = after_mode.clone();
+                fx.channel_count = *after_channel_count;
+                fx.universe = *after_universe;
+                fx.address = *after_address;
+
+                for (other_id, _, _, new_u, new_a) in shifted_fixtures {
+                    let other = state
+                        .patch
+                        .iter_mut()
+                        .find(|f| f.id == *other_id)
+                        .ok_or_else(|| ShowError::FixtureNotFound(other_id.clone()))?;
+                    other.universe = *new_u;
+                    other.address = *new_a;
+                }
+
+                validate_patch_no_collisions(&state.patch)?;
+                Ok(())
+            }
             Self::UpdateFixtureGridPos {
                 fixture_id, after, ..
             } => {
@@ -719,6 +772,42 @@ impl ShowCommand {
                     .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
                 fx.universe = *before_universe;
                 fx.address = *before_address;
+                for u in auto_created_universes {
+                    state.network_outputs.universes.retain(|e| e.id != u.id);
+                }
+                validate_patch_no_collisions(&state.patch)?;
+                Ok(())
+            }
+            Self::ChangeFixtureMode {
+                fixture_id,
+                before_mode,
+                before_channel_count,
+                before_universe,
+                before_address,
+                shifted_fixtures,
+                auto_created_universes,
+                ..
+            } => {
+                let fx = state
+                    .patch
+                    .iter_mut()
+                    .find(|f| f.id == *fixture_id)
+                    .ok_or_else(|| ShowError::FixtureNotFound(fixture_id.clone()))?;
+                fx.mode = before_mode.clone();
+                fx.channel_count = *before_channel_count;
+                fx.universe = *before_universe;
+                fx.address = *before_address;
+
+                for (other_id, prev_u, prev_a, _, _) in shifted_fixtures.iter().rev() {
+                    let other = state
+                        .patch
+                        .iter_mut()
+                        .find(|f| f.id == *other_id)
+                        .ok_or_else(|| ShowError::FixtureNotFound(other_id.clone()))?;
+                    other.universe = *prev_u;
+                    other.address = *prev_a;
+                }
+
                 for u in auto_created_universes {
                     state.network_outputs.universes.retain(|e| e.id != u.id);
                 }
@@ -2255,5 +2344,66 @@ mod tests {
         assert_eq!(show.patch[0].name, "Bar 1");
         history.redo(&mut show).unwrap();
         assert_eq!(show.patch[0].name, "Stage Left Bar");
+    }
+
+    #[test]
+    fn change_fixture_mode_with_shifted_neighbors_is_atomically_reversible() {
+        let mut show = ShowState::default();
+        show.patch.push(FixtureInstance {
+            id: "fx_1".into(),
+            profile: "standard/rlcv3.json".into(),
+            mode: "4ch".into(),
+            name: "Bar 1".into(),
+            universe: 1,
+            address: 1,
+            channel_count: 4,
+            role: None,
+            grid_pos: GridPos::default(),
+            calibration: FixtureCalibration::default(),
+            stage_bounds: StageBounds::default(),
+        });
+        show.patch.push(FixtureInstance {
+            id: "fx_2".into(),
+            profile: "standard/rlcv3.json".into(),
+            mode: "4ch".into(),
+            name: "Bar 2".into(),
+            universe: 1,
+            address: 5,
+            channel_count: 4,
+            role: None,
+            grid_pos: GridPos::default(),
+            calibration: FixtureCalibration::default(),
+            stage_bounds: StageBounds::default(),
+        });
+        let snapshot_before = show.clone();
+        let mut history = UndoHistory::default();
+        history
+            .execute(
+                &mut show,
+                ShowCommand::ChangeFixtureMode {
+                    fixture_id: "fx_1".into(),
+                    before_mode: "4ch".into(),
+                    before_channel_count: 4,
+                    before_universe: 1,
+                    before_address: 1,
+                    after_mode: "12ch".into(),
+                    after_channel_count: 12,
+                    after_universe: 1,
+                    after_address: 1,
+                    shifted_fixtures: vec![("fx_2".into(), 1, 5, 1, 13)],
+                    auto_created_universes: vec![],
+                },
+            )
+            .unwrap();
+        assert_eq!(show.patch[0].mode, "12ch");
+        assert_eq!(show.patch[0].channel_count, 12);
+        assert_eq!(show.patch[1].address, 13);
+
+        history.undo(&mut show).unwrap();
+        assert_eq!(show, snapshot_before);
+
+        history.redo(&mut show).unwrap();
+        assert_eq!(show.patch[0].mode, "12ch");
+        assert_eq!(show.patch[1].address, 13);
     }
 }

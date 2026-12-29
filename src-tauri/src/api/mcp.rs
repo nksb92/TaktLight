@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use taktlight_engine::ofl::catalog::CatalogSearchQuery;
 use taktlight_engine::ofl::creator::FixtureCreatorSpec;
 use taktlight_engine::protocol::usb_dmx::UsbDmxProfile;
-use taktlight_engine::show::patch::{FixtureRole, StageBounds};
+use taktlight_engine::show::patch::{FixtureRole, ModeSwitchStrategy, StageBounds};
 use taktlight_engine::show::spatial::OrderRule;
 use taktlight_engine::show::xml::{
     BeamPaletteDef, ClipDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef,
@@ -521,7 +521,7 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "required": ["profile_id", "mode_name", "name_prefix", "count", "universe", "address"],
                 "properties": {
-                    "profile_id": { "type": "string", "description": "OFL fixture profile ID (e.g. 'standard/rlcv3.json' or 'user/my_par.json')." },
+                    "profile_id": { "type": "string", "description": "Fixture profile ID (e.g. 'standard/rlcv3.json', 'user/my_par.json', or native offline catalog IDs 'ofl/...' / 'qlcplus/...')." },
                     "mode_name": { "type": "string", "description": "Exact mode name from the OFL profile." },
                     "name_prefix": { "type": "string", "minLength": 1, "description": "Display name prefix (numbered automatically when count > 1)." },
                     "count": { "type": "integer", "minimum": 1, "maximum": 64 },
@@ -550,6 +550,24 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                     "universe": { "type": "integer", "minimum": 1, "maximum": 64 },
                     "address": { "type": "integer", "minimum": 1, "maximum": 512 },
                     "rollover_split": { "type": "boolean", "default": false }
+                }
+            }
+        }),
+        json!({
+            "name": "change_fixture_mode",
+            "description": "Switch a patched fixture's DMX mode in place (undoable). Use strategy='strict' to fail on overlap, 'shift_following' to shift colliding neighbors forward, or 'move_to_next_free' to move this fixture to the next fitting free slot.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["fixture_id", "mode"],
+                "properties": {
+                    "fixture_id": { "type": "string" },
+                    "mode": { "type": "string", "minLength": 1 },
+                    "strategy": {
+                        "type": "string",
+                        "enum": ["strict", "shift_following", "move_to_next_free"],
+                        "default": "strict"
+                    },
+                    "rollover_split": { "type": "boolean" }
                 }
             }
         }),
@@ -1384,6 +1402,40 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
             };
             match app.move_fixture_patch(&a.fixture_id, a.universe, a.address, a.rollover_split) {
                 Ok(snap) => tool_ok(json!({ "revision": snap.revision, "toast": snap.toast })),
+                Err(e) => tool_err(e, None),
+            }
+        }
+        "change_fixture_mode" => {
+            #[derive(Deserialize)]
+            struct Args {
+                fixture_id: String,
+                mode: String,
+                #[serde(default)]
+                strategy: Option<ModeSwitchStrategy>,
+                #[serde(default)]
+                rollover_split: Option<bool>,
+            }
+            let a: Args = match serde_json::from_value(args) {
+                Ok(v) => v,
+                Err(e) => {
+                    return tool_err(format!("Invalid change_fixture_mode arguments: {e}"), None)
+                }
+            };
+            let rollover = a.rollover_split.unwrap_or_else(|| {
+                app.rollover_enabled
+                    .load(std::sync::atomic::Ordering::Acquire)
+            });
+            match app.change_fixture_mode(
+                &a.fixture_id,
+                &a.mode,
+                a.strategy.unwrap_or(ModeSwitchStrategy::Strict),
+                rollover,
+            ) {
+                Ok(snap) => tool_ok(json!({
+                    "revision": snap.revision,
+                    "toast": snap.toast,
+                    "patch": snap.show.patch
+                })),
                 Err(e) => tool_err(e, None),
             }
         }
@@ -2511,5 +2563,136 @@ mod tests {
             json!({ "name": "delete_fixture", "arguments": { "id": "user/imported_showtec.json" } }),
         );
         assert_eq!(deleted["result"]["isError"], false);
+    }
+
+    #[test]
+    fn mcp_patches_native_catalog_fixture_directly_and_switches_dmx_mode_with_shift() {
+        let app = AppState::new_with_fixtures_dir(false, None);
+        // 1. Search for an offline OFL entry with >= 2 modes of different channel counts
+        let search = call_rpc(
+            &app,
+            "tools/call",
+            json!({
+                "name": "search_fixture_database",
+                "arguments": { "source": "ofl", "limit": 20 }
+            }),
+        );
+        assert_eq!(search["result"]["isError"], false);
+        let items = search["result"]["structuredContent"]["items"]
+            .as_array()
+            .expect("items array");
+        if let Some(ofl_item) = items.first() {
+            let ofl_id = ofl_item["id"].as_str().unwrap();
+            let ofl_mode = ofl_item["modes"][0]["name"].as_str().unwrap();
+            let before_user_count = app.fixture_library.read().list_summaries().len();
+            let patched = call_rpc(
+                &app,
+                "tools/call",
+                json!({
+                    "name": "patch_fixture_grid",
+                    "arguments": {
+                        "profile_id": ofl_id,
+                        "mode_name": ofl_mode,
+                        "name_prefix": "NativeOFL",
+                        "count": 1,
+                        "universe": 1,
+                        "address": 1
+                    }
+                }),
+            );
+            assert_eq!(patched["result"]["isError"], false);
+            assert_eq!(
+                app.fixture_library.read().list_summaries().len(),
+                before_user_count,
+                "patching native ofl/* catalog fixture must not clone into user library"
+            );
+        }
+
+        // 2. Patch 2 RLCV3 bars back-to-back in 1-segment mode, then widen the first with shift_following
+        let app2 = AppState::new_with_fixtures_dir(false, None);
+        let rlcv3 = app2
+            .get_fixture_profile("standard/rlcv3.json")
+            .expect("rlcv3");
+        let small_mode = rlcv3
+            .expanded_modes
+            .iter()
+            .min_by_key(|m| m.channel_count)
+            .unwrap()
+            .clone();
+        let big_mode = rlcv3
+            .expanded_modes
+            .iter()
+            .max_by_key(|m| m.channel_count)
+            .unwrap()
+            .clone();
+        assert!(big_mode.channel_count > small_mode.channel_count);
+
+        let p = call_rpc(
+            &app2,
+            "tools/call",
+            json!({
+                "name": "patch_fixture_grid",
+                "arguments": {
+                    "profile_id": "standard/rlcv3.json",
+                    "mode_name": small_mode.name,
+                    "name_prefix": "Bar",
+                    "count": 2,
+                    "universe": 1,
+                    "address": 1
+                }
+            }),
+        );
+        assert_eq!(p["result"]["isError"], false);
+        let fx1_id = p["result"]["structuredContent"]["patched_fixtures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["address"].as_u64() == Some(1))
+            .expect("fixture at address 1")["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Strict must detect collision with Bar 2
+        let strict_res = call_rpc(
+            &app2,
+            "tools/call",
+            json!({
+                "name": "change_fixture_mode",
+                "arguments": {
+                    "fixture_id": fx1_id,
+                    "mode": big_mode.name,
+                    "strategy": "strict"
+                }
+            }),
+        );
+        assert_eq!(strict_res["result"]["isError"], true);
+
+        // Shift following must succeed and move Bar 2 cleanly past Bar 1
+        let shift_res = call_rpc(
+            &app2,
+            "tools/call",
+            json!({
+                "name": "change_fixture_mode",
+                "arguments": {
+                    "fixture_id": fx1_id,
+                    "mode": big_mode.name,
+                    "strategy": "shift_following"
+                }
+            }),
+        );
+        assert_eq!(shift_res["result"]["isError"], false);
+        let snap = app2.show_snapshot();
+        assert_eq!(snap.show.patch[0].mode, big_mode.name);
+        assert_eq!(snap.show.patch[0].address, 1);
+        assert_eq!(snap.show.patch[1].address, (big_mode.channel_count as u16) + 1);
+
+        // Single undo restores both Bar 1 mode and Bar 2 address atomically
+        let undone = app2.undo().unwrap();
+        assert_eq!(undone.show.patch[0].mode, small_mode.name);
+        assert_eq!(
+            undone.show.patch[1].address,
+            (small_mode.channel_count as u16) + 1
+        );
     }
 }

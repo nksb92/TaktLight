@@ -534,13 +534,13 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                 "patch": {
                     "tags": ["Show Authoring"],
                     "operationId": "updatePatchedFixture",
-                    "summary": "Update patched fixture name, address, 2D grid position, calibration, or role",
+                    "summary": "Update patched fixture name, mode, address, 2D grid position, calibration, or role",
                     "parameters": [
                         { "name": "fixture_id", "in": "path", "required": true, "schema": { "type": "string" } }
                     ],
                     "requestBody": json_body(
                         json!({ "type": "object" }),
-                        json!({ "name": "SL Uplight 1", "universe": 1, "address": 100, "grid_pos": { "x": 0.5, "y": 0.4, "rotation": 0.0, "scale_x": 0.3, "scale_y": 0.05 }, "role": "pixel_bar" })
+                        json!({ "name": "SL Uplight 1", "mode": "6ch Basic Mode", "mode_conflict_strategy": "strict", "universe": 1, "address": 100, "grid_pos": { "x": 0.5, "y": 0.4, "rotation": 0.0, "scale_x": 0.3, "scale_y": 0.05 }, "role": "pixel_bar" })
                     ),
                     "responses": ok_json("Updated ShowSnapshotDto")
                 },
@@ -551,6 +551,29 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                     "parameters": [
                         { "name": "fixture_id", "in": "path", "required": true, "schema": { "type": "string" } }
                     ],
+                    "responses": ok_json("Updated ShowSnapshotDto")
+                }
+            },
+            "/api/v1/show/patch/{fixture_id}/mode": {
+                "post": {
+                    "tags": ["Show Authoring"],
+                    "operationId": "changeFixtureMode",
+                    "summary": "Switch a patched fixture's DMX mode in place (with optional neighbor shift or move to next free spot)",
+                    "parameters": [
+                        { "name": "fixture_id", "in": "path", "required": true, "schema": { "type": "string" } }
+                    ],
+                    "requestBody": json_body(
+                        json!({
+                            "type": "object",
+                            "required": ["mode"],
+                            "properties": {
+                                "mode": { "type": "string" },
+                                "strategy": { "type": "string", "enum": ["strict", "shift_following", "move_to_next_free"] },
+                                "rollover_split": { "type": "boolean" }
+                            }
+                        }),
+                        json!({ "mode": "16ch Extended", "strategy": "shift_following", "rollover_split": false })
+                    ),
                     "responses": ok_json("Updated ShowSnapshotDto")
                 }
             },

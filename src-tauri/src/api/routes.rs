@@ -20,7 +20,8 @@ use taktlight_engine::ofl::creator::{
 use taktlight_engine::ofl::library::{FixtureDetail, FixtureSummary};
 use taktlight_engine::show::beat_grid::{beat_at_time, time_at_beat};
 use taktlight_engine::show::patch::{
-    auto_patch_batch, FixtureCalibration, FixtureInstance, FixtureRole, StageBounds,
+    auto_patch_batch, FixtureCalibration, FixtureInstance, FixtureRole, ModeSwitchStrategy,
+    StageBounds,
 };
 use taktlight_engine::show::spatial::GridPos;
 use taktlight_engine::show::undo::ShowCommand;
@@ -131,6 +132,10 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
         .route(
             "/api/v1/show/patch/:fixture_id",
             patch(update_fixture_handler).delete(unpatch_fixture_handler),
+        )
+        .route(
+            "/api/v1/show/patch/:fixture_id/mode",
+            post(change_fixture_mode_handler),
         )
         .route(
             "/api/v1/show/patch/:fixture_id/stage-bounds",
@@ -865,9 +870,9 @@ pub fn patch_fixtures_with_optional_layout(
 
     let channel_count = {
         let lib = app.fixture_library.read();
-        let detail = lib.get_entry(&req.profile_id).ok_or_else(|| {
+        let detail = lib.resolve_entry(&req.profile_id).ok_or_else(|| {
             ApiError::not_found(format!(
-                "OFL profile '{}' not found in fixture library",
+                "OFL profile '{}' not found in fixture library or offline catalog",
                 req.profile_id
             ))
         })?;
@@ -1071,6 +1076,40 @@ struct UpdateFixturePatchReq {
     stage_bounds: Option<StageBounds>,
     #[serde(default)]
     name: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    mode_conflict_strategy: Option<ModeSwitchStrategy>,
+}
+
+#[derive(Deserialize)]
+struct ChangeFixtureModeReq {
+    mode: String,
+    #[serde(default)]
+    strategy: Option<ModeSwitchStrategy>,
+    #[serde(default)]
+    rollover_split: Option<bool>,
+}
+
+async fn change_fixture_mode_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(fixture_id): Path<String>,
+    Json(req): Json<ChangeFixtureModeReq>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    let rollover = req
+        .rollover_split
+        .unwrap_or_else(|| ctx.app.rollover_enabled.load(Ordering::Acquire));
+    ctx.app
+        .change_fixture_mode(
+            &fixture_id,
+            &req.mode,
+            req.strategy.unwrap_or(ModeSwitchStrategy::Strict),
+            rollover,
+        )
+        .map(Json)
+        .map_err(ApiError::from_engine_err)
 }
 
 async fn update_fixture_handler(
@@ -1100,6 +1139,18 @@ async fn update_fixture_handler(
             req.name,
         )
         .map_err(ApiError::from_engine_err)?;
+    if let Some(mode) = req.mode {
+        snap = ctx
+            .app
+            .change_fixture_mode(
+                &fixture_id,
+                &mode,
+                req.mode_conflict_strategy
+                    .unwrap_or(ModeSwitchStrategy::Strict),
+                req.rollover_split,
+            )
+            .map_err(ApiError::from_engine_err)?;
+    }
     if let Some(sb) = req.stage_bounds {
         snap = ctx
             .app
@@ -1712,6 +1763,7 @@ async fn search_fixture_database_handler(
         max_channels: params.max_channels,
         favorites_only: false,
         favorite_ids: vec![],
+        only_ids: None,
         limit: params.limit,
         offset: params.offset,
     };

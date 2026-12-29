@@ -6,9 +6,9 @@
 //! definitions grouped into per-manufacturer DEFLATE buckets for sub-millisecond search and
 //! on-demand detail expansion.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Cursor, Read};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
@@ -94,6 +94,8 @@ pub struct CatalogSearchQuery {
     #[serde(default)]
     pub favorite_ids: Vec<String>,
     #[serde(default)]
+    pub only_ids: Option<Vec<String>>,
+    #[serde(default)]
     pub limit: Option<usize>,
     #[serde(default)]
     pub offset: Option<usize>,
@@ -135,6 +137,32 @@ struct OfflineCatalogData {
 }
 
 static OFFLINE_CATALOG: OnceLock<OfflineCatalogData> = OnceLock::new();
+static OFFLINE_DETAIL_CACHE: OnceLock<RwLock<HashMap<String, Arc<FixtureDetail>>>> =
+    OnceLock::new();
+
+pub fn has_catalog_entry(catalog_id: &str) -> bool {
+    load_offline_catalog().by_id.contains_key(catalog_id)
+}
+
+/// Resolves and caches an offline catalog entry (`ofl/...` or `qlcplus/...`) in memory
+/// without copying it into `fixtures/user/`.
+pub fn get_catalog_fixture_detail_cached(catalog_id: &str) -> Option<Arc<FixtureDetail>> {
+    if !has_catalog_entry(catalog_id) {
+        return None;
+    }
+    let cache = OFFLINE_DETAIL_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(guard) = cache.read() {
+        if let Some(hit) = guard.get(catalog_id) {
+            return Some(Arc::clone(hit));
+        }
+    }
+    let detail = get_catalog_fixture_detail(catalog_id).ok()?;
+    let arc = Arc::new(detail);
+    if let Ok(mut guard) = cache.write() {
+        guard.insert(catalog_id.to_string(), Arc::clone(&arc));
+    }
+    Some(arc)
+}
 
 fn load_offline_catalog() -> &'static OfflineCatalogData {
     OFFLINE_CATALOG.get_or_init(|| {
@@ -374,8 +402,17 @@ pub fn search_unified_catalog(
         .filter(|s| !s.is_empty())
         .collect();
     let fav_set: HashSet<&str> = params.favorite_ids.iter().map(String::as_str).collect();
+    let only_set: Option<HashSet<&str>> = params
+        .only_ids
+        .as_ref()
+        .map(|ids| ids.iter().map(String::as_str).collect());
 
     let matches_filters = |item: &UnifiedFixtureSearchItem| -> bool {
+        if let Some(ref allowed) = only_set {
+            if !allowed.contains(item.id.as_str()) {
+                return false;
+            }
+        }
         if params.favorites_only && !fav_set.contains(item.id.as_str()) {
             return false;
         }
@@ -404,13 +441,18 @@ pub fn search_unified_catalog(
     let mut ranked: Vec<(u32, u8, UnifiedFixtureSearchItem)> = Vec::new();
 
     // 1. Project fixtures (Standard + UserLocal)
-    if matches!(source_filter.as_str(), "all" | "project" | "standard" | "user_local") {
+    if matches!(
+        source_filter.as_str(),
+        "all" | "project" | "standard" | "user_local" | "custom"
+    ) {
         for s in &project_summaries {
             let item = project_summary_to_search_item(s);
             if source_filter == "standard" && item.source != FixtureSource::Standard {
                 continue;
             }
-            if source_filter == "user_local" && item.source != FixtureSource::UserLocal {
+            if (source_filter == "user_local" || source_filter == "custom")
+                && item.source != FixtureSource::UserLocal
+            {
                 continue;
             }
             if !matches_filters(&item) {

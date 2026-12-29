@@ -36,7 +36,7 @@ pub fn compile_render_plan(
     let mut fixture_cell_ranges: HashMap<String, (usize, u16)> = HashMap::new();
 
     for inst in &show.patch {
-        let Some(detail) = library.get_entry(&inst.profile) else {
+        let Some(detail) = library.resolve_entry(&inst.profile) else {
             continue;
         };
         let Some(expanded_mode) = detail.expanded_modes.iter().find(|m| m.name == inst.mode) else {
