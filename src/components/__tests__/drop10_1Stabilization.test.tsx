@@ -1,12 +1,17 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { AutomationSettingsContent } from "../AutomationSettingsModal";
 import { ColorPaletteBuilderModal } from "../ColorPaletteBuilderModal";
 import { DmxMonitor } from "../DmxMonitor";
 import { EnergyAutoPilotPanel } from "../EnergyAutoPilotPanel";
 import { HazerSafetyPanel } from "../HazerSafetyPanel";
 import { LiveControlView } from "../LiveControlView";
-import { LiveSpectrumDisplay } from "../LiveSpectrumDisplay";
+import {
+  buildSmoothSpectrumCurve,
+  formatFrequencyHz,
+  getEnergyTierCurveColors,
+  LiveSpectrumDisplay,
+} from "../LiveSpectrumDisplay";
 import { MissingAudioModal } from "../MissingAudioModal";
 import { SceneAndFxManager } from "../SceneAndFxManager";
 import { SettingsModal } from "../SettingsModal";
@@ -895,25 +900,47 @@ describe("Drop 10.1 Stabilization & Stage Safety Regressions", () => {
     });
     expect(useTaktStore.getState().liveAudioConfig.auto_gain).toBe(false);
 
-    // Also cover standalone LiveSpectrumDisplay tier badges (high / medium / low / silence)
-    const { rerender } = render(
-      <LiveSpectrumDisplay
-        metrics={useTaktStore.getState().liveAudioMetrics}
-        tier="high"
-      />,
+    // Also cover standalone curved LiveSpectrumDisplay tier colors, peak-hold trace & Hz marker (high / medium / low / silence)
+    const activeMetrics = {
+      ...useTaktStore.getState().liveAudioMetrics,
+      spectrum_bands: Array.from({ length: 24 }, (_, idx) =>
+        idx === 8 ? 0.88 : idx === 18 ? 0.62 : 0.25,
+      ),
+    };
+    const { container, rerender } = render(
+      <LiveSpectrumDisplay metrics={activeMetrics} tier="high" />,
     );
-    expect(screen.getByTestId("live-spectrum-tier-badge")).toBeTruthy();
-    rerender(
-      <LiveSpectrumDisplay
-        metrics={useTaktStore.getState().liveAudioMetrics}
-        tier="medium"
-      />,
+    const view = within(container);
+    expect(view.getByTestId("live-spectrum-tier-badge")).toBeTruthy();
+    expect(view.getByTestId("live-spectrum-curve")).toHaveAttribute(
+      "stroke",
+      getEnergyTierCurveColors("high").stroke,
     );
-    rerender(
-      <LiveSpectrumDisplay
-        metrics={useTaktStore.getState().liveAudioMetrics}
-        tier="low"
-      />,
+    expect(view.getByTestId("live-spectrum-curve").getAttribute("d")).toContain(
+      "C ",
+    );
+    expect(view.getByTestId("live-spectrum-peak-curve")).toBeTruthy();
+    expect(view.getByTestId("live-spectrum-peak-dot")).toBeTruthy();
+    expect(view.getByTestId("live-spectrum-peak-label")).toHaveTextContent(
+      /Hz|kHz/,
+    );
+    expect(buildSmoothSpectrumCurve([], 0, 100)).toBe("");
+    expect(buildSmoothSpectrumCurve([{ x: 10, y: 20 }], 0, 100)).toBe(
+      "M 10.00 20.00",
+    );
+    expect(formatFrequencyHz(399)).toBe("399 Hz");
+    expect(formatFrequencyHz(2400)).toBe("2.4 kHz");
+    expect(formatFrequencyHz(10500)).toBe("11 kHz");
+
+    rerender(<LiveSpectrumDisplay metrics={activeMetrics} tier="medium" />);
+    expect(view.getByTestId("live-spectrum-curve")).toHaveAttribute(
+      "stroke",
+      getEnergyTierCurveColors("medium").stroke,
+    );
+    rerender(<LiveSpectrumDisplay metrics={activeMetrics} tier="low" />);
+    expect(view.getByTestId("live-spectrum-curve")).toHaveAttribute(
+      "stroke",
+      getEnergyTierCurveColors("low").stroke,
     );
     rerender(
       <LiveSpectrumDisplay
@@ -921,5 +948,10 @@ describe("Drop 10.1 Stabilization & Stage Safety Regressions", () => {
         tier="silence"
       />,
     );
+    expect(view.getByTestId("live-spectrum-curve")).toHaveAttribute(
+      "stroke",
+      getEnergyTierCurveColors("silence").stroke,
+    );
+    expect(view.queryByTestId("live-spectrum-peak-dot")).toBeNull();
   });
 });

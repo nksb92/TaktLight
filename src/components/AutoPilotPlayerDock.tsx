@@ -365,7 +365,7 @@ export function AutoPilotPlayerDock() {
       >
         <LiveSpectrumDisplay
           metrics={liveAudioMetrics}
-          tier={liveAudioMetrics.energy_tier ?? autopilotStatus.detected_tier}
+          tier={displayTier}
           compact
           embedded
         />
