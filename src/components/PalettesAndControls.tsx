@@ -178,6 +178,13 @@ export function PalettesAndControls({
       } else if (el.kind === "strobe") {
         traits.add("shutter");
         traits.add("dimmer");
+      } else if (el.kind === "audio_meter") {
+        traits.add("dimmer");
+        traits.add("color");
+      } else if (el.kind === "step_phaser") {
+        if (el.steps.some((s) => s.dimmer != null)) traits.add("dimmer");
+        if (el.steps.some((s) => Boolean(s.color))) traits.add("color");
+        if (el.steps.some((s) => Boolean(s.shutter_mode))) traits.add("shutter");
       }
     }
     return traits;

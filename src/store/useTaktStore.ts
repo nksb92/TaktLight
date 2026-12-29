@@ -1693,6 +1693,40 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           const ord = el.order ? ` order="${escFn(el.order)}"` : "";
           return `${indent}<Strobe op="${escFn(el.op)}"${md}${hw}${rh}${rb}${dy}${amp}${fc}${ord} />`;
         }
+        if (el.kind === "audio_meter") {
+          const src = el.source ? ` source="${escFn(el.source)}"` : "";
+          const cm = el.color_mode ? ` color_mode="${escFn(el.color_mode)}"` : "";
+          const ch = el.color_hex ? ` color_hex="${escFn(el.color_hex)}"` : "";
+          const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
+          const sn = el.sensitivity != null ? ` sensitivity="${el.sensitivity}"` : "";
+          const ph = el.peak_hold === false ? ` peak_hold="false"` : "";
+          const sp = el.studio_preview ? ` studio_preview="true"` : "";
+          const ord = el.order ? ` order="${escFn(el.order)}"` : "";
+          return `${indent}<AudioMeter op="${escFn(el.op)}"${src}${cm}${ch}${pr}${sn}${ph}${sp}${ord} />`;
+        }
+        if (el.kind === "step_phaser") {
+          const rb = el.rate_beats != null ? ` rate_beats="${el.rate_beats}"` : "";
+          const sh = el.speed_hz != null ? ` speed_hz="${el.speed_hz}"` : "";
+          const rc = el.rate_cycles != null ? ` rate_cycles="${el.rate_cycles}"` : "";
+          const pd = el.phase_deg ? ` phase_deg="${el.phase_deg}"` : "";
+          const ps = el.phase_spread_deg ? ` phase_spread_deg="${el.phase_spread_deg}"` : "";
+          const ord = el.order ? ` order="${escFn(el.order)}"` : "";
+          const stepLines = el.steps
+            .map((s) => {
+              const dm = s.dimmer != null ? ` dimmer="${s.dimmer}"` : "";
+              const co = s.color ? ` color="${escFn(s.color)}"` : "";
+              const pn = s.pan != null ? ` pan="${s.pan}"` : "";
+              const tl = s.tilt != null ? ` tilt="${s.tilt}"` : "";
+              const pp = s.position_palette_ref ? ` position_palette_ref="${escFn(s.position_palette_ref)}"` : "";
+              const zm = s.zoom != null ? ` zoom="${s.zoom}"` : "";
+              const fc = s.focus != null ? ` focus="${s.focus}"` : "";
+              const sm = s.shutter_mode ? ` shutter_mode="${escFn(s.shutter_mode)}"` : "";
+              const shz = s.shutter_hz != null ? ` shutter_hz="${s.shutter_hz}"` : "";
+              return `${indent}  <PhaserStep width="${s.width}" hold="${s.hold}" transition="${escFn(s.transition)}"${dm}${co}${pn}${tl}${pp}${zm}${fc}${sm}${shz} />`;
+            })
+            .join("\n");
+          return `${indent}<StepPhaser op="${escFn(el.op)}"${rb}${sh}${rc}${pd}${ps}${ord}>\n${stepLines}\n${indent}</StepPhaser>`;
+        }
         const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
         const sh = el.speed_hz !== null ? ` speed_hz="${el.speed_hz}"` : "";
         const rc = el.rate_cycles != null ? ` rate_cycles="${el.rate_cycles}"` : "";
@@ -2624,6 +2658,55 @@ function parseShowXmlLocally(
             : 1,
           flash_color_hex: child.getAttribute("flash_color") || null,
           order: (child.getAttribute("order") as OrderRuleStr) ?? null,
+        });
+      } else if (tag === "AudioMeter") {
+        elements.push({
+          kind: "audio_meter",
+          op,
+          source: child.getAttribute("source") ?? "bass",
+          color_mode: child.getAttribute("color_mode") ?? "classic_vu",
+          color_hex: child.getAttribute("color_hex") || null,
+          palette_ref: child.getAttribute("palette_ref") || null,
+          sensitivity: child.getAttribute("sensitivity")
+            ? Number(child.getAttribute("sensitivity"))
+            : 1,
+          peak_hold: child.getAttribute("peak_hold") !== "false",
+          studio_preview: child.getAttribute("studio_preview") === "true",
+          order: (child.getAttribute("order") as OrderRuleStr) ?? null,
+        });
+      } else if (tag === "StepPhaser") {
+        const steps = Array.from(child.children)
+          .filter((c) => c.tagName === "PhaserStep")
+          .map((c) => ({
+            width: c.getAttribute("width") ? Number(c.getAttribute("width")) : 1,
+            hold: c.getAttribute("hold") ? Number(c.getAttribute("hold")) : 0,
+            transition: c.getAttribute("transition") ?? "smooth",
+            dimmer: c.getAttribute("dimmer") != null ? Number(c.getAttribute("dimmer")) : null,
+            color: c.getAttribute("color") || null,
+            pan: c.getAttribute("pan") != null ? Number(c.getAttribute("pan")) : null,
+            tilt: c.getAttribute("tilt") != null ? Number(c.getAttribute("tilt")) : null,
+            position_palette_ref: c.getAttribute("position_palette_ref") || null,
+            zoom: c.getAttribute("zoom") != null ? Number(c.getAttribute("zoom")) : null,
+            focus: c.getAttribute("focus") != null ? Number(c.getAttribute("focus")) : null,
+            shutter_mode: c.getAttribute("shutter_mode") || null,
+            shutter_hz: c.getAttribute("shutter_hz") != null ? Number(c.getAttribute("shutter_hz")) : null,
+          }));
+        elements.push({
+          kind: "step_phaser",
+          op,
+          rate_beats: child.getAttribute("rate_beats")
+            ? Number(child.getAttribute("rate_beats"))
+            : 4,
+          speed_hz: child.getAttribute("speed_hz")
+            ? Number(child.getAttribute("speed_hz"))
+            : null,
+          rate_cycles: child.getAttribute("rate_cycles")
+            ? Number(child.getAttribute("rate_cycles"))
+            : null,
+          phase_deg: Number(child.getAttribute("phase_deg") ?? 0),
+          phase_spread_deg: Number(child.getAttribute("phase_spread_deg") ?? 0),
+          order: (child.getAttribute("order") as OrderRuleStr) ?? null,
+          steps,
         });
       }
     });

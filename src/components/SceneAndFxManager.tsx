@@ -19,9 +19,11 @@ import {
   Plus,
   RotateCcw,
   Settings,
+  Sliders,
   Sparkles,
   Square,
   Trash2,
+  Volume2,
   X,
   Zap,
 } from "lucide-react";
@@ -44,6 +46,7 @@ import {
   linearRgbToSrgbHex,
   type MergeOp,
   snapSoftwareStrobeHz,
+  type StepPhaserStepDef,
   patternScaleToSpatialFreq,
   rangePctToAmplitudeOffset,
   sampleOklabStopsLinear,
@@ -104,6 +107,8 @@ type DaslightFxSubmenu =
   | "mappings"
   | "motion_2d"
   | "strobe"
+  | "audio_meter"
+  | "step_phaser"
   | "scene_sequence";
 type InspectorRailTab = "fx" | "properties" | "settings";
 
@@ -124,12 +129,16 @@ export function classifySceneMode(
             e.kind === "scene_sequence" ||
             e.kind === "motion_2d" ||
             e.kind === "strobe" ||
+            e.kind === "audio_meter" ||
+            e.kind === "step_phaser" ||
             e.trait !== "dimmer",
         ) ?? blk.elements[0]);
   if (
     primary.kind === "scene_sequence" ||
     primary.kind === "motion_2d" ||
-    primary.kind === "strobe"
+    primary.kind === "strobe" ||
+    primary.kind === "audio_meter" ||
+    primary.kind === "step_phaser"
   ) {
     return "effect";
   }
@@ -164,6 +173,12 @@ function classifyElementSubmenu(el: FxElementDef | undefined): DaslightFxSubmenu
   if (el.kind === "strobe") {
     return "strobe";
   }
+  if (el.kind === "audio_meter") {
+    return "audio_meter";
+  }
+  if (el.kind === "step_phaser") {
+    return "step_phaser";
+  }
   if (el.kind === "spatial_shader_2d") {
     return el.trait === "color" ? "color_mappings" : "mappings";
   }
@@ -196,6 +211,12 @@ function describeElementShort(el: FxElementDef | undefined): string {
   if (el.kind === "strobe") {
     return "STROBE";
   }
+  if (el.kind === "audio_meter") {
+    return "AUDIO METER";
+  }
+  if (el.kind === "step_phaser") {
+    return "STEP PHASER";
+  }
   switch (classifyElementSubmenu(el)) {
     case "color_fx":
       return "COLOR FX";
@@ -213,6 +234,10 @@ function describeElementShort(el: FxElementDef | undefined): string {
       return "MOTION 2D";
     case "strobe":
       return "STROBE";
+    case "audio_meter":
+      return "AUDIO METER";
+    case "step_phaser":
+      return "STEP PHASER";
     case "scene_sequence":
       return "SEQUENCE";
   }
@@ -236,6 +261,10 @@ function submenuLabel(submenu: DaslightFxSubmenu): string {
       return "MOTION 2D";
     case "strobe":
       return "STROBE";
+    case "audio_meter":
+      return "AUDIO METER";
+    case "step_phaser":
+      return "STEP PHASER";
     case "scene_sequence":
       return "SCENE SEQUENCE";
   }
@@ -302,6 +331,13 @@ function buildElementFromForm(params: {
   strobeRateHz?: number;
   strobeDuty?: number;
   strobeFlashColor?: string | null;
+  audioSource?: string;
+  audioColorMode?: string;
+  audioColorHex?: string | null;
+  audioSensitivity?: number;
+  audioPeakHold?: boolean;
+  audioStudioPreview?: boolean;
+  phaserSteps?: StepPhaserStepDef[];
 }): FxElementDef {
   const paletteRef = params.paletteRef.trim() ? params.paletteRef.trim() : null;
   const useHz = params.timingMode === "hz";
@@ -445,6 +481,31 @@ function buildElementFromForm(params: {
         amplitude: params.amplitude,
         flash_color_hex: params.strobeFlashColor || null,
         order: params.order,
+      };
+    case "audio_meter":
+      return {
+        kind: "audio_meter",
+        op: params.op,
+        source: params.audioSource ?? "bass",
+        color_mode: params.audioColorMode ?? "classic_vu",
+        color_hex: params.audioColorHex || null,
+        palette_ref: paletteRef,
+        sensitivity: params.audioSensitivity ?? 1,
+        peak_hold: params.audioPeakHold ?? true,
+        studio_preview: params.audioStudioPreview ?? false,
+        order: params.order,
+      };
+    case "step_phaser":
+      return {
+        kind: "step_phaser",
+        op: params.op,
+        rate_beats: useBeats ? params.rateBeats : null,
+        speed_hz: useHz ? params.speedHz : null,
+        rate_cycles: !useHz && !useBeats ? rateCycles : null,
+        phase_deg: params.phaseDeg,
+        phase_spread_deg: params.phaseSpreadDeg,
+        order: params.order,
+        steps: params.phaserSteps ?? [],
       };
   }
 }
@@ -650,6 +711,17 @@ export function SceneAndFxManager({
   const [fxStrobeRateHz, setFxStrobeRateHz] = useState<number>(8);
   const [fxStrobeDuty, setFxStrobeDuty] = useState<number>(0.25);
   const [fxStrobeFlashColor, setFxStrobeFlashColor] = useState<string>("");
+  const [fxAudioSource, setFxAudioSource] = useState<string>("bass");
+  const [fxAudioColorMode, setFxAudioColorMode] = useState<string>("classic_vu");
+  const [fxAudioColorHex, setFxAudioColorHex] = useState<string>("#00FF88");
+  const [fxAudioSensitivity, setFxAudioSensitivity] = useState<number>(1.0);
+  const [fxAudioPeakHold, setFxAudioPeakHold] = useState<boolean>(true);
+  const [fxAudioStudioPreview, setFxAudioStudioPreview] = useState<boolean>(false);
+  const [fxPhaserSteps, setFxPhaserSteps] = useState<StepPhaserStepDef[]>([
+    { width: 1, hold: 0, transition: "smooth", dimmer: 1, color: "#FF5500" },
+    { width: 1, hold: 0, transition: "smooth", dimmer: 0.2, color: "#00AAFF" },
+  ]);
+  const [selectedPhaserStepIdx, setSelectedPhaserStepIdx] = useState<number>(0);
   const [darkHintDismissedForScene, setDarkHintDismissedForScene] = useState<
     string | null
   >(null);
@@ -1072,6 +1144,41 @@ export function SceneAndFxManager({
       setActiveShaderGizmoBlockId(null);
       return;
     }
+    if (el.kind === "audio_meter") {
+      setFxOp(el.op);
+      setFxAudioSource(el.source ?? "bass");
+      setFxAudioColorMode(el.color_mode ?? "classic_vu");
+      setFxAudioColorHex(el.color_hex ?? "#00FF88");
+      if (el.palette_ref) setFxPaletteRef(el.palette_ref);
+      setFxAudioSensitivity(el.sensitivity ?? 1);
+      setFxAudioPeakHold(el.peak_hold ?? true);
+      setFxAudioStudioPreview(Boolean(el.studio_preview));
+      setFxOrder(el.order ?? "linear");
+      setActiveShaderGizmoBlockId(null);
+      return;
+    }
+    if (el.kind === "step_phaser") {
+      setFxOp(el.op);
+      setFxPhaseDeg(el.phase_deg ?? 0);
+      setFxPhaseSpreadDeg(el.phase_spread_deg ?? 0);
+      setFxOrder(el.order ?? "linear");
+      setFxPhaserSteps(el.steps ?? []);
+      setSelectedPhaserStepIdx(0);
+      if (el.speed_hz && el.speed_hz > 0) {
+        setFxTimingMode("hz");
+        setFxSpeedHz(el.speed_hz);
+        setFxRateCycles(el.rate_cycles ?? 1);
+      } else if (el.rate_beats && el.rate_beats > 0) {
+        setFxTimingMode("beats");
+        setFxRateBeats(el.rate_beats);
+        setFxRateCycles(el.rate_cycles ?? 1);
+      } else {
+        setFxTimingMode("cycles");
+        setFxRateCycles(el.rate_cycles ?? 1);
+      }
+      setActiveShaderGizmoBlockId(null);
+      return;
+    }
     setFxTrait(el.trait);
     setFxOp(el.op);
     if (el.palette_ref) {
@@ -1305,6 +1412,13 @@ export function SceneAndFxManager({
     strobeRateHz: number;
     strobeDuty: number;
     strobeFlashColor: string | null;
+    audioSource: string;
+    audioColorMode: string;
+    audioColorHex: string | null;
+    audioSensitivity: number;
+    audioPeakHold: boolean;
+    audioStudioPreview: boolean;
+    phaserSteps: StepPhaserStepDef[];
   }>;
 
   const getSceneBlockDurationFields = (sc: SceneDef, fallbackBeats: number) => {
@@ -1453,6 +1567,22 @@ export function SceneAndFxManager({
         overrides.strobeFlashColor !== undefined
           ? overrides.strobeFlashColor
           : fxStrobeFlashColor || null,
+      audioSource: overrides.audioSource ?? fxAudioSource,
+      audioColorMode: overrides.audioColorMode ?? fxAudioColorMode,
+      audioColorHex:
+        overrides.audioColorHex !== undefined
+          ? overrides.audioColorHex
+          : fxAudioColorHex || null,
+      audioSensitivity: overrides.audioSensitivity ?? fxAudioSensitivity,
+      audioPeakHold:
+        overrides.audioPeakHold !== undefined
+          ? overrides.audioPeakHold
+          : fxAudioPeakHold,
+      audioStudioPreview:
+        overrides.audioStudioPreview !== undefined
+          ? overrides.audioStudioPreview
+          : fxAudioStudioPreview,
+      phaserSteps: overrides.phaserSteps ?? fxPhaserSteps,
     };
 
     const isColorTarget = snap.trait === "color";
@@ -1781,6 +1911,38 @@ export function SceneAndFxManager({
         };
         break;
       }
+      case "audio_meter": {
+        elem = {
+          kind: "audio_meter",
+          op: "ltp",
+          source: "bass",
+          color_mode: "classic_vu",
+          color_hex: "#00FF88",
+          palette_ref: palId,
+          sensitivity: 1,
+          peak_hold: true,
+          studio_preview: true,
+          order: "linear",
+        };
+        break;
+      }
+      case "step_phaser": {
+        elem = {
+          kind: "step_phaser",
+          op: "ltp",
+          rate_beats: 4,
+          speed_hz: null,
+          rate_cycles: null,
+          phase_deg: 0,
+          phase_spread_deg: 90,
+          order: "linear",
+          steps: [
+            { width: 1, hold: 0, transition: "smooth", dimmer: 1, color: "var:main" },
+            { width: 1, hold: 0, transition: "smooth", dimmer: 0.2, color: "var:accent" },
+          ],
+        };
+        break;
+      }
       case "scene_sequence": {
         elem = {
           kind: "scene_sequence",
@@ -2053,7 +2215,12 @@ export function SceneAndFxManager({
               : null;
             if (!stBlk) continue;
             for (const subEl of stBlk.elements) {
-              if (subEl.kind === "scene_sequence" || subEl.kind === "strobe") continue;
+              if (
+                subEl.kind === "scene_sequence" ||
+                subEl.kind === "strobe" ||
+                subEl.kind === "step_phaser"
+              )
+                continue;
               if (
                 "inline_colors" in subEl &&
                 subEl.inline_colors &&
@@ -2083,6 +2250,14 @@ export function SceneAndFxManager({
         }
         if (el.kind === "strobe") {
           if (el.flash_color_hex) return [el.flash_color_hex, el.flash_color_hex];
+          continue;
+        }
+        if (el.kind === "step_phaser") {
+          const cols = el.steps
+            .map((s) => s.color)
+            .filter((c): c is string => Boolean(c && c.startsWith("#")));
+          if (cols.length >= 2) return [cols[0], cols[cols.length - 1]];
+          if (cols.length === 1) return [cols[0], cols[0]];
           continue;
         }
         if (el.palette_ref) {
@@ -2149,6 +2324,8 @@ export function SceneAndFxManager({
               e.kind !== "scene_sequence" &&
               e.kind !== "motion_2d" &&
               e.kind !== "strobe" &&
+              e.kind !== "audio_meter" &&
+              e.kind !== "step_phaser" &&
               e.trait === "color",
           ) ?? blk.elements[0])
         : undefined);
@@ -3290,9 +3467,13 @@ export function SceneAndFxManager({
                   const els = selectedScenePrimaryBlock?.elements ?? [];
                   const hasColorEl = els.some(
                     (el) =>
+                      el.kind === "audio_meter" ||
+                      (el.kind === "step_phaser" &&
+                        el.steps.some((s) => Boolean(s.color))) ||
                       (el.kind !== "scene_sequence" &&
                         el.kind !== "motion_2d" &&
                         el.kind !== "strobe" &&
+                        el.kind !== "step_phaser" &&
                         el.trait === "color") ||
                       (el.kind === "strobe" && Boolean(el.flash_color_hex)),
                   );
@@ -3304,9 +3485,13 @@ export function SceneAndFxManager({
                   const hasDimmerFx = els.some(
                     (el) =>
                       el.kind === "strobe" ||
+                      el.kind === "audio_meter" ||
+                      (el.kind === "step_phaser" &&
+                        el.steps.some((s) => s.dimmer != null)) ||
                       (el.kind !== "static_trait" &&
                         el.kind !== "scene_sequence" &&
                         el.kind !== "motion_2d" &&
+                        el.kind !== "step_phaser" &&
                         (el.trait === "dimmer" || el.trait === "master_dimmer")),
                   );
                   const hasFixtureMasterDimmer = showState.patch.some((fx) => {
@@ -3580,6 +3765,38 @@ export function SceneAndFxManager({
                             >
                               <Zap className="w-3.5 h-3.5 text-ember shrink-0" />
                               <span className="truncate">STROBE</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-audio_meter"
+                              title="Audio-reactive VU / Bass / 24-Band Spectrum meter FX"
+                              onClick={() =>
+                                void pickDaslightFxTile(
+                                  "audio_meter",
+                                  fxAppendMode,
+                                )
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <Volume2 className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">AUDIO METER</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="fx-picker-tile-step_phaser"
+                              title="Multi-attribute 2..N step phaser (Dimmer, Color, Pan/Tilt, Beam, Shutter)"
+                              onClick={() =>
+                                void pickDaslightFxTile(
+                                  "step_phaser",
+                                  fxAppendMode,
+                                )
+                              }
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-[11px] font-semibold text-frost inline-flex items-center gap-1.5 px-2.5 transition-colors"
+                            >
+                              <Sliders className="w-3.5 h-3.5 text-ember shrink-0" />
+                              <span className="truncate">STEP PHASER</span>
                             </button>
                           </div>
 
@@ -5857,6 +6074,564 @@ export function SceneAndFxManager({
                                   </span>
                                 )}
                               </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {activeSubmenu === "audio_meter" && (
+                          <div
+                            data-testid="audio-meter-fx-inspector"
+                            className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2 font-mono text-[10px]"
+                          >
+                            <label className="flex flex-col gap-0.5">
+                              <span className="text-fog">Audio Source</span>
+                              <select
+                                aria-label="Audio Meter Source"
+                                data-testid="audio-meter-source-select"
+                                value={fxAudioSource}
+                                onChange={(e) => {
+                                  const src = e.target.value;
+                                  setFxAudioSource(src);
+                                  void syncSelectedSceneBlock({
+                                    kind: "audio_meter",
+                                    audioSource: src,
+                                  });
+                                }}
+                                className="h-7 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
+                              >
+                                <option value="bass">Bass (Sub/Kick)</option>
+                                <option value="rms">Full (RMS)</option>
+                                <option value="mid">Mid</option>
+                                <option value="high">High (Treble)</option>
+                                <option value="spectrum">Spectrum (24-Band)</option>
+                              </select>
+                            </label>
+
+                            <label className="flex flex-col gap-0.5">
+                              <span className="text-fog">Color Mode</span>
+                              <select
+                                aria-label="Audio Meter Color Mode"
+                                data-testid="audio-meter-color-mode-select"
+                                value={fxAudioColorMode}
+                                onChange={(e) => {
+                                  const cm = e.target.value;
+                                  setFxAudioColorMode(cm);
+                                  void syncSelectedSceneBlock({
+                                    kind: "audio_meter",
+                                    audioColorMode: cm,
+                                  });
+                                }}
+                                className="h-7 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
+                              >
+                                <option value="classic_vu">Classic VU (G/Y/R)</option>
+                                <option value="single_color">Single Color</option>
+                                <option value="palette">Palette</option>
+                              </select>
+                            </label>
+
+                            {fxAudioColorMode === "single_color" && (
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-fog">Meter Color</span>
+                                <input
+                                  type="color"
+                                  aria-label="Audio Meter Single Color"
+                                  data-testid="audio-meter-single-color-input"
+                                  value={fxAudioColorHex || "#00FF88"}
+                                  onChange={(e) => {
+                                    const hex = e.target.value.toUpperCase();
+                                    setFxAudioColorHex(hex);
+                                    void syncSelectedSceneBlock({
+                                      kind: "audio_meter",
+                                      audioColorHex: hex,
+                                    });
+                                  }}
+                                  className="w-6 h-6 bg-transparent border border-steel rounded cursor-pointer"
+                                />
+                              </div>
+                            )}
+
+                            {fxAudioColorMode === "palette" && (
+                              <label className="flex flex-col gap-0.5">
+                                <span className="text-fog">Palette</span>
+                                <select
+                                  aria-label="Audio Meter Palette"
+                                  value={fxPaletteRef}
+                                  onChange={(e) => {
+                                    setFxPaletteRef(e.target.value);
+                                    void syncSelectedSceneBlock({
+                                      kind: "audio_meter",
+                                      paletteRef: e.target.value,
+                                    });
+                                  }}
+                                  className="h-7 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
+                                >
+                                  {showState.color_palettes.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
+
+                            <NumericSlider
+                              layout="stacked"
+                              label="Sensitivity"
+                              ariaLabel="Audio Meter Sensitivity"
+                              value={fxAudioSensitivity}
+                              defaultValue={1}
+                              min={0.2}
+                              max={4}
+                              step={0.1}
+                              unit="×"
+                              precision={1}
+                              onChange={(v) => {
+                                setFxAudioSensitivity(v);
+                                void syncSelectedSceneBlock({
+                                  kind: "audio_meter",
+                                  audioSensitivity: v,
+                                });
+                              }}
+                            />
+
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-fog">Peak Hold</span>
+                              <Switch
+                                testId="audio-meter-peak-hold-toggle"
+                                ariaLabel="Audio Meter Peak Hold"
+                                checked={fxAudioPeakHold}
+                                onChange={(ph) => {
+                                  setFxAudioPeakHold(ph);
+                                  void syncSelectedSceneBlock({
+                                    kind: "audio_meter",
+                                    audioPeakHold: ph,
+                                  });
+                                }}
+                              />
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-fog">Studio Beat Preview</span>
+                              <Switch
+                                testId="audio-meter-studio-preview-toggle"
+                                ariaLabel="Audio Meter Studio Preview"
+                                checked={fxAudioStudioPreview}
+                                onChange={(sp) => {
+                                  setFxAudioStudioPreview(sp);
+                                  void syncSelectedSceneBlock({
+                                    kind: "audio_meter",
+                                    audioStudioPreview: sp,
+                                  });
+                                }}
+                              />
+                            </div>
+
+                            <label className="flex items-center justify-between gap-2 pt-1 border-t border-steel/60">
+                              <span className="text-fog">Order</span>
+                              <select
+                                aria-label="Audio Meter Order"
+                                data-testid="audio-meter-order-select"
+                                value={fxOrder}
+                                onChange={(e) => {
+                                  const ord = e.target.value as OrderRuleStr;
+                                  setFxOrder(ord);
+                                  void syncSelectedSceneBlock({
+                                    kind: "audio_meter",
+                                    order: ord,
+                                  });
+                                }}
+                                className="h-6 bg-ink border border-steel rounded px-1.5 text-[10px] text-frost"
+                              >
+                                <option value="linear">1→N Forward</option>
+                                <option value="reverse">N→1 Reverse</option>
+                                <option value="center_out">Center Out</option>
+                                <option value="mirror">Mirror</option>
+                                <option value="odd_even">Odd / Even</option>
+                                <option value="blocks(2)">Blocks (2)</option>
+                              </select>
+                            </label>
+                          </div>
+                        )}
+
+                        {activeSubmenu === "step_phaser" && (
+                          <div
+                            data-testid="step-phaser-fx-inspector"
+                            className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2 font-mono text-[10px]"
+                          >
+                            <NumericSlider
+                              layout="stacked"
+                              label="Rate (Beats)"
+                              ariaLabel="Step Phaser Rate Beats"
+                              value={fxRateBeats}
+                              defaultValue={4}
+                              min={0.5}
+                              max={32}
+                              step={0.5}
+                              unit="b"
+                              precision={1}
+                              onChange={(v) => {
+                                setFxTimingMode("beats");
+                                setFxRateBeats(v);
+                                void syncSelectedSceneBlock({
+                                  kind: "step_phaser",
+                                  timingMode: "beats",
+                                  rateBeats: v,
+                                });
+                              }}
+                            />
+
+                            <NumericSlider
+                              layout="stacked"
+                              label="Phase Spread"
+                              ariaLabel="Step Phaser Phase Spread"
+                              value={fxPhaseSpreadDeg}
+                              defaultValue={90}
+                              min={0}
+                              max={360}
+                              step={15}
+                              unit="°"
+                              precision={0}
+                              onChange={(v) => {
+                                setFxPhaseSpreadDeg(v);
+                                void syncSelectedSceneBlock({
+                                  kind: "step_phaser",
+                                  phaseSpreadDeg: v,
+                                });
+                              }}
+                            />
+
+                            <label className="flex items-center justify-between gap-2">
+                              <span className="text-fog">Order</span>
+                              <select
+                                aria-label="Step Phaser Order"
+                                data-testid="step-phaser-order-select"
+                                value={fxOrder}
+                                onChange={(e) => {
+                                  const ord = e.target.value as OrderRuleStr;
+                                  setFxOrder(ord);
+                                  void syncSelectedSceneBlock({
+                                    kind: "step_phaser",
+                                    order: ord,
+                                  });
+                                }}
+                                className="h-6 bg-ink border border-steel rounded px-1.5 text-[10px] text-frost"
+                              >
+                                <option value="linear">1→N Forward</option>
+                                <option value="reverse">N→1 Reverse</option>
+                                <option value="center_out">Center Out</option>
+                                <option value="mirror">Mirror</option>
+                                <option value="odd_even">Odd / Even</option>
+                                <option value="blocks(2)">Blocks (2)</option>
+                                <option value="random">Random</option>
+                              </select>
+                            </label>
+
+                            <div className="border-t border-steel/60 pt-2 flex flex-col gap-1.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-fog uppercase text-[9px]">
+                                  Steps ({fxPhaserSteps.length})
+                                </span>
+                                <button
+                                  type="button"
+                                  data-testid="step-phaser-add-step-btn"
+                                  onClick={() => {
+                                    const next: StepPhaserStepDef[] = [
+                                      ...fxPhaserSteps,
+                                      {
+                                        width: 1,
+                                        hold: 0,
+                                        transition: "smooth",
+                                        dimmer: 1,
+                                        color: "#FFFFFF",
+                                      },
+                                    ];
+                                    setFxPhaserSteps(next);
+                                    setSelectedPhaserStepIdx(next.length - 1);
+                                    void syncSelectedSceneBlock({
+                                      kind: "step_phaser",
+                                      phaserSteps: next,
+                                    });
+                                  }}
+                                  className="h-5 px-1.5 rounded bg-ink border border-steel hover:border-ember text-[9px] text-frost inline-flex items-center gap-0.5"
+                                >
+                                  <Plus className="w-2.5 h-2.5" />
+                                  <span>Step</span>
+                                </button>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1">
+                                {fxPhaserSteps.map((_, idx) => (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    data-testid={`step-phaser-tab-${idx}`}
+                                    onClick={() => setSelectedPhaserStepIdx(idx)}
+                                    className={`h-6 px-2 rounded border text-[10px] inline-flex items-center gap-1 ${
+                                      selectedPhaserStepIdx === idx
+                                        ? "bg-ember/25 border-ember text-frost font-semibold"
+                                        : "bg-ink border-steel text-fog hover:text-mist"
+                                    }`}
+                                  >
+                                    <span>S{idx + 1}</span>
+                                  </button>
+                                ))}
+                              </div>
+
+                              {(() => {
+                                const safeIdx = Math.min(
+                                  selectedPhaserStepIdx,
+                                  Math.max(0, fxPhaserSteps.length - 1),
+                                );
+                                const curStep = fxPhaserSteps[safeIdx];
+                                if (!curStep) return null;
+                                const patchStep = (
+                                  patch: Partial<StepPhaserStepDef>,
+                                ) => {
+                                  const next = fxPhaserSteps.map((s, i) =>
+                                    i === safeIdx ? { ...s, ...patch } : s,
+                                  );
+                                  setFxPhaserSteps(next);
+                                  void syncSelectedSceneBlock({
+                                    kind: "step_phaser",
+                                    phaserSteps: next,
+                                  });
+                                };
+                                return (
+                                  <div className="bg-ink/70 border border-steel/70 rounded p-2 flex flex-col gap-2">
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="text-frost font-semibold">
+                                        Step {safeIdx + 1}
+                                      </span>
+                                      {fxPhaserSteps.length > 2 && (
+                                        <button
+                                          type="button"
+                                          data-testid="step-phaser-remove-step-btn"
+                                          onClick={() => {
+                                            const next = fxPhaserSteps.filter(
+                                              (_, i) => i !== safeIdx,
+                                            );
+                                            setFxPhaserSteps(next);
+                                            setSelectedPhaserStepIdx(
+                                              Math.max(0, safeIdx - 1),
+                                            );
+                                            void syncSelectedSceneBlock({
+                                              kind: "step_phaser",
+                                              phaserSteps: next,
+                                            });
+                                          }}
+                                          className="h-5 px-1.5 rounded border border-steel hover:border-signal text-[9px] text-fog hover:text-signal"
+                                        >
+                                          Remove
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    <label className="flex items-center justify-between gap-2">
+                                      <span className="text-fog">Transition</span>
+                                      <select
+                                        aria-label="Phaser Step Transition"
+                                        data-testid="step-phaser-transition-select"
+                                        value={curStep.transition}
+                                        onChange={(e) =>
+                                          patchStep({
+                                            transition: e.target.value,
+                                          })
+                                        }
+                                        className="h-6 bg-ink border border-steel rounded px-1.5 text-[10px] text-frost"
+                                      >
+                                        <option value="smooth">Smooth (Sine)</option>
+                                        <option value="linear">Linear</option>
+                                        <option value="snap">Snap</option>
+                                      </select>
+                                    </label>
+
+                                    <NumericSlider
+                                      layout="stacked"
+                                      label="Width"
+                                      ariaLabel="Phaser Step Width"
+                                      value={curStep.width}
+                                      defaultValue={1}
+                                      min={0.25}
+                                      max={4}
+                                      step={0.25}
+                                      unit="×"
+                                      precision={2}
+                                      onChange={(v) => patchStep({ width: v })}
+                                    />
+
+                                    <NumericSlider
+                                      layout="stacked"
+                                      label="Hold"
+                                      ariaLabel="Phaser Step Hold Pct"
+                                      value={Math.round((curStep.hold ?? 0) * 100)}
+                                      defaultValue={0}
+                                      min={0}
+                                      max={95}
+                                      step={5}
+                                      unit="%"
+                                      precision={0}
+                                      onChange={(pct) =>
+                                        patchStep({ hold: pct / 100 })
+                                      }
+                                    />
+
+                                    {/* Dimmer attribute */}
+                                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-steel/40">
+                                      <span className="text-fog">Dimmer</span>
+                                      <Switch
+                                        testId="step-phaser-dimmer-toggle"
+                                        ariaLabel="Phaser Step Dimmer Enabled"
+                                        checked={curStep.dimmer != null}
+                                        onChange={(on) =>
+                                          patchStep({ dimmer: on ? 1 : null })
+                                        }
+                                      />
+                                    </div>
+                                    {curStep.dimmer != null && (
+                                      <NumericSlider
+                                        layout="stacked"
+                                        label="Dimmer Level"
+                                        ariaLabel="Phaser Step Dimmer Level"
+                                        value={Math.round(curStep.dimmer * 100)}
+                                        defaultValue={100}
+                                        min={0}
+                                        max={100}
+                                        step={5}
+                                        unit="%"
+                                        precision={0}
+                                        onChange={(pct) =>
+                                          patchStep({ dimmer: pct / 100 })
+                                        }
+                                      />
+                                    )}
+
+                                    {/* Color attribute (Hex or var:main / var:accent) */}
+                                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-steel/40">
+                                      <span className="text-fog">Color</span>
+                                      <div className="flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          data-testid="step-phaser-color-var-main"
+                                          onClick={() =>
+                                            patchStep({ color: "var:main" })
+                                          }
+                                          className={`h-5 px-1.5 rounded border text-[9px] ${
+                                            curStep.color === "var:main"
+                                              ? "bg-ember/25 border-ember text-frost"
+                                              : "bg-ink border-steel text-fog"
+                                          }`}
+                                        >
+                                          MAIN
+                                        </button>
+                                        <button
+                                          type="button"
+                                          data-testid="step-phaser-color-var-accent"
+                                          onClick={() =>
+                                            patchStep({ color: "var:accent" })
+                                          }
+                                          className={`h-5 px-1.5 rounded border text-[9px] ${
+                                            curStep.color === "var:accent"
+                                              ? "bg-ember/25 border-ember text-frost"
+                                              : "bg-ink border-steel text-fog"
+                                          }`}
+                                        >
+                                          ACCENT
+                                        </button>
+                                        <input
+                                          type="color"
+                                          aria-label="Phaser Step Color"
+                                          value={
+                                            curStep.color?.startsWith("#")
+                                              ? curStep.color
+                                              : "#FF5500"
+                                          }
+                                          onChange={(e) =>
+                                            patchStep({
+                                              color: e.target.value.toUpperCase(),
+                                            })
+                                          }
+                                          className="w-5 h-5 bg-transparent border border-steel rounded cursor-pointer"
+                                        />
+                                        {curStep.color && (
+                                          <button
+                                            type="button"
+                                            aria-label="Clear Phaser Step Color"
+                                            onClick={() =>
+                                              patchStep({ color: null })
+                                            }
+                                            className="text-[9px] text-fog hover:text-signal"
+                                          >
+                                            ×
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {/* Pan / Tilt attribute */}
+                                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-steel/40">
+                                      <span className="text-fog">Pan / Tilt</span>
+                                      <Switch
+                                        testId="step-phaser-pos-toggle"
+                                        ariaLabel="Phaser Step Position Enabled"
+                                        checked={
+                                          curStep.pan != null ||
+                                          curStep.tilt != null
+                                        }
+                                        onChange={(on) =>
+                                          patchStep(
+                                            on
+                                              ? { pan: 0.5, tilt: 0.5 }
+                                              : {
+                                                  pan: null,
+                                                  tilt: null,
+                                                  position_palette_ref: null,
+                                                },
+                                          )
+                                        }
+                                      />
+                                    </div>
+                                    {(curStep.pan != null ||
+                                      curStep.tilt != null) && (
+                                      <div className="flex flex-col gap-1.5">
+                                        <NumericSlider
+                                          layout="stacked"
+                                          label="Pan"
+                                          ariaLabel="Phaser Step Pan"
+                                          value={Math.round(
+                                            (curStep.pan ?? 0.5) * 100,
+                                          )}
+                                          defaultValue={50}
+                                          min={0}
+                                          max={100}
+                                          step={1}
+                                          unit="%"
+                                          precision={0}
+                                          onChange={(pct) =>
+                                            patchStep({ pan: pct / 100 })
+                                          }
+                                        />
+                                        <NumericSlider
+                                          layout="stacked"
+                                          label="Tilt"
+                                          ariaLabel="Phaser Step Tilt"
+                                          value={Math.round(
+                                            (curStep.tilt ?? 0.5) * 100,
+                                          )}
+                                          defaultValue={50}
+                                          min={0}
+                                          max={100}
+                                          step={1}
+                                          unit="%"
+                                          precision={0}
+                                          onChange={(pct) =>
+                                            patchStep({ tilt: pct / 100 })
+                                          }
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
                         )}
