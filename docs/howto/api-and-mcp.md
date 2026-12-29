@@ -81,8 +81,9 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `POST` | `/api/v1/show/undo` / `/api/v1/show/redo` | Undo or redo the latest `ShowCommand`. |
 | `GET` | `/api/v1/show/xml` | Export current show as `.takt.xml`. |
 | `GET` / `PUT` | `/api/v1/show/universes` | List or configure Art-Net, sACN, or USB-DMX (`{ "id": 1, "protocol": { "protocol": "usb_dmx", "profile": "enttec_pro", "device_serial": "EN123456", "port_index": 1 } }`) universes. |
-| `GET` / `POST` | `/api/v1/show/patch` | List patched fixtures or batch-patch with 2D layout (`row`, `grid`, `arc`, `auto`). |
-| `PATCH` / `DELETE` | `/api/v1/show/patch/:fixture_id` | Re-address, rename (`name`), update calibration/role/grid position/stage bounds, or unpatch a fixture. |
+| `GET` / `POST` | `/api/v1/show/patch` | List patched fixtures or batch-patch (including native `ofl/*` & `qlcplus/*` catalog IDs) with 2D layout (`row`, `grid`, `arc`, `auto`). |
+| `PATCH` / `DELETE` | `/api/v1/show/patch/:fixture_id` | Re-address, switch `mode` (with `mode_conflict_strategy`), rename (`name`), update calibration/role/grid position/stage bounds, or unpatch a fixture. |
+| `POST` | `/api/v1/show/patch/:fixture_id/mode` | Switch a patched fixture's DMX mode in place (`{ "mode", "strategy": "strict" \| "shift_following" \| "move_to_next_free", "rollover_split" }`, atomically undoable). |
 | `PUT` | `/api/v1/show/patch/:fixture_id/stage-bounds` | Update per-fixture `<StageBounds>` (`pan_invert`, `tilt_invert`, `pan_tilt_swap`, `pan_min`, `pan_max`, `tilt_min`, `tilt_max`). |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/groups` & `/:id` | Manage fixture/cell groups and spatial ordering. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/color` & `/:id` | Manage OKLAB multi-stop `<ColorPalette>` presets. |
@@ -301,14 +302,15 @@ Always let your AI agent inspect live state before authoring:
 * `taktlight://runtime/state` — Live `EngineSnapshotDto` (BPM, active scenes, Grand Master, Blackout).
 * `taktlight://fixtures/library` — Available OFL fixture summaries, profile IDs, mode names, and pixel counts.
 
-### 35 Validated MCP Tools
+### 36 Validated MCP Tools
 | Category | Tool Name | Purpose |
 | :--- | :--- | :--- |
 | **Network & Patch** | `configure_universe` | Create/update an Art-Net v4, sACN, or USB-DMX (`enttec_pro` / `open_dmx`) universe (`1..64`). |
 | | `list_usb_dmx_devices` | Scan and list discovered USB-DMX adapters, active universe bindings, and machine-local preferred device. |
 | | `set_preferred_usb_dmx_device` | Set or clear the machine-local preferred USB-DMX adapter used by `Auto` USB-DMX universes. |
-| | `patch_fixture_grid` | Batch-patch 1–64 fixtures with collision checks and `row`/`grid`/`arc`/`auto` 2D stage placement. |
+| | `patch_fixture_grid` | Batch-patch 1–64 fixtures (including native `ofl/*` & `qlcplus/*` catalog IDs) with collision checks and `row`/`grid`/`arc`/`auto` 2D stage placement. |
 | | `move_fixture_patch` | Re-address an existing fixture to a new universe/channel. |
+| | `change_fixture_mode` | Switch a patched fixture's DMX mode in place (`strict`, `shift_following`, or `move_to_next_free`) in one undoable step. |
 | | `rename_fixture` | Rename a patched fixture to a friendly stage nickname (reversible `ShowCommand::RenameFixture`). |
 | | `update_fixture_stage_bounds` | Configure per-fixture `<StageBounds>` (`pan_invert`, `tilt_invert`, `pan_tilt_swap`, `pan_min`/`max`, `tilt_min`/`max`). |
 | | `unpatch_fixture` | Remove a fixture by ID. |

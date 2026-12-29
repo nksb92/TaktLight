@@ -210,8 +210,8 @@ TaktLight ships with **2,221 bundled offline fixture profiles** (`567` Open Fixt
 
 ### Browsing, Importing, or Creating a Profile
 1. Open the **Fixtures** tab (`Alt+1`) in the bottom navigation dock.
-2. Search the **Unified Fixture Database** (`All`, `OFL`, `QLC+`, `Project`, **`★ My Rig`**) — or drag and drop a local `.json`, `.qxf`, or `.gdtf` file anywhere onto the workspace.
-3. Click any result to inspect its DMX mode tabs and `Ch 1..N` channel map in the right column, optionally fill **Alias Prefix** and **Default Group**, and click **Add to Project & Patch →** (or **Edit as Template** to fork a non-destructive custom copy).
+2. Search the **Unified Fixture Database** (`All`, `Custom`, `Standard`, `OFL`, `QLC+`, **`★ Favorites`**) — or drag and drop a local `.json`, `.qxf`, or `.gdtf` file anywhere onto the workspace.
+3. Click any result to inspect its DMX mode tabs and `Ch 1..N` channel map in the right **Profile Inspector**, export its JSON, or click **Edit as Template** (or **Edit Fixture** on custom profiles) to open the Rust-backed Creator. *(To patch any database or custom fixture onto DMX universes, switch to **Patch** (`Alt+2`) and pick or drag it from the left Fixture Picker.)*
 4. To author from scratch, click **`+ Create Custom Fixture`**, pick a **Quick-Start Template** (such as `RGBW Wash / Par`, `8-Cell RGBW Pixel Bar`, or `Moving Head Spot (16-bit)`), and configure:
    * **Channels:** Drag-and-drop reorderable channels with trait roles (`Intensity`, `ColorIntensity`, `ShutterStrobe`, `Color Wheel`, `Gobo Wheel`, `Pan`/`Tilt`, `Zoom`/`Focus`/`Iris`/`Frost`/`Prism`), default DMX bytes, **16-bit (`16b`)** coarse/fine pairing, and expandable DMX `[0..255]` **Capability Ranges**.
    * **Color / Gobo Wheels:** Add or edit wheel slots with hex color pickers for OKLAB color-wheel matching.

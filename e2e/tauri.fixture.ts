@@ -83,7 +83,9 @@ export const test = base.extend<TauriTestFixtures>({
     page.on("console", onConsole);
     page.on("pageerror", onPageError);
 
-    await expect(page.getByText("TAKTLIGHT")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("TAKTLIGHT", { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
 
     await use(page);
 

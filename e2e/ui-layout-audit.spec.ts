@@ -267,7 +267,7 @@ test.describe("UI Out-of-Box & Alignment Audit", () => {
     test(`layout & alignment audit at ${vp.name}`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto("/");
-      await expect(page.getByText("TAKTLIGHT")).toBeVisible();
+      await expect(page.getByText("TAKTLIGHT", { exact: true })).toBeVisible();
 
       const allIssues: LayoutIssue[] = [];
 

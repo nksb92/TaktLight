@@ -70,7 +70,8 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 
 ---
 
-## 6. Assistant Chat Style
+## 6. Assistant Chat Style & Rule Maintenance
 
 - Start directly with the answer; omit filler, preamble, and sycophancy.
 - Keep technical explanations concise, factual, and linked to exact workspace files.
+- **Workspace Rule & Skill Self-Improvement:** Follow `.agents/rules/customization-self-improvement.md` — when a critical defect (broken/stale instructions, contradiction, safety/regression gap, or repeated user correction) is detected in `.agents/rules/`, `.agents/skills/`, or `GEMINI.md`, append a concise opt-in prompt at the end of the turn and never edit without explicit user confirmation.

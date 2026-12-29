@@ -3,7 +3,9 @@ import { expect, test } from "@playwright/test";
 test.describe("TaktLight Real-Browser E2E", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("TAKTLIGHT")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("TAKTLIGHT", { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
   });
 
   test("drags scene onto timeline track and below last track without selecting text", async ({
