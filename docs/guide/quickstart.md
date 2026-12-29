@@ -83,7 +83,7 @@ TaktLight evaluates 1D ordering rules and 2D spatial shaders directly from each 
 3. Align tempo to music:
    * Use **Tempo Tap** to detect BPM from taps, or switch to **Sync Tap** to lock downbeat phase without changing a fixed numeric BPM.
    * Try the global **Speed Master** (`0.25x`–`4x`, `Freeze`) or momentary **Flash / Strobe** buttons.
-4. Try one-click **Energy Auto-Pilot**: click the **AUTO** pill in the Top Status Bar to let live audio drive 4-tier automated scenes and palette rotations immediately.
+4. Try one-click **Energy Auto-Pilot**: click **`START`** in the **Live → Auto-Pilot** player dock to let live audio drive 4-tier automated scenes and palette rotations immediately.
 5. Save your project with **File → Save** (`Ctrl+S`) as a `.takt.xml` file (or export a portable `.takt.zip` bundle via **File → Export Bundle (.takt.zip)...**).
 
 ![Live Control Console — Scene Pads, 2D Stage Preview, Tempo Tap and Energy Auto-Pilot](../assets/screenshots/live-control.png)

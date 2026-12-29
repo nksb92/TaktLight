@@ -125,7 +125,7 @@ Switch to the **Live** workspace in the bottom dock (`Alt+4`) when running a sho
 ### How the 3-Tier Scene Resolver Works
 1. **Tier 1 (Explicit Bank Roles — Best Control):** Tag your Studio Banks with Auto-Pilot roles (`Idle`, `Low`, `Medium`, `High`, `Color`) or curate explicit scene/palette pools inside a named `<EnergyProfile>`.
 2. **Tier 2 (Heuristic Classification):** If banks are untagged, TaktLight inspects your show's existing scenes (intensity, rate, and FX complexity) and distributes them across tiers automatically.
-3. **Tier 3 (Zero-Config Procedural Fallback):** Even on a brand-new patched rig with zero authored scenes, clicking **AUTO** in the Top Status Bar synthesizes clean procedural looks and OKLAB palettes tailored to your patched fixture roles.
+3. **Tier 3 (Zero-Config Procedural Fallback):** Even on a brand-new patched rig with zero authored scenes, clicking **`START`** in the **Live → Auto-Pilot** player dock synthesizes clean procedural looks and OKLAB palettes tailored to your patched fixture roles.
 
 ### End-to-End Venue Auto-Pilot Workflow
 1. **Step 1 — Tag Fixture Roles in Patch:** Open **Patch**, click **Auto-Detect Categories**, and verify each fixture is tagged as `Wash`, `Pixel Bar`, `Blinder`, or `Strobe`. Auto-Pilot automatically runs concurrent role-aware lanes so washes hold smooth color beds while pixel bars run chases and strobes fire only on high-energy peaks.
@@ -136,8 +136,8 @@ Switch to the **Live** workspace in the bottom dock (`Alt+4`) when running a sho
    * Under **Tier Rules**, set **FX Rotate** and **Color Rotate** to **`Auto`** (default for `Low`/`Medium`/`High` — automatically adapts `8–64` beat FX phrases and ~2× longer color phrases to BPM and musical texture), **`Hold`** (default for `Idle`), or **`Fixed`** for an exact beat count.
    * Optionally tune per-tier speed multiplier, fade time, dimmer ceiling, and kick flash intensity.
 5. **Step 5 — Engage & Operate Live:**
-   * Click the **`AUTO`** pill in the Top Status Bar to engage Auto-Pilot globally (automatically enabling live audio and beat sync).
-   * Need a specific look right now? Trigger a scene manually in the managed Auto-Pilot bank to pause FX Auto-Pilot (**`AUTO · PAUSED`**), or trigger a scene in your `Colors` bank to hold that color manually (**`Color Manual`**) while FX Auto-Pilot keeps running. Click **`AUTO`** (or **`Next Color`**) to resume smoothly on the next musical boundary.
+   * Click **`START`** in the **Live → Auto-Pilot** player dock to engage Auto-Pilot (automatically enabling live audio and beat sync).
+   * Need a specific look right now? Trigger a scene manually in the managed Auto-Pilot bank to pause FX Auto-Pilot (**`PAUSED`**), or trigger a scene in your `Colors` bank to hold that color manually (**`Color Manual`**) while FX Auto-Pilot keeps running. Click **`RESUME`** (or **`Next Color`**) in the Live Auto-Pilot player dock to resume smoothly on the next musical boundary.
    * Use **Lock Tier** to hold the room at `Low` during speeches/transitions, or click **Next Scene** / **Next Color** to cycle looks manually on demand.
 
 For full DSP details (AGC, 4-band log-spectral-flux, tempogram PLL, beatless ambient handling, hysteresis dwell), see [ENERGY_AUTOPILOT_SPEC.md](../ENERGY_AUTOPILOT_SPEC.md).

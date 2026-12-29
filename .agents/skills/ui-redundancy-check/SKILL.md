@@ -56,7 +56,7 @@ Evaluate every multi-location control against TaktLight's canonical workspace ar
 
 | Surface | Canonical Responsibilities (Exclusive Owner) |
 | :--- | :--- |
-| **`TopStatusBar`** | Global safety (`BLACKOUT`, `Grand Master`), Ethernet NIC & TX output toggle, USB-DMX quick-status popover, `44.0 Hz` telemetry pill, global `File` / `View` / `Help` menus, global `Undo` / `Redo`, and 1-click live emergency/status pills (`Clear Parked`, `AUTO`). |
+| **`TopStatusBar`** | Global safety (`BLACKOUT`, `Grand Master`), Ethernet NIC & TX output toggle, USB-DMX quick-status popover, `44.0 Hz` telemetry pill, global `File` / `View` / `Help` menus, global `Undo` / `Redo`, and 1-click live emergency release badges (`Clear Parked`, `LOCATE`). |
 | **`Patch`** | Fixture library selection, DMX patching, 512-channel collision grid, per-universe Art-Net / sACN / USB-DMX routing, fixture roles, calibration, and benchtop Locate/Identify. |
 | **`Studio`** | 2D Stage Grid spatial layout, fixture/cell Groups, Color & Dimmer Palettes, Bank/Scene/FX authoring, and Timeline / Auto-Timeline editing. |
 | **`Live`** | Multi-scene live busking pads, `Release All`, Tempo Tap / Sync Tap, live BPM & Speed Master / Freeze, momentary Flash / Strobe, Group Dimmer Masters, 2D Live Stage Preview, Live Audio / External Sync, MIDI Learn & Banking, Hazer Safety, and Energy Auto-Pilot configuration. |
@@ -68,8 +68,8 @@ Evaluate every multi-location control against TaktLight's canonical workspace ar
 Mark a multi-location control **`KEEP (Justified Exception)`** **only** when it satisfies one of these strict operational criteria:
 
 1. **Zero-Tab-Switch Live Safety & Status Pills in `TopStatusBar`:**
-   - `BLACKOUT`, `Grand Master`, 1-click `Clear Parked` on the active Park override badge, and 1-click `AUTO` toggle pill in `TopStatusBar` **may** coexist with deep configuration/inspection panels in `Monitor` (`park-inspector`) and `Live` (`EnergyAutoPilotPanel`), because a live operator cannot switch tabs during an emergency or active show transition.
-   - **One-way rule:** Workspace views must **never** duplicate `BLACKOUT` or `Grand Master`.
+   - `BLACKOUT`, `Grand Master`, and 1-click `Clear Parked` / `LOCATE` on active override badges in `TopStatusBar` **may** coexist with deep inspection panels in `Monitor` (`park-inspector`) and `Patch`, because a live operator cannot switch tabs during an emergency override release.
+   - **One-way rule:** Workspace views must **never** duplicate `BLACKOUT` or `Grand Master`, and `TopStatusBar` must not duplicate workspace-local transport like `Live`'s Energy Auto-Pilot player.
 2. **Minimal Single-Scene Authoring Preview in `Studio`:**
    - `Studio` may retain a minimal single-scene authoring preview so an author immediately sees FX/color edits on the 2D Stage Grid without flipping to `Live` after every slider adjustment.
    - Multi-scene busking decks, `Release All`, Tempo/Sync Tap, Speed Master, Flash/Strobe, and live performance controls belong **exclusively** in `Live` and must be removed from `Studio`.
