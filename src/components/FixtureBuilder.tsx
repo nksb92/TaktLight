@@ -39,7 +39,7 @@ import { HelpLink } from "./HelpLink";
 import { SplitHandle } from "./SplitHandle";
 
 const FIXTURES_LAYOUT_KEY = "taktlight.fixturesLayout.v1";
-const DEFAULT_FIXTURES_LAYOUT = { leftPx: 270, rightPx: 360 };
+const DEFAULT_FIXTURES_LAYOUT = { rightPx: 410 };
 const FIXTURES_AI_OFL_PROMPT = `Convert the attached DMX fixture manual (PDF/photo/.ssl2/.qxf) into a valid Open Fixture Library (OFL) JSON file for TaktLight.
 Requirements:
 - Include "name", "categories", "availableChannels", "modes" (and "matrix" if multi-cell).
@@ -47,22 +47,18 @@ Requirements:
 - Keep channel counts exact for every DMX mode and ensure no duplicate channel names.
 - Output ONLY valid JSON (or call TaktLight MCP's validate_fixture_profile / create_or_update_fixture tools directly).`;
 
-function loadFixturesLayout(): { leftPx: number; rightPx: number } {
+function loadFixturesLayout(): { rightPx: number } {
   try {
     const raw =
       typeof window !== "undefined"
         ? window.localStorage.getItem(FIXTURES_LAYOUT_KEY)
         : null;
     if (!raw) return { ...DEFAULT_FIXTURES_LAYOUT };
-    const parsed = JSON.parse(raw) as Partial<{ leftPx: number; rightPx: number }>;
+    const parsed = JSON.parse(raw) as Partial<{ rightPx: number }>;
     return {
-      leftPx:
-        typeof parsed.leftPx === "number" && Number.isFinite(parsed.leftPx)
-          ? Math.max(200, Math.min(480, Math.round(parsed.leftPx)))
-          : DEFAULT_FIXTURES_LAYOUT.leftPx,
       rightPx:
         typeof parsed.rightPx === "number" && Number.isFinite(parsed.rightPx)
-          ? Math.max(280, Math.min(540, Math.round(parsed.rightPx)))
+          ? Math.max(300, Math.min(620, Math.round(parsed.rightPx)))
           : DEFAULT_FIXTURES_LAYOUT.rightPx,
     };
   } catch {
@@ -70,7 +66,7 @@ function loadFixturesLayout(): { leftPx: number; rightPx: number } {
   }
 }
 
-function saveFixturesLayout(layout: { leftPx: number; rightPx: number }) {
+function saveFixturesLayout(layout: { rightPx: number }) {
   try {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(FIXTURES_LAYOUT_KEY, JSON.stringify(layout));
@@ -80,7 +76,7 @@ function saveFixturesLayout(layout: { leftPx: number; rightPx: number }) {
   }
 }
 
-type SourceFilter = "all" | "project" | "ofl" | "qlcplus";
+type SourceFilter = "all" | "custom" | "standard" | "ofl" | "qlcplus";
 type ChannelRangeFilter = "all" | "1-8" | "9-24" | "25-64" | "65+";
 
 function parseChannelRange(
@@ -112,9 +108,6 @@ export function FixtureBuilder() {
   const selectFixture = useTaktStore((s) => s.selectFixture);
   const searchFixtureDatabase = useTaktStore((s) => s.searchFixtureDatabase);
   const getFixtureProfile = useTaktStore((s) => s.getFixtureProfile);
-  const cloneFixtureFromDatabase = useTaktStore(
-    (s) => s.cloneFixtureFromDatabase,
-  );
   const importFixtureFile = useTaktStore((s) => s.importFixtureFile);
   const deleteUserFixture = useTaktStore((s) => s.deleteUserFixture);
   const getCreatorTemplateSpec = useTaktStore((s) => s.getCreatorTemplateSpec);
@@ -122,7 +115,6 @@ export function FixtureBuilder() {
     (s) => s.parseFixtureCreatorSpec,
   );
   const toggleFavoriteFixture = useTaktStore((s) => s.toggleFavoriteFixture);
-  const handoffFixtureToPatch = useTaktStore((s) => s.handoffFixtureToPatch);
   const openSettingsModal = useTaktStore((s) => s.openSettingsModal);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -139,7 +131,7 @@ export function FixtureBuilder() {
     null,
   );
 
-  // Selected Fixture Inspection & Import Settings (Right Column)
+  // Right Column Profile Inspector State
   const [inspectedId, setInspectedId] = useState<string | null>(
     selectedFixtureId ?? fixtureSummaries[0]?.id ?? null,
   );
@@ -149,12 +141,30 @@ export function FixtureBuilder() {
   const [selectedModeIdx, setSelectedModeIdx] = useState(0);
   const [fixturesLayout, setFixturesLayout] = useState(loadFixturesLayout);
   const [aiPromptCopied, setAiPromptCopied] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  // Dismissible AI-Agent Tip Banner
+  const [aiBannerDismissed, setAiBannerDismissed] = useState<boolean>(() =>
+    loadAiBannerDismissed(),
+  );
+
+  // Confirmed Delete Modal (Custom profiles only)
+  const [pendingDelete, setPendingDelete] = useState<{
+    id: string;
+    name: string;
+    patchedCount: number;
+  } | null>(null);
+
+  // Rust-Backed Creator Mode
+  const [creatorSession, setCreatorSession] = useState<{
+    spec: FixtureCreatorSpec;
+    slug: string;
+    modeLabel: string;
+    isNewFixture: boolean;
+  } | null>(null);
 
   const updateFixturesLayout = (
-    updater: (prev: { leftPx: number; rightPx: number }) => {
-      leftPx: number;
-      rightPx: number;
-    },
+    updater: (prev: { rightPx: number }) => { rightPx: number },
   ) => {
     setFixturesLayout((prev) => {
       const next = updater(prev);
@@ -173,38 +183,11 @@ export function FixtureBuilder() {
     };
   }, []);
 
-  const handleCopyAiOflPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(FIXTURES_AI_OFL_PROMPT);
-    } catch {
-      // Clipboard may be unavailable in headless tests
+  useEffect(() => {
+    if (selectedFixtureId) {
+      setInspectedId(selectedFixtureId);
     }
-    setAiPromptCopied(true);
-    window.setTimeout(() => setAiPromptCopied(false), 1800);
-  };
-  const [aliasPrefix, setAliasPrefix] = useState("");
-  const [defaultGroupName, setDefaultGroupName] = useState("");
-  const [dragActive, setDragActive] = useState(false);
-
-  // Dismissible AI-Agent Tip Banner
-  const [aiBannerDismissed, setAiBannerDismissed] = useState<boolean>(() =>
-    loadAiBannerDismissed(),
-  );
-
-  // Confirmed Delete Modal
-  const [pendingDelete, setPendingDelete] = useState<{
-    id: string;
-    name: string;
-    patchedCount: number;
-  } | null>(null);
-
-  // Rust-Backed Creator Mode
-  const [creatorSession, setCreatorSession] = useState<{
-    spec: FixtureCreatorSpec;
-    slug: string;
-    modeLabel: string;
-    isNewFixture: boolean;
-  } | null>(null);
+  }, [selectedFixtureId]);
 
   useEffect(() => {
     void loadFixtures();
@@ -218,7 +201,12 @@ export function FixtureBuilder() {
     return counts;
   }, [patchedFixtures]);
 
-  // Execute unified search across Project + Offline OFL + Offline QLC+
+  const customFixtureCount = useMemo(
+    () => fixtureSummaries.filter((s) => s.origin === "user_local").length,
+    [fixtureSummaries],
+  );
+
+  // Execute unified search across Custom + Standard + Offline OFL + Offline QLC+
   useEffect(() => {
     let cancelled = false;
     const { min_channels, max_channels } =
@@ -254,7 +242,7 @@ export function FixtureBuilder() {
     sourceFilter,
   ]);
 
-  // Load full detail (Rust-expanded modes & channels) for inspected fixture
+  // Load full Rust-expanded detail for inspected fixture
   useEffect(() => {
     if (!inspectedId) {
       setInspectedDetail(null);
@@ -265,26 +253,21 @@ export function FixtureBuilder() {
       if (cancelled) return;
       setInspectedDetail(detail);
       setSelectedModeIdx(0);
-      if (detail) {
-        setAliasPrefix(detail.summary.short_name || detail.summary.name);
-      }
     });
     return () => {
       cancelled = true;
     };
   }, [getFixtureProfile, inspectedId]);
 
-  const isInspectedInProject = useMemo(() => {
-    if (!inspectedId) return false;
-    return fixtureSummaries.some((s) => s.id === inspectedId);
-  }, [fixtureSummaries, inspectedId]);
-
-  const matchingProjectIdForInspected = useMemo(() => {
-    if (!inspectedId) return null;
-    if (fixtureSummaries.some((s) => s.id === inspectedId)) return inspectedId;
-    const hit = searchResult?.items.find((i) => i.id === inspectedId);
-    return hit?.project_fixture_id ?? null;
-  }, [fixtureSummaries, inspectedId, searchResult]);
+  const handleCopyAiOflPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(FIXTURES_AI_OFL_PROMPT);
+    } catch {
+      // Clipboard may be unavailable in headless tests
+    }
+    setAiPromptCopied(true);
+    window.setTimeout(() => setAiPromptCopied(false), 1800);
+  };
 
   const handleOpenNewCreator = async () => {
     const spec = await getCreatorTemplateSpec("rgb_par");
@@ -317,43 +300,6 @@ export function FixtureBuilder() {
         : `Template Copy: ${parsed.name}`,
       isNewFixture: false,
     });
-  };
-
-  const handleAddToProject = async (
-    sourceId: string,
-    thenPatch: boolean,
-  ) => {
-    let projectId = matchingProjectIdForInspected;
-    let detail =
-      projectId && fixtureDetailsCache[projectId]
-        ? fixtureDetailsCache[projectId]
-        : null;
-
-    if (!projectId || sourceId !== inspectedId) {
-      const existing = fixtureSummaries.find((s) => s.id === sourceId);
-      if (existing) {
-        projectId = existing.id;
-        detail = await getFixtureProfile(existing.id);
-      } else {
-        const cloned = await cloneFixtureFromDatabase(sourceId);
-        if (!cloned) return;
-        projectId = cloned.summary.id;
-        detail = cloned;
-        setInspectedId(cloned.summary.id);
-      }
-    }
-
-    if (thenPatch && projectId) {
-      const modeName =
-        detail?.expanded_modes[selectedModeIdx]?.name ??
-        detail?.expanded_modes[0]?.name;
-      handoffFixtureToPatch({
-        profileId: projectId,
-        modeName,
-        aliasPrefix: aliasPrefix.trim() || detail?.summary.short_name,
-        defaultGroupName: defaultGroupName.trim() || undefined,
-      });
-    }
   };
 
   const handleExportProfileJson = async (id: string) => {
@@ -412,6 +358,18 @@ export function FixtureBuilder() {
   const activeModes = inspectedDetail?.expanded_modes ?? [];
   const activeMode = activeModes[selectedModeIdx] ?? activeModes[0] ?? null;
   const stats = searchResult?.stats;
+  const isCustomProfile = Boolean(inspectedId?.startsWith("user/"));
+  const inspectedSourceBadge = inspectedId
+    ? formatFixtureSourceBadge(
+        inspectedId.startsWith("standard/")
+          ? "standard"
+          : inspectedId.startsWith("user/")
+            ? "user_local"
+            : inspectedId.startsWith("qlcplus/")
+              ? "qlcplus"
+              : "ofl",
+      )
+    : null;
 
   return (
     <div
@@ -422,12 +380,12 @@ export function FixtureBuilder() {
       }}
       onDragLeave={() => setDragActive(false)}
       onDrop={handleDrop}
-      className={`flex flex-col gap-3 flex-1 min-h-0 ${
+      className={`flex flex-col gap-2 flex-1 min-h-0 ${
         dragActive ? "ring-2 ring-ember rounded-panel" : ""
       }`}
     >
       {/* Workspace Header Bar */}
-      <header className="bg-slate-dark border border-steel rounded-panel px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-slate-dark border border-steel rounded-panel px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-1.5">
             <Layers className="w-4 h-4 text-ember" />
@@ -441,7 +399,7 @@ export function FixtureBuilder() {
               className="px-2 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-fog"
             >
               {stats.ofl_count} OFL · {stats.qlcplus_count} QLC+ ·{" "}
-              {fixtureSummaries.length} Project
+              {customFixtureCount} Custom
             </span>
           )}
           <HelpLink topic="fixtures" label="Fixtures Guide" />
@@ -475,13 +433,13 @@ export function FixtureBuilder() {
             <span>Create Custom Fixture</span>
           </button>
         </div>
-      </header>
+      </div>
 
-      {/* Dismissible AI-Agent Tip Banner (#85 / #90 subtle orange highlight) */}
+      {/* Dismissible AI-Agent Tip Banner */}
       {!aiBannerDismissed && (
         <div
           data-testid="fixtures-ai-agent-banner"
-          className="bg-ember/15 border border-ember/70 rounded-panel px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+          className="bg-ember/15 border border-ember/70 rounded-panel px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
         >
           <div className="flex items-center gap-2 text-frost">
             <Sparkles className="w-3.5 h-3.5 text-ember shrink-0" />
@@ -536,170 +494,22 @@ export function FixtureBuilder() {
         </div>
       )}
 
-      {/* 3-Column Resizable Master-Detail Workspace (#78) */}
-      <div className="flex flex-col lg:flex-row gap-2 lg:gap-0 flex-1 min-h-[540px] min-w-0">
-        {/* LEFT COLUMN: Project Fixtures */}
-        <section
-          aria-label="Project Fixtures"
-          data-testid="project-fixtures-column"
-          style={{ width: `${fixturesLayout.leftPx}px` }}
-          className="w-full lg:w-auto lg:shrink-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
-        >
-          <div className="px-3 py-2 border-b border-steel bg-ink flex items-center justify-between">
-            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-frost">
-              Project Fixtures ({fixtureSummaries.length})
-            </h2>
-          </div>
-
-          <div className="flex-1 min-h-0 overflow-y-auto p-2">
-            <div className="flex flex-col gap-1.5">
-            {fixtureSummaries.map((fx) => {
-              const patchedCount = patchedCountsByProfile.get(fx.id) ?? 0;
-              const isSelected = inspectedId === fx.id;
-              const badge = formatFixtureSourceBadge(
-                fx.origin === "standard" ? "standard" : "user_local",
-              );
-              return (
-                <div
-                  key={fx.id}
-                  data-testid={`project-fixture-row-${fx.id}`}
-                  onClick={() => {
-                    setInspectedId(fx.id);
-                    void selectFixture(fx.id);
-                  }}
-                  className={`rounded border p-2 cursor-pointer transition-colors flex flex-col gap-1.5 ${
-                    isSelected
-                      ? "border-ember bg-ink"
-                      : "border-steel/60 bg-pitch hover:border-steel"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-1.5">
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-frost truncate">
-                        {fx.name}
-                      </div>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <span
-                          className={`px-1 py-0.2 rounded border font-mono text-[9px] ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
-                        <span
-                          className={`font-mono text-[10px] ${
-                            patchedCount > 0 ? "text-ember" : "text-fog"
-                          }`}
-                        >
-                          {patchedCount > 0
-                            ? `${patchedCount}× patched`
-                            : "Unused"}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="font-mono text-[10px] text-fog shrink-0">
-                      {fx.modes.length}m
-                    </span>
-                  </div>
-
-                  <div
-                    className="flex items-center gap-1 pt-1 border-t border-steel/40"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      title="Patch to Show"
-                      onClick={() => void handleAddToProject(fx.id, true)}
-                      className="h-7 flex-1 inline-flex items-center justify-center gap-1 px-1.5 rounded border border-steel bg-slate-dark text-[11px] text-mist hover:border-ember hover:text-frost"
-                    >
-                      <span>Patch</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      title={
-                        fx.origin === "user_local"
-                          ? "Edit Fixture"
-                          : "Clone & Edit"
-                      }
-                      onClick={() =>
-                        void handleOpenEditOrTemplate(
-                          fx.id,
-                          fx.origin !== "user_local",
-                        )
-                      }
-                      className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-slate-dark text-fog hover:border-ember hover:text-frost"
-                    >
-                      {fx.origin === "user_local" ? (
-                        <Pencil className="w-3 h-3" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      title="Export OFL JSON"
-                      onClick={() => void handleExportProfileJson(fx.id)}
-                      className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-slate-dark text-fog hover:border-ember hover:text-frost"
-                    >
-                      <Download className="w-3 h-3" />
-                    </button>
-                    {fx.origin === "user_local" && (
-                      <button
-                        type="button"
-                        title="Delete Custom Fixture"
-                        aria-label={`Delete ${fx.name}`}
-                        onClick={() =>
-                          setPendingDelete({
-                            id: fx.id,
-                            name: fx.name,
-                            patchedCount,
-                          })
-                        }
-                        className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-slate-dark text-fog hover:border-signal hover:text-signal"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            </div>
-          </div>
-        </section>
-
-        <SplitHandle
-          orientation="vertical"
-          ariaLabel="Resize Project Fixtures sidebar"
-          testId="fixtures-left-splitter"
-          className="hidden lg:flex"
-          onDragDelta={(deltaPx) =>
-            updateFixturesLayout((prev) => ({
-              ...prev,
-              leftPx: Math.max(200, Math.min(480, prev.leftPx + deltaPx)),
-            }))
-          }
-          onDoubleClick={() =>
-            updateFixturesLayout((prev) => ({
-              ...prev,
-              leftPx: DEFAULT_FIXTURES_LAYOUT.leftPx,
-            }))
-          }
-        />
-
-        {/* CENTER COLUMN: Unified Fixture Database */}
+      {/* 2-Column Resizable Master-Detail Library Browser */}
+      <div className="flex flex-col lg:flex-row gap-2 lg:gap-0 flex-1 min-h-0 min-w-0">
+        {/* LEFT COLUMN: Unified Fixture Database */}
         <section
           aria-label="Unified Fixture Database"
           data-testid="unified-fixture-db-column"
-          className="flex-1 min-w-[260px] bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
+          className="flex-1 min-w-[300px] bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
         >
-          <div className="p-2.5 border-b border-steel bg-ink flex flex-col gap-2">
+          <div className="p-2.5 border-b border-steel bg-ink flex flex-col gap-2 shrink-0">
             {/* Search Input */}
             <div className="relative flex items-center">
               <Search className="w-3.5 h-3.5 text-fog absolute left-2.5 pointer-events-none" />
               <input
                 type="text"
                 data-testid="fixture-db-search-input"
-                placeholder="Search offline OFL & QLC+ database (brand, model, category)…"
+                placeholder="Search offline OFL, QLC+, Standard & Custom profiles (brand, model, category)…"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
@@ -719,14 +529,15 @@ export function FixtureBuilder() {
               )}
             </div>
 
-            {/* Filter Bar */}
+            {/* Filter Bar: All | Custom | Standard | OFL | QLC+ | Favorites + Category + Channels */}
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
                   { id: "all", label: "All" },
+                  { id: "custom", label: "Custom" },
+                  { id: "standard", label: "Standard" },
                   { id: "ofl", label: "OFL" },
                   { id: "qlcplus", label: "QLC+" },
-                  { id: "project", label: "Project" },
                 ] as const
               ).map((pill) => (
                 <button
@@ -758,7 +569,7 @@ export function FixtureBuilder() {
                 }`}
               >
                 <Star className="w-3 h-3" />
-                <span>My Rig ({favoriteFixtureIds.length})</span>
+                <span>Favorites ({favoriteFixtureIds.length})</span>
               </button>
 
               <select
@@ -798,115 +609,124 @@ export function FixtureBuilder() {
             </div>
           </div>
 
-          {/* Search Results List */}
+          {/* Search Results List (WebKitGTK-safe scroll container) */}
           <div className="flex-1 min-h-0 overflow-y-auto p-2">
             <div className="flex flex-col gap-1">
-            {searchResult && searchResult.items.length === 0 ? (
-              <div className="p-6 text-center flex flex-col items-center gap-2 text-xs text-fog">
-                <Database className="w-6 h-6 text-steel" />
-                <span>No fixtures matched your current filters.</span>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenNewCreator()}
-                  className="h-7 inline-flex items-center justify-center gap-1 px-3 rounded bg-ember hover:bg-burnt text-xs text-frost"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Create Custom Fixture</span>
-                </button>
-              </div>
-            ) : (
-              (searchResult?.items ?? []).map((item) => {
-                const isSelected = inspectedId === item.id;
-                const isFav = favoriteFixtureIds.includes(item.id);
-                const badge = formatFixtureSourceBadge(item.source);
-                const chLabel =
-                  item.min_channels === item.max_channels
-                    ? `${item.min_channels}ch`
-                    : `${item.min_channels}–${item.max_channels}ch`;
-                return (
-                  <div
-                    key={item.id}
-                    data-testid={`catalog-item-${item.id}`}
-                    onClick={() => setInspectedId(item.id)}
-                    className={`rounded border px-2.5 py-2 cursor-pointer flex items-center justify-between gap-2 transition-colors ${
-                      isSelected
-                        ? "border-ember bg-ink"
-                        : "border-steel/50 bg-pitch hover:border-steel"
-                    }`}
+              {searchResult && searchResult.items.length === 0 ? (
+                <div className="p-6 text-center flex flex-col items-center gap-2 text-xs text-fog">
+                  <Database className="w-6 h-6 text-steel" />
+                  <span>No fixtures matched your current filters.</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenNewCreator()}
+                    className="h-7 inline-flex items-center justify-center gap-1 px-3 rounded bg-ember hover:bg-burnt text-xs text-frost"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <button
-                        type="button"
-                        aria-label={`Toggle favorite ${item.name}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleFavoriteFixture(item.id);
-                        }}
-                        className={`p-1 rounded hover:bg-slate-dark shrink-0 ${
-                          isFav ? "text-ember" : "text-fog hover:text-mist"
-                        }`}
-                      >
-                        <Star
-                          className="w-3.5 h-3.5"
-                          fill={isFav ? "currentColor" : "none"}
-                        />
-                      </button>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-medium text-frost truncate">
-                            {item.name}
-                          </span>
-                          {item.in_project &&
-                            item.source !== "standard" &&
-                            item.source !== "user_local" && (
-                              <span className="px-1 rounded border border-pine/60 bg-pine/20 font-mono text-[9px] text-frost shrink-0">
-                                IN PROJECT
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Create Custom Fixture</span>
+                  </button>
+                </div>
+              ) : (
+                (searchResult?.items ?? []).map((item) => {
+                  const isSelected = inspectedId === item.id;
+                  const isFav = favoriteFixtureIds.includes(item.id);
+                  const badge = formatFixtureSourceBadge(item.source);
+                  const patchedCount = patchedCountsByProfile.get(item.id) ?? 0;
+                  const chLabel =
+                    item.min_channels === item.max_channels
+                      ? `${item.min_channels}ch`
+                      : `${item.min_channels}–${item.max_channels}ch`;
+                  return (
+                    <div
+                      key={item.id}
+                      data-testid={`catalog-item-${item.id}`}
+                      onClick={() => {
+                        setInspectedId(item.id);
+                        if (
+                          item.source === "standard" ||
+                          item.source === "user_local"
+                        ) {
+                          void selectFixture(item.id);
+                        }
+                      }}
+                      className={`rounded border px-2.5 py-2 cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                        isSelected
+                          ? "border-ember bg-ink"
+                          : "border-steel/50 bg-pitch hover:border-steel"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <button
+                          type="button"
+                          aria-label={`Toggle favorite ${item.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleFavoriteFixture(item.id);
+                          }}
+                          className={`p-1 rounded hover:bg-slate-dark shrink-0 ${
+                            isFav ? "text-ember" : "text-fog hover:text-mist"
+                          }`}
+                        >
+                          <Star
+                            className="w-3.5 h-3.5"
+                            fill={isFav ? "currentColor" : "none"}
+                          />
+                        </button>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-medium text-frost truncate">
+                              {item.name}
+                            </span>
+                            {patchedCount > 0 && (
+                              <span className="px-1 rounded border border-steel bg-ink font-mono text-[9px] text-ember shrink-0">
+                                {patchedCount}× in show
                               </span>
                             )}
-                        </div>
-                        <div className="text-[11px] text-fog truncate">
-                          {item.manufacturer}
-                          {item.categories[0] ? ` · ${item.categories[0]}` : ""}
+                          </div>
+                          <div className="text-[11px] text-fog truncate">
+                            {item.manufacturer}
+                            {item.categories[0]
+                              ? ` · ${item.categories[0]}`
+                              : ""}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
-                      {item.pixel_count > 1 && (
+                      <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
+                        {item.pixel_count > 1 && (
+                          <span className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist">
+                            {item.pixel_count}px
+                          </span>
+                        )}
                         <span className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist">
-                          {item.pixel_count}px
+                          {chLabel}
                         </span>
-                      )}
-                      <span className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist">
-                        {chLabel}
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded border ${badge.className}`}
-                      >
-                        {badge.label}
-                      </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded border ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                );
-              })
-            )}
+                  );
+                })
+              )}
 
-            {searchResult && searchResult.total > searchResult.items.length && (
-              <button
-                type="button"
-                data-testid="fixture-db-load-more-btn"
-                onClick={() => setResultLimit((l) => l + 60)}
-                className="h-7 mt-1 inline-flex items-center justify-center rounded border border-steel bg-ink font-mono text-[11px] text-mist hover:border-ember"
-              >
-                Load More ({searchResult.items.length} of {searchResult.total})
-              </button>
-            )}
+              {searchResult && searchResult.total > searchResult.items.length && (
+                <button
+                  type="button"
+                  data-testid="fixture-db-load-more-btn"
+                  onClick={() => setResultLimit((l) => l + 60)}
+                  className="h-7 mt-1 inline-flex items-center justify-center rounded border border-steel bg-ink font-mono text-[11px] text-mist hover:border-ember"
+                >
+                  Load More ({searchResult.items.length} of {searchResult.total})
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="px-3 py-1.5 border-t border-steel bg-ink flex items-center justify-between text-[11px] text-fog">
+          <div className="px-3 py-1.5 border-t border-steel bg-ink flex items-center justify-between text-[11px] text-fog shrink-0">
             <span>
-              Drag & drop <code className="font-mono text-mist">.json</code>,{" "}
+              Drag &amp; drop <code className="font-mono text-mist">.json</code>,{" "}
               <code className="font-mono text-mist">.qxf</code>, or{" "}
               <code className="font-mono text-mist">.gdtf</code> files anywhere
               to import offline.
@@ -919,38 +739,43 @@ export function FixtureBuilder() {
 
         <SplitHandle
           orientation="vertical"
-          ariaLabel="Resize Fixture Details pane"
+          ariaLabel="Resize Profile Inspector pane"
           testId="fixtures-right-splitter"
           className="hidden lg:flex"
           onDragDelta={(deltaPx) =>
             updateFixturesLayout((prev) => ({
-              ...prev,
-              rightPx: Math.max(280, Math.min(540, prev.rightPx - deltaPx)),
+              rightPx: Math.max(300, Math.min(620, prev.rightPx - deltaPx)),
             }))
           }
           onDoubleClick={() =>
-            updateFixturesLayout((prev) => ({
-              ...prev,
-              rightPx: DEFAULT_FIXTURES_LAYOUT.rightPx,
-            }))
+            updateFixturesLayout(() => ({ ...DEFAULT_FIXTURES_LAYOUT }))
           }
         />
 
-        {/* RIGHT COLUMN: Fixture Details & Import Settings */}
+        {/* RIGHT COLUMN: Profile Inspector */}
         <aside
-          aria-label="Fixture Details"
+          aria-label="Profile Inspector"
           data-testid="fixture-details-column"
           style={{ width: `${fixturesLayout.rightPx}px` }}
           className="w-full lg:w-auto lg:shrink-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
         >
           {inspectedDetail ? (
             <>
-              <div className="p-3 border-b border-steel bg-ink flex flex-col gap-1.5">
+              <div className="p-3 border-b border-steel bg-ink flex flex-col gap-1.5 shrink-0">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h2 className="text-sm font-semibold text-frost truncate">
-                      {inspectedDetail.summary.name}
-                    </h2>
+                    <div className="flex items-center gap-1.5">
+                      <h2 className="text-sm font-semibold text-frost truncate">
+                        {inspectedDetail.summary.name}
+                      </h2>
+                      {inspectedSourceBadge && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded border font-mono text-[9px] shrink-0 ${inspectedSourceBadge.className}`}
+                        >
+                          {inspectedSourceBadge.label}
+                        </span>
+                      )}
+                    </div>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1 font-mono text-[10px] text-fog">
                       <span>{inspectedDetail.summary.categories.join(", ")}</span>
                       <span>·</span>
@@ -959,18 +784,28 @@ export function FixtureBuilder() {
                           ? `${inspectedDetail.summary.pixel_count} cells`
                           : "1 cell"}
                       </span>
+                      {inspectedId &&
+                        (patchedCountsByProfile.get(inspectedId) ?? 0) > 0 && (
+                          <>
+                            <span>·</span>
+                            <span className="text-ember">
+                              {patchedCountsByProfile.get(inspectedId)}× patched
+                            </span>
+                          </>
+                        )}
                     </div>
                   </div>
                   <button
                     type="button"
                     aria-label="Toggle Favorite"
+                    data-testid="fixture-detail-favorite-btn"
                     onClick={() =>
                       inspectedId && toggleFavoriteFixture(inspectedId)
                     }
-                    className={`h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-pitch ${
+                    className={`h-7 w-7 inline-flex items-center justify-center rounded border bg-pitch shrink-0 ${
                       inspectedId && favoriteFixtureIds.includes(inspectedId)
                         ? "text-ember border-ember"
-                        : "text-fog hover:text-mist"
+                        : "border-steel text-fog hover:text-mist"
                     }`}
                   >
                     <Star
@@ -1004,7 +839,7 @@ export function FixtureBuilder() {
                 </div>
               </div>
 
-              {/* Channel List */}
+              {/* Expanded Channel / Trait Table */}
               <div className="flex-1 min-h-0 overflow-y-auto p-2 bg-pitch">
                 {activeMode && (
                   <div className="flex flex-col gap-1">
@@ -1030,7 +865,7 @@ export function FixtureBuilder() {
                             <td className="py-1 px-2 font-mono text-ember">
                               {ch.channel_number}
                             </td>
-                            <td className="py-1 px-2 text-mist truncate max-w-[125px]">
+                            <td className="py-1 px-2 text-mist truncate max-w-[160px]">
                               {ch.name}
                             </td>
                             <td className="py-1 px-2 font-mono text-[10px] text-fog">
@@ -1044,100 +879,65 @@ export function FixtureBuilder() {
                 )}
               </div>
 
-              {/* Import / Patch Presets & Primary Actions */}
-              <div className="p-3 border-t border-steel bg-ink flex flex-col gap-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="flex flex-col gap-1 text-[10px] font-mono text-fog">
-                    <span>ALIAS PREFIX</span>
-                    <input
-                      type="text"
-                      data-testid="fixture-detail-alias-input"
-                      value={aliasPrefix}
-                      onChange={(e) => setAliasPrefix(e.target.value)}
-                      placeholder="e.g. Wash"
-                      className="h-7 px-2 rounded border border-steel bg-pitch text-xs text-frost font-sans"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-[10px] font-mono text-fog">
-                    <span>DEFAULT GROUP</span>
-                    <input
-                      type="text"
-                      data-testid="fixture-detail-group-input"
-                      value={defaultGroupName}
-                      onChange={(e) => setDefaultGroupName(e.target.value)}
-                      placeholder="Optional group…"
-                      className="h-7 px-2 rounded border border-steel bg-pitch text-xs text-frost font-sans"
-                    />
-                  </label>
-                </div>
+              {/* Profile Authoring & Export Actions */}
+              <div className="p-3 border-t border-steel bg-ink flex flex-col gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="fixture-detail-edit-template-btn"
+                  onClick={() =>
+                    inspectedId &&
+                    void handleOpenEditOrTemplate(
+                      inspectedId,
+                      !isCustomProfile,
+                    )
+                  }
+                  className="h-8 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded bg-ember hover:bg-burnt text-xs font-medium text-frost"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>
+                    {isCustomProfile ? "Edit Fixture" : "Edit as Template"}
+                  </span>
+                </button>
 
-                <div className="flex flex-col gap-1.5">
+                <div
+                  className={
+                    isCustomProfile
+                      ? "grid grid-cols-2 gap-1.5"
+                      : "flex flex-col"
+                  }
+                >
                   <button
                     type="button"
-                    data-testid="fixture-detail-patch-btn"
+                    data-testid="fixture-detail-export-btn"
                     onClick={() =>
-                      inspectedId &&
-                      void handleAddToProject(inspectedId, true)
+                      inspectedId && void handleExportProfileJson(inspectedId)
                     }
-                    className="h-8 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded bg-ember hover:bg-burnt text-xs font-medium text-frost"
+                    className="h-7 w-full inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-slate-dark text-xs text-mist hover:border-ember hover:text-frost"
                   >
-                    <span>
-                      {isInspectedInProject || matchingProjectIdForInspected
-                        ? "Patch to Show"
-                        : "Add to Project & Patch"}
-                    </span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export JSON</span>
                   </button>
 
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {!isInspectedInProject && !matchingProjectIdForInspected ? (
-                      <button
-                        type="button"
-                        data-testid="fixture-detail-add-only-btn"
-                        onClick={() =>
-                          inspectedId &&
-                          void handleAddToProject(inspectedId, false)
-                        }
-                        className="h-7 inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-slate-dark text-xs text-mist hover:border-ember"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add to Project</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        data-testid="fixture-detail-export-btn"
-                        onClick={() =>
-                          inspectedId &&
-                          void handleExportProfileJson(inspectedId)
-                        }
-                        className="h-7 inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-slate-dark text-xs text-mist hover:border-ember"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Export JSON</span>
-                      </button>
-                    )}
-
+                  {isCustomProfile && (
                     <button
                       type="button"
-                      data-testid="fixture-detail-edit-template-btn"
+                      data-testid="fixture-detail-delete-btn"
+                      aria-label={`Delete ${inspectedDetail.summary.name}`}
                       onClick={() =>
                         inspectedId &&
-                        void handleOpenEditOrTemplate(
-                          inspectedId,
-                          !inspectedId.startsWith("user/"),
-                        )
+                        setPendingDelete({
+                          id: inspectedId,
+                          name: inspectedDetail.summary.name,
+                          patchedCount:
+                            patchedCountsByProfile.get(inspectedId) ?? 0,
+                        })
                       }
-                      className="h-7 inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-slate-dark text-xs text-mist hover:border-ember"
+                      className="h-7 w-full inline-flex items-center justify-center gap-1 px-2 rounded border border-signal/70 bg-signal/15 text-xs text-frost hover:bg-signal/30"
                     >
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>
-                        {inspectedId?.startsWith("user/")
-                          ? "Edit Fixture"
-                          : "Edit as Template"}
-                      </span>
+                      <Trash2 className="w-3.5 h-3.5 text-signal" />
+                      <span>Delete</span>
                     </button>
-                  </div>
+                  )}
                 </div>
               </div>
             </>

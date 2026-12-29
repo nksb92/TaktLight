@@ -97,10 +97,12 @@ describe("Drop 9.5 Phase 5 — Onboarding, 5 Generic OFLs, Quick-Arrange, Patch 
 
     try {
       render(<App />);
+      fireEvent.click(screen.getByTestId("patch-export-menu-btn"));
       fireEvent.click(screen.getByTestId("patch-export-csv-btn"));
       expect(createUrlSpy).toHaveBeenCalled();
       expect(revokeUrlSpy).toHaveBeenCalled();
 
+      fireEvent.click(screen.getByTestId("patch-export-menu-btn"));
       fireEvent.click(screen.getByTestId("patch-print-sheet-btn"));
       expect(openSpy).toHaveBeenCalled();
 

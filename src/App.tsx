@@ -240,7 +240,10 @@ export function App() {
     activeTab === "scenes" ||
     activeTab === "timeline";
   const isFullViewportWorkspace =
-    isStudio || activeTab === "live" || activeTab === "fixtures";
+    isStudio ||
+    activeTab === "live" ||
+    activeTab === "fixtures" ||
+    activeTab === "patch";
 
   return (
     <div

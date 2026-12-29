@@ -176,8 +176,10 @@ import {
   type FixtureRole,
   getFixtureFootprint,
   GridPos,
+  type ModeSwitchStrategy,
   OrderRuleStr,
   parseFixtureRole,
+  planModeSwitchLocally,
   previewPlacement,
   resolveUniverseDisplayConfig,
   ShowStateDto,
@@ -3668,6 +3670,7 @@ export interface TaktStoreState {
     | { ok: false; issues: SchemaValidationIssue[] }
   >;
   toggleFavoriteFixture: (id: string) => void;
+  inspectFixtureInLibrary: (profileId: string) => void;
   handoffFixtureToPatch: (preset: PatchHandoffPreset) => void;
   clearPatchHandoffPreset: () => void;
   validateFixtureJson: (rawJson: string) => Promise<FixtureValidationResult>;
@@ -3696,7 +3699,22 @@ export interface TaktStoreState {
     universe: number,
     address: number,
   ) => Promise<void>;
+  changeFixtureMode: (
+    fixtureId: string,
+    mode: string,
+    strategy?: ModeSwitchStrategy,
+    rolloverSplit?: boolean,
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   unpatchFixture: (fixtureId: string) => Promise<void>;
+  batchUnpatchFixtures: (fixtureIds: string[]) => Promise<void>;
+  batchUpdateFixtureRoles: (
+    fixtureIds: string[],
+    role: FixtureRole | null,
+  ) => Promise<void>;
+  batchUpdateFixtureCalibration: (
+    fixtureIds: string[],
+    calibration: FixtureCalibration,
+  ) => Promise<void>;
   renameFixture: (fixtureId: string, name: string) => Promise<void>;
   batchUpdateFixtureGridPos: (
     updates: Array<[string, GridPos]>,
@@ -4689,6 +4707,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       if (typeof window !== "undefined") {
         window.localStorage.removeItem("taktlight.liveLayout.v1");
         window.localStorage.removeItem("taktlight.fixturesLayout.v1");
+        window.localStorage.removeItem("taktlight.patchLayout.v1");
         window.localStorage.removeItem("taktlight.studioBankColWidthPx");
         window.dispatchEvent(new CustomEvent("taktlight:reset-layout"));
       }
@@ -5957,6 +5976,13 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     });
   },
 
+  inspectFixtureInLibrary: (profileId) => {
+    set({
+      selectedFixtureId: profileId,
+      activeTab: "fixtures",
+    });
+  },
+
   handoffFixtureToPatch: (preset) => {
     set({
       patchHandoffPreset: preset,
@@ -6147,7 +6173,18 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     }
 
     const state = get();
-    const detail = state.fixtureDetailsCache[profileId];
+    let detail = state.fixtureDetailsCache[profileId] ?? null;
+    let nextDetailsCache = state.fixtureDetailsCache;
+    if (!detail) {
+      const catDetail = webSimGetCatalogFixtureDetail(profileId);
+      if (catDetail) {
+        detail = catDetail;
+        nextDetailsCache = {
+          ...state.fixtureDetailsCache,
+          [profileId]: catDetail,
+        };
+      }
+    }
     const modeInfo = detail?.expanded_modes.find((m) => m.name === modeName);
     const channelCount = modeInfo?.channel_count ?? 1;
 
@@ -6180,7 +6217,9 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       if (i === 0) toast = outcome.toastMessage;
 
       const idx = workingPatch.length;
-      const summary = state.fixtureSummaries.find((s) => s.id === profileId);
+      const summary =
+        state.fixtureSummaries.find((s) => s.id === profileId) ??
+        detail?.summary;
       const isMultiCell = (summary?.pixel_count ?? 1) > 1;
       const inst: FixtureInstance = {
         id: `fx_${String(seq++).padStart(3, "0")}`,
@@ -6232,10 +6271,11 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     };
     const nextCells = compileCellsLocally(
       nextShow.patch,
-      state.fixtureDetailsCache,
+      nextDetailsCache,
     );
     set({
       showState: nextShow,
+      fixtureDetailsCache: nextDetailsCache,
       universes: workingUnis,
       usbDmxBindings: computeSimUsbDmxBindings(
         workingUnis,
@@ -6316,6 +6356,268 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
       compiledCells: compileCellsLocally(nextPatch, state.fixtureDetailsCache),
       patchToast: outcome.toastMessage,
       crossProtocolWarning: outcome.crossProtocolWarning,
+      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: true,
+      canRedo: false,
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  changeFixtureMode: async (
+    fixtureId,
+    mode,
+    strategy = "strict",
+    rolloverSplit,
+  ) => {
+    const effectiveRollover = rolloverSplit ?? get().rolloverEnabled;
+    if (isTauriEnvironment()) {
+      try {
+        const snapshot = await invoke<ShowSnapshotDto>(
+          "change_fixture_mode_command",
+          {
+            fixtureId,
+            mode,
+            strategy,
+            rolloverSplit: effectiveRollover,
+          },
+        );
+        get().applyShowSnapshot(snapshot);
+        return { ok: true };
+      } catch (err) {
+        const msg = formatErrorMessage(err);
+        if (strategy !== "strict") {
+          set({ patchToast: msg });
+        }
+        return { ok: false, error: msg };
+      }
+    }
+
+    const state = get();
+    const prevShow = structuredClone(state.showState);
+    const fx = prevShow.patch.find((f) => f.id === fixtureId);
+    if (!fx) {
+      return { ok: false, error: `fixture '${fixtureId}' not found` };
+    }
+    const detail =
+      state.fixtureDetailsCache[fx.profile] ??
+      webSimGetCatalogFixtureDetail(fx.profile);
+    const modeInfo = detail?.expanded_modes.find((m) => m.name === mode);
+    if (!modeInfo) {
+      return {
+        ok: false,
+        error: `mode '${mode}' not found on '${fx.profile}'`,
+      };
+    }
+    if (fx.mode === mode && fx.channel_count === modeInfo.channel_count) {
+      return { ok: true };
+    }
+
+    const outcome = planModeSwitchLocally(
+      prevShow.patch,
+      prevShow.network_outputs.universes,
+      fixtureId,
+      modeInfo.channel_count,
+      strategy,
+      effectiveRollover,
+    );
+    if (!outcome) {
+      return { ok: false, error: `fixture '${fixtureId}' not found` };
+    }
+    if (outcome.kind === "conflict") {
+      const names = outcome.conflict.collidingFixtures
+        .map(
+          (c) =>
+            `${c.name} (U${c.universe}.${String(c.address).padStart(3, "0")})`,
+        )
+        .join(", ");
+      const msg =
+        outcome.conflict.overflowsUniverseBoundary &&
+        outcome.conflict.collidingFixtures.length === 0
+          ? `Mode '${mode}' (${modeInfo.channel_count}ch) overflows Universe ${fx.universe} channel 512`
+          : `Mode '${mode}' (${modeInfo.channel_count}ch) collides with ${names}`;
+      return { ok: false, error: msg };
+    }
+
+    const { plan } = outcome;
+    const nextUnis = [...prevShow.network_outputs.universes];
+    for (const u of plan.autoCreateUniverses) {
+      if (!nextUnis.some((e) => e.id === u.id)) nextUnis.push(u);
+    }
+    nextUnis.sort((a, b) => a.id - b.id);
+
+    const shiftedById = new Map(plan.shiftedFixtures.map((s) => [s.id, s]));
+    const nextPatch = prevShow.patch.map((f) => {
+      if (f.id === fixtureId) {
+        return {
+          ...f,
+          mode,
+          channel_count: modeInfo.channel_count,
+          universe: plan.targetUniverse,
+          address: plan.targetAddress,
+        };
+      }
+      const shifted = shiftedById.get(f.id);
+      if (shifted) {
+        return {
+          ...f,
+          universe: shifted.afterUniverse,
+          address: shifted.afterAddress,
+        };
+      }
+      return f;
+    });
+
+    const nextDetailsCache = detail
+      ? { ...state.fixtureDetailsCache, [fx.profile]: detail }
+      : state.fixtureDetailsCache;
+    const nextShow: ShowStateDto = {
+      ...prevShow,
+      network_outputs: { ...prevShow.network_outputs, universes: nextUnis },
+      patch: nextPatch,
+    };
+    const toast =
+      plan.shiftedFixtures.length > 0
+        ? `Switched ${fx.name} to ${mode} (${modeInfo.channel_count}ch) and shifted ${plan.shiftedFixtures.length} following fixture(s)`
+        : plan.targetUniverse !== fx.universe ||
+            plan.targetAddress !== fx.address
+          ? `Switched ${fx.name} to ${mode} (${modeInfo.channel_count}ch) and moved to U${plan.targetUniverse}.${String(plan.targetAddress).padStart(3, "0")}`
+          : `Switched ${fx.name} to ${mode} (${modeInfo.channel_count}ch)`;
+
+    set({
+      showState: nextShow,
+      fixtureDetailsCache: nextDetailsCache,
+      universes: nextUnis,
+      usbDmxBindings: computeSimUsbDmxBindings(
+        nextUnis,
+        state.usbDmxDevices,
+        state.preferredUsbDmxSerial,
+        state.preferredUsbDmxPort,
+        state.outputEnabled,
+      ),
+      compiledCells: compileCellsLocally(nextPatch, nextDetailsCache),
+      patchToast: toast,
+      crossProtocolWarning: plan.crossProtocolWarning,
+      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: true,
+      canRedo: false,
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+    return { ok: true };
+  },
+
+  batchUnpatchFixtures: async (fixtureIds) => {
+    const uniqueIds = Array.from(new Set(fixtureIds));
+    if (uniqueIds.length === 0) return;
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "batch_unpatch_fixtures_command",
+        { fixtureIds: uniqueIds },
+        "Failed to unpatch fixtures",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+
+    const state = get();
+    const idSet = new Set(uniqueIds);
+    const prevShow = structuredClone(state.showState);
+    const nextPatch = prevShow.patch.filter((f) => !idSet.has(f.id));
+    const removedCount = prevShow.patch.length - nextPatch.length;
+    if (removedCount === 0) return;
+    const nextShow: ShowStateDto = { ...prevShow, patch: nextPatch };
+    set({
+      showState: nextShow,
+      compiledCells: compileCellsLocally(nextPatch, state.fixtureDetailsCache),
+      selectedFixtureInstanceId:
+        state.selectedFixtureInstanceId &&
+        idSet.has(state.selectedFixtureInstanceId)
+          ? (nextPatch[0]?.id ?? null)
+          : state.selectedFixtureInstanceId,
+      patchToast: `Unpatched ${removedCount} fixture(s)`,
+      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: true,
+      canRedo: false,
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  batchUpdateFixtureRoles: async (fixtureIds, role) => {
+    const uniqueIds = Array.from(new Set(fixtureIds));
+    if (uniqueIds.length === 0) return;
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "batch_update_fixture_roles_command",
+        { fixtureIds: uniqueIds, role },
+        "Failed to update fixture categories",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+
+    const state = get();
+    const idSet = new Set(uniqueIds);
+    const prevShow = structuredClone(state.showState);
+    let changed = 0;
+    const nextPatch = prevShow.patch.map((f) => {
+      if (!idSet.has(f.id) || (f.role ?? null) === role) return f;
+      changed += 1;
+      return { ...f, role };
+    });
+    if (changed === 0) return;
+    const nextShow: ShowStateDto = { ...prevShow, patch: nextPatch };
+    set({
+      showState: nextShow,
+      patchToast: role
+        ? `Set Auto-Pilot category to ${role} on ${changed} fixture(s)`
+        : `Cleared Auto-Pilot category on ${changed} fixture(s)`,
+      _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
+      _simRedo: [],
+      showRevision: state.showRevision + 1,
+      isDirty: true,
+      canUndo: true,
+      canRedo: false,
+    });
+  },
+
+  batchUpdateFixtureCalibration: async (fixtureIds, calibration) => {
+    const uniqueIds = Array.from(new Set(fixtureIds));
+    if (uniqueIds.length === 0) return;
+    if (isTauriEnvironment()) {
+      const snapshot = await invokeSafe<ShowSnapshotDto>(
+        "batch_update_fixture_calibration_command",
+        { fixtureIds: uniqueIds, calibration },
+        "Failed to update fixture calibration",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snapshot) get().applyShowSnapshot(snapshot);
+      return;
+    }
+
+    const state = get();
+    const idSet = new Set(uniqueIds);
+    const prevShow = structuredClone(state.showState);
+    let changed = 0;
+    const nextPatch = prevShow.patch.map((f) => {
+      if (!idSet.has(f.id)) return f;
+      changed += 1;
+      return { ...f, calibration };
+    });
+    if (changed === 0) return;
+    const nextShow: ShowStateDto = { ...prevShow, patch: nextPatch };
+    set({
+      showState: nextShow,
+      patchToast: `Updated calibration on ${changed} fixture(s)`,
       _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
       _simRedo: [],
       showRevision: state.showRevision + 1,

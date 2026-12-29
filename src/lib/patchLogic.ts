@@ -731,3 +731,260 @@ export function transformCellUv(
   const ry = sx * sinR + sy * cosR;
   return [gridPos.x + rx, gridPos.y + ry];
 }
+
+export type ModeSwitchStrategy =
+  | "strict"
+  | "shift_following"
+  | "move_to_next_free";
+
+export interface ModeSwitchConflictFixture {
+  id: string;
+  name: string;
+  universe: number;
+  address: number;
+}
+
+export interface ModeSwitchConflict {
+  overflowsUniverseBoundary: boolean;
+  collidingFixtures: ModeSwitchConflictFixture[];
+}
+
+export interface ModeSwitchPlan {
+  targetUniverse: number;
+  targetAddress: number;
+  shiftedFixtures: Array<{
+    id: string;
+    beforeUniverse: number;
+    beforeAddress: number;
+    afterUniverse: number;
+    afterAddress: number;
+  }>;
+  autoCreateUniverses: UniverseConfig[];
+  crossProtocolWarning: boolean;
+}
+
+export type ModeSwitchOutcome =
+  | { kind: "ready"; plan: ModeSwitchPlan }
+  | { kind: "conflict"; conflict: ModeSwitchConflict };
+
+function footprintsOverlap(
+  a: ReturnType<typeof getFixtureFootprint>,
+  b: ReturnType<typeof getFixtureFootprint>,
+): boolean {
+  const segsA = a.tail ? [a.head, a.tail] : [a.head];
+  const segsB = b.tail ? [b.head, b.tail] : [b.head];
+  for (const sa of segsA) {
+    for (const sb of segsB) {
+      if (
+        sa.universe === sb.universe &&
+        sa.startAddress <= sb.endAddress &&
+        sb.startAddress <= sa.endAddress
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function planModeSwitchLocally(
+  instances: FixtureInstance[],
+  universes: UniverseConfig[],
+  fixtureId: string,
+  newChannelCount: number,
+  strategy: ModeSwitchStrategy,
+  rolloverSplitOn: boolean,
+): ModeSwitchOutcome | null {
+  const clampedCount = Math.max(1, Math.min(512, Math.trunc(newChannelCount)));
+  const fx = instances.find((f) => f.id === fixtureId);
+  if (!fx) return null;
+
+  const overflowsBoundary =
+    fx.address + clampedCount - 1 > 512 && !rolloverSplitOn;
+  const resizedFx: FixtureInstance = { ...fx, channel_count: clampedCount };
+  const newFp = getFixtureFootprint(resizedFx);
+
+  const colliding: ModeSwitchConflictFixture[] = instances
+    .filter(
+      (other) =>
+        other.id !== fixtureId &&
+        footprintsOverlap(newFp, getFixtureFootprint(other)),
+    )
+    .map((other) => ({
+      id: other.id,
+      name: other.name,
+      universe: other.universe,
+      address: other.address,
+    }))
+    .sort(
+      (a, b) =>
+        a.universe - b.universe ||
+        a.address - b.address ||
+        a.id.localeCompare(b.id),
+    );
+
+  if (!overflowsBoundary && colliding.length === 0) {
+    const autoCreate: UniverseConfig[] = [];
+    const workingUnis = [...universes];
+    const ensureUni = (id: number) => {
+      let existing = workingUnis.find((u) => u.id === id);
+      if (existing) return existing;
+      const { config } = resolveUniverseDisplayConfig(workingUnis, id);
+      existing = { ...config, id, review_output: true };
+      workingUnis.push(existing);
+      autoCreate.push(existing);
+      return existing;
+    };
+    const cfgHead = ensureUni(newFp.head.universe);
+    let crossWarn = false;
+    if (newFp.tail) {
+      const cfgTail = ensureUni(newFp.tail.universe);
+      crossWarn = hasCrossProtocolWarning(cfgHead, cfgTail);
+    }
+    return {
+      kind: "ready",
+      plan: {
+        targetUniverse: fx.universe,
+        targetAddress: fx.address,
+        shiftedFixtures: [],
+        autoCreateUniverses: autoCreate,
+        crossProtocolWarning: crossWarn,
+      },
+    };
+  }
+
+  if (strategy === "strict") {
+    return {
+      kind: "conflict",
+      conflict: {
+        overflowsUniverseBoundary: overflowsBoundary,
+        collidingFixtures: colliding,
+      },
+    };
+  }
+
+  if (strategy === "move_to_next_free") {
+    const outcome = previewPlacement(
+      instances,
+      universes,
+      fx.name,
+      fx.universe,
+      fx.address,
+      clampedCount,
+      rolloverSplitOn,
+      fixtureId,
+    );
+    return {
+      kind: "ready",
+      plan: {
+        targetUniverse: outcome.universe,
+        targetAddress: outcome.address,
+        shiftedFixtures: [],
+        autoCreateUniverses: outcome.autoCreateUniverses,
+        crossProtocolWarning: outcome.crossProtocolWarning,
+      },
+    };
+  }
+
+  // shift_following
+  if (overflowsBoundary) {
+    return {
+      kind: "conflict",
+      conflict: {
+        overflowsUniverseBoundary: true,
+        collidingFixtures: colliding,
+      },
+    };
+  }
+
+  const workingUnis = [...universes];
+  const autoCreate: UniverseConfig[] = [];
+  const ensureUni = (id: number) => {
+    let existing = workingUnis.find((u) => u.id === id);
+    if (existing) return existing;
+    const { config } = resolveUniverseDisplayConfig(workingUnis, id);
+    existing = { ...config, id, review_output: true };
+    workingUnis.push(existing);
+    autoCreate.push(existing);
+    return existing;
+  };
+  const cfgHead = ensureUni(newFp.head.universe);
+  let crossWarn = false;
+  if (newFp.tail) {
+    const cfgTail = ensureUni(newFp.tail.universe);
+    crossWarn = hasCrossProtocolWarning(cfgHead, cfgTail);
+  }
+
+  const placed: FixtureInstance[] = [];
+  const candidates: FixtureInstance[] = [];
+  for (const other of instances) {
+    if (other.id === fixtureId) continue;
+    const overlapsResized = footprintsOverlap(
+      newFp,
+      getFixtureFootprint(other),
+    );
+    const isFollowing =
+      other.universe > fx.universe ||
+      (other.universe === fx.universe && other.address >= fx.address);
+    if (overlapsResized || isFollowing) {
+      candidates.push({ ...other });
+    } else {
+      placed.push({ ...other });
+    }
+  }
+  placed.push(resizedFx);
+
+  candidates.sort(
+    (a, b) =>
+      a.universe - b.universe ||
+      a.address - b.address ||
+      a.id.localeCompare(b.id),
+  );
+
+  const shiftedFixtures: ModeSwitchPlan["shiftedFixtures"] = [];
+  for (const cand of candidates) {
+    const candFp = getFixtureFootprint(cand);
+    const collides = placed.some((p) =>
+      footprintsOverlap(candFp, getFixtureFootprint(p)),
+    );
+    if (collides) {
+      const outcome = previewPlacement(
+        placed,
+        workingUnis,
+        cand.name,
+        cand.universe,
+        cand.address,
+        cand.channel_count,
+        rolloverSplitOn,
+      );
+      for (const u of outcome.autoCreateUniverses) {
+        if (!workingUnis.some((e) => e.id === u.id)) {
+          workingUnis.push(u);
+          autoCreate.push(u);
+        }
+      }
+      if (outcome.crossProtocolWarning) crossWarn = true;
+      shiftedFixtures.push({
+        id: cand.id,
+        beforeUniverse: cand.universe,
+        beforeAddress: cand.address,
+        afterUniverse: outcome.universe,
+        afterAddress: outcome.address,
+      });
+      cand.universe = outcome.universe;
+      cand.address = outcome.address;
+    }
+    placed.push(cand);
+  }
+
+  return {
+    kind: "ready",
+    plan: {
+      targetUniverse: fx.universe,
+      targetAddress: fx.address,
+      shiftedFixtures,
+      autoCreateUniverses: autoCreate,
+      crossProtocolWarning: crossWarn,
+    },
+  };
+}

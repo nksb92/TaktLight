@@ -155,14 +155,16 @@ describe("Platform & Studio Improvements", () => {
     expect(fittedZoomPct).toBeLessThan(100);
   });
 
-  it("shows an empty-fixtures onboarding banner on PatchView with a direct Fixtures tab shortcut", async () => {
+  it("provides a direct Fixtures jump link when Patch picker search returns no matches", async () => {
     useTaktStore.getState().resetForTest();
-    useTaktStore.setState({ fixtureSummaries: [], fixtureDetailsCache: {}, selectedFixtureId: null });
     render(<App />);
 
-    expect(screen.getByTestId("empty-fixtures-onboarding-banner")).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId("patch-picker-search"), {
+      target: { value: "nonexistent_fixture_xyz_999" },
+    });
+    const jumpBtn = await screen.findByTestId("patch-picker-goto-fixtures");
     await act(async () => {
-      fireEvent.click(screen.getByTestId("go-to-fixtures-btn"));
+      fireEvent.click(jumpBtn);
       await Promise.resolve();
     });
     expect(useTaktStore.getState().activeTab).toBe("fixtures");

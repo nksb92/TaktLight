@@ -37,50 +37,58 @@ describe("Drop 10.5 — 3-Column Fixtures Workspace, Patch Handoff, AI Banner & 
     ).not.toBeInTheDocument();
   });
 
-  it("adds an offline OFL profile, hands off Alias Prefix & Default Group to PatchView, and creates the group on Patch", async () => {
+  it("patches an offline OFL profile directly in PatchView with Name Prefix & Group without cloning into fixtures/user/", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Patch$/i }));
 
-    // Search for Chauvet SlimPAR in the unified offline database
-    fireEvent.change(screen.getByTestId("fixture-db-search-input"), {
+    // Search for Chauvet SlimPAR directly inside Patch's unified offline picker
+    fireEvent.change(screen.getByTestId("patch-picker-search"), {
       target: { value: "SlimPAR" },
     });
     const slimItem = await screen.findByTestId(
-      "catalog-item-ofl/chauvet_dj/slimpar_pro_h_usb",
+      "patch-picker-item-ofl/chauvet_dj/slimpar_pro_h_usb",
     );
-    fireEvent.click(slimItem);
+    fireEvent.pointerDown(slimItem, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(window, { clientX: 10, clientY: 10 });
 
     await waitFor(() => {
-      expect(screen.getByTestId("fixture-detail-alias-input")).toBeInTheDocument();
-    });
-    fireEvent.change(screen.getByTestId("fixture-detail-alias-input"), {
-      target: { value: "Front Wash" },
-    });
-    fireEvent.change(screen.getByTestId("fixture-detail-group-input"), {
-      target: { value: "Front Truss" },
-    });
-
-    // Click "Add to Project & Patch" -> clones into user/ and switches to PatchView with preset
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("fixture-detail-patch-btn"));
-      await Promise.resolve();
+      const modeSelect = screen.getByTestId(
+        "patch-mode-select",
+      ) as HTMLSelectElement;
+      expect(modeSelect.options.length).toBeGreaterThan(0);
+      expect(
+        screen.getByTestId("patch-submit-btn"),
+      ).not.toBeDisabled();
     });
 
-    expect(useTaktStore.getState().activeTab).toBe("patch");
     const prefixInput = (await screen.findByLabelText(
       "Name Prefix",
     )) as HTMLInputElement;
-    expect(prefixInput.value).toBe("Front Wash");
+    fireEvent.change(prefixInput, { target: { value: "Front Wash" } });
+    fireEvent.change(screen.getByLabelText("Patch Group"), {
+      target: { value: "Front Truss" },
+    });
 
-    // Patching automatically assigns the newly patched fixtures into "Front Truss" group
+    const userCountBefore = useTaktStore
+      .getState()
+      .fixtureSummaries.filter((s) => s.origin === "user_local").length;
+
+    // Patching directly uses native ofl/* profile ID without cloning into user/
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /^Patch Fixtures$/i }));
+      fireEvent.click(screen.getByTestId("patch-submit-btn"));
       await Promise.resolve();
     });
     const state = useTaktStore.getState();
-    expect(state.showState.patch.some((f) => f.name.startsWith("Front Wash"))).toBe(
-      true,
-    );
+    expect(
+      state.showState.patch.some(
+        (f) =>
+          f.name.startsWith("Front Wash") &&
+          f.profile === "ofl/chauvet_dj/slimpar_pro_h_usb",
+      ),
+    ).toBe(true);
+    expect(
+      state.fixtureSummaries.filter((s) => s.origin === "user_local").length,
+    ).toBe(userCountBefore);
     expect(
       state.showState.groups.some(
         (g) => g.name === "Front Truss" && g.targets.length === 1,
@@ -92,9 +100,9 @@ describe("Drop 10.5 — 3-Column Fixtures Workspace, Patch Handoff, AI Banner & 
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
 
-    // Select standard Generic RGB 3ch and click "Edit as Template"
+    // Select standard Generic RGB 3ch from unified database and click "Edit as Template"
     const genericRow = await screen.findByTestId(
-      "project-fixture-row-standard/generic_rgb_3ch.json",
+      "catalog-item-standard/generic_rgb_3ch.json",
     );
     fireEvent.click(genericRow);
     await waitFor(() => {
@@ -310,19 +318,18 @@ describe("Drop 10.5 — 3-Column Fixtures Workspace, Patch Handoff, AI Banner & 
     fireEvent.dragLeave(ws);
     fireEvent.drop(ws, { dataTransfer: { files: [] } });
 
-    // Exercise left-column quick action buttons (Export, Clone & Edit) on standard RLCV3
-    const rlcv3Row = screen.getByTestId("project-fixture-row-standard/rlcv3.json");
-    const rowExportBtn = rlcv3Row.querySelector('button[title="Export OFL JSON"]');
-    if (rowExportBtn) fireEvent.click(rowExportBtn);
-    const rowCloneBtn = rlcv3Row.querySelector('button[title="Clone & Edit"]');
-    if (rowCloneBtn) {
-      await act(async () => {
-        fireEvent.click(rowCloneBtn);
-        await Promise.resolve();
-      });
-      expect(await screen.findByTestId("fixture-creator-view")).toBeInTheDocument();
-      fireEvent.click(screen.getByTestId("creator-back-btn"));
-    }
+    // Exercise Profile Inspector Export & Edit as Template on standard RLCV3
+    const rlcv3Row = await screen.findByTestId(
+      "catalog-item-standard/rlcv3.json",
+    );
+    fireEvent.click(rlcv3Row);
+    fireEvent.click(await screen.findByTestId("fixture-detail-export-btn"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fixture-detail-edit-template-btn"));
+      await Promise.resolve();
+    });
+    expect(await screen.findByTestId("fixture-creator-view")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("creator-back-btn"));
 
     clickSpy.mockRestore();
   });

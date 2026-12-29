@@ -82,7 +82,11 @@ describe("TaktLight Slice 1 Studio UI", () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
-    expect(screen.getByTestId("project-fixtures-column")).toBeInTheDocument();
+    expect(screen.getByTestId("unified-fixture-db-column")).toBeInTheDocument();
+    expect(screen.getByTestId("fixture-details-column")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("project-fixtures-column"),
+    ).not.toBeInTheDocument();
     expect(screen.getAllByText("RLCV3").length).toBeGreaterThan(0);
 
     // Create custom fixture in Rust-backed Creator, edit name, add a mode, and save
@@ -148,8 +152,11 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Patch$/i }));
 
     expect(screen.getByTestId("patch-universe-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("patch-universe-2")).not.toBeInTheDocument();
+    // Toggle Dual View to display side-by-side Universe 1 & 2 for rollover checking
+    fireEvent.click(screen.getByTestId("patch-dual-view-toggle"));
     expect(screen.getByTestId("patch-universe-2")).toBeInTheDocument();
-    expect(screen.getAllByText(/512 free \| largest block 512/)).toHaveLength(2);
+    expect(screen.getAllByText(/512 free · block 512/)).toHaveLength(2);
 
     const rolloverSwitch = screen.getByRole("switch", { name: /Rollover/i });
     expect(rolloverSwitch).toHaveAttribute("aria-checked", "false");

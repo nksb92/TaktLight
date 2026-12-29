@@ -34,12 +34,20 @@ export interface UnifiedFixtureSearchItem {
 
 export interface CatalogSearchQuery {
   query?: string;
-  source?: "all" | "project" | "ofl" | "qlcplus";
+  source?:
+    | "all"
+    | "project"
+    | "standard"
+    | "custom"
+    | "user_local"
+    | "ofl"
+    | "qlcplus";
   category?: string;
   min_channels?: number | null;
   max_channels?: number | null;
   favorites_only?: boolean;
   favorite_ids?: string[];
+  only_ids?: string[];
   limit?: number;
   offset?: number;
 }
@@ -523,7 +531,11 @@ const WEB_SIM_CATALOG_PROFILES: WebSimCatalogProfile[] = [
   },
 ];
 
+const webSimCatalogDetailCache = new Map<string, FixtureDetail>();
+
 export function webSimGetCatalogFixtureDetail(id: string): FixtureDetail | null {
+  const cached = webSimCatalogDetailCache.get(id);
+  if (cached) return cached;
   const entry = WEB_SIM_CATALOG_PROFILES.find((p) => p.id === id);
   if (!entry) return null;
   const val = validateAndExpandOflLocally(entry.rawJson);
@@ -533,7 +545,7 @@ export function webSimGetCatalogFixtureDetail(id: string): FixtureDetail | null 
     shortName?: string;
     categories: string[];
   };
-  return {
+  const detail: FixtureDetail = {
     summary: {
       id: entry.id,
       name: parsed.name,
@@ -551,6 +563,8 @@ export function webSimGetCatalogFixtureDetail(id: string): FixtureDetail | null 
     raw_json: entry.rawJson,
     expanded_modes: val.expanded_modes,
   };
+  webSimCatalogDetailCache.set(id, detail);
+  return detail;
 }
 
 export function webSimSearchFixtureDatabase(
@@ -565,6 +579,8 @@ export function webSimSearchFixtureDatabase(
   const sourceFilter = (params.source ?? "all").toLowerCase();
   const catFilter = (params.category ?? "").trim().toLowerCase();
   const favSet = new Set(params.favorite_ids ?? []);
+  const onlySet =
+    params.only_ids !== undefined ? new Set(params.only_ids) : null;
 
   const projByName = new Map<string, string>();
   for (const s of projectSummaries) {
@@ -596,6 +612,7 @@ export function webSimSearchFixtureDatabase(
   }
 
   for (const entry of WEB_SIM_CATALOG_PROFILES) {
+    if (allItems.some((existing) => existing.id === entry.id)) continue;
     const detail = webSimGetCatalogFixtureDetail(entry.id);
     if (!detail) continue;
     for (const c of detail.summary.categories) allCats.add(c);
@@ -625,7 +642,23 @@ export function webSimSearchFixtureDatabase(
   }
 
   const filtered = allItems.filter((item) => {
-    if (sourceFilter === "project" && item.source !== "standard" && item.source !== "user_local") {
+    if (onlySet !== null && !onlySet.has(item.id)) {
+      return false;
+    }
+    if (
+      sourceFilter === "project" &&
+      item.source !== "standard" &&
+      item.source !== "user_local"
+    ) {
+      return false;
+    }
+    if (sourceFilter === "standard" && item.source !== "standard") {
+      return false;
+    }
+    if (
+      (sourceFilter === "custom" || sourceFilter === "user_local") &&
+      item.source !== "user_local"
+    ) {
       return false;
     }
     if (sourceFilter === "ofl" && item.source !== "ofl") return false;

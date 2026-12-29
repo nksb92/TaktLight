@@ -2512,27 +2512,7 @@ export function SceneAndFxManager({
                 <Plus className="w-3 h-3" />
               </button>
 
-              {/* Quick + Timeline Super-Scene & Studio BLIND Preview Toggle */}
-              <button
-                type="button"
-                data-testid="studio-quick-timeline-btn"
-                onClick={() => {
-                  void (async () => {
-                    const targetBank =
-                      selectedBankFilter === "all"
-                        ? (allBanks[0] ?? "Bank 1")
-                        : selectedBankFilter;
-                    const sc = await createQuickSceneInBank(targetBank);
-                    await convertSceneToTimeline(sc.id);
-                  })();
-                }}
-                title="Create & open a new Timeline Super-Scene (or drag any audio file onto Studio)"
-                className="px-2 py-0.5 rounded border border-steel bg-ink text-mist hover:border-cobalt hover:text-frost flex items-center gap-1"
-              >
-                <AudioWaveform className="w-3 h-3 text-fog" />
-                <span>+ Timeline</span>
-              </button>
-
+              {/* Studio BLIND Preview Toggle */}
               <button
                 type="button"
                 data-testid="studio-blind-mode-btn"

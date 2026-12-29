@@ -245,18 +245,17 @@ describe("Drop 9.5 Phase 3 — 4-Tile FX, StepChase Color, Blind/Dark Hint, Grou
     expect(useTaktStore.getState().identifiedFixtureId).toBeNull();
     unmount();
 
-    // Patch Rename + Undo + Momentary vs Latched Locate with TopBar LOCATE badge
+    // Patch Rename (via canonical Right Fixture Inspector) + Undo + Momentary vs Latched Locate with TopBar LOCATE badge
     useTaktStore.setState({ activeTab: "patch" });
     render(<App />);
 
-    fireEvent.click(screen.getByTestId(`rename-fixture-btn-${fx0.id}`));
-    const escInput = screen.getByTestId(`rename-fixture-input-${fx0.id}`);
-    fireEvent.keyDown(escInput, { key: "Escape" });
+    const nameInput = screen.getByTestId("inspector-fixture-name-input");
+    fireEvent.change(nameInput, { target: { value: "Temp Cancel" } });
+    fireEvent.keyDown(nameInput, { key: "Escape" });
+    expect((nameInput as HTMLInputElement).value).toBe(fx0.name);
 
-    fireEvent.click(screen.getByTestId(`rename-fixture-btn-${fx0.id}`));
-    const input = screen.getByTestId(`rename-fixture-input-${fx0.id}`);
-    fireEvent.change(input, { target: { value: "SL Uplight" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.change(nameInput, { target: { value: "SL Uplight" } });
+    fireEvent.keyDown(nameInput, { key: "Enter" });
     expect(useTaktStore.getState().showState.patch[0].name).toBe("SL Uplight");
 
     await act(async () => {
@@ -286,20 +285,21 @@ describe("Drop 9.5 Phase 3 — 4-Tile FX, StepChase Color, Blind/Dark Hint, Grou
     expect(useTaktStore.getState().identifiedFixtureId).toBeNull();
   });
 
-  it("supports + Timeline quick creation button and Sequence defaults, Random & Random Next-Scene", async () => {
+  it("omits redundant + Timeline header button and supports TIMELINE FX picker & Sequence defaults, Random & Random Next-Scene", async () => {
     render(<StudioWorkspace />);
+    expect(screen.queryByTestId("studio-quick-timeline-btn")).not.toBeInTheDocument();
     const beforeTlCount = useTaktStore.getState().showState.timelines.length;
-    fireEvent.click(screen.getByTestId("studio-quick-timeline-btn"));
+    fireEvent.click(screen.getByTestId("fx-picker-tile-timeline"));
     await waitFor(() => {
       expect(useTaktStore.getState().showState.timelines.length).toBeGreaterThan(
         beforeTlCount,
       );
     });
 
-    // Switch back to Studio, select regular scene, open SCENE SEQUENCE and test Random + One-Shot Random Next-Scene
-    const regularScene = useTaktStore
+    // Create a fresh regular scene, select it, open SCENE SEQUENCE and test Random + One-Shot Random Next-Scene
+    const regularScene = await useTaktStore
       .getState()
-      .showState.scenes.find((s) => !s.timeline_ref)!;
+      .createQuickSceneInBank("Bank 1");
     useTaktStore.setState({
       activeTab: "studio",
       selectedSceneId: regularScene.id,
