@@ -8,6 +8,7 @@ import {
   type CompiledCell,
   computeOrderU,
   expandTargetRange,
+  hashU32,
   type FixtureGroupDef,
   type FixtureInstance,
   type OrderRuleStr,
@@ -26,7 +27,14 @@ import {
 import type { EnergyTier } from "./liveControlLogic";
 import type { UniverseConfig } from "../store/useTaktStore";
 
-export type Waveform1D = "sine" | "triangle" | "saw" | "square" | "pulse";
+export type Waveform1D =
+  | "sine"
+  | "triangle"
+  | "saw"
+  | "reverse_saw"
+  | "exp_decay"
+  | "square"
+  | "pulse";
 export type Shader2DKind =
   | "linear_sweep"
   | "radial_wave"
@@ -53,6 +61,7 @@ export type FxElementDef =
       value_end: number | null;
       hex_start?: string | null;
       hex_end?: string | null;
+      shutter_mode?: string | null;
       order: OrderRuleStr | null;
     }
   | {
@@ -93,6 +102,10 @@ export type FxElementDef =
       palette_ref: string | null;
       chase_color_hex?: string | null;
       bg_color_hex?: string | null;
+      chase_colors?: string[];
+      color_mode?: "cycle" | "random_step" | "random_fixture" | string | null;
+      lead_fade?: number | null;
+      tail_fade?: number | null;
       order: OrderRuleStr | null;
     }
   | {
@@ -141,6 +154,18 @@ export type FxElementDef =
       lissajous_ratio_y?: number;
       lissajous_phase_deg?: number;
       palette_ref: string | null;
+      order: OrderRuleStr | null;
+    }
+  | {
+      kind: "strobe";
+      op: MergeOp;
+      mode?: "sync" | "async_random" | string;
+      hardware_shutter?: boolean;
+      rate_hz?: number | null;
+      rate_beats?: number | null;
+      duty?: number;
+      amplitude?: number;
+      flash_color_hex?: string | null;
       order: OrderRuleStr | null;
     };
 
@@ -914,9 +939,10 @@ export function buildCurve1DSvgPreview(params: {
 
   const evalNormalizedY = (phi: number): number => {
     const wUni = evalUnipolarWaveform(params.waveform, phi, params.duty);
-    const w = params.isBipolarAdd ? 2 * wUni - 1 : wUni;
+    const effBipolar = params.isBipolarAdd && !isImpulseWaveform(params.waveform);
+    const w = effBipolar ? 2 * wUni - 1 : wUni;
     const raw = params.offset + params.amplitude * w;
-    const norm = params.isBipolarAdd ? clamp01(0.5 + raw * 0.5) : clamp01(raw);
+    const norm = effBipolar ? clamp01(0.5 + raw * 0.5) : clamp01(raw);
     return padY + (1 - norm) * plotH;
   };
 
@@ -1296,6 +1322,10 @@ function remEuclid(val: number, modulus: number): number {
   return ((val % modulus) + modulus) % modulus;
 }
 
+export function isImpulseWaveform(waveform: Waveform1D): boolean {
+  return waveform === "reverse_saw" || waveform === "exp_decay";
+}
+
 export function evalUnipolarWaveform(
   waveform: Waveform1D,
   phi: number,
@@ -1309,6 +1339,14 @@ export function evalUnipolarWaveform(
     return clamp01(1 - Math.abs(2 * p - 1));
   }
   if (waveform === "saw") return clamp01(p);
+  if (waveform === "reverse_saw") return clamp01(1 - p);
+  if (waveform === "exp_decay") {
+    const d = Math.max(0.05, Math.min(0.95, duty ?? 0.3));
+    const k = Math.max(1.0, Math.min(25.0, 2.5 / d));
+    const eEnd = Math.exp(-k);
+    const denom = Math.max(1e-6, 1 - eEnd);
+    return clamp01((Math.exp(-k * p) - eEnd) / denom);
+  }
   if (waveform === "square") return p < 0.5 ? 1 : 0;
   const d = Math.max(0.01, Math.min(0.99, duty ?? 0.2));
   return p < d ? 1 : 0;
@@ -1341,7 +1379,7 @@ export function evaluateCurve1DPhase(args: {
     1,
   );
   const wUni = evalUnipolarWaveform(waveform, phi, duty);
-  const w = isBipolarAddDimmer ? 2 * wUni - 1 : wUni;
+  const w = isBipolarAddDimmer && !isImpulseWaveform(waveform) ? 2 * wUni - 1 : wUni;
   return offset + amplitude * w;
 }
 
@@ -1383,6 +1421,8 @@ export function evaluateStepChasePhase(args: {
   pixelsOn?: number | null;
   oneWay?: boolean;
   fade: number;
+  leadFade?: number | null;
+  tailFade?: number | null;
   amplitude: number;
 }): number {
   const {
@@ -1393,23 +1433,177 @@ export function evaluateStepChasePhase(args: {
     pixelsOn,
     oneWay = true,
     fade,
+    leadFade,
+    tailFade,
     amplitude,
   } = args;
   const p = remEuclid(basePhaseCycles, 1);
-  const absD = oneWay
-    ? Math.abs(remEuclid(u - p + 0.5, 1) - 0.5)
-    : Math.abs(u - (p < 0.5 ? p * 2 : (1 - p) * 2));
+  let signedD: number;
+  if (oneWay) {
+    signedD = remEuclid(u - p + 0.5, 1) - 0.5;
+  } else {
+    const forward = p < 0.5;
+    const phiChase = forward ? p * 2 : (1 - p) * 2;
+    signedD = forward ? u - phiChase : phiChase - u;
+  }
   const ratio =
     pixelsOn !== undefined && pixelsOn !== null && cellCount > 0
       ? Math.max(1e-4, Math.min(1, Math.max(1, pixelsOn) / cellCount))
       : Math.max(1e-4, Math.min(1, activeRatio ?? 1 / Math.max(1, cellCount)));
   const halfW = 0.5 * ratio;
-  const rampW = clamp01(fade) * halfW;
-  const flatHalf = halfW - rampW;
+  const absD = Math.abs(signedD);
+
+  if (
+    (leadFade === undefined || leadFade === null) &&
+    (tailFade === undefined || tailFade === null)
+  ) {
+    const rampW = clamp01(fade) * halfW;
+    const flatHalf = halfW - rampW;
+    let window = 0;
+    if (absD <= flatHalf + 1e-6) window = 1;
+    else if (absD < halfW && rampW > 1e-6) window = clamp01((halfW - absD) / rampW);
+    return window * amplitude;
+  }
+
   let window = 0;
-  if (absD <= flatHalf + 1e-6) window = 1;
-  else if (absD < halfW && rampW > 1e-6) window = clamp01((halfW - absD) / rampW);
+  if (signedD >= 0) {
+    const lf = clamp01(leadFade ?? fade);
+    const rampW = lf * halfW;
+    const flatHalf = halfW - rampW;
+    if (absD <= flatHalf + 1e-6) window = 1;
+    else if (absD < halfW && rampW > 1e-6) window = clamp01((halfW - absD) / rampW);
+  } else {
+    const tf = clamp01(tailFade ?? fade);
+    const tailReach = Math.min(0.5, halfW + tf * 0.5);
+    const rampW = Math.max(0, tailReach - halfW * (1 - tf));
+    const flatHalf = Math.max(0, tailReach - rampW);
+    if (absD <= flatHalf + 1e-6) window = 1;
+    else if (absD < tailReach && rampW > 1e-6) {
+      window = clamp01((tailReach - absD) / rampW);
+    }
+  }
   return window * amplitude;
+}
+
+/** Bit-identical TS twin of Rust `evaluate_step_chase_random_phase`. */
+export function evaluateStepChaseRandomPhase(args: {
+  basePhaseCycles: number;
+  cellPos: number;
+  cellCount: number;
+  activeRatio?: number | null;
+  pixelsOn?: number | null;
+  fade: number;
+  leadFade?: number | null;
+  tailFade?: number | null;
+  amplitude: number;
+}): { value: number; stepIdx: number } {
+  const total = Math.max(1, args.cellCount);
+  const stepFloat = args.basePhaseCycles * total;
+  const stepIdx = Math.floor(stepFloat);
+  const stepFrac = stepFloat - stepIdx;
+
+  const k =
+    args.pixelsOn !== undefined && args.pixelsOn !== null
+      ? Math.min(total, Math.max(1, Math.round(args.pixelsOn)))
+      : Math.max(
+          1,
+          Math.min(
+            total,
+            Math.round(
+              Math.max(1e-4, Math.min(1, args.activeRatio ?? 1 / total)) * total,
+            ),
+          ),
+        );
+
+  const isActiveInStep = (stepS: number, idx: number): boolean => {
+    if (k >= total) return true;
+    const sU32 = stepS >>> 0;
+    if (k === 1) {
+      return hashU32(Math.imul(sU32, 0x9e3779b1) >>> 0) % total === idx;
+    }
+    const myScore = hashU32(
+      (Math.imul(sU32, 0x9e3779b1) ^ ((idx + 1) >>> 0)) >>> 0,
+    );
+    let smaller = 0;
+    for (let j = 0; j < total; j++) {
+      if (j === idx) continue;
+      const sc = hashU32((Math.imul(sU32, 0x9e3779b1) ^ ((j + 1) >>> 0)) >>> 0);
+      if (sc < myScore || (sc === myScore && j < idx)) {
+        smaller += 1;
+        if (smaller >= k) return false;
+      }
+    }
+    return true;
+  };
+
+  const curOn = isActiveInStep(stepIdx, args.cellPos);
+  const prevOn = isActiveInStep(stepIdx - 1, args.cellPos);
+  const lf = clamp01(args.leadFade ?? args.fade);
+  const tf = clamp01(args.tailFade ?? args.fade);
+
+  const curVal = curOn ? (lf > 1e-4 && !prevOn ? clamp01(stepFrac / lf) : 1) : 0;
+  const prevVal = prevOn && !curOn ? (tf > 1e-4 ? clamp01(1 - stepFrac / tf) : 0) : 0;
+  return { value: Math.max(curVal, prevVal) * args.amplitude, stepIdx };
+}
+
+/** Snaps software strobe Hz > 11 to clean 44 Hz loop divisors (14.67 Hz / 22.0 Hz). */
+export function snapSoftwareStrobeHz(hz: number): number {
+  if (!Number.isFinite(hz)) return 8;
+  const clamped = Math.max(0.25, Math.min(22, hz));
+  if (clamped <= 11) return clamped;
+  const periodFrames = Math.max(2, Math.min(4, Math.round(44 / clamped)));
+  return 44 / periodFrames;
+}
+
+export function evaluateStrobeSoftwareOn(args: {
+  tLocal: number;
+  bBlock: number;
+  rateHz?: number | null;
+  rateBeats?: number | null;
+  duty: number;
+  asyncRandom: boolean;
+  fxPos: number;
+}): boolean {
+  const effDuty = Math.max(0.05, Math.min(0.95, args.duty));
+  let phase: number;
+  if (args.rateHz !== undefined && args.rateHz !== null) {
+    const snapped = snapSoftwareStrobeHz(args.rateHz);
+    if (snapped > 11) {
+      const periodFrames = Math.max(2, Math.min(4, Math.round(44 / snapped)));
+      const frameIdx = Math.floor(args.tLocal * 44);
+      const onFrames = Math.max(
+        1,
+        Math.min(periodFrames - 1, Math.round(effDuty * periodFrames)),
+      );
+      if (args.asyncRandom) {
+        const cycle = Math.floor(frameIdx / periodFrames);
+        const h = hashU32(
+          (Math.imul(cycle >>> 0, 0x9e3779b1) ^ ((args.fxPos + 7) >>> 0)) >>> 0,
+        );
+        const offset = h % periodFrames;
+        const localF = remEuclid(frameIdx + offset, periodFrames);
+        return localF < onFrames && ((h >>> 8) & 1) === 0;
+      }
+      return remEuclid(frameIdx, periodFrames) < onFrames;
+    }
+    phase = args.tLocal * snapped;
+  } else {
+    phase = args.bBlock / Math.max(0.0625, args.rateBeats ?? 0.5);
+  }
+
+  if (args.asyncRandom) {
+    const seedPhase =
+      hashU32(Math.imul((args.fxPos + 1) >>> 0, 0x45d9f3b) >>> 0) / 0xffffffff;
+    const shifted = phase + seedPhase;
+    const cycle = Math.floor(shifted);
+    const frac = shifted - cycle;
+    const fireHash = hashU32(
+      (Math.imul(cycle >>> 0, 0x9e3779b1) ^ ((args.fxPos + 19) >>> 0)) >>> 0,
+    );
+    const fires = fireHash % 100 < 65;
+    return fires && frac < effDuty;
+  }
+  return remEuclid(phase, 1) < effDuty;
 }
 
 export function evaluateStepChaseScalar(args: {
@@ -2448,6 +2642,22 @@ export function evaluateSimulationLayersToDmx(args: {
             );
             fxStates[fxIdx].masterTouched = true;
           }
+        } else if (elem.trait === "shutter") {
+          if (alpha > 0.01) {
+            const hz = Math.max(0.5, Math.min(25, elem.value_start ?? 8));
+            const mode = elem.shutter_mode ?? "open";
+            const shutterState: ShutterState =
+              mode === "closed"
+                ? { kind: "closed" }
+                : mode === "strobe_hz"
+                  ? { kind: "strobe_hz", hz }
+                  : mode === "random_strobe"
+                    ? { kind: "random_strobe", hz }
+                    : { kind: "open" };
+            for (const fxIdx of fixtures) {
+              fxStates[fxIdx].shutter = shutterState;
+            }
+          }
         } else if (elem.trait === "color") {
           const v0 = elem.value_start ?? 0;
           const v1 = elem.value_end ?? 1;
@@ -2608,6 +2818,7 @@ export function evaluateSimulationLayersToDmx(args: {
         }
       } else if (elem.kind === "step_chase") {
         const isColor = elem.trait === "color";
+        const isRandomOrder = elem.order === "random";
         const basePhase = resolveBasePhase(
           bBlock,
           tLocal,
@@ -2617,17 +2828,32 @@ export function evaluateSimulationLayersToDmx(args: {
           elem.rate_cycles,
         );
         if (elem.trait === "master_dimmer") {
-          const val = evaluateStepChasePhase({
-            basePhaseCycles: basePhase,
-            u: 0,
-            cellCount: Math.max(1, fixtures.length),
-            activeRatio: elem.active_ratio,
-            pixelsOn: elem.pixels_on,
-            oneWay: elem.one_way ?? true,
-            fade: elem.fade,
-            amplitude: elem.amplitude,
-          });
-          for (const fxIdx of fixtures) {
+          const totalFx = Math.max(1, fixtures.length);
+          fixtures.forEach((fxIdx, pos) => {
+            const val = isRandomOrder
+              ? evaluateStepChaseRandomPhase({
+                  basePhaseCycles: basePhase,
+                  cellPos: pos,
+                  cellCount: totalFx,
+                  activeRatio: elem.active_ratio,
+                  pixelsOn: elem.pixels_on,
+                  fade: elem.fade,
+                  leadFade: elem.lead_fade,
+                  tailFade: elem.tail_fade,
+                  amplitude: elem.amplitude,
+                }).value
+              : evaluateStepChasePhase({
+                  basePhaseCycles: basePhase,
+                  u: totalFx > 1 ? pos / (totalFx - 1) : 0,
+                  cellCount: totalFx,
+                  activeRatio: elem.active_ratio,
+                  pixelsOn: elem.pixels_on,
+                  oneWay: elem.one_way ?? true,
+                  fade: elem.fade,
+                  leadFade: elem.lead_fade,
+                  tailFade: elem.tail_fade,
+                  amplitude: elem.amplitude,
+                });
             fxStates[fxIdx].masterDimmer = applyScalarMerge(
               elem.op,
               fxStates[fxIdx].masterDimmer,
@@ -2635,34 +2861,80 @@ export function evaluateSimulationLayersToDmx(args: {
               alpha,
             );
             fxStates[fxIdx].masterTouched = true;
-          }
+          });
         } else {
+          const chaseList = (elem.chase_colors ?? [])
+            .filter((h) => typeof h === "string" && h.trim().length > 0)
+            .map((h) => srgbHexToLinearRgb(h));
+          const useMultiColor = isColor && chaseList.length > 0;
           const useTraitColorMode =
             isColor &&
-            (Boolean(elem.chase_color_hex) || Boolean(elem.bg_color_hex));
+            (useMultiColor ||
+              Boolean(elem.chase_color_hex) ||
+              Boolean(elem.bg_color_hex));
           const chaseRgb = elem.chase_color_hex
             ? srgbHexToLinearRgb(elem.chase_color_hex)
             : ([1, 1, 1] as [number, number, number]);
           const bgRgb = elem.bg_color_hex
             ? srgbHexToLinearRgb(elem.bg_color_hex)
             : ([0, 0, 0] as [number, number, number]);
-          for (const [cellIdx, u] of cells) {
-            const val = evaluateStepChasePhase({
-              basePhaseCycles: basePhase,
-              u,
-              cellCount: cells.length,
-              activeRatio: elem.active_ratio,
-              pixelsOn: elem.pixels_on,
-              oneWay: elem.one_way ?? true,
-              fade: elem.fade,
-              amplitude: elem.amplitude,
-            });
+          const stepIdxLinear = Math.floor(basePhase * Math.max(1, cells.length));
+          const cmode = elem.color_mode ?? "cycle";
+          cells.forEach(([cellIdx, u], pos) => {
+            let val: number;
+            let stepIdx: number;
+            if (isRandomOrder) {
+              const res = evaluateStepChaseRandomPhase({
+                basePhaseCycles: basePhase,
+                cellPos: pos,
+                cellCount: Math.max(1, cells.length),
+                activeRatio: elem.active_ratio,
+                pixelsOn: elem.pixels_on,
+                fade: elem.fade,
+                leadFade: elem.lead_fade,
+                tailFade: elem.tail_fade,
+                amplitude: elem.amplitude,
+              });
+              val = res.value;
+              stepIdx = res.stepIdx;
+            } else {
+              val = evaluateStepChasePhase({
+                basePhaseCycles: basePhase,
+                u,
+                cellCount: cells.length,
+                activeRatio: elem.active_ratio,
+                pixelsOn: elem.pixels_on,
+                oneWay: elem.one_way ?? true,
+                fade: elem.fade,
+                leadFade: elem.lead_fade,
+                tailFade: elem.tail_fade,
+                amplitude: elem.amplitude,
+              });
+              stepIdx = stepIdxLinear;
+            }
             if (isColor) {
               const rgb: [number, number, number] = useTraitColorMode
                 ? (() => {
-                    const fg = paletteOverrideId
-                      ? sampleColorPal(effPalRef(elem.palette_ref), u)
-                      : chaseRgb;
+                    let fg: [number, number, number];
+                    if (paletteOverrideId) {
+                      fg = sampleColorPal(effPalRef(elem.palette_ref), u);
+                    } else if (useMultiColor) {
+                      const len = chaseList.length;
+                      let cIdx = remEuclid(stepIdx, len);
+                      if (cmode === "random_step") {
+                        cIdx = hashU32(((stepIdx >>> 0) + 0x1337) >>> 0) % len;
+                      } else if (cmode === "random_fixture") {
+                        cIdx =
+                          hashU32(
+                            (Math.imul(stepIdx >>> 0, 0x9e3779b1) ^
+                              ((pos + 0x42) >>> 0)) >>>
+                              0,
+                          ) % len;
+                      }
+                      fg = chaseList[cIdx];
+                    } else {
+                      fg = chaseRgb;
+                    }
                     const t = clamp01(val);
                     return [
                       bgRgb[0] + (fg[0] - bgRgb[0]) * t,
@@ -2691,7 +2963,7 @@ export function evaluateSimulationLayersToDmx(args: {
             } else {
               applyScalarTraitToCell(elem.trait, elem.op, cellIdx, val, alpha);
             }
-          }
+          });
         }
       } else if (elem.kind === "spatial_shader_2d") {
         const isColor = elem.trait === "color";
@@ -2807,6 +3079,91 @@ export function evaluateSimulationLayersToDmx(args: {
           fxStates[fxIdx].tilt = applyScalarMerge(elem.op, fxStates[fxIdx].tilt, t, alpha);
           fxStates[fxIdx].tiltTouched = true;
         });
+      } else if (elem.kind === "strobe") {
+        const asyncRandom = (elem.mode ?? "sync") === "async_random";
+        const amp = clamp01(elem.amplitude ?? 1);
+        const flashRgb = elem.flash_color_hex
+          ? srgbHexToLinearRgb(elem.flash_color_hex)
+          : null;
+        if (elem.hardware_shutter) {
+          if (alpha > 0.01) {
+            const hz = Math.max(0.5, Math.min(25, elem.rate_hz ?? 8));
+            const shutterState: ShutterState = asyncRandom
+              ? { kind: "random_strobe", hz }
+              : { kind: "strobe_hz", hz };
+            for (const fxIdx of fixtures) {
+              fxStates[fxIdx].shutter = shutterState;
+              fxStates[fxIdx].masterDimmer = applyScalarMerge(
+                "htp",
+                fxStates[fxIdx].masterDimmer,
+                amp,
+                alpha,
+              );
+              fxStates[fxIdx].masterTouched = true;
+            }
+            if (flashRgb) {
+              for (const [cellIdx] of cells) {
+                cellStates[cellIdx].color = [
+                  applyScalarMerge(elem.op, cellStates[cellIdx].color[0], flashRgb[0], alpha),
+                  applyScalarMerge(elem.op, cellStates[cellIdx].color[1], flashRgb[1], alpha),
+                  applyScalarMerge(elem.op, cellStates[cellIdx].color[2], flashRgb[2], alpha),
+                ];
+                cellStates[cellIdx].colorTouched = true;
+                fxStates[cellToFixture[cellIdx]].anyCellTouched = true;
+              }
+            }
+          }
+        } else {
+          const fxPosMap = new Map<number, number>();
+          fixtures.forEach((fxIdx, pos) => {
+            fxPosMap.set(fxIdx, pos);
+            const isOn = evaluateStrobeSoftwareOn({
+              tLocal,
+              bBlock,
+              rateHz: elem.rate_hz,
+              rateBeats: elem.rate_beats,
+              duty: elem.duty ?? 0.25,
+              asyncRandom,
+              fxPos: pos,
+            });
+            fxStates[fxIdx].masterDimmer = applyScalarMerge(
+              elem.op,
+              fxStates[fxIdx].masterDimmer,
+              isOn ? amp : 0,
+              alpha,
+            );
+            fxStates[fxIdx].masterTouched = true;
+          });
+          for (const [cellIdx] of cells) {
+            const fxIdx = cellToFixture[cellIdx];
+            const pos = fxPosMap.get(fxIdx) ?? 0;
+            const isOn = evaluateStrobeSoftwareOn({
+              tLocal,
+              bBlock,
+              rateHz: elem.rate_hz,
+              rateBeats: elem.rate_beats,
+              duty: elem.duty ?? 0.25,
+              asyncRandom,
+              fxPos: pos,
+            });
+            cellStates[cellIdx].dimmer = applyScalarMerge(
+              elem.op,
+              cellStates[cellIdx].dimmer,
+              isOn ? amp : 0,
+              alpha,
+            );
+            cellStates[cellIdx].dimmerTouched = true;
+            if (isOn && flashRgb) {
+              cellStates[cellIdx].color = [
+                applyScalarMerge(elem.op, cellStates[cellIdx].color[0], flashRgb[0], alpha),
+                applyScalarMerge(elem.op, cellStates[cellIdx].color[1], flashRgb[1], alpha),
+                applyScalarMerge(elem.op, cellStates[cellIdx].color[2], flashRgb[2], alpha),
+              ];
+              cellStates[cellIdx].colorTouched = true;
+            }
+            fxStates[fxIdx].anyCellTouched = true;
+          }
+        }
       }
     }
   };

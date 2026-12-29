@@ -112,6 +112,7 @@ export type OrderRuleStr =
   | "center_out"
   | "mirror"
   | "odd_even"
+  | "random"
   | `blocks(${number})`;
 
 export interface GridPos {
@@ -574,6 +575,18 @@ export function previewPlacement(
   };
 }
 
+/** Deterministic 32-bit integer hash matching Rust `show::spatial::hash_u32` bit-for-bit. */
+export function hashU32(x: number): number {
+  let h = x >>> 0;
+  h = Math.imul(h, 0x27d4eb2d) >>> 0;
+  h = (h ^ (h >>> 15)) >>> 0;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h >>> 0;
+}
+
 export function normalizeOrderRule(rule: unknown): OrderRuleStr {
   if (typeof rule === "string") {
     const trimmed = rule.trim();
@@ -583,6 +596,7 @@ export function normalizeOrderRule(rule: unknown): OrderRuleStr {
       trimmed === "center_out" ||
       trimmed === "mirror" ||
       trimmed === "odd_even" ||
+      trimmed === "random" ||
       /^blocks\(\d+\)$/.test(trimmed)
     ) {
       return trimmed as OrderRuleStr;
@@ -613,6 +627,10 @@ export function computeOrderU(
   if (normalized === "center_out") return Math.abs(index - c) / c;
   if (normalized === "mirror") return 1 - Math.abs(index - c) / c;
   if (normalized === "odd_even") return index % 2;
+  if (normalized === "random") {
+    const h = hashU32(Math.imul((index + 1) >>> 0, 0x9e3779b1) >>> 0);
+    return h / 0xffffffff;
+  }
 
   const match = normalized.match(/^blocks\((\d+)\)$/);
   if (match) {

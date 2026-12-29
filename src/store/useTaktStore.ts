@@ -1618,8 +1618,9 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
           const vs = el.value_start !== null ? ` value_start="${el.value_start}"` : "";
           const ve = el.value_end !== null ? ` value_end="${el.value_end}"` : "";
+          const sm = el.shutter_mode ? ` shutter_mode="${escFn(el.shutter_mode)}"` : "";
           const ord = el.order ? ` order="${escFn(el.order)}"` : "";
-          return `${indent}<StaticTrait trait="${escFn(el.trait)}" op="${escFn(el.op)}"${pr}${vs}${ve}${ord} />`;
+          return `${indent}<StaticTrait trait="${escFn(el.trait)}" op="${escFn(el.op)}"${pr}${vs}${ve}${sm}${ord} />`;
         }
         if (el.kind === "curve_1d") {
           const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
@@ -1648,8 +1649,15 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
           const cc = el.chase_color_hex ? ` chase_color="${escFn(el.chase_color_hex)}"` : "";
           const bc = el.bg_color_hex ? ` bg_color="${escFn(el.bg_color_hex)}"` : "";
+          const ccs =
+            el.chase_colors && el.chase_colors.length > 0
+              ? ` chase_colors="${escFn(el.chase_colors.join(","))}"`
+              : "";
+          const cm = el.color_mode ? ` color_mode="${escFn(el.color_mode)}"` : "";
+          const lf = el.lead_fade != null ? ` lead_fade="${el.lead_fade}"` : "";
+          const tf = el.tail_fade != null ? ` tail_fade="${el.tail_fade}"` : "";
           const ord = el.order ? ` order="${escFn(el.order)}"` : "";
-          return `${indent}<StepChase trait="${escFn(el.trait)}" op="${escFn(el.op)}"${sb}${sh}${rc}${ow}${px}${ar} fade="${el.fade}" amplitude="${el.amplitude}"${pr}${cc}${bc}${ord} />`;
+          return `${indent}<StepChase trait="${escFn(el.trait)}" op="${escFn(el.op)}"${sb}${sh}${rc}${ow}${px}${ar} fade="${el.fade}" amplitude="${el.amplitude}"${pr}${cc}${bc}${ccs}${cm}${lf}${tf}${ord} />`;
         }
         if (el.kind === "scene_sequence") {
           const pm = el.playback_mode ? ` playback_mode="${escFn(el.playback_mode)}"` : "";
@@ -1673,6 +1681,17 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
           const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
           const ord = el.order ? ` order="${escFn(el.order)}"` : "";
           return `${indent}<Motion2D op="${escFn(el.op)}" shape="${escFn(el.shape)}" center_pan="${el.center_pan}" center_tilt="${el.center_tilt}" pan_amplitude="${el.pan_amplitude}" tilt_amplitude="${el.tilt_amplitude}"${rb}${sh}${rc}${pd} phase_spread_deg="${el.phase_spread_deg}" lissajous_ratio_x="${el.lissajous_ratio_x ?? 2}" lissajous_ratio_y="${el.lissajous_ratio_y ?? 3}" lissajous_phase_deg="${el.lissajous_phase_deg ?? 90}"${pr}${ord} />`;
+        }
+        if (el.kind === "strobe") {
+          const md = el.mode ? ` mode="${escFn(el.mode)}"` : "";
+          const hw = el.hardware_shutter ? ` hardware_shutter="true"` : "";
+          const rh = el.rate_hz != null ? ` rate_hz="${el.rate_hz}"` : "";
+          const rb = el.rate_beats != null ? ` rate_beats="${el.rate_beats}"` : "";
+          const dy = el.duty != null ? ` duty="${el.duty}"` : "";
+          const amp = el.amplitude != null ? ` amplitude="${el.amplitude}"` : "";
+          const fc = el.flash_color_hex ? ` flash_color="${escFn(el.flash_color_hex)}"` : "";
+          const ord = el.order ? ` order="${escFn(el.order)}"` : "";
+          return `${indent}<Strobe op="${escFn(el.op)}"${md}${hw}${rh}${rb}${dy}${amp}${fc}${ord} />`;
         }
         const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
         const sh = el.speed_hz !== null ? ` speed_hz="${el.speed_hz}"` : "";
@@ -2433,6 +2452,17 @@ function parseShowXmlLocally(
           palette_ref,
           chase_color_hex: child.getAttribute("chase_color") || null,
           bg_color_hex: child.getAttribute("bg_color") || null,
+          chase_colors: (child.getAttribute("chase_colors") ?? "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+          color_mode: child.getAttribute("color_mode") || null,
+          lead_fade: child.getAttribute("lead_fade")
+            ? Number(child.getAttribute("lead_fade"))
+            : null,
+          tail_fade: child.getAttribute("tail_fade")
+            ? Number(child.getAttribute("tail_fade"))
+            : null,
           order: (child.getAttribute("order") as OrderRuleStr) ?? null,
         });
       } else if (tag === "SpatialShader2D") {
@@ -2572,6 +2602,27 @@ function parseShowXmlLocally(
             child.getAttribute("lissajous_phase_deg") ?? 90,
           ),
           palette_ref: child.getAttribute("palette_ref") ?? null,
+          order: (child.getAttribute("order") as OrderRuleStr) ?? null,
+        });
+      } else if (tag === "Strobe") {
+        elements.push({
+          kind: "strobe",
+          op,
+          mode: child.getAttribute("mode") ?? "sync",
+          hardware_shutter: child.getAttribute("hardware_shutter") === "true",
+          rate_hz: child.getAttribute("rate_hz")
+            ? Number(child.getAttribute("rate_hz"))
+            : 8,
+          rate_beats: child.getAttribute("rate_beats")
+            ? Number(child.getAttribute("rate_beats"))
+            : null,
+          duty: child.getAttribute("duty")
+            ? Number(child.getAttribute("duty"))
+            : 0.25,
+          amplitude: child.getAttribute("amplitude")
+            ? Number(child.getAttribute("amplitude"))
+            : 1,
+          flash_color_hex: child.getAttribute("flash_color") || null,
           order: (child.getAttribute("order") as OrderRuleStr) ?? null,
         });
       }

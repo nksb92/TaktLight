@@ -3427,7 +3427,7 @@ export function TimelineEditor({
     const map = new Map<string, [string, string]>();
     for (const blk of showState.fx_library) {
       for (const el of blk.elements) {
-        if (el.kind === "scene_sequence") continue;
+        if (el.kind === "scene_sequence" || el.kind === "strobe") continue;
         if (el.palette_ref) {
           const pal = palById.get(el.palette_ref);
           if (pal) {
