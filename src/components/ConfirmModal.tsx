@@ -52,9 +52,9 @@ export function ConfirmModal({
             type="button"
             aria-label="Close confirmation dialog"
             onClick={onCancel}
-            className="p-1 rounded text-fog hover:text-frost hover:bg-ink"
+            className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
@@ -67,7 +67,7 @@ export function ConfirmModal({
             type="button"
             data-testid="confirm-modal-cancel-btn"
             onClick={onCancel}
-            className="px-3 py-1.5 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost font-mono text-xs"
+            className="h-8 inline-flex items-center justify-center px-3 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost font-mono text-xs"
           >
             {cancelLabel}
           </button>
@@ -75,7 +75,7 @@ export function ConfirmModal({
             type="button"
             data-testid="confirm-modal-confirm-btn"
             onClick={onConfirm}
-            className={`px-3 py-1.5 rounded border font-mono text-xs font-semibold text-frost ${
+            className={`h-8 inline-flex items-center justify-center px-3 rounded border font-mono text-xs font-semibold text-frost ${
               destructive
                 ? "bg-signal/85 border-signal hover:bg-signal"
                 : "bg-ember border-ember hover:bg-burnt"

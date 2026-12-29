@@ -222,15 +222,14 @@ export function DmxMonitor() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h2 className="font-sans text-base font-semibold text-mist">
-            512 Channel DMX Monitor (U{selectedUniverseId}.001 to U
-            {selectedUniverseId}.512)
+            DMX Monitor · U{selectedUniverseId}
           </h2>
           <HelpLink topic="monitor" />
           <HelpLink topic="troubleshooting" label="DMX FAQ" />
           {isPreviewUniverse && (
             <span
               data-testid="monitor-preview-universe-badge"
-              className="px-1.5 py-0.5 rounded bg-ink border border-dashed border-steel font-mono text-[10px] text-fog"
+              className="h-7 inline-flex items-center px-2 rounded bg-ink border border-dashed border-steel font-mono text-[10px] text-fog"
             >
               PREVIEW · {currentUniBadge.label}
             </span>
@@ -239,7 +238,7 @@ export function DmxMonitor() {
             currentUniConfig.protocol.protocol === "usb_dmx" && (
               <span
                 data-testid="monitor-usb-dmx-binding-badge"
-                className={`px-1.5 py-0.5 rounded border font-mono text-[10px] uppercase ${
+                className={`h-7 inline-flex items-center px-2 rounded border font-mono text-[10px] uppercase ${
                   currentUsbBinding?.state === "connected"
                     ? "bg-pine/20 border-pine text-mist"
                     : currentUsbBinding?.state === "error" ||
@@ -258,13 +257,13 @@ export function DmxMonitor() {
             )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <HelpTooltip text="Toggle real-time engine loop jitter histogram (measures 44 Hz frame timing stability).">
             <button
               type="button"
               onClick={toggleHistogram}
               aria-pressed={histogramOpen}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-md border font-sans text-xs font-medium transition-colors ${
+              className={`h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-md border font-sans text-xs font-medium transition-colors ${
                 histogramOpen
                   ? "bg-ember/15 border-ember text-mist"
                   : "bg-ink border-steel text-fog hover:text-mist"
@@ -276,7 +275,7 @@ export function DmxMonitor() {
           </HelpTooltip>
 
           {/* Universe Tabs + Prev/Next Stepper (U1..U256) */}
-          <div className="flex items-center gap-1.5 bg-ink p-1 rounded-md border border-steel max-w-full overflow-x-auto">
+          <div className="h-8 inline-flex items-center gap-1 bg-ink px-1 rounded-md border border-steel max-w-full overflow-x-auto">
             {universes.map((uni) => {
               const active = uni.id === selectedUniverseId;
               const badge = protocolBadge(uni);
@@ -287,7 +286,7 @@ export function DmxMonitor() {
                   data-testid={`universe-tab-${uni.id}`}
                   aria-pressed={active}
                   onClick={() => setSelectedUniverse(uni.id)}
-                  className={`flex items-center gap-2 px-2.5 py-1 rounded font-mono text-xs shrink-0 transition-colors ${
+                  className={`h-6 inline-flex items-center justify-center gap-1.5 px-2 rounded font-mono text-xs shrink-0 transition-colors ${
                     active
                       ? "bg-slate text-mist border border-ember"
                       : "text-fog hover:text-mist border border-transparent"
@@ -295,7 +294,7 @@ export function DmxMonitor() {
                 >
                   <span>U{uni.id}</span>
                   <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded border ${badge.classes}`}
+                    className={`text-[10px] px-1.5 rounded border ${badge.classes}`}
                   >
                     {badge.label}
                   </span>
@@ -313,7 +312,7 @@ export function DmxMonitor() {
                   setSelectedUniverse(Math.max(1, selectedUniverseId - 1))
                 }
                 title="Previous Universe"
-                className="p-1 rounded text-mist hover:bg-slate-dark disabled:opacity-40"
+                className="h-6 w-6 inline-flex items-center justify-center rounded text-mist hover:bg-slate-dark disabled:opacity-40"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
@@ -326,7 +325,7 @@ export function DmxMonitor() {
                   setSelectedUniverse(Math.min(256, selectedUniverseId + 1))
                 }
                 title="Next Universe (preview or auto-create on park)"
-                className="p-1 rounded text-mist hover:bg-slate-dark disabled:opacity-40"
+                className="h-6 w-6 inline-flex items-center justify-center rounded text-mist hover:bg-slate-dark disabled:opacity-40"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -335,14 +334,14 @@ export function DmxMonitor() {
 
           {/* Display Format Switcher */}
           <HelpTooltip text="Switch DMX cell display between Decimal (0–255), Hexadecimal (00–FF), and Percentage (0–100%).">
-            <div className="flex items-center gap-1 bg-ink p-1 rounded-md border border-steel">
+            <div className="h-8 inline-flex items-center gap-0.5 bg-ink px-1 rounded-md border border-steel">
               {(["DEC", "HEX", "PCT"] as DisplayFormat[]).map((fmt) => (
                 <button
                   key={fmt}
                   type="button"
                   aria-pressed={displayFormat === fmt}
                   onClick={() => setDisplayFormat(fmt)}
-                  className={`px-2.5 py-1 rounded font-mono text-xs transition-colors ${
+                  className={`h-6 inline-flex items-center justify-center px-2.5 rounded font-mono text-xs transition-colors ${
                     displayFormat === fmt
                       ? "bg-ember text-frost font-semibold"
                       : "text-fog hover:text-mist"
@@ -370,7 +369,7 @@ export function DmxMonitor() {
                 void clearAllParked();
               }
             }}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-mono text-xs border transition-colors ${
+            className={`h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-md font-mono text-xs border transition-colors ${
               universeParkedCount > 0 || totalParkedCount > 0
                 ? "bg-signal/20 border-signal text-frost hover:bg-signal/35 cursor-pointer"
                 : "bg-ink border-steel text-fog opacity-50 cursor-not-allowed"
@@ -426,7 +425,7 @@ export function DmxMonitor() {
           data-testid="park-inspector"
           className="w-full xl:w-72 shrink-0 bg-ink border-[1.5px] border-steel rounded-panel p-3.5"
         >
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between">
             <h3 className="font-sans text-sm font-semibold text-mist">
               {selectedChannel !== null
                 ? `U${selectedUniverseId}.${String(selectedChannel).padStart(3, "0")}`
@@ -437,19 +436,15 @@ export function DmxMonitor() {
                 type="button"
                 aria-label="Close channel inspector selection"
                 onClick={() => selectChannel(null)}
-                className="text-fog hover:text-mist p-1"
+                className="h-7 w-7 inline-flex items-center justify-center rounded text-fog hover:text-mist hover:bg-pitch"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          {selectedChannel === null ? (
-            <p className="font-mono text-xs text-fog">
-              Select a channel cell.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-3">
+          {selectedChannel !== null && (
+            <div className="flex flex-col gap-3 mt-3">
               {selectedOwner && (
                 <div
                   data-testid="dmx-channel-owner-badge"

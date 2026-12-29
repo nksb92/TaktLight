@@ -356,7 +356,7 @@ describe("Batch 2 Coverage — PatchView", () => {
     // Click-to-move via Right Inspector "Pick Address on Grid" button -> hover cell -> Escape cancel
     fireEvent.click(screen.getByTestId("inspector-pick-grid-btn"));
     fireEvent.mouseEnter(screen.getByTestId("patch-u1-ch120"));
-    expect(screen.getByText(/Cancel Move/i)).toBeInTheDocument();
+    expect(within(screen.getByTestId("patch-moving-indicator")).getByRole("button", { name: /^Cancel$/i })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
 
     // Click-to-move again -> click target cell
@@ -398,7 +398,7 @@ describe("Batch 2 Coverage — PatchView", () => {
     const ctxMenu = screen.getByTestId("patch-fixture-context-menu");
     expect(ctxMenu).toBeInTheDocument();
     fireEvent.click(within(ctxMenu).getByText("Move Fixture"));
-    fireEvent.click(screen.getByText("Cancel Move"));
+    fireEvent.click(within(screen.getByTestId("patch-moving-indicator")).getByRole("button", { name: /^Cancel$/i }));
 
     // Context menu on grid cell -> dismiss via window click
     const movedCell = screen.getByTestId("patch-u1-ch250");

@@ -34,6 +34,7 @@ import { useTaktStore } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
+import { Switch } from "./Switch";
 
 const TIER_ACCENT: Record<
   EnergyTier,
@@ -184,7 +185,7 @@ function DraftNumberInput({
             (e.target as HTMLInputElement).blur();
           }
         }}
-        className={`w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-mist ${unit ? "pr-11" : ""}`}
+        className={`h-7 w-full min-w-0 bg-ink border border-steel rounded px-2 text-mist ${unit ? "pr-11" : ""}`}
       />
       {unit && (
         <span className="pointer-events-none absolute right-2 text-[10px] text-fog">
@@ -363,7 +364,7 @@ export function EnergyAutoPilotPanel({
                   resume_if_paused: true,
                 });
               }}
-              className={`px-3 py-1.5 rounded border font-mono text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-40 ${
+              className={`h-7 px-3 rounded border font-mono text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 ${
                 autopilotStatus.enabled
                   ? autopilotStatus.paused_by_manual
                     ? "bg-plum/30 border-plum text-frost"
@@ -391,7 +392,7 @@ export function EnergyAutoPilotPanel({
                     resume_if_paused: true,
                   })
                 }
-                className="px-2.5 py-1.5 rounded border border-pine bg-pine/25 text-frost font-mono text-xs font-semibold flex items-center gap-1 hover:bg-pine/40"
+                className="h-7 px-2.5 rounded border border-pine bg-pine/25 text-frost font-mono text-xs font-semibold inline-flex items-center justify-center gap-1 hover:bg-pine/40"
               >
                 <Play className="w-3 h-3" />
                 <span>Resume</span>
@@ -405,7 +406,7 @@ export function EnergyAutoPilotPanel({
                   type="button"
                   data-testid="autopilot-next-scene-btn"
                   onClick={() => void triggerAutoPilotNext("scene")}
-                  className="px-2.5 py-1.5 rounded border border-steel bg-ink text-mist hover:border-ember font-mono text-xs flex items-center gap-1"
+                  className="h-7 px-2.5 rounded border border-steel bg-ink text-mist hover:border-ember font-mono text-xs inline-flex items-center justify-center gap-1"
                 >
                   <Shuffle className="w-3 h-3 text-ember" />
                   <span>Next Scene</span>
@@ -415,7 +416,7 @@ export function EnergyAutoPilotPanel({
                   type="button"
                   data-testid="autopilot-next-color-btn"
                   onClick={() => void triggerAutoPilotNext("color")}
-                  className="px-2.5 py-1.5 rounded border border-steel bg-ink text-mist hover:border-plum font-mono text-xs flex items-center gap-1"
+                  className="h-7 px-2.5 rounded border border-steel bg-ink text-mist hover:border-plum font-mono text-xs inline-flex items-center justify-center gap-1"
                 >
                   <Palette className="w-3 h-3 text-plum" />
                   <span>Next Color</span>
@@ -435,7 +436,7 @@ export function EnergyAutoPilotPanel({
                   tier_locked: false,
                 })
               }
-              className={`px-2 py-0.5 rounded border transition-colors ${
+              className={`h-6 inline-flex items-center justify-center px-2 rounded border transition-colors ${
                 autopilotStatus.forced_tier === null &&
                 !autopilotStatus.tier_locked
                   ? "bg-pine/25 border-pine text-frost font-semibold"
@@ -456,7 +457,7 @@ export function EnergyAutoPilotPanel({
                   resume_if_paused: false,
                 })
               }
-              className={`px-2 py-0.5 rounded border flex items-center gap-1 transition-colors ${
+              className={`h-6 inline-flex items-center justify-center gap-1 px-2 rounded border transition-colors ${
                 autopilotStatus.tier_locked &&
                 autopilotStatus.forced_tier === null
                   ? "bg-cobalt/30 border-cobalt text-frost font-semibold"
@@ -478,7 +479,7 @@ export function EnergyAutoPilotPanel({
                     tier_locked: false,
                   })
                 }
-                className={`px-2 py-0.5 rounded border transition-colors ${
+                className={`h-6 inline-flex items-center justify-center px-2 rounded border transition-colors ${
                   autopilotStatus.forced_tier === tier
                     ? TIER_ACCENT[tier].badge
                     : "bg-ink border-steel text-fog hover:text-mist"
@@ -551,7 +552,7 @@ export function EnergyAutoPilotPanel({
                     void configureLiveAudio({ beat_sync_enabled: true })
                   }
                   title="Audio Beat Sync is OFF — click to sync global Live BPM to incoming music"
-                  className="px-2 py-0.5 rounded border border-ember/70 bg-ember/15 text-frost hover:bg-ember/30 text-[10px] font-semibold uppercase"
+                  className="h-6 inline-flex items-center justify-center px-2 rounded border border-ember/70 bg-ember/15 text-frost hover:bg-ember/30 text-[10px] font-semibold uppercase"
                 >
                   Beat Sync OFF
                 </button>
@@ -723,7 +724,7 @@ export function EnergyAutoPilotPanel({
           data-testid="autopilot-tier-rules-toggle"
           aria-expanded={showTierRules}
           onClick={() => setShowTierRules((v) => !v)}
-          className={`px-2.5 py-1 rounded border font-mono text-xs flex items-center gap-1.5 transition-colors ${
+          className={`h-7 inline-flex items-center justify-center gap-1.5 px-2.5 rounded border font-mono text-xs transition-colors ${
             showTierRules
               ? "bg-plum/25 border-plum text-frost"
               : "bg-ink border-steel text-fog hover:text-mist"
@@ -742,7 +743,7 @@ export function EnergyAutoPilotPanel({
           data-testid="autopilot-tuning-toggle"
           aria-expanded={showTuning}
           onClick={() => setShowTuning((v) => !v)}
-          className={`px-2.5 py-1 rounded border font-mono text-xs flex items-center gap-1.5 transition-colors ${
+          className={`h-7 inline-flex items-center justify-center gap-1.5 px-2.5 rounded border font-mono text-xs transition-colors ${
             showTuning
               ? "bg-cobalt/25 border-cobalt text-frost"
               : "bg-ink border-steel text-fog hover:text-mist"
@@ -774,7 +775,7 @@ export function EnergyAutoPilotPanel({
                   type="button"
                   data-testid={`autopilot-tier-tab-${tier}`}
                   onClick={() => setEditingTier(tier)}
-                  className={`px-2.5 py-1 rounded border font-mono text-xs transition-colors flex items-center gap-1.5 ${
+                  className={`h-7 inline-flex items-center justify-center gap-1.5 px-2.5 rounded border font-mono text-xs transition-colors ${
                     selected
                       ? `${TIER_ACCENT[tier].badge} font-semibold`
                       : "bg-ink border-steel/70 text-fog hover:text-mist"
@@ -794,18 +795,19 @@ export function EnergyAutoPilotPanel({
               );
             })}
 
-            <label className="ml-auto flex items-center gap-1.5 text-[11px] text-fog cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-fog">
+              <span>Keep baked colors</span>
+              <Switch
+                ariaLabel="Keep baked colors"
                 checked={currentRule.keep_baked_scene_colors}
-                onChange={(e) =>
+                onChange={(checked) =>
                   updateTierRule(editingTier, {
-                    keep_baked_scene_colors: e.target.checked,
+                    keep_baked_scene_colors: checked,
                   })
                 }
+                accent="ember"
               />
-              <span>Keep baked colors</span>
-            </label>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-fog">
@@ -865,7 +867,7 @@ export function EnergyAutoPilotPanel({
                           });
                         }
                       }}
-                      className={`${effMode === "custom" ? "w-20 shrink-0" : "w-full"} min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-mist`}
+                      className={`h-7 ${effMode === "custom" ? "w-20 shrink-0" : "w-full"} min-w-0 bg-ink border border-steel rounded px-1.5 text-mist`}
                     >
                       <option value="auto">Auto</option>
                       <option value="hold">Hold</option>
@@ -931,7 +933,7 @@ export function EnergyAutoPilotPanel({
                           });
                         }
                       }}
-                      className={`${colMode === "custom" ? "w-20 shrink-0" : "w-full"} min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-mist`}
+                      className={`h-7 ${colMode === "custom" ? "w-20 shrink-0" : "w-full"} min-w-0 bg-ink border border-steel rounded px-1.5 text-mist`}
                     >
                       <option value="auto">Auto</option>
                       <option value="hold">Hold</option>
@@ -979,7 +981,7 @@ export function EnergyAutoPilotPanel({
                       : null,
                   })
                 }
-                className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-mist"
+                className="h-7 w-full min-w-0 bg-ink border border-steel rounded px-2 text-mist"
               >
                 <option value="">Inherit</option>
                 {SPEED_MULTIPLIER_PRESETS.map((m) => (
@@ -1032,7 +1034,7 @@ export function EnergyAutoPilotPanel({
                     });
                   }
                 }}
-                className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-mist"
+                className="h-7 w-full min-w-0 bg-ink border border-steel rounded px-2 text-mist"
               >
                 <option value="">Inherit</option>
                 <option value="off">Off</option>
@@ -1137,7 +1139,7 @@ export function EnergyAutoPilotPanel({
                     onChange={(e) =>
                       updateProfile({ target_bank: e.target.value })
                     }
-                    className="flex-1 min-w-0 bg-ink border border-steel rounded px-2 py-1 text-mist truncate"
+                    className="h-7 flex-1 min-w-0 bg-ink border border-steel rounded px-2 text-mist truncate"
                   >
                     <option value={DEFAULT_AUTOPILOT_BANK}>
                       Isolated Auto-Pilot Bank

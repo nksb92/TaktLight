@@ -22,6 +22,7 @@ import { type SettingsTabId, useTaktStore } from "../store/useTaktStore";
 import { AutomationSettingsContent } from "./AutomationSettingsModal";
 import { EnergyAutoPilotPanel } from "./EnergyAutoPilotPanel";
 import { HelpLink } from "./HelpLink";
+import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
 import { ReleaseCheckContent } from "./ReleaseCheckModal";
 import { Switch } from "./Switch";
@@ -144,7 +145,7 @@ export function SettingsModal() {
             aria-label="Close Settings"
             data-testid="settings-modal-close"
             onClick={() => closeSettingsModal()}
-            className="p-1.5 rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog"
+            className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -209,12 +210,12 @@ export function SettingsModal() {
                 {/* UI Scale Card */}
                 <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-col">
+                    <div className="flex items-center gap-2">
                       <span className="font-sans text-xs font-semibold text-frost">
                         UI Scale ({uiScalePct}%)
                       </span>
-                      <span className="font-mono text-[10px] text-fog">
-                        Scales typography &amp; controls cleanly · Ctrl++ / Ctrl+- / Ctrl+0
+                      <span className="px-1.5 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-fog">
+                        Ctrl + / - / 0
                       </span>
                     </div>
                     <div className="flex items-center gap-1">
@@ -225,7 +226,7 @@ export function SettingsModal() {
                           data-testid={`settings-scale-preset-${pct}`}
                           aria-pressed={uiScalePct === pct}
                           onClick={() => setUiScalePct(pct)}
-                          className={`min-h-[28px] px-2 py-0.5 rounded border font-mono text-[11px] transition-colors ${
+                          className={`h-7 inline-flex items-center justify-center px-2.5 rounded border font-mono text-[11px] transition-colors ${
                             uiScalePct === pct
                               ? "bg-ember/20 border-ember text-frost font-semibold"
                               : "bg-ink border-steel text-mist hover:border-fog"
@@ -247,65 +248,31 @@ export function SettingsModal() {
                     unit="%"
                     onChange={(v) => setUiScalePct(v)}
                   />
-
-                  {/* Visual Scale Preview */}
-                  <div className="rounded border border-steel/70 bg-void px-3 py-2 flex items-center justify-between gap-2">
-                    <span className="font-sans text-xs text-mist">
-                      Live Console Preview
-                    </span>
-                    <span className="px-2 py-0.5 rounded border border-steel bg-ink font-mono text-xs text-frost">
-                      128.0 BPM · 44.0 Hz
-                    </span>
-                  </div>
                 </div>
 
-                {/* Help Tooltips Card with Visual Toggle Preview */}
-                <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex flex-col">
-                      <span className="font-sans text-xs font-semibold text-frost flex items-center gap-1.5">
-                        <HelpCircle className="w-3.5 h-3.5 text-fog" />
-                        <span>Show Help Tooltips</span>
-                      </span>
-                      <span className="font-mono text-[10px] text-fog">
-                        Display contextual hover &amp; focus explanations across controls
-                      </span>
-                    </div>
-                    <SettingsSwitch
-                      checked={showHelpTooltips}
-                      onToggle={() => setShowHelpTooltips(!showHelpTooltips)}
-                      testId="settings-help-tooltips-toggle"
-                      ariaLabel="Show Help Tooltips"
-                    />
-                  </div>
-                  <div className="rounded border border-steel/70 bg-void px-3 py-2 flex items-center justify-between gap-2 font-mono text-[11px]">
-                    <span className="text-fog">Hover preview:</span>
-                    {showHelpTooltips ? (
-                      <span className="rounded border border-steel bg-slate-dark px-2 py-0.5 text-frost">
-                        Grand Master scales all active output
-                      </span>
-                    ) : (
-                      <span className="text-fog italic">
-                        Tooltips hidden for uncluttered live view
-                      </span>
-                    )}
-                  </div>
+                {/* Help Tooltips Card */}
+                <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
+                  <span className="font-sans text-xs font-semibold text-frost flex items-center gap-1.5">
+                    <HelpCircle className="w-3.5 h-3.5 text-fog" />
+                    <span>Show Help Tooltips</span>
+                  </span>
+                  <SettingsSwitch
+                    checked={showHelpTooltips}
+                    onToggle={() => setShowHelpTooltips(!showHelpTooltips)}
+                    testId="settings-help-tooltips-toggle"
+                    ariaLabel="Show Help Tooltips"
+                  />
                 </div>
 
-                {/* Workspace Layout Switches (merged from Workspace & View) */}
+                {/* Workspace Layout Switches */}
                 <div
                   data-testid="settings-panel-layout"
                   className="rounded-md border border-steel bg-slate-dark p-3.5 flex flex-col gap-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-col">
-                      <span className="font-sans text-xs font-semibold text-frost">
-                        Workspace Layout
-                      </span>
-                      <span className="font-mono text-[10px] text-fog">
-                        Toggle Studio panels or reset split sizes across Studio, Live &amp; Fixtures
-                      </span>
-                    </div>
+                    <span className="font-sans text-xs font-semibold text-frost">
+                      Workspace Layout
+                    </span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -314,7 +281,7 @@ export function SettingsModal() {
                           void captureLiveSnapshotToScene();
                           closeSettingsModal();
                         }}
-                        className="h-8 px-3 rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost font-mono text-xs inline-flex items-center gap-1.5 transition-colors"
+                        className="h-8 px-3 rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost font-mono text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <Camera className="w-3.5 h-3.5 text-fog" />
                         <span>Snapshot Live</span>
@@ -323,7 +290,7 @@ export function SettingsModal() {
                         type="button"
                         data-testid="settings-reset-layout-btn"
                         onClick={() => resetStudioLayout()}
-                        className="h-8 px-3 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost font-mono text-xs inline-flex items-center gap-1.5 transition-colors"
+                        className="h-8 px-3 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost font-mono text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <RotateCcw className="w-3.5 h-3.5 text-fog" />
                         <span>Reset Layout</span>
@@ -333,14 +300,9 @@ export function SettingsModal() {
 
                   <div className="flex flex-col gap-2">
                     <div className="rounded border border-steel/70 bg-pitch px-3 py-2 flex items-center justify-between gap-3">
-                      <div className="flex flex-col">
-                        <span className="font-sans text-xs font-medium text-frost">
-                          Show FX Inspector
-                        </span>
-                        <span className="font-mono text-[10px] text-fog">
-                          Right-hand FX parameter &amp; scene editor pane in Studio
-                        </span>
-                      </div>
+                      <span className="font-sans text-xs font-medium text-frost">
+                        Show FX Inspector
+                      </span>
                       <SettingsSwitch
                         checked={studioLayout.showInspector}
                         onToggle={() =>
@@ -354,14 +316,9 @@ export function SettingsModal() {
                     </div>
 
                     <div className="rounded border border-steel/70 bg-pitch px-3 py-2 flex items-center justify-between gap-3">
-                      <div className="flex flex-col">
-                        <span className="font-sans text-xs font-medium text-frost">
-                          Show 2D Grid &amp; Bottom Dock
-                        </span>
-                        <span className="font-mono text-[10px] text-fog">
-                          2D Stage Grid, spatial gizmos &amp; Timeline dock in Studio
-                        </span>
-                      </div>
+                      <span className="font-sans text-xs font-medium text-frost">
+                        Show 2D Grid &amp; Bottom Dock
+                      </span>
                       <SettingsSwitch
                         checked={studioLayout.showBottomDock}
                         onToggle={() =>
@@ -375,14 +332,10 @@ export function SettingsModal() {
                     </div>
 
                     <div className="rounded border border-steel/70 bg-pitch px-3 py-2 flex items-center justify-between gap-3">
-                      <div className="flex flex-col">
-                        <span className="font-sans text-xs font-medium text-frost">
-                          Key Mapping Overlay
-                        </span>
-                        <span className="font-mono text-[10px] text-fog">
-                          Click scenes in Studio/Live to bind keyboard shortcuts
-                        </span>
-                      </div>
+                      <span className="font-sans text-xs font-medium text-frost flex items-center gap-1.5">
+                        <span>Key Mapping Overlay</span>
+                        <HelpTooltip text="Click any scene in Studio or Live to bind a keyboard trigger key." />
+                      </span>
                       <SettingsSwitch
                         checked={mappingOverlayMode === "key"}
                         onToggle={() =>
@@ -404,42 +357,24 @@ export function SettingsModal() {
                 data-testid="settings-panel-project"
                 className="p-4 flex flex-col gap-3"
               >
-                <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex flex-col">
-                      <span className="font-sans text-xs font-semibold text-frost">
-                        Automatic Show Autosave
-                      </span>
-                      <span className="font-mono text-[10px] text-fog">
-                        Writes .takt.xml.autosave every 60 s or 20 edits for crash recovery
-                      </span>
-                    </div>
-                    <SettingsSwitch
-                      checked={autosaveEnabled}
-                      onToggle={() => void setAutosaveEnabled(!autosaveEnabled)}
-                      testId="settings-autosave-toggle"
-                      ariaLabel="Automatic Show Autosave"
-                    />
-                  </div>
-                  <div className="rounded border border-steel/70 bg-void px-3 py-1.5 flex items-center justify-between font-mono text-[10px]">
-                    <span className="text-fog">Recovery sidecar</span>
-                    <span
-                      className={autosaveEnabled ? "text-pine" : "text-fog"}
-                    >
-                      {autosaveEnabled ? "ACTIVE (.autosave)" : "DISABLED"}
-                    </span>
-                  </div>
+                <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
+                  <span className="font-sans text-xs font-semibold text-frost flex items-center gap-1.5">
+                    <span>Automatic Show Autosave</span>
+                    <HelpTooltip text="Writes a .takt.xml.autosave recovery snapshot every 60 s or 20 edits." />
+                  </span>
+                  <SettingsSwitch
+                    checked={autosaveEnabled}
+                    onToggle={() => void setAutosaveEnabled(!autosaveEnabled)}
+                    testId="settings-autosave-toggle"
+                    ariaLabel="Automatic Show Autosave"
+                  />
                 </div>
 
                 <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
-                  <div className="flex flex-col">
-                    <span className="font-sans text-xs font-semibold text-frost">
-                      DMX Universe Rollover Split
-                    </span>
-                    <span className="font-mono text-[10px] text-fog">
-                      Allow multi-channel fixtures to span universe boundaries automatically
-                    </span>
-                  </div>
+                  <span className="font-sans text-xs font-semibold text-frost flex items-center gap-1.5">
+                    <span>DMX Universe Rollover Split</span>
+                    <HelpTooltip text="Allows multi-channel fixtures to span universe boundaries automatically." />
+                  </span>
                   <SettingsSwitch
                     checked={rolloverEnabled}
                     onToggle={() => void setRolloverEnabled(!rolloverEnabled)}
@@ -449,14 +384,9 @@ export function SettingsModal() {
                 </div>
 
                 <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
-                  <div className="flex flex-col">
-                    <span className="font-sans text-xs font-semibold text-frost">
-                      Keyboard Shortcuts Reference
-                    </span>
-                    <span className="font-mono text-[10px] text-fog">
-                      Inspect global, Studio, Live, and Timeline hotkeys
-                    </span>
-                  </div>
+                  <span className="font-sans text-xs font-semibold text-frost">
+                    Keyboard Shortcuts
+                  </span>
                   <button
                     type="button"
                     data-testid="settings-open-shortcuts-btn"
@@ -464,7 +394,7 @@ export function SettingsModal() {
                       closeSettingsModal();
                       setShortcutsModalOpen(true);
                     }}
-                    className="min-h-[30px] px-3 py-1 rounded border border-steel bg-ink text-mist hover:border-fog font-mono text-xs flex items-center gap-1.5"
+                    className="h-8 px-3 rounded border border-steel bg-ink text-mist hover:border-fog font-mono text-xs inline-flex items-center justify-center gap-1.5"
                   >
                     <Keyboard className="w-3.5 h-3.5 text-fog" />
                     <span>View Shortcuts (?)</span>
@@ -504,7 +434,7 @@ export function SettingsModal() {
                         });
                       }
                     }}
-                    className="min-h-[32px] bg-ink border border-steel rounded px-2.5 py-1 font-mono text-xs text-frost"
+                    className="h-8 bg-ink border border-steel rounded px-2.5 font-mono text-xs text-frost"
                   >
                     <option value="auto">Auto Interface</option>
                     {interfaces.map((iface) => (
@@ -517,21 +447,19 @@ export function SettingsModal() {
                 </div>
 
                 <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
-                  <div className="flex flex-col">
+                  <div className="flex items-center gap-2">
                     <span className="font-sans text-xs font-semibold text-frost">
                       USB-DMX Interfaces
                     </span>
-                    <span className="font-mono text-[10px] text-fog">
-                      {usbDmxDevices.length > 0
-                        ? `${usbDmxDevices.length} adapter(s) detected`
-                        : "No USB-DMX adapters detected"}
+                    <span className="px-1.5 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-fog">
+                      {usbDmxDevices.length} detected
                     </span>
                   </div>
                   <button
                     type="button"
                     data-testid="settings-rescan-usb-btn"
                     onClick={() => void refreshUsbDmxDevices()}
-                    className="min-h-[30px] px-3 py-1 rounded border border-steel bg-ink text-mist hover:border-fog font-mono text-xs flex items-center gap-1.5"
+                    className="h-8 px-3 rounded border border-steel bg-ink text-mist hover:border-fog font-mono text-xs inline-flex items-center justify-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5 text-fog" />
                     <span>Rescan USB</span>
@@ -539,15 +467,11 @@ export function SettingsModal() {
                 </div>
 
                 <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
-                  <div className="flex flex-col">
-                    <span className="font-sans text-xs font-semibold text-frost flex items-center gap-1.5">
-                      <Sliders className="w-3.5 h-3.5 text-fog" />
-                      <span>MIDI Soft-Takeover (Fader Pickup)</span>
-                    </span>
-                    <span className="font-mono text-[10px] text-fog">
-                      Prevent sudden brightness jumps when hardware faders mismatch live values
-                    </span>
-                  </div>
+                  <span className="font-sans text-xs font-semibold text-frost flex items-center gap-1.5">
+                    <Sliders className="w-3.5 h-3.5 text-fog" />
+                    <span>MIDI Soft-Takeover (Fader Pickup)</span>
+                    <HelpTooltip text="Prevents sudden brightness jumps when hardware faders mismatch live values." />
+                  </span>
                   <SettingsSwitch
                     checked={Boolean(midiStatus.soft_takeover_enabled)}
                     onToggle={() =>
@@ -575,7 +499,7 @@ export function SettingsModal() {
                           enabled: !liveAudioConfig.enabled,
                         })
                       }
-                      className={`min-h-[28px] px-2.5 py-1 rounded border text-[11px] font-semibold transition-colors ${
+                      className={`h-7 inline-flex items-center justify-center px-2.5 rounded border text-[11px] font-semibold transition-colors ${
                         liveAudioConfig.enabled
                           ? "bg-pine border-frost text-frost"
                           : "bg-ink border-steel text-mist hover:border-pine"
@@ -607,7 +531,7 @@ export function SettingsModal() {
                           loopback: mode === "loopback",
                         });
                       }}
-                      className="flex-1 min-w-0 min-h-[30px] bg-pitch border border-steel rounded px-2 py-1 text-xs text-mist"
+                      className="flex-1 min-w-0 h-8 bg-pitch border border-steel rounded px-2 text-xs text-mist"
                     >
                       <option value="input::">System Default Input</option>
                       <option value="loopback::">
@@ -629,7 +553,7 @@ export function SettingsModal() {
                       data-testid="settings-audio-refresh-btn"
                       onClick={() => void refreshAudioInputDevices()}
                       title="Refresh audio input devices"
-                      className="min-h-[30px] px-2 rounded border border-steel bg-ink text-mist hover:border-fog"
+                      className="h-8 w-8 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:border-fog shrink-0"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                     </button>

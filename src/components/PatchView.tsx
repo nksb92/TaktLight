@@ -1387,7 +1387,7 @@ export function PatchView() {
                 Moving <strong>{movingFixture.name}</strong>
                 {hoverTarget
                   ? ` → U${hoverTarget.universe}.${pad3(hoverTarget.address)}`
-                  : " · click cell or Esc"}
+                  : ""}
               </span>
               <button
                 type="button"
@@ -1397,9 +1397,9 @@ export function PatchView() {
                   setPendingMoveDrag(null);
                   setHoverTarget(null);
                 }}
-                className="h-5 px-1.5 rounded border border-steel bg-ink text-[10px] text-mist hover:border-ember hover:text-frost shrink-0"
+                className="h-5 inline-flex items-center justify-center px-1.5 rounded border border-steel bg-ink text-[10px] text-mist hover:border-ember hover:text-frost shrink-0"
               >
-                Cancel Move
+                Cancel
               </button>
             </div>
           )}
@@ -1612,7 +1612,7 @@ export function PatchView() {
                 type="text"
                 data-testid="patch-picker-search"
                 aria-label="Search fixtures to patch"
-                placeholder="Search OFL, QLC+, Standard, Custom…"
+                placeholder="Search fixtures…"
                 value={pickerQuery}
                 onChange={(e) => {
                   setPickerQuery(e.target.value);
@@ -2675,7 +2675,7 @@ export function PatchView() {
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-ember shrink-0" />
                       <span className="font-sans text-xs font-semibold text-frost">
-                        Quickstart — Patch a Generic Rig or Load a Starter Show
+                        Quickstart
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
@@ -3044,8 +3044,7 @@ export function PatchView() {
           <div className="flex-1 min-h-0 overflow-y-auto p-3">
             {validSelectedIds.length === 0 ? (
               <div className="py-10 text-center text-xs font-mono text-fog">
-                Select a patched fixture to inspect its DMX address, mode,
-                category, and calibration.
+                Select a patched fixture.
               </div>
             ) : validSelectedIds.length > 1 ? (
               /* MULTI-SELECT BATCH INSPECTOR */
@@ -3344,7 +3343,7 @@ export function PatchView() {
                         type="button"
                         data-testid="inspector-move-apply-btn"
                         onClick={commitInspectorMove}
-                        className="h-7 rounded border border-steel bg-ink hover:border-ember text-xs font-mono text-frost"
+                        className="h-7 inline-flex items-center justify-center rounded border border-steel bg-ink hover:border-ember text-xs font-mono text-frost"
                       >
                         Apply
                       </button>

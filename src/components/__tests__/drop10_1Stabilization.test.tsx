@@ -448,7 +448,7 @@ describe("Drop 10.1 Stabilization & Stage Safety Regressions", () => {
     expect(screen.getByTestId("live-audio-error").textContent).toContain("WASAPI device disconnected");
     expect(screen.getByTestId("live-pad-type-icon-sc_static").getAttribute("title")).toBe("Static Dimmer Scene");
     expect(screen.getByTestId("live-pad-type-icon-sc_color").getAttribute("title")).toBe("Color Look");
-    expect(screen.getByTestId("live-pad-type-icon-sc_fx").getAttribute("title")).toBe("1D Curve FX");
+    expect(screen.getByTestId("live-pad-type-icon-sc_fx").getAttribute("title")).toBe("Dimmer Wave FX");
     expect(screen.getByTestId("live-pad-type-icon-sc_chase").getAttribute("title")).toBe("Step Chase FX");
     expect(screen.getByTestId("live-pad-type-icon-sc_shader").getAttribute("title")).toBe("2D Spatial Shader FX");
     expect(screen.getByTestId("live-pad-type-icon-sc_motion").getAttribute("title")).toBe("Moving Head Motion FX");

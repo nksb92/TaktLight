@@ -827,9 +827,13 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     expect(screen.queryByRole("button", { name: /^STATIC COLOR$/i })).not.toBeInTheDocument();
     expect(screen.queryByTestId("scene-mode-color")).not.toBeInTheDocument();
 
-    // Pick COLOR FX -> locked COLOR FX submenu (no cross-type switcher)
+    // Pick COLOR FX -> switch to 1D Order inside the effect
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-color_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-color_mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
     });
     expect(screen.getByTestId("fx-submenu-header-color_fx")).toBeInTheDocument();
@@ -1231,7 +1235,11 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
     });
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
     });
 
@@ -1318,7 +1326,11 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
 
     // Dynamic FX Target Channel selector in CURVE FX
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
     });
     const traitSelect = screen.getByTestId("fx-target-trait-select");

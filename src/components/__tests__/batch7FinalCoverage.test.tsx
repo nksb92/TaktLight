@@ -755,17 +755,15 @@ describe("Batch 7 Final Coverage — Pushing Components Above 95%", () => {
 
     render(<SceneAndFxManager />);
 
-    // Fit gizmo in color_anim mode (L3142-3164)
-    const fitBtn1 = screen.queryByTestId("inspector-gizmo-fit-btn");
-    if (fitBtn1) fireEvent.click(fitBtn1);
+    // Redundant Fit Gizmo button is intentionally omitted from FX Inspector (lives in 2D Stage Grid)
+    expect(screen.queryByTestId("inspector-gizmo-fit-btn")).toBeNull();
 
     // Make shared FX block unique (L2373-2387)
     const uniqueBtn = screen.queryByTestId("make-fx-block-unique-btn");
     if (uniqueBtn) fireEvent.click(uniqueBtn);
 
-    // Switch to dimmer 2D shader scene and fit gizmo in effect mode (L4130-4152)
+    // Switch to dimmer 2D shader scene (also omits inspector Fit Gizmo)
     fireEvent.click(screen.getAllByText("Dimmer 2D")[0]);
-    const fitBtn2 = screen.queryByTestId("inspector-gizmo-fit-btn");
-    if (fitBtn2) fireEvent.click(fitBtn2);
+    expect(screen.queryByTestId("inspector-gizmo-fit-btn")).toBeNull();
   });
 });

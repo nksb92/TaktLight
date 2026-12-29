@@ -73,7 +73,7 @@ export function KeyboardShortcutsModal() {
             aria-label="Close Keyboard Shortcuts"
             data-testid="keyboard-shortcuts-close-btn"
             onClick={() => setOpen(false)}
-            className="p-1 rounded border border-steel text-fog hover:text-frost hover:border-ember"
+            className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost hover:border-ember"
           >
             <X className="w-3.5 h-3.5" />
           </button>

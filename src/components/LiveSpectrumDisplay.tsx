@@ -245,7 +245,7 @@ export function LiveSpectrumDisplay({
               ? "Switch to classic 3-band meter"
               : "Switch to curved FFT spectrum"
           }
-          className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-fog flex items-center gap-1 text-[9px]"
+          className="h-6 inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-ink text-mist hover:border-fog text-[9px]"
         >
           {mode === "spectrum" ? (
             <>

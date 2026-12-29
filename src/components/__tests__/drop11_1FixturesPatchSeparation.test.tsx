@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../App";
 import { planModeSwitchLocally } from "../../lib/patchLogic";
@@ -367,7 +367,7 @@ describe("Drop 11.1 — Fixtures & Patch Clean Separation", () => {
     fireEvent.mouseEnter(screen.getByTestId("patch-u1-ch42"));
     expect(movePill).toHaveTextContent(/U1\.042/);
 
-    fireEvent.click(screen.getByRole("button", { name: /^Cancel Move$/i }));
+    fireEvent.click(within(movePill).getByRole("button", { name: /^Cancel$/i }));
     expect(
       screen.queryByTestId("patch-moving-indicator"),
     ).not.toBeInTheDocument();

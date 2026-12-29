@@ -161,7 +161,7 @@ export function HazerSafetyPanel() {
 
         <div className="flex items-center gap-1.5">
           <span
-            className="px-2 py-0.5 rounded border border-steel bg-pitch font-mono text-[10px] text-fog"
+            className="h-7 inline-flex items-center px-2 rounded border border-steel bg-pitch font-mono text-[10px] text-fog"
             title="Hazer safety lanes bypass global Blackout, Grand Master, Flash/Strobe, and Energy Auto-Pilot."
           >
             BLACKOUT IMMUNE
@@ -171,7 +171,7 @@ export function HazerSafetyPanel() {
               type="button"
               data-testid="hazer-estop-all-btn"
               onClick={() => void disarmAllHazers()}
-              className="px-2 py-1 rounded border border-signal bg-signal/25 text-frost font-mono text-[10px] font-bold hover:bg-signal/40 transition-colors"
+              className="h-7 inline-flex items-center justify-center px-2 rounded border border-signal bg-signal/25 text-frost font-mono text-[10px] font-bold hover:bg-signal/40 transition-colors"
             >
               E-STOP ALL
             </button>
@@ -187,7 +187,7 @@ export function HazerSafetyPanel() {
                 openAddForm();
               }
             }}
-            className="px-2 py-1 rounded border border-steel bg-ink font-mono text-[10px] font-semibold text-mist hover:border-ember hover:text-frost flex items-center gap-1 transition-colors"
+            className="h-7 inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-ink font-mono text-[10px] font-semibold text-mist hover:border-ember hover:text-frost transition-colors"
           >
             <Plus className="w-3 h-3 text-ember" />
             <span>Add Lane</span>
@@ -209,7 +209,7 @@ export function HazerSafetyPanel() {
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                className="h-7 bg-ink border border-steel rounded px-2 text-xs text-frost"
               />
             </label>
             <label className="flex flex-col gap-0.5">
@@ -220,7 +220,7 @@ export function HazerSafetyPanel() {
                 min={1}
                 value={universeDraft}
                 onChange={(e) => setUniverseDraft(e.target.value)}
-                className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                className="h-7 bg-ink border border-steel rounded px-2 text-xs text-frost"
               />
             </label>
             <label className="flex flex-col gap-0.5">
@@ -232,7 +232,7 @@ export function HazerSafetyPanel() {
                 max={512}
                 value={outputChannelDraft}
                 onChange={(e) => setOutputChannelDraft(e.target.value)}
-                className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                className="h-7 bg-ink border border-steel rounded px-2 text-xs text-frost"
               />
             </label>
             <label className="flex flex-col gap-0.5">
@@ -243,7 +243,7 @@ export function HazerSafetyPanel() {
                 placeholder="None"
                 value={fanChannel}
                 onChange={(e) => setFanChannel(e.target.value)}
-                className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                className="h-7 bg-ink border border-steel rounded px-2 text-xs text-frost"
               />
             </label>
             <label className="flex flex-col gap-0.5">
@@ -255,7 +255,7 @@ export function HazerSafetyPanel() {
                 max={255}
                 value={maxOutputDmxDraft}
                 onChange={(e) => setMaxOutputDmxDraft(e.target.value)}
-                className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                className="h-7 bg-ink border border-steel rounded px-2 text-xs text-frost"
               />
             </label>
             <label className="flex flex-col gap-0.5">
@@ -267,7 +267,7 @@ export function HazerSafetyPanel() {
                 max={60}
                 value={maxBurstSecDraft}
                 onChange={(e) => setMaxBurstSecDraft(e.target.value)}
-                className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                className="h-7 bg-ink border border-steel rounded px-2 text-xs text-frost"
               />
             </label>
             <label className="flex flex-col gap-0.5">
@@ -279,7 +279,7 @@ export function HazerSafetyPanel() {
                 max={120}
                 value={cooldownSecDraft}
                 onChange={(e) => setCooldownSecDraft(e.target.value)}
-                className="bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                className="h-7 bg-ink border border-steel rounded px-2 text-xs text-frost"
               />
             </label>
           </div>
@@ -290,7 +290,7 @@ export function HazerSafetyPanel() {
                 setAddOpen(false);
                 setEditingLaneId(null);
               }}
-              className="px-2.5 py-1 rounded border border-steel bg-ink text-fog hover:text-mist text-[11px]"
+              className="h-7 inline-flex items-center justify-center px-2.5 rounded border border-steel bg-ink text-fog hover:text-mist text-[11px]"
             >
               Cancel
             </button>
@@ -298,7 +298,7 @@ export function HazerSafetyPanel() {
               type="button"
               data-testid="hazer-save-lane-btn"
               onClick={() => void handleSaveLane()}
-              className="px-3 py-1 rounded border border-ember bg-ember/20 text-frost font-semibold hover:bg-ember/35 text-[11px]"
+              className="h-7 inline-flex items-center justify-center px-3 rounded border border-ember bg-ember/20 text-frost font-semibold hover:bg-ember/35 text-[11px]"
             >
               {editingLaneId ? "Update Lane" : "Save Lane"}
             </button>
@@ -310,8 +310,7 @@ export function HazerSafetyPanel() {
       {lanes.length === 0 ? (
         !addOpen && (
           <div className="bg-pitch border border-steel/70 rounded p-3 text-center font-mono text-xs text-fog">
-            No hazer or fogger safety lanes configured. Add a lane for explicit
-            arming interlocks, max-burst cutoffs, and Blackout immunity.
+            No hazer or fogger safety lanes configured.
           </div>
         )
       ) : (
@@ -362,7 +361,7 @@ export function HazerSafetyPanel() {
                       data-testid={`hazer-arm-btn-${lane.id}`}
                       aria-pressed={rt.armed}
                       onClick={() => void setHazerArmed(lane.id, !rt.armed)}
-                      className={`px-2 py-1 rounded border font-mono text-[10px] font-bold flex items-center gap-1 transition-colors ${
+                      className={`h-7 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] font-bold transition-colors ${
                         rt.armed
                           ? "bg-ember/25 border-ember text-frost"
                           : "bg-ink border-steel text-fog hover:border-ember hover:text-mist"
@@ -381,7 +380,7 @@ export function HazerSafetyPanel() {
                         type="button"
                         data-testid={`hazer-stop-burst-btn-${lane.id}`}
                         onClick={() => void stopHazerBurst(lane.id)}
-                        className="px-2 py-1 rounded border border-signal bg-signal/30 text-frost font-mono text-[10px] font-bold flex items-center gap-1"
+                        className="h-7 inline-flex items-center justify-center gap-1 px-2 rounded border border-signal bg-signal/30 text-frost font-mono text-[10px] font-bold"
                       >
                         <Square className="w-2.5 h-2.5 fill-current" />
                         <span>STOP ({rt.burst_remaining_sec.toFixed(1)}s)</span>
@@ -403,7 +402,7 @@ export function HazerSafetyPanel() {
                             ? `Fire bounded ${Math.min(lane.max_burst_sec, 5)}s burst (max ${lane.max_burst_sec}s)`
                             : "Arm safety interlock first"
                         }
-                        className="px-2 py-1 rounded border border-steel bg-ink font-mono text-[10px] font-semibold text-frost hover:border-ember disabled:opacity-40 flex items-center gap-1 transition-colors"
+                        className="h-7 inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-ink font-mono text-[10px] font-semibold text-frost hover:border-ember disabled:opacity-40 transition-colors"
                       >
                         {rt.armed ? (
                           <Flame className="w-3 h-3 text-ember" />
@@ -418,7 +417,7 @@ export function HazerSafetyPanel() {
                       type="button"
                       aria-label={`Edit hazer lane ${lane.name}`}
                       onClick={() => openEditForm(lane)}
-                      className="p-1 rounded border border-steel text-fog hover:border-ember hover:text-frost"
+                      className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel text-fog hover:border-ember hover:text-frost"
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
@@ -433,7 +432,7 @@ export function HazerSafetyPanel() {
                           void deleteHazerLane(lane.id);
                         }
                       }}
-                      className="p-1 rounded border border-steel text-fog hover:border-signal hover:text-signal"
+                      className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel text-fog hover:border-signal hover:text-signal"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>

@@ -426,7 +426,7 @@ export function FixtureBuilder() {
             className="h-7 inline-flex items-center justify-center gap-1.5 px-2.5 rounded border border-steel bg-ink text-xs text-mist hover:border-ember"
           >
             <FolderUp className="w-3.5 h-3.5" />
-            <span>Import (.json / .qxf / .gdtf)</span>
+            <span>Import</span>
           </button>
           <button
             type="button"
@@ -514,7 +514,7 @@ export function FixtureBuilder() {
               <input
                 type="text"
                 data-testid="fixture-db-search-input"
-                placeholder="Search offline OFL, QLC+, Standard & Custom profiles (brand, model, category)…"
+                placeholder="Search fixtures…"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
@@ -732,17 +732,11 @@ export function FixtureBuilder() {
             </div>
           </div>
 
-          <div className="px-3 py-1.5 border-t border-steel bg-ink flex items-center justify-between text-[11px] text-fog shrink-0">
-            <span>
-              Drag &amp; drop <code className="font-mono text-mist">.json</code>,{" "}
-              <code className="font-mono text-mist">.qxf</code>, or{" "}
-              <code className="font-mono text-mist">.gdtf</code> files anywhere
-              to import offline.
-            </span>
-            <span className="font-mono text-[10px] text-fog shrink-0">
-              {searchResult ? `${searchResult.total} matches` : ""}
-            </span>
-          </div>
+          {searchResult && (
+            <div className="px-3 py-1 border-t border-steel bg-ink flex items-center justify-end font-mono text-[10px] text-fog shrink-0">
+              <span>{searchResult.total} matches</span>
+            </div>
+          )}
         </section>
 
         <SplitHandle
@@ -920,7 +914,7 @@ export function FixtureBuilder() {
                     onClick={() =>
                       inspectedId && void handleExportProfileJson(inspectedId)
                     }
-                    className="h-7 w-full inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-slate-dark text-xs text-mist hover:border-ember hover:text-frost"
+                    className="h-8 w-full inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-slate-dark text-xs text-mist hover:border-ember hover:text-frost"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Export JSON</span>
@@ -940,7 +934,7 @@ export function FixtureBuilder() {
                             patchedCountsByProfile.get(inspectedId) ?? 0,
                         })
                       }
-                      className="h-7 w-full inline-flex items-center justify-center gap-1 px-2 rounded border border-signal/70 bg-signal/15 text-xs text-frost hover:bg-signal/30"
+                      className="h-8 w-full inline-flex items-center justify-center gap-1 px-2 rounded border border-signal/70 bg-signal/15 text-xs text-frost hover:bg-signal/30"
                     >
                       <Trash2 className="w-3.5 h-3.5 text-signal" />
                       <span>Delete</span>
@@ -951,7 +945,7 @@ export function FixtureBuilder() {
             </>
           ) : (
             <div className="p-6 text-center text-xs text-fog my-auto">
-              Select a fixture to inspect its DMX modes and channels.
+              Select a fixture.
             </div>
           )}
         </aside>

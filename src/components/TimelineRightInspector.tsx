@@ -1,4 +1,4 @@
-import { Activity, AudioWaveform, Crosshair, Loader2, Settings, Sliders, Trash2 } from "lucide-react";
+import { Activity, Crosshair, Loader2, Settings, Sliders, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { reanalyzeAudioClip } from "../lib/audioEngine";
 import type { ClipDef, TimelineDef } from "../lib/mixerLogic";
@@ -361,13 +361,13 @@ export function TimelineRightInspector({
       className="flex-1 min-h-0 flex flex-col gap-2"
     >
       {/* Compact Tab Switcher: Clip Inspector | Timeline Settings */}
-      <div className="flex items-center gap-1 bg-pitch border border-steel rounded p-0.5 font-mono text-[10px]">
+      <div className="h-7 flex items-center gap-1 bg-pitch border border-steel rounded px-0.5 font-mono text-[10px]">
         <button
           type="button"
           data-testid="timeline-inspector-tab-clip"
           aria-pressed={tab === "clip"}
           onClick={() => setTab("clip")}
-          className={`flex-1 flex items-center justify-center gap-1 py-1 rounded transition-colors ${
+          className={`flex-1 h-5 inline-flex items-center justify-center gap-1 rounded transition-colors ${
             tab === "clip"
               ? "bg-slate text-frost font-semibold border border-steel"
               : "text-fog hover:text-mist"
@@ -381,7 +381,7 @@ export function TimelineRightInspector({
           data-testid="timeline-inspector-tab-settings"
           aria-pressed={tab === "settings"}
           onClick={() => setTab("settings")}
-          className={`flex-1 flex items-center justify-center gap-1 py-1 rounded transition-colors ${
+          className={`flex-1 h-5 inline-flex items-center justify-center gap-1 rounded transition-colors ${
             tab === "settings"
               ? "bg-slate text-frost font-semibold border border-steel"
               : "text-fog hover:text-mist"
@@ -558,7 +558,7 @@ export function TimelineRightInspector({
                         key={p.label}
                         type="button"
                         onClick={() => updateSelectedTransitionDuration(p.sec)}
-                        className={`py-1 rounded border transition-colors ${
+                        className={`h-7 inline-flex items-center justify-center rounded border transition-colors ${
                           active
                             ? "border-amber-400 bg-amber-500/20 text-frost font-semibold"
                             : "border-steel bg-ink text-mist hover:bg-slate"
@@ -574,9 +574,9 @@ export function TimelineRightInspector({
                   type="button"
                   data-testid="transition-remove-btn"
                   onClick={() => updateSelectedTransitionDuration(0)}
-                  className="mt-1 flex items-center justify-center gap-1.5 py-1.5 rounded border border-rose-500/50 bg-rose-950/30 text-rose-300 hover:bg-rose-950/60 transition-colors"
+                  className="mt-1 h-7 inline-flex items-center justify-center gap-1.5 rounded border border-signal/60 bg-signal/15 text-frost hover:bg-signal/30 transition-colors"
                 >
-                  <Trash2 className="w-3 h-3" />
+                  <Trash2 className="w-3 h-3 text-signal" />
                   <span>Remove Crossfade</span>
                 </button>
               </section>
@@ -589,7 +589,7 @@ export function TimelineRightInspector({
         >
           {!resolvedClip ? (
             <p className="text-fog leading-relaxed">
-              Click a clip or crossfade on any timeline track to inspect its properties.
+              Select a clip or crossfade.
             </p>
           ) : (
             <>
@@ -957,7 +957,7 @@ export function TimelineRightInspector({
                     `tl_bpm_${currentTimeline.id}`,
                   );
                 }}
-                className="flex-1 min-w-0 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                className="flex-1 min-w-0 h-7 bg-ink border border-steel rounded px-2 text-xs text-frost"
               />
               <button
                 type="button"
@@ -969,7 +969,7 @@ export function TimelineRightInspector({
                     gridOffsetSec,
                   })
                 }
-                className="px-2 py-1 rounded border border-steel bg-ink text-mist hover:bg-slate shrink-0"
+                className="h-7 inline-flex items-center justify-center px-2 rounded border border-steel bg-ink text-mist hover:bg-slate shrink-0"
               >
                 ×0.5
               </button>
@@ -983,7 +983,7 @@ export function TimelineRightInspector({
                     gridOffsetSec,
                   })
                 }
-                className="px-2 py-1 rounded border border-steel bg-ink text-mist hover:bg-slate shrink-0"
+                className="h-7 inline-flex items-center justify-center px-2 rounded border border-steel bg-ink text-mist hover:bg-slate shrink-0"
               >
                 ×2
               </button>
@@ -1010,7 +1010,7 @@ export function TimelineRightInspector({
                     `tl_grid_${currentTimeline.id}`,
                   );
                 }}
-                className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                className="w-full min-w-0 h-7 bg-ink border border-steel rounded px-2 text-xs text-frost"
               />
             </label>
             <div className="grid grid-cols-4 gap-1">
@@ -1025,7 +1025,7 @@ export function TimelineRightInspector({
                     ),
                   })
                 }
-                className="py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
+                className="h-6 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:bg-slate"
               >
                 −1b
               </button>
@@ -1037,7 +1037,7 @@ export function TimelineRightInspector({
                     gridOffsetSec: Number((gridOffsetSec + beatSec).toFixed(3)),
                   })
                 }
-                className="py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
+                className="h-6 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:bg-slate"
               >
                 +1b
               </button>
@@ -1052,7 +1052,7 @@ export function TimelineRightInspector({
                     ),
                   })
                 }
-                className="py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
+                className="h-6 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:bg-slate"
               >
                 −10ms
               </button>
@@ -1064,7 +1064,7 @@ export function TimelineRightInspector({
                     gridOffsetSec: Number((gridOffsetSec + 0.01).toFixed(3)),
                   })
                 }
-                className="py-0.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
+                className="h-6 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:bg-slate"
               >
                 +10ms
               </button>
@@ -1081,7 +1081,7 @@ export function TimelineRightInspector({
                 gridOffsetSec: Number(Math.max(0, timelinePlayheadSec).toFixed(3)),
               })
             }
-            className="flex items-center justify-center gap-1.5 px-2 py-1 rounded border border-plum/70 bg-plum/15 hover:bg-plum/30 text-frost"
+            className="h-7 inline-flex items-center justify-center gap-1.5 px-2 rounded border border-plum/70 bg-plum/15 hover:bg-plum/30 text-frost"
           >
             <Crosshair className="w-3 h-3 text-plum" />
             <span>Align Grid to Playhead</span>
@@ -1165,7 +1165,7 @@ export function TimelineRightInspector({
             disabled={autoTimelineBusy}
             title="Analyze music track for BPM, downbeat, transients, and Auto Timeline energy"
             onClick={() => void handleAnalyzeMusic()}
-            className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 disabled:opacity-40 text-frost font-semibold"
+            className="h-8 inline-flex items-center justify-center gap-1.5 px-2 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 disabled:opacity-40 text-frost font-semibold"
           >
             {autoTimelineBusy ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-cobalt" />
@@ -1181,11 +1181,6 @@ export function TimelineRightInspector({
               {Math.round(trackEnergy.downbeat_confidence * 100)}%
             </div>
           )}
-
-          <div className="flex items-center gap-1 text-[9px] text-fog pt-1 border-t border-steel/40">
-            <AudioWaveform className="w-3 h-3 text-cobalt shrink-0" />
-            <span>Ctrl+Wheel zoom · Alt+Drag duplicate</span>
-          </div>
         </section>
       )}
     </div>

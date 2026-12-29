@@ -52,7 +52,7 @@ export class ErrorBoundary extends Component<
               <button
                 type="button"
                 onClick={this.handleReload}
-                className="px-4 py-2 rounded bg-ember hover:bg-burnt text-frost text-xs font-semibold transition-colors"
+                className="h-8 inline-flex items-center justify-center px-4 rounded bg-ember hover:bg-burnt text-frost text-xs font-semibold transition-colors"
               >
                 Reload Application
               </button>

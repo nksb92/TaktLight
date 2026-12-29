@@ -211,13 +211,17 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
 
     // 1D COLOR WAVE must NOT show 2D-only "Fit Gizmo to Targets" button
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-color_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-color_mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
     });
     expect(screen.getByTestId("fx-submenu-header-color_fx")).toBeInTheDocument();
     expect(screen.queryByTestId("inspector-gizmo-fit-btn")).not.toBeInTheDocument();
 
-    // 2D COLOR MAP MUST show "Fit Gizmo to Targets" and fit ALL targets when targetGroup="all"
+    // 2D COLOR MAP keeps Fit/Auto gizmo controls strictly in the 2D Stage Grid (never duplicated in FX Inspector)
     await act(async () => {
       fireEvent.click(screen.getByTestId("quick-add-scene-Bank 1"));
       await Promise.resolve();
@@ -226,7 +230,8 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
       fireEvent.click(screen.getByTestId("fx-picker-tile-color_mappings"));
       await Promise.resolve();
     });
-    expect(screen.getByTestId("inspector-gizmo-fit-btn")).toBeInTheDocument();
+    expect(screen.queryByTestId("inspector-gizmo-fit-btn")).not.toBeInTheDocument();
+    expect(screen.getByTestId("gizmo-autofit-toggle")).toBeInTheDocument();
 
     const st = useTaktStore.getState();
     const boundsAll = computeTargetGizmoBounds({

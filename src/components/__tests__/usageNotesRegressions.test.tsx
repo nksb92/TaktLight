@@ -117,7 +117,11 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
     });
     expect(screen.getByTestId("fx-submenu-header-curve_fx")).toBeInTheDocument();
@@ -356,7 +360,7 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
     fireEvent.click(screen.getByTestId("track-lane-trk_1"));
     expect(useTaktStore.getState().selectedTimelineClip).toBeNull();
     expect(screen.queryByLabelText("Selected Clip Start Sec")).not.toBeInTheDocument();
-    expect(screen.getByText(/Click a clip or crossfade on any timeline track/i)).toBeInTheDocument();
+    expect(screen.getByText(/Select a clip or crossfade/i)).toBeInTheDocument();
   });
 
   it("FX gizmo initially covers all selected fixtures and remembers per-scene adjustments", async () => {

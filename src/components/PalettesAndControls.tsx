@@ -756,7 +756,7 @@ export function PalettesAndControls({
                             type="button"
                             onClick={() => setSceneMasterDimmerValue(preset.val)}
                             title={preset.title}
-                            className={`px-1 py-0.5 rounded border border-steel bg-ink text-fog ${preset.hover}`}
+                            className={`h-5 inline-flex items-center justify-center px-1 rounded border border-steel bg-ink text-fog ${preset.hover}`}
                           >
                             {preset.label}
                           </button>
@@ -859,7 +859,7 @@ export function PalettesAndControls({
                           type="button"
                           onClick={() => setSceneDimmerValue(preset.val)}
                           title={preset.title}
-                          className={`px-1 py-0.5 rounded border border-steel bg-ink text-fog ${preset.hover}`}
+                          className={`h-5 inline-flex items-center justify-center px-1 rounded border border-steel bg-ink text-fog ${preset.hover}`}
                         >
                           {preset.label}
                         </button>
@@ -1161,28 +1161,28 @@ export function PalettesAndControls({
                   <button
                     type="button"
                     onClick={() => addLayer("dimmer")}
-                    className="px-2 py-1 rounded bg-ink border border-steel hover:border-cobalt text-[10px] font-mono text-frost"
+                    className="h-7 inline-flex items-center justify-center px-2.5 rounded bg-ink border border-steel hover:border-cobalt text-[10px] font-mono text-frost"
                   >
                     Add Dimmer Layer
                   </button>
                   <button
                     type="button"
                     onClick={() => addLayer("color")}
-                    className="px-2 py-1 rounded bg-ink border border-steel hover:border-ember text-[10px] font-mono text-frost"
+                    className="h-7 inline-flex items-center justify-center px-2.5 rounded bg-ink border border-steel hover:border-ember text-[10px] font-mono text-frost"
                   >
                     Add Color Layer
                   </button>
                   <button
                     type="button"
                     onClick={() => addLayer("master_dimmer")}
-                    className="px-2 py-1 rounded bg-ink border border-steel hover:border-pine text-[10px] font-mono text-frost"
+                    className="h-7 inline-flex items-center justify-center px-2.5 rounded bg-ink border border-steel hover:border-pine text-[10px] font-mono text-frost"
                   >
                     Add Master Layer
                   </button>
                   <button
                     type="button"
                     onClick={() => addLayer("shutter")}
-                    className="px-2 py-1 rounded bg-ink border border-steel hover:border-signal text-[10px] font-mono text-frost"
+                    className="h-7 inline-flex items-center justify-center px-2.5 rounded bg-ink border border-steel hover:border-signal text-[10px] font-mono text-frost"
                   >
                     Add Shutter Layer
                   </button>
@@ -1382,7 +1382,7 @@ export function PalettesAndControls({
                   </div>
                 )}
 
-                {/* Dimmer Palette Creator (Color Palettes are authored in the OKLAB Builder on the COLOR tab) */}
+                {/* Dimmer Palette Creator */}
                 <div className="bg-slate-dark border border-steel rounded p-2 flex flex-wrap items-center gap-2 font-mono text-[10px]">
                   <span className="text-fog font-semibold">Dimmer Palette:</span>
                   <label className="flex items-center gap-1 text-fog">
@@ -1392,7 +1392,7 @@ export function PalettesAndControls({
                       type="text"
                       value={dimmerName}
                       onChange={(e) => setDimmerName(e.target.value)}
-                      className="w-28 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                      className="h-7 w-28 bg-ink border border-steel rounded px-2 text-frost"
                     />
                   </label>
                   <label className="flex items-center gap-1 text-fog">
@@ -1405,7 +1405,7 @@ export function PalettesAndControls({
                       step={0.05}
                       value={dimmerStart}
                       onChange={(e) => setDimmerStart(Number(e.target.value) || 0)}
-                      className="w-16 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                      className="h-7 w-16 bg-ink border border-steel rounded px-2 text-frost"
                     />
                   </label>
                   <label className="flex items-center gap-1 text-fog">
@@ -1418,7 +1418,7 @@ export function PalettesAndControls({
                       step={0.05}
                       value={dimmerEnd}
                       onChange={(e) => setDimmerEnd(Number(e.target.value) || 0)}
-                      className="w-16 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                      className="h-7 w-16 bg-ink border border-steel rounded px-2 text-frost"
                     />
                   </label>
                   <button

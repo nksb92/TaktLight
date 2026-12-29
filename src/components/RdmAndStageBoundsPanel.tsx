@@ -36,7 +36,7 @@ export function StageBoundsInspector({
         <div className="flex items-center gap-1.5">
           <Crosshair className="w-3.5 h-3.5 text-ember" />
           <span className="font-mono text-[11px] uppercase tracking-wider text-mist font-semibold">
-            Stage Bounds (Pan / Tilt Limits)
+            Stage Bounds
           </span>
           <HelpTooltip
             testId="stage-bounds-help"
@@ -53,7 +53,7 @@ export function StageBoundsInspector({
               `sb_${fixture.id}`,
             )
           }
-          className="px-2 py-0.5 rounded bg-ink border border-steel hover:border-ember text-[10px] font-mono text-fog hover:text-mist flex items-center gap-1"
+          className="h-6 px-2 rounded bg-ink border border-steel hover:border-ember text-[10px] font-mono text-fog hover:text-mist inline-flex items-center justify-center gap-1"
         >
           <RotateCcw className="w-2.5 h-2.5" />
           Reset
@@ -98,7 +98,7 @@ export function StageBoundsInspector({
                 pan_min: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
               })
             }
-            className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
           />
         </label>
         <label className="flex flex-col gap-1">
@@ -117,7 +117,7 @@ export function StageBoundsInspector({
                 pan_max: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
               })
             }
-            className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
           />
         </label>
         <label className="flex flex-col gap-1">
@@ -136,7 +136,7 @@ export function StageBoundsInspector({
                 tilt_min: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
               })
             }
-            className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
           />
         </label>
         <label className="flex flex-col gap-1">
@@ -155,7 +155,7 @@ export function StageBoundsInspector({
                 tilt_max: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
               })
             }
-            className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
           />
         </label>
       </div>
@@ -209,7 +209,7 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
 
       {discoveredRdmDevices.length === 0 ? (
         <p className="font-mono text-xs text-fog">
-          No RDM fixtures discovered yet. Click Discover RDM to send ArtTodRequest to Art-Net nodes.
+          No RDM responders discovered.
         </p>
       ) : (
         <div className="overflow-x-auto">
@@ -276,7 +276,7 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
                               [dev.uid]: e.target.value,
                             }))
                           }
-                          className="w-16 bg-ink border border-steel rounded px-1.5 py-0.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                          className="h-7 w-16 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
                         />
                         <button
                           type="button"
@@ -287,7 +287,7 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
                               void rdmSetDmxAddress(dev.uid, parsed);
                             }
                           }}
-                          className="px-2 py-0.5 rounded bg-ink border border-steel hover:border-ember text-[10px] text-mist"
+                          className="h-7 px-2 rounded bg-ink border border-steel hover:border-ember text-[11px] text-mist inline-flex items-center justify-center"
                         >
                           Set
                         </button>
@@ -303,7 +303,7 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
                             Number.parseInt(e.target.value, 10) || 1,
                           )
                         }
-                        className="bg-ink border border-steel rounded px-1.5 py-0.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                        className="h-7 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
                       >
                         {persOptions.map((p) => (
                           <option key={p.index} value={p.index}>
@@ -320,7 +320,7 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
                         onClick={() =>
                           void rdmSetIdentify(dev.uid, !dev.identify_active)
                         }
-                        className={`px-2 py-0.5 rounded font-mono text-[11px] inline-flex items-center gap-1 border ${
+                        className={`h-7 px-2.5 rounded font-mono text-[11px] inline-flex items-center justify-center gap-1 border ${
                           dev.identify_active
                             ? "bg-ember border-ember text-frost font-semibold"
                             : "bg-ink border-steel text-fog hover:text-mist"
@@ -393,7 +393,7 @@ export function ArtNetRdmModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-8 px-3 rounded border border-steel bg-slate-dark text-xs font-mono text-mist hover:border-ember hover:text-frost"
+            className="h-8 inline-flex items-center justify-center px-3 rounded border border-steel bg-slate-dark text-xs font-mono text-mist hover:border-ember hover:text-frost"
           >
             Close
           </button>

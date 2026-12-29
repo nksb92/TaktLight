@@ -2,9 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   Activity,
   AudioWaveform,
+  BarChart3,
   ChevronDown,
   ChevronUp,
-  Grid2x2,
   HelpCircle,
   Keyboard,
   Layers,
@@ -502,7 +502,7 @@ export function LiveControlView() {
                   type="button"
                   data-testid="live-collapsed-tap-btn"
                   onClick={() => void tapTempo()}
-                  className="px-2.5 py-1 rounded border border-ember bg-ember/20 text-frost font-semibold hover:bg-ember/30 text-[11px]"
+                  className="h-7 inline-flex items-center justify-center px-2.5 rounded border border-ember bg-ember/20 text-frost font-semibold hover:bg-ember/30 text-[11px]"
                 >
                   {tapSyncMode === "sync_tap" ? "SYNC TAP" : "TAP"}
                 </button>
@@ -516,7 +516,7 @@ export function LiveControlView() {
                       key={mult}
                       type="button"
                       onClick={() => void setSpeedMultiplier(mult)}
-                      className={`px-2 py-0.5 rounded border text-[10px] ${
+                      className={`h-7 inline-flex items-center justify-center px-2 rounded border text-[10px] ${
                         active
                           ? "bg-ember border-frost text-frost font-semibold"
                           : "bg-ink border-steel text-mist hover:border-fog"
@@ -529,7 +529,7 @@ export function LiveControlView() {
                 <button
                   type="button"
                   onClick={() => void setSpeedFrozen(!speedFrozen)}
-                  className={`px-2 py-0.5 rounded border text-[10px] flex items-center gap-1 ${
+                  className={`h-7 inline-flex items-center justify-center gap-1 px-2 rounded border text-[10px] ${
                     speedFrozen
                       ? "bg-cobalt border-frost text-frost font-semibold"
                       : "bg-ink border-steel text-mist hover:border-fog"
@@ -557,7 +557,7 @@ export function LiveControlView() {
               {/* Pad Size Selector (S / M / L / Touch XL) */}
               <div
                 data-testid="live-pad-size-selector"
-                className="inline-flex items-center rounded border border-steel bg-ink p-0.5 font-mono text-[10px]"
+                className="h-7 inline-flex items-center gap-0.5 rounded border border-steel bg-ink px-0.5 font-mono text-[10px]"
               >
                 {(["s", "m", "l", "xl"] as const).map((sz) => (
                   <button
@@ -568,7 +568,7 @@ export function LiveControlView() {
                     onClick={() =>
                       updateLiveLayout((prev) => ({ ...prev, padSize: sz }))
                     }
-                    className={`px-1.5 py-0.5 rounded uppercase transition-colors ${
+                    className={`h-5 inline-flex items-center justify-center px-1.5 rounded uppercase transition-colors ${
                       liveLayout.padSize === sz
                         ? "bg-slate text-frost font-semibold border border-steel"
                         : "text-fog hover:text-mist"
@@ -647,7 +647,7 @@ export function LiveControlView() {
                     data-testid={`live-fade-override-${keySlug}`}
                     aria-pressed={isSelected}
                     onClick={() => void setLiveFadeOverride(preset.value)}
-                    className={`px-1.5 py-0.5 rounded border transition-colors ${
+                    className={`h-6 inline-flex items-center justify-center px-2 rounded border transition-colors ${
                       isSelected
                         ? "bg-ember/25 border-ember text-frost font-semibold"
                         : "bg-ink border-steel text-mist hover:border-fog"
@@ -730,7 +730,7 @@ export function LiveControlView() {
                 type="button"
                 aria-pressed={padBankFilter === "__all__"}
                 onClick={() => setPadBankFilter("__all__")}
-                className={`px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                className={`h-6 inline-flex items-center justify-center px-2 rounded border font-mono text-[10px] transition-colors ${
                   padBankFilter === "__all__"
                     ? "bg-frost text-void border-frost font-semibold"
                     : "bg-ink text-fog border-steel hover:text-mist"
@@ -746,7 +746,7 @@ export function LiveControlView() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setPadBankFilter(bank)}
-                    className={`px-2 py-0.5 rounded border font-mono text-[10px] flex items-center gap-1 transition-colors ${
+                    className={`h-6 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] transition-colors ${
                       active
                         ? "bg-ember/25 border-ember text-frost font-semibold"
                         : "bg-ink text-mist border-steel hover:border-fog"
@@ -771,8 +771,7 @@ export function LiveControlView() {
             <div className="flex flex-col gap-3">
             {filteredScenesByBank.length === 0 ? (
               <p className="font-mono text-xs text-fog py-4">
-                No scenes in show. Create scenes in Studio to trigger them live
-                here.
+                No scenes in show.
               </p>
             ) : (
               filteredScenesByBank.map(({ bank, color, scenes }) => (
@@ -845,9 +844,27 @@ export function LiveControlView() {
                         sceneTypeTitle = `Multi-FX Stack (${Math.max(dynamicElements.length, sceneBlocks.length)})`;
                         sceneTypeBadgeClass =
                           "bg-ember/25 border-ember text-frost";
+                      } else if (
+                        singleDyn?.kind === "curve_1d" &&
+                        (singleDyn.fx_kind_tag === "value_fx" ||
+                          (singleDyn.value_stops &&
+                            singleDyn.value_stops.length > 0))
+                      ) {
+                        SceneTypeIcon = BarChart3;
+                        sceneTypeTitle = "Dimmer Step FX";
+                        sceneTypeBadgeClass =
+                          "bg-ember/20 border-ember/80 text-ember";
+                      } else if (
+                        singleDyn?.kind === "curve_1d" &&
+                        singleDyn.trait === "color"
+                      ) {
+                        SceneTypeIcon = Palette;
+                        sceneTypeTitle = "1D Color FX";
+                        sceneTypeBadgeClass =
+                          "bg-plum/20 border-plum/80 text-frost";
                       } else if (singleDyn?.kind === "curve_1d") {
                         SceneTypeIcon = Activity;
-                        sceneTypeTitle = "1D Curve FX";
+                        sceneTypeTitle = "Dimmer Wave FX";
                         sceneTypeBadgeClass =
                           "bg-ember/20 border-ember/80 text-ember";
                       } else if (singleDyn?.kind === "step_chase") {
@@ -856,7 +873,8 @@ export function LiveControlView() {
                         sceneTypeBadgeClass =
                           "bg-pine/25 border-pine text-frost";
                       } else if (singleDyn?.kind === "spatial_shader_2d") {
-                        SceneTypeIcon = Grid2x2;
+                        SceneTypeIcon =
+                          singleDyn.trait === "color" ? Palette : Activity;
                         sceneTypeTitle = "2D Spatial Shader FX";
                         sceneTypeBadgeClass =
                           "bg-cobalt/25 border-cobalt text-frost";
@@ -1030,7 +1048,7 @@ export function LiveControlView() {
                     ? "Expand Live 2D Stage Preview"
                     : "Collapse Live 2D Stage Preview"
                 }
-                className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-fog font-mono text-[10px] flex items-center gap-1"
+                className="h-6 inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-ink text-mist hover:border-fog font-mono text-[10px]"
               >
                 {liveLayout.stagePreviewCollapsed ? (
                   <>
@@ -1097,13 +1115,13 @@ export function LiveControlView() {
                 </h2>
               </div>
 
-              <div className="flex items-center rounded border border-steel bg-ink p-0.5 font-mono text-[11px]">
+              <div className="h-7 inline-flex items-center gap-0.5 rounded border border-steel bg-ink px-0.5 font-mono text-[11px]">
                 <button
                   type="button"
                   data-testid="live-mode-tempo-tap"
                   aria-pressed={tapSyncMode === "tempo_tap"}
                   onClick={() => void setTapSyncMode("tempo_tap")}
-                  className={`px-2 py-0.5 rounded transition-colors ${
+                  className={`h-5 inline-flex items-center justify-center px-2 rounded transition-colors ${
                     tapSyncMode === "tempo_tap"
                       ? "bg-cobalt text-frost font-semibold"
                       : "text-fog hover:text-mist"
@@ -1116,7 +1134,7 @@ export function LiveControlView() {
                   data-testid="live-mode-sync-tap"
                   aria-pressed={tapSyncMode === "sync_tap"}
                   onClick={() => void setTapSyncMode("sync_tap")}
-                  className={`px-2 py-0.5 rounded transition-colors ${
+                  className={`h-5 inline-flex items-center justify-center px-2 rounded transition-colors ${
                     tapSyncMode === "sync_tap"
                       ? "bg-ember text-frost font-semibold"
                       : "text-fog hover:text-mist"
@@ -1229,7 +1247,7 @@ export function LiveControlView() {
                       data-testid={`live-speed-${mult}x`}
                       aria-pressed={active}
                       onClick={() => void setSpeedMultiplier(mult)}
-                      className={`py-1.5 rounded border font-mono text-xs font-semibold transition-colors ${
+                      className={`h-8 inline-flex items-center justify-center rounded border font-mono text-xs font-semibold transition-colors ${
                         active
                           ? "bg-ember border-frost text-frost"
                           : "bg-ink border-steel text-mist hover:border-ember"
@@ -1244,7 +1262,7 @@ export function LiveControlView() {
                   data-testid="live-speed-freeze"
                   aria-pressed={speedFrozen}
                   onClick={() => void setSpeedFrozen(!speedFrozen)}
-                  className={`py-1.5 rounded border font-mono text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
+                  className={`h-8 inline-flex items-center justify-center gap-1 rounded border font-mono text-xs font-semibold transition-colors ${
                     speedFrozen
                       ? "bg-cobalt border-frost text-frost"
                       : "bg-ink border-steel text-mist hover:border-cobalt"
@@ -1344,8 +1362,7 @@ export function LiveControlView() {
               <div className="flex flex-col gap-1">
               {showState.groups.length === 0 ? (
                 <p className="font-mono text-xs text-fog py-1.5">
-                  No fixture groups defined yet. Create groups in Studio to
-                  control live group dimmers.
+                  No fixture groups defined.
                 </p>
               ) : (
                 showState.groups.map((grp) => {
@@ -1377,11 +1394,6 @@ export function LiveControlView() {
               )}
               </div>
             </div>
-            {showState.groups.length > 3 && (
-              <div className="font-mono text-[9px] text-fog text-right">
-                Scroll for all {showState.groups.length} groups
-              </div>
-            )}
           </section>
 
           {/* Auto-Pilot Player (with embedded Live FFT Spectrum) directly below Group Dimmers & Flash */}
@@ -1489,7 +1501,7 @@ export function LiveControlView() {
                     onChange={(e) =>
                       setSelectedPresetId(e.target.value as MidiControllerPresetId)
                     }
-                    className="flex-1 min-w-[140px] bg-ink border border-steel rounded px-2 py-1 font-mono text-[11px] text-frost"
+                    className="h-7 flex-1 min-w-[140px] bg-ink border border-steel rounded px-2 font-mono text-[11px] text-frost"
                   >
                     {MIDI_CONTROLLER_PRESETS.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -1507,7 +1519,7 @@ export function LiveControlView() {
                         void applyMidiPreset(selectedPresetId, true);
                       }
                     }}
-                    className="px-2.5 py-1 rounded border border-steel bg-ink hover:border-ember font-mono text-[11px] font-semibold text-frost whitespace-nowrap transition-colors"
+                    className="h-7 inline-flex items-center justify-center px-2.5 rounded border border-steel bg-ink hover:border-ember font-mono text-[11px] font-semibold text-frost whitespace-nowrap transition-colors"
                   >
                     Apply Preset
                   </button>
@@ -1543,7 +1555,7 @@ export function LiveControlView() {
                         data-testid={`midi-bank-btn-${idx + 1}`}
                         aria-pressed={active}
                         onClick={() => void setMidiBank(idx)}
-                        className={`w-6 h-5 rounded border font-mono text-[10px] font-semibold transition-colors ${
+                        className={`w-6 h-6 inline-flex items-center justify-center rounded border font-mono text-[10px] font-semibold transition-colors ${
                           active
                             ? "bg-ember/20 border-ember text-frost"
                             : "bg-ink border-steel text-fog hover:text-mist hover:border-ember/70"
@@ -1580,7 +1592,7 @@ export function LiveControlView() {
                     onChange={(e) =>
                       void connectMidiInput(e.target.value || null)
                     }
-                    className="flex-1 min-w-0 bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
+                    className="h-8 flex-1 min-w-0 bg-pitch border border-steel rounded px-2 font-mono text-xs text-mist"
                   >
                     <option value="">Disconnected</option>
                     {midiStatus.input_ports.map((p) => (
@@ -1593,7 +1605,7 @@ export function LiveControlView() {
                     type="button"
                     aria-label="Refresh MIDI Ports"
                     onClick={() => void refreshMidiPorts()}
-                    className="p-1.5 shrink-0 rounded border border-steel bg-ink text-mist hover:border-ember"
+                    className="h-8 w-8 inline-flex items-center justify-center shrink-0 rounded border border-steel bg-ink text-mist hover:border-ember"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                   </button>
@@ -1611,7 +1623,7 @@ export function LiveControlView() {
                   onChange={(e) =>
                     void connectMidiOutput(e.target.value || null)
                   }
-                  className="w-full min-w-0 bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
+                  className="h-8 w-full min-w-0 bg-pitch border border-steel rounded px-2 font-mono text-xs text-mist"
                 >
                   <option value="">Disconnected</option>
                   {midiStatus.output_ports.map((p) => (
@@ -1636,7 +1648,7 @@ export function LiveControlView() {
                       setSelectedLearnType(e.target.value as MidiTarget["type"]);
                       setSelectedLearnRef("");
                     }}
-                    className="flex-1 bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
+                    className="h-8 flex-1 bg-pitch border border-steel rounded px-2 font-mono text-xs text-mist"
                   >
                     <option value="grand_master">Grand Master</option>
                     <option value="blackout">Blackout</option>
@@ -1663,7 +1675,7 @@ export function LiveControlView() {
                         aria-label="MIDI Learn Group"
                         value={selectedLearnRef || showState.groups[0].id}
                         onChange={(e) => setSelectedLearnRef(e.target.value)}
-                        className="bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
+                        className="h-8 bg-pitch border border-steel rounded px-2 font-mono text-xs text-mist"
                       >
                         {showState.groups.map((g) => (
                           <option key={g.id} value={g.id}>
@@ -1679,7 +1691,7 @@ export function LiveControlView() {
                         aria-label="MIDI Learn Scene"
                         value={selectedLearnRef || showState.scenes[0].id}
                         onChange={(e) => setSelectedLearnRef(e.target.value)}
-                        className="bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
+                        className="h-8 bg-pitch border border-steel rounded px-2 font-mono text-xs text-mist"
                       >
                         {showState.scenes.map((s) => (
                           <option key={s.id} value={s.id}>
@@ -1700,7 +1712,7 @@ export function LiveControlView() {
                           selectedLearnRef || (showState.hazer_lanes ?? [])[0].id
                         }
                         onChange={(e) => setSelectedLearnRef(e.target.value)}
-                        className="bg-pitch border border-steel rounded px-2 py-1.5 font-mono text-xs text-mist"
+                        className="h-8 bg-pitch border border-steel rounded px-2 font-mono text-xs text-mist"
                       >
                         {(showState.hazer_lanes ?? []).map((h) => (
                           <option key={h.id} value={h.id}>
@@ -1722,7 +1734,7 @@ export function LiveControlView() {
                         if (target) void setMidiLearnTarget(target);
                       }
                     }}
-                    className={`px-3 py-1.5 rounded border font-mono text-xs font-semibold transition-colors ${
+                    className={`h-8 inline-flex items-center justify-center px-3 rounded border font-mono text-xs font-semibold transition-colors ${
                       midiLearnTarget !== null
                         ? "bg-ember/25 border-ember text-frost animate-pulse"
                         : "bg-ink border-steel text-frost hover:border-ember"
@@ -1749,12 +1761,11 @@ export function LiveControlView() {
                       hazerNames,
                     )}
                   </strong>
-                  {" — move a fader or press a pad."}
                 </span>
                 <button
                   type="button"
                   onClick={() => void setMidiLearnTarget(null)}
-                  className="px-2 py-0.5 rounded border border-frost/40 bg-pitch text-[11px] hover:border-frost shrink-0"
+                  className="h-7 inline-flex items-center justify-center px-2 rounded border border-frost/40 bg-pitch text-[11px] hover:border-frost shrink-0"
                 >
                   Cancel
                 </button>
@@ -1776,8 +1787,7 @@ export function LiveControlView() {
                   {visibleMidiMappings.length === 0 ? (
                     <tr>
                       <td colSpan={4} className="px-3 py-3 text-center text-fog">
-                        No MIDI bindings in Bank {activeMidiBank + 1}. Apply a
-                        controller preset or use MIDI Learn above.
+                        No MIDI bindings in Bank {activeMidiBank + 1}.
                       </td>
                     </tr>
                   ) : (
@@ -1812,7 +1822,7 @@ export function LiveControlView() {
                             type="button"
                             aria-label={`Delete MIDI binding ${b.id}`}
                             onClick={() => void deleteMidiBinding(b.id)}
-                            className="p-1 rounded border border-steel text-fog hover:border-signal hover:text-signal"
+                            className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel text-fog hover:border-signal hover:text-signal"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1865,7 +1875,7 @@ export function LiveControlView() {
                       data-testid={`sync-source-${src}`}
                       aria-pressed={active}
                       onClick={() => void setExternalSyncSource(src)}
-                      className={`w-full px-2.5 py-2 rounded border font-mono text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors ${
+                      className={`h-9 w-full px-2.5 rounded border font-mono text-xs font-semibold inline-flex items-center justify-between gap-1.5 transition-colors ${
                         active
                           ? "bg-ember/20 border-ember text-frost"
                           : "bg-ink border-steel text-mist hover:border-ember/70"

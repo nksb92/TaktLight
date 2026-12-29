@@ -1857,7 +1857,7 @@ export function FixtureGrid2D({
             <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-frost whitespace-nowrap">
               2D View
             </span>
-            <div className="flex items-center gap-0.5 bg-ink border border-steel rounded px-1 py-0.5 font-mono text-[10px]">
+            <div className="h-6 inline-flex items-center gap-0.5 bg-ink border border-steel rounded px-1 font-mono text-[10px]">
               <button
                 type="button"
                 data-testid="grid-zoom-out"
@@ -1868,7 +1868,7 @@ export function FixtureGrid2D({
                   })
                 }
                 title="Zoom Out"
-                className="p-0.5 text-mist hover:text-ember"
+                className="h-5 w-5 inline-flex items-center justify-center text-mist hover:text-ember"
               >
                 <ZoomOut className="w-3 h-3" />
               </button>
@@ -1880,7 +1880,7 @@ export function FixtureGrid2D({
                   setPan({ x: 0, y: 0 });
                 }}
                 title="Reset Zoom & Pan (100%)"
-                className="px-1.5 text-frost hover:text-ember min-w-[38px] text-center"
+                className="h-5 inline-flex items-center justify-center px-1 text-frost hover:text-ember min-w-[38px] text-center"
               >
                 <span data-testid="grid-zoom-value">
                   {Math.round(zoom * 100)}%
@@ -1896,7 +1896,7 @@ export function FixtureGrid2D({
                   })
                 }
                 title="Zoom In"
-                className="p-0.5 text-mist hover:text-ember"
+                className="h-5 w-5 inline-flex items-center justify-center text-mist hover:text-ember"
               >
                 <ZoomIn className="w-3 h-3" />
               </button>
@@ -1907,7 +1907,7 @@ export function FixtureGrid2D({
                 data-testid="grid-fit-all-btn"
                 onClick={() => fitAllFixtures()}
                 title="Fit All Fixtures"
-                className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-mist hover:border-ember hover:text-frost transition-colors whitespace-nowrap"
+                className="h-6 inline-flex items-center justify-center gap-1 px-1.5 rounded border border-steel bg-ink font-mono text-[10px] text-mist hover:border-ember hover:text-frost transition-colors whitespace-nowrap"
               >
                 <Maximize2 className="w-3 h-3 text-ember" />
                 <span>Fit All</span>
@@ -1916,7 +1916,7 @@ export function FixtureGrid2D({
             {activeGroupObj && (
               <span
                 data-testid="grid-active-group-badge"
-                className="px-2 py-0.5 rounded border border-plum bg-plum/20 font-mono text-[10px] font-semibold text-frost whitespace-nowrap"
+                className="h-6 inline-flex items-center px-2 rounded border border-plum bg-plum/20 font-mono text-[10px] font-semibold text-frost whitespace-nowrap"
               >
                 GROUP: {activeGroupObj.name} ({activeGroupFixtureIds.size} /{" "}
                 {showState.patch.length})
@@ -1928,7 +1928,7 @@ export function FixtureGrid2D({
                 data-testid="grid-toggle-selection-panels"
                 aria-pressed={showSelectionPanels}
                 onClick={() => setShowSelectionPanels((v) => !v)}
-                className={`px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                className={`h-6 inline-flex items-center justify-center px-2 rounded border font-mono text-[10px] transition-colors ${
                   showSelectionPanels
                     ? "bg-plum/25 border-plum text-frost font-semibold"
                     : "bg-ink border-steel text-fog hover:text-mist"
@@ -1942,13 +1942,13 @@ export function FixtureGrid2D({
           <div className="flex items-center gap-1 shrink-0">
             {/* Selection Mode: Whole Fixtures vs Individual Cells */}
             <HelpTooltip text="Fixtures mode selects & moves whole fixtures; Cells mode clicks or marquees individual segments for partial-fixture groups.">
-              <div className="flex items-center gap-0.5 bg-ink border border-steel rounded p-0.5 font-mono text-[10px]">
+              <div className="h-6 inline-flex items-center gap-0.5 bg-ink border border-steel rounded px-0.5 font-mono text-[10px]">
                 <button
                   type="button"
                   data-testid="grid-select-mode-fixtures"
                   aria-pressed={selectionMode === "fixtures"}
                   onClick={() => setSelectionMode("fixtures")}
-                  className={`px-1.5 py-0.2 rounded transition-colors ${
+                  className={`h-5 inline-flex items-center justify-center px-1.5 rounded transition-colors ${
                     selectionMode === "fixtures"
                       ? "bg-ember text-frost font-semibold"
                       : "text-fog hover:text-mist"
@@ -1961,7 +1961,7 @@ export function FixtureGrid2D({
                   data-testid="grid-select-mode-cells"
                   aria-pressed={selectionMode === "cells"}
                   onClick={() => setSelectionMode("cells")}
-                  className={`px-1.5 py-0.2 rounded transition-colors ${
+                  className={`h-5 inline-flex items-center justify-center px-1.5 rounded transition-colors ${
                     selectionMode === "cells"
                       ? "bg-plum text-frost font-semibold"
                       : "text-fog hover:text-mist"
@@ -1988,7 +1988,7 @@ export function FixtureGrid2D({
                     setActiveGroupFilterId("all");
                   }
                 }}
-                className="h-7 inline-flex items-center justify-center px-2 rounded border border-steel bg-ink font-mono text-[10px] text-mist hover:border-ember hover:text-frost disabled:opacity-40 transition-colors"
+                className="h-6 inline-flex items-center justify-center px-2 rounded border border-steel bg-ink font-mono text-[10px] text-mist hover:border-ember hover:text-frost disabled:opacity-40 transition-colors"
               >
                 Clear
               </button>
@@ -2003,7 +2003,7 @@ export function FixtureGrid2D({
                   data-testid="toggle-2d-snap-grid"
                   aria-pressed={snapToGrid}
                   onClick={() => setSnapToGrid((v) => !v)}
-                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                  className={`h-6 inline-flex items-center justify-center gap-1 px-1.5 rounded border font-mono text-[10px] transition-colors ${
                     snapToGrid
                       ? "bg-cobalt/30 border-cobalt text-frost font-semibold"
                       : "bg-ink border-steel text-fog hover:text-mist"
@@ -2020,7 +2020,7 @@ export function FixtureGrid2D({
                 onChange={(e) => setSnapStep(Number(e.target.value))}
                 disabled={!snapToGrid}
                 title="Grid snap & visual grid spacing (% of stage)"
-                className="bg-ink border border-steel rounded px-1 py-0.5 font-mono text-[10px] text-frost disabled:opacity-40"
+                className="h-6 bg-ink border border-steel rounded px-1 font-mono text-[10px] text-frost disabled:opacity-40"
               >
                 {GRID_SNAP_PRESETS.map((p) => (
                   <option key={p.value} value={p.value}>
@@ -2035,7 +2035,7 @@ export function FixtureGrid2D({
                 data-testid="toggle-2d-shader-gizmo"
                 aria-pressed={shaderGizmoActive}
                 onClick={() => setShaderGizmoActive(!shaderGizmoActive)}
-                className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                className={`h-6 inline-flex items-center justify-center gap-1 px-1.5 rounded border font-mono text-[10px] transition-colors ${
                   shaderGizmoActive
                     ? "bg-plum/30 border-plum text-frost font-semibold"
                     : "bg-ink border-steel text-fog hover:text-mist"
@@ -2054,7 +2054,7 @@ export function FixtureGrid2D({
                     data-testid="grid-quick-arrange-btn"
                     aria-expanded={arrangeMenuOpen}
                     onClick={() => setArrangeMenuOpen((v) => !v)}
-                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                    className={`h-6 inline-flex items-center justify-center gap-1 px-1.5 rounded border font-mono text-[10px] transition-colors ${
                       arrangeMenuOpen
                         ? "bg-slate border-ember text-frost"
                         : "bg-ink border-steel text-mist hover:border-fog"
@@ -2067,7 +2067,7 @@ export function FixtureGrid2D({
                 {arrangeMenuOpen && (
                   <div
                     data-testid="grid-quick-arrange-menu"
-                    className="absolute right-0 top-6 z-30 bg-slate-dark border border-steel rounded shadow-xl p-1 flex flex-col gap-0.5 min-w-[130px] font-mono text-[10px]"
+                    className="absolute right-0 top-7 z-30 bg-slate-dark border border-steel rounded shadow-xl p-1 flex flex-col gap-0.5 min-w-[130px] font-mono text-[10px]"
                   >
                     {(
                       [
@@ -2083,7 +2083,7 @@ export function FixtureGrid2D({
                         type="button"
                         data-testid={`grid-arrange-${opt.id}`}
                         onClick={() => handleQuickArrange(opt.id)}
-                        className="px-2 py-1 rounded text-left text-mist hover:bg-ink hover:text-frost"
+                        className="h-6 px-2 rounded text-left text-mist hover:bg-ink hover:text-frost inline-flex items-center"
                       >
                         {opt.label}
                       </button>
@@ -2099,7 +2099,7 @@ export function FixtureGrid2D({
                   type="button"
                   disabled={!canUndo}
                   onClick={() => void undoShow()}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-ink border border-steel text-[10px] text-mist hover:border-ember disabled:opacity-40"
+                  className="h-6 inline-flex items-center justify-center gap-1 px-2 rounded bg-ink border border-steel text-[10px] text-mist hover:border-ember disabled:opacity-40"
                 >
                   <Undo2 className="w-3 h-3" />
                   <span>Undo</span>
@@ -2108,7 +2108,7 @@ export function FixtureGrid2D({
                   type="button"
                   disabled={!canRedo}
                   onClick={() => void redoShow()}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-ink border border-steel text-[10px] text-mist hover:border-ember disabled:opacity-40"
+                  className="h-6 inline-flex items-center justify-center gap-1 px-2 rounded bg-ink border border-steel text-[10px] text-mist hover:border-ember disabled:opacity-40"
                 >
                   <Redo2 className="w-3 h-3" />
                   <span>Redo</span>
@@ -2197,7 +2197,7 @@ export function FixtureGrid2D({
                     onClick={() =>
                       setSelectedFixtureIds(showState.patch.map((f) => f.id))
                     }
-                    className="px-1 py-0.2 rounded bg-ink border border-steel text-mist hover:border-cobalt"
+                    className="h-5 inline-flex items-center justify-center px-1.5 rounded bg-ink border border-steel text-mist hover:border-cobalt"
                   >
                     All
                   </button>
@@ -2206,7 +2206,7 @@ export function FixtureGrid2D({
                     data-testid="clear-fixture-selection-btn"
                     onClick={() => clearSelections()}
                     title="Clear all selected fixtures and pixel/pattern selections"
-                    className="px-1 py-0.2 rounded bg-ink border border-steel text-fog hover:text-mist"
+                    className="h-5 inline-flex items-center justify-center px-1.5 rounded bg-ink border border-steel text-fog hover:text-mist"
                   >
                     Clr
                   </button>
@@ -2301,7 +2301,7 @@ export function FixtureGrid2D({
                 value={quickGroupName}
                 onChange={(e) => setQuickGroupName(e.target.value)}
                 placeholder="Group..."
-                className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-0.5 text-[11px] font-sans text-frost"
+                className="h-7 w-full min-w-0 bg-ink border border-steel rounded px-2 text-[11px] font-sans text-frost"
               />
               <button
                 type="button"
@@ -2317,7 +2317,7 @@ export function FixtureGrid2D({
                     ? `Save ${selectedCellIndices.length} selected cell(s) as Group`
                     : `Save Selection (${selectionCountForGroup}) as Group`
                 }
-                className="h-7 px-2 rounded bg-ember hover:bg-burnt text-frost disabled:opacity-40 shrink-0 inline-flex items-center justify-center gap-0.5 font-mono text-[10px]"
+                className="h-7 min-w-[28px] px-2 rounded bg-ember hover:bg-burnt text-frost disabled:opacity-40 shrink-0 inline-flex items-center justify-center gap-0.5 font-mono text-[10px]"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {selectedCellIndices.length > 0 && (
@@ -2415,7 +2415,7 @@ export function FixtureGrid2D({
                         360,
                     })
                   }
-                  className="p-0.5 rounded bg-pitch border border-steel text-mist hover:border-ember"
+                  className="h-5 w-5 inline-flex items-center justify-center rounded bg-pitch border border-steel text-mist hover:border-ember"
                 >
                   <RotateCw className="w-3 h-3 text-ember" />
                 </button>
@@ -2425,14 +2425,14 @@ export function FixtureGrid2D({
                   aria-label="Reset Rotation and Scale"
                   title="Reset Rotation & Scale"
                   onClick={resetRotationAndScale}
-                  className="p-0.5 rounded bg-pitch border border-steel text-mist hover:border-ember"
+                  className="h-5 w-5 inline-flex items-center justify-center rounded bg-pitch border border-steel text-mist hover:border-ember"
                 >
                   <RotateCcw className="w-3 h-3 text-ember" />
                 </button>
               </div>
             ) : (
               <span className="text-fog truncate">
-                Drag fixtures to arrange · Space / Middle-drag pan · Scroll zoom
+                {showState.patch.length} fixtures · {compiledCells.length} cells
               </span>
             )}
 
@@ -2486,7 +2486,7 @@ export function FixtureGrid2D({
                       void setIdentifiedFixture(targetId);
                     }
                   }}
-                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                  className={`h-5 inline-flex items-center justify-center gap-1 px-1.5 rounded border font-mono text-[10px] transition-colors ${
                     identifiedFixtureId
                       ? "bg-frost border-frost text-void font-semibold"
                       : "bg-ink border-steel text-mist hover:border-frost"
@@ -2507,7 +2507,7 @@ export function FixtureGrid2D({
                   type="button"
                   data-testid="gizmo-fit-btn"
                   onClick={fitActiveGizmoToTargets}
-                  className="px-1.5 py-0.5 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 font-mono text-[10px] text-frost font-semibold transition-colors"
+                  className="h-5 inline-flex items-center justify-center px-1.5 rounded border border-cobalt bg-cobalt/20 hover:bg-cobalt/35 font-mono text-[10px] text-frost font-semibold transition-colors"
                 >
                   Fit
                 </button>
@@ -2518,7 +2518,7 @@ export function FixtureGrid2D({
                   data-testid="gizmo-autofit-toggle"
                   aria-pressed={gizmoAutoFit}
                   onClick={() => setGizmoAutoFit(!gizmoAutoFit)}
-                  className={`px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                  className={`h-5 inline-flex items-center justify-center px-1.5 rounded border font-mono text-[10px] transition-colors ${
                     gizmoAutoFit
                       ? "bg-plum/25 border-plum text-frost font-semibold"
                       : "bg-ink border-steel text-fog hover:text-mist"

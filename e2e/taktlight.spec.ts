@@ -176,7 +176,8 @@ test.describe("TaktLight Real-Browser E2E", () => {
     page,
   }) => {
     await page.getByRole("button", { name: /Studio \/ 2D Grid/i }).click();
-    await page.getByTestId("fx-picker-tile-curve_fx").click();
+    await page.getByTestId("fx-picker-tile-mappings").click();
+    await page.getByTestId("fx-mode-1d-btn").click();
     await expect(page.getByTestId("fx-submenu-header-curve_fx")).toBeVisible();
 
     await page.getByLabel("FX Waveform").selectOption("pulse");
