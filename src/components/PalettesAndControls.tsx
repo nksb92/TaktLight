@@ -160,6 +160,17 @@ export function PalettesAndControls({
     return false;
   }, [fixtureDetailsCache, showState.patch]);
 
+  const hasFixtureShutter = useMemo(() => {
+    for (const fx of showState.patch) {
+      const detail = fixtureDetailsCache[fx.profile];
+      const mode = detail?.expanded_modes.find((m) => m.name === fx.mode);
+      if (mode?.channels.some((ch) => ch.role.kind === "shutter_strobe")) {
+        return true;
+      }
+    }
+    return false;
+  }, [fixtureDetailsCache, showState.patch]);
+
   const hasMultiCellTarget = useMemo(() => {
     for (const fx of showState.patch) {
       const detail = fixtureDetailsCache[fx.profile];
@@ -176,8 +187,11 @@ export function PalettesAndControls({
       if (el.kind === "curve_1d" || el.kind === "step_chase" || el.kind === "spatial_shader_2d") {
         traits.add(el.trait);
       } else if (el.kind === "strobe") {
-        traits.add("shutter");
-        traits.add("dimmer");
+        if (el.hardware_shutter) {
+          traits.add("shutter");
+        } else {
+          traits.add("dimmer");
+        }
       } else if (el.kind === "audio_meter") {
         traits.add("dimmer");
         traits.add("color");
@@ -247,20 +261,9 @@ export function PalettesAndControls({
 
   const currentShutterMode = useMemo(() => {
     if (sceneShutterEl && sceneShutterEl.kind === "static_trait") {
-      return (sceneShutterEl.shutter_mode ?? "open") as
-        | "open"
-        | "closed"
-        | "strobe_hz"
-        | "random_strobe";
+      return sceneShutterEl.shutter_mode === "closed" ? "closed" : "open";
     }
     return "open";
-  }, [sceneShutterEl]);
-
-  const currentShutterHz = useMemo(() => {
-    if (sceneShutterEl && sceneShutterEl.kind === "static_trait") {
-      return sceneShutterEl.value_start ?? 8;
-    }
-    return 8;
   }, [sceneShutterEl]);
 
   const currentColorHex = useMemo(() => {
@@ -348,17 +351,13 @@ export function PalettesAndControls({
     nextElement: FxElementDef | null,
   ) => enqueueTraitOp(() => applySceneTraitElementNow(traitName, nextElement));
 
-  const setSceneShutterValue = (
-    mode: "open" | "closed" | "strobe_hz" | "random_strobe",
-    hz: number,
-  ) => {
-    const clampedHz = Math.max(0.5, Math.min(25, Number.isFinite(hz) ? hz : 8));
+  const setSceneShutterValue = (mode: "open" | "closed") => {
     void upsertSceneTraitElement("shutter", {
       kind: "static_trait",
       trait: "shutter",
       op: "ltp",
       palette_ref: null,
-      value_start: clampedHz,
+      value_start: null,
       value_end: null,
       shutter_mode: mode,
       order: null,
@@ -870,109 +869,78 @@ export function PalettesAndControls({
                 </div>
                 )}
 
-                {/* Static Shutter / Strobe Strip (authored scene-scoped StaticTrait) */}
-                <div
-                  data-testid="scene-shutter-strip"
-                  className={`flex flex-col border rounded bg-slate-dark overflow-hidden shrink-0 ${
-                    sceneControlsShutter ? "border-pine" : "border-steel"
-                  }`}
-                >
-                  <div className="bg-slate border-b border-steel px-2 py-0.5 text-center font-mono text-[9px] text-fog">
-                    SHUTTER
-                  </div>
-                  <div className="flex-1 flex flex-col items-center justify-between p-2 gap-1.5 w-28">
-                    <button
-                      type="button"
-                      data-testid="toggle-scene-controls-shutter"
-                      aria-pressed={sceneControlsShutter}
-                      onClick={() =>
-                        sceneControlsShutter
-                          ? void upsertSceneTraitElement("shutter", null)
-                          : setSceneShutterValue("strobe_hz", currentShutterHz)
-                      }
-                      title="Toggle whether this scene controls Static Shutter / Strobe"
-                      className="flex items-center gap-1 font-mono text-[10px] text-frost hover:text-amber-300"
-                    >
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full border ${
-                          sceneControlsShutter
-                            ? "bg-pine border-pine"
-                            : "border-fog"
-                        }`}
-                      />
-                      <span>STROBE</span>
-                      {fxModulatedTraits.has("shutter") && (
-                        <span
-                          data-testid="fx-modulated-badge-shutter"
-                          className="px-1 py-0.2 rounded bg-ember/25 border border-ember font-mono text-[8px] font-bold text-frost"
-                        >
-                          FX
-                        </span>
-                      )}
-                    </button>
-
-                    <div className="grid grid-cols-2 gap-1 w-full font-mono text-[9px]">
-                      {(
-                        [
-                          { id: "open", label: "Open" },
-                          { id: "closed", label: "Closed" },
-                          { id: "strobe_hz", label: "Strobe" },
-                          { id: "random_strobe", label: "Rand" },
-                        ] as const
-                      ).map((m) => {
-                        const active =
-                          sceneControlsShutter && currentShutterMode === m.id;
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            data-testid={`scene-shutter-mode-${m.id}`}
-                            aria-pressed={active}
-                            onClick={() =>
-                              setSceneShutterValue(m.id, currentShutterHz)
-                            }
-                            className={`h-5 inline-flex items-center justify-center rounded border transition-colors ${
-                              active
-                                ? "bg-ember/25 border-ember text-frost font-semibold"
-                                : "bg-ink border-steel text-fog hover:text-mist"
-                            }`}
-                          >
-                            {m.label}
-                          </button>
-                        );
-                      })}
+                {/* Hardware Shutter Strip (auto-hidden when no patched fixture has a ShutterStrobe channel) */}
+                {hasFixtureShutter && (
+                  <div
+                    data-testid="scene-shutter-strip"
+                    className={`flex flex-col border rounded bg-slate-dark overflow-hidden shrink-0 ${
+                      sceneControlsShutter ? "border-pine" : "border-steel"
+                    }`}
+                  >
+                    <div className="bg-slate border-b border-steel px-2 py-0.5 text-center font-mono text-[9px] text-fog">
+                      {activeFixtureLabel}
                     </div>
+                    <div className="flex-1 flex flex-col items-center justify-between p-2 gap-1.5 w-24">
+                      <button
+                        type="button"
+                        data-testid="toggle-scene-controls-shutter"
+                        aria-pressed={sceneControlsShutter}
+                        onClick={() =>
+                          sceneControlsShutter
+                            ? void upsertSceneTraitElement("shutter", null)
+                            : setSceneShutterValue("open")
+                        }
+                        title="Toggle whether this scene controls Hardware Shutter"
+                        className="flex items-center gap-1 font-mono text-[10px] text-frost hover:text-amber-300"
+                      >
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full border ${
+                            sceneControlsShutter
+                              ? "bg-pine border-pine"
+                              : "border-fog"
+                          }`}
+                        />
+                        <span>SHUTTER</span>
+                        {fxModulatedTraits.has("shutter") && (
+                          <span
+                            data-testid="fx-modulated-badge-shutter"
+                            className="px-1 py-0.2 rounded bg-ember/25 border border-ember font-mono text-[8px] font-bold text-frost"
+                          >
+                            FX
+                          </span>
+                        )}
+                      </button>
 
-                    <NumericSlider
-                      orientation="vertical"
-                      ariaLabel="Static Shutter Strobe Hz"
-                      value={currentShutterHz}
-                      defaultValue={8}
-                      min={0.5}
-                      max={25}
-                      step={0.5}
-                      unit="Hz"
-                      precision={1}
-                      active={
-                        sceneControlsShutter &&
-                        (currentShutterMode === "strobe_hz" ||
-                          currentShutterMode === "random_strobe")
-                      }
-                      resetTitle="Reset Static Shutter (remove from scene)"
-                      onReset={() => void upsertSceneTraitElement("shutter", null)}
-                      onChange={(hz) =>
-                        setSceneShutterValue(
-                          currentShutterMode === "random_strobe"
-                            ? "random_strobe"
-                            : "strobe_hz",
-                          hz,
-                        )
-                      }
-                      className="flex-1 min-h-0"
-                      inputClassName="w-11 text-[10px]"
-                    />
+                      <div className="flex flex-col gap-1.5 w-full font-mono text-[10px] my-auto">
+                        {(
+                          [
+                            { id: "open", label: "Open" },
+                            { id: "closed", label: "Closed" },
+                          ] as const
+                        ).map((m) => {
+                          const active =
+                            sceneControlsShutter && currentShutterMode === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              data-testid={`scene-shutter-mode-${m.id}`}
+                              aria-pressed={active}
+                              onClick={() => setSceneShutterValue(m.id)}
+                              className={`h-7 inline-flex items-center justify-center rounded border transition-colors ${
+                                active
+                                  ? "bg-ember/25 border-ember text-frost font-semibold"
+                                  : "bg-ink border-steel text-fog hover:text-mist"
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
               </>
             )}
 

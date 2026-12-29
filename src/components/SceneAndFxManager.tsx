@@ -1718,17 +1718,20 @@ export function SceneAndFxManager({
       (el) => !isStaticDockElement(el),
     );
     if (prevProc.length === 0) return;
-    const nextProc = prevProc.filter((_, i) => i !== activeElementIdx);
+    const safeIdx = Math.max(0, Math.min(activeElementIdx, prevProc.length - 1));
+    const nextProc = prevProc.filter((_, i) => i !== safeIdx);
     const updatedBlk: FxBlockDef = {
       ...selectedScenePrimaryBlock,
       elements: [...prevStatic, ...nextProc],
     };
     await upsertFxBlock(updatedBlk);
     if (nextProc.length === 0) {
+      setActiveShaderGizmoBlockId(null);
+      setFxAppendMode(false);
       setFxPickerMode(true);
       setActiveElementIdx(0);
     } else {
-      const nextIdx = Math.min(activeElementIdx, nextProc.length - 1);
+      const nextIdx = Math.min(safeIdx, nextProc.length - 1);
       setActiveElementIdx(nextIdx);
       loadElementIntoEditor(updatedBlk, nextIdx);
     }
@@ -3956,13 +3959,10 @@ export function SceneAndFxManager({
                           <button
                             type="button"
                             data-testid="toggle-fx-picker-btn"
-                            aria-label="Back to FX Picker"
-                            onClick={() => {
-                              setFxAppendMode(false);
-                              setFxPickerMode(true);
-                            }}
-                            title="Back to FX Choice Matrix (keeps current FX layer; use trash button below to delete)"
-                            className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink shrink-0"
+                            aria-label="Remove FX Layer"
+                            onClick={() => void removeActiveFxElement()}
+                            title="Remove active FX layer"
+                            className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-signal hover:bg-ink shrink-0"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>

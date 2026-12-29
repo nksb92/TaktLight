@@ -60,7 +60,7 @@ The **Studio** workspace is TaktLight's main show-authoring environment combinin
 ### Palettes & Controls
 * Create named **Color Palettes** (multi-stop OKLAB gradients via the visual Color Palette Builder) and **Dimmer Palettes** (`0.0..1.0`) alongside quick **`0% / 50% / 100%`** dimmer presets.
 * **Moving Heads (`POSITION` Tab):** Author static 16-bit **2D Pan/Tilt XY** positions (synced automatically with your active Studio selection), save/recall **Position & Beam Palettes**, tune **Beam & Optics** (`Zoom`, `Focus`, `Iris`, `Frost`, `Prism`, `Prism Rot`, `Gobo Rot`, and `Gobo Wheel` slots), or click **`+ Add Motion 2D FX`** to jump directly into the main FX Inspector's procedural Motion 2D oscillator.
-* **Shutter & Strobe (`BEAM` Tab):** Configure hardware or software strobe rates (`1–25 Hz`) scoped to the active scene.
+* **Hardware Shutter (`DIMMER` Tab):** Automatically appears when patched fixtures expose a hardware `ShutterStrobe` channel, providing static **`Open`** / **`Closed`** shutter states scoped to the active scene (procedural software and hardware strobing lives in **`FX → STROBE`**).
 * **Manual Override Layers & Dimmer Palettes (`FADER` Tab):** Stack manual dimmer/color/shutter override layers and create or delete reusable **Dimmer Palettes** (`0.0..1.0`).
 * Editing a palette automatically updates every FX block, scene, and timeline clip that references it.
 * Manage **Fixture Groups** and 1D spatial ordering (`Linear`, `Reverse`, `Center Out`, `Mirror`, `Odd/Even`, `Blocks`).
