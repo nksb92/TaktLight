@@ -275,8 +275,15 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
     render(<SceneAndFxManager daslightUpper={true} />);
 
     // 1. FX Rack tab: Color preset, color stop edit/add/remove, grayscale, transform, palette builder modal
-    if (screen.queryByTestId("fx-picker-tile-color_fx")) {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-color_fx"));
+    if (screen.queryByTestId("fx-picker-tile-color_mappings")) {
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("fx-picker-tile-color_mappings"));
+        await Promise.resolve();
+      });
+      await act(async () => {
+        fireEvent.click(await screen.findByTestId("fx-mode-1d-btn"));
+        await Promise.resolve();
+      });
     }
     const presetSel = await screen.findByLabelText("Color Preset");
     const opts = presetSel.querySelectorAll("option");
@@ -305,7 +312,10 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
 
     fireEvent.click(screen.getByTitle("Add FX Layer to Scene"));
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-mappings"));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
     });
     await waitFor(() => {
       expect(screen.getByTestId("fx-stack-tab-1")).toBeInTheDocument();
@@ -412,13 +422,22 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
     });
     fireEvent.click(screen.getByTitle("Stop Selected Scene"));
 
-    // Helper: pick an FX tile cleanly
+    // Helper: pick an FX tile cleanly (2D/1D selection lives inside COLOR FX & DIMMER WAVE)
     const pickFx = async (tileId: string) => {
       if (screen.queryByTestId("toggle-fx-picker-btn")) {
         fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
       }
-      const tile = await screen.findByTestId(`fx-picker-tile-${tileId}`);
+      const pickerId =
+        tileId === "color_fx"
+          ? "color_mappings"
+          : tileId === "curve_fx"
+            ? "mappings"
+            : tileId;
+      const tile = await screen.findByTestId(`fx-picker-tile-${pickerId}`);
       fireEvent.click(tile);
+      if (tileId === "color_fx" || tileId === "curve_fx") {
+        fireEvent.click(await screen.findByTestId("fx-mode-1d-btn"));
+      }
       await waitFor(() => {
         expect(screen.getByTestId(`fx-submenu-header-${tileId}`)).toBeInTheDocument();
       });

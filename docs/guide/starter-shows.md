@@ -43,7 +43,7 @@ All curated starter shows use only the built-in **`standard/rlcv3.json`** OFL pr
 ### 3. Test Role-Aware Energy Auto-Pilot (`autopilot_club_rig.takt.xml`)
 1. Open `autopilot_club_rig.takt.xml` and inspect **Patch** to see how `Wash`, `Pixel Bar`, and `Strobe` roles are assigned per fixture.
 2. Switch to **Live → Audio**, enable **System Loopback** (Windows WASAPI or Linux PipeWire `*.monitor`), and play any song on your computer.
-3. Click the **`AUTO`** pill in the Top Status Bar and watch Auto-Pilot drive concurrent Wash, Pixel Bar, and Strobe lanes across `Low`, `Medium`, and `High` tiers.
+3. Click **`START`** in the **Live → Auto-Pilot** player dock and watch Auto-Pilot drive concurrent Wash, Pixel Bar, and Strobe lanes across `Low`, `Medium`, and `High` tiers.
 4. Switch between the **`Club Electronic`** and **`Warm Lounge`** profiles in **Live → Auto-Pilot**, click **Next Color** to watch smooth OKLAB palette crossfades without resetting chase motion, and trigger any manual scene pad to experience **Soft Manual Override** (`AUTO · PAUSED`).
 
 ### 4. Inspect Keyframe Automation Curves & Loops (`timeline_automation_demo.takt.xml`)

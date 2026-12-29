@@ -30,10 +30,6 @@ import { type ChangeEvent, memo, useEffect, useRef, useState } from "react";
 import pkg from "../../package.json";
 import { openHelpTopic } from "../lib/helpLinks";
 import {
-  type EnergyTier,
-  formatEnergyTierShortLabel,
-} from "../lib/liveControlLogic";
-import {
   AdapterSelection,
   isTauriEnvironment,
   useTaktStore,
@@ -141,7 +137,6 @@ export function TopStatusBar() {
   const recentProjects = useTaktStore((s) => s.recentProjects);
   const canUndo = useTaktStore((s) => s.canUndo);
   const canRedo = useTaktStore((s) => s.canRedo);
-  const autopilotStatus = useTaktStore((s) => s.autopilotStatus);
   const localApiStatus = useTaktStore((s) => s.localApiStatus);
   const releaseCheckStatus = useTaktStore((s) => s.releaseCheckStatus);
 
@@ -154,9 +149,6 @@ export function TopStatusBar() {
   const setUiScalePct = useTaktStore((s) => s.setUiScalePct);
   const setShortcutsModalOpen = useTaktStore((s) => s.setShortcutsModalOpen);
   const exportShowBundle = useTaktStore((s) => s.exportShowBundle);
-  const configureEnergyAutoPilot = useTaktStore(
-    (s) => s.configureEnergyAutoPilot,
-  );
   const setBlackout = useTaktStore((s) => s.setBlackout);
   const setGrandMaster = useTaktStore((s) => s.setGrandMaster);
   const setNetworkAdapter = useTaktStore((s) => s.setNetworkAdapter);
@@ -398,9 +390,9 @@ export function TopStatusBar() {
               type="button"
               data-testid="topbar-release-available-pill"
               onClick={() => setReleaseCheckModalOpen(true)}
-              className="px-1.5 py-0.5 rounded border border-ember bg-ember/20 text-frost hover:bg-ember/35 font-mono text-[10px] font-semibold flex items-center gap-1 transition-colors"
+              className="h-7 px-2 rounded-md border border-ember bg-ember/20 text-frost hover:bg-ember/35 font-mono text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
             >
-              <ExternalLink className="w-2.5 h-2.5 text-ember" />
+              <ExternalLink className="w-3 h-3 text-ember" />
               <span>v{releaseCheckStatus.availableRelease.version}</span>
             </button>
           )}
@@ -738,7 +730,7 @@ export function TopStatusBar() {
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-fog" />
-                  <span>Starter Shows (examples/)</span>
+                  <span>Starter Shows</span>
                 </button>
                 <button
                   type="button"
@@ -893,60 +885,6 @@ export function TopStatusBar() {
           onOpenMonitor={() => setActiveTab("monitor")}
         />
 
-        {/* 1-Click Zero-Touch Energy Auto-Pilot Toggle */}
-        {(() => {
-          const tierBadgeClass: Record<EnergyTier, string> = {
-            silence: "bg-pitch border-steel text-mist",
-            low: "bg-cobalt/25 border-cobalt text-frost",
-            medium: "bg-plum/25 border-plum text-frost",
-            high: "bg-ember/25 border-ember text-frost",
-          };
-          const activeClass = autopilotStatus.paused_by_manual
-            ? "bg-plum/30 border-plum text-frost"
-            : tierBadgeClass[autopilotStatus.effective_tier];
-          return (
-            <HelpTooltip
-              text={
-                autopilotStatus.enabled &&
-                !autopilotStatus.paused_by_manual &&
-                autopilotStatus.color_paused_by_manual
-                  ? "Energy Auto-Pilot active (color rotation paused by manual Colors bank override; FX continues)."
-                  : "Toggle Energy Auto-Pilot (automated live scenes and colors)."
-              }
-            >
-              <button
-                type="button"
-                data-testid="topbar-autopilot-toggle"
-                aria-pressed={autopilotStatus.enabled}
-                onClick={() =>
-                  void configureEnergyAutoPilot({
-                    enabled: !autopilotStatus.enabled,
-                    resume_if_paused: true,
-                  })
-                }
-                className={`h-7 inline-flex items-center gap-1.5 px-2 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
-                  autopilotStatus.enabled
-                    ? activeClass
-                    : "bg-ink border-steel text-mist hover:border-ember"
-                }`}
-              >
-                <Sparkles
-                  className={`w-3 h-3 ${
-                    autopilotStatus.enabled ? "text-frost" : "text-fog"
-                  }`}
-                />
-                <span>
-                  {autopilotStatus.enabled
-                    ? autopilotStatus.paused_by_manual
-                      ? "AUTO · PAUSED"
-                      : `AUTO · ${formatEnergyTierShortLabel(autopilotStatus.effective_tier).toUpperCase()}${autopilotStatus.color_paused_by_manual ? " · COL" : ""}`
-                    : "AUTO"}
-                </span>
-              </button>
-            </HelpTooltip>
-          );
-        })()}
-
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -977,7 +915,7 @@ export function TopStatusBar() {
             data-testid="topbar-locate-badge"
             onClick={() => void setIdentifiedFixture(null)}
             title="Click to cancel latched Locate / Identify override"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-ember/25 border border-ember text-frost font-mono text-xs font-semibold hover:bg-ember/40 transition-colors"
+            className="h-7 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-md bg-ember/25 border border-ember text-frost font-mono text-xs font-semibold hover:bg-ember/40 transition-colors"
           >
             <Sun className="w-3.5 h-3.5 text-ember" />
             <span>
@@ -990,7 +928,7 @@ export function TopStatusBar() {
         {parkedCount > 0 && (
           <div
             data-testid="topbar-park-override-badge"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-signal/20 border border-signal text-frost font-mono text-xs font-medium"
+            className="h-7 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-md bg-signal/20 border border-signal text-frost font-mono text-xs font-medium"
           >
             <Lock className="w-3.5 h-3.5 text-signal" />
             <span>PARK: {parkedCount} CH</span>
@@ -999,9 +937,9 @@ export function TopStatusBar() {
       </div>
 
       {/* Network Adapter, Histogram Toggle, Grand Master & Blackout */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         {/* NIC / Offline Selector */}
-        <div className="flex items-center gap-2 bg-ink border border-steel rounded-md px-2.5 py-1">
+        <div className="h-7 inline-flex items-center gap-1.5 bg-ink border border-steel rounded-md px-2">
           <Network className="w-3.5 h-3.5 text-fog" />
           <select
             aria-label="Network Output Adapter"
@@ -1065,44 +1003,55 @@ export function TopStatusBar() {
                 <HelpTooltip
                   text={
                     lastNetworkError && !anyTxActive
-                      ? `Network error: ${lastNetworkError}`
+                      ? `Network error: ${lastNetworkError}. Click to ${outputEnabled ? "stop" : "start"} DMX output.`
                       : !outputEnabled
-                        ? "Art-Net / sACN / USB-DMX transmission is currently paused."
+                        ? "Art-Net / sACN / USB-DMX transmission is paused. Click to start output."
                         : anyTxActive
                           ? isOffline
-                            ? `Transmitting via USB-DMX (${usbConnectedCount} universe${usbConnectedCount === 1 ? "" : "s"}); Ethernet in Offline Loopback.`
-                            : `Transmitting DMX via ${activeInterface ? `${activeInterface.name} (${activeInterface.ipv4})` : "selected adapter"}${usbConnectedCount > 0 ? ` + ${usbConnectedCount} USB-DMX` : ""}.`
-                          : "Running in offline loopback mode (no packets transmitted)."
+                            ? `Transmitting via USB-DMX (${usbConnectedCount} universe${usbConnectedCount === 1 ? "" : "s"}); Ethernet in Offline Loopback. Click to stop output.`
+                            : `Transmitting DMX via ${activeInterface ? `${activeInterface.name} (${activeInterface.ipv4})` : "selected adapter"}${usbConnectedCount > 0 ? ` + ${usbConnectedCount} USB-DMX` : ""}. Click to stop output.`
+                          : "Running in offline loopback mode (no packets transmitted). Click to stop output."
                   }
                 >
-                  <span
-                    data-testid="network-status-badge"
-                    className={`font-mono text-[10px] uppercase px-1.5 py-0.5 rounded ${
+                  <button
+                    type="button"
+                    data-testid="toggle-network-output-btn"
+                    aria-label={
+                      outputEnabled
+                        ? "Stop Network Output"
+                        : "Start Network Output"
+                    }
+                    aria-pressed={outputEnabled}
+                    onClick={() => void setOutputEnabled(!outputEnabled)}
+                    className={`h-5 inline-flex items-center justify-center gap-1 font-mono text-[10px] font-semibold uppercase px-1.5 rounded border transition-colors ${
                       lastNetworkError && isOffline && !anyTxActive
-                        ? "bg-signal/20 text-signal border border-signal"
+                        ? "bg-signal/20 text-signal border-signal hover:bg-signal/30"
                         : !anyTxActive
-                          ? "bg-slate text-fog border border-steel"
-                          : "bg-pine/25 text-mist border border-pine"
+                          ? "bg-pitch text-fog border-steel hover:border-ember hover:text-mist"
+                          : "bg-pine/25 text-frost border-pine hover:bg-pine/40"
                     }`}
                   >
-                    {!outputEnabled
-                      ? "TX OFF"
-                      : anyTxActive
-                        ? "TX ON"
-                        : lastNetworkError
-                          ? "NET ERR"
-                          : "OFFLINE"}
-                  </span>
+                    <Power className="w-3 h-3 shrink-0" />
+                    <span data-testid="network-status-badge">
+                      {!outputEnabled
+                        ? "TX OFF"
+                        : anyTxActive
+                          ? "TX ON"
+                          : lastNetworkError
+                            ? "NET ERR"
+                            : "OFFLINE"}
+                    </span>
+                  </button>
                 </HelpTooltip>
 
                 {showUsbCluster && (
-                  <div ref={usbContainerRef} className="relative">
+                  <div ref={usbContainerRef} className="relative inline-flex items-center">
                     <HelpTooltip text={usbTooltip}>
                       <button
                         type="button"
                         data-testid="usb-dmx-status-badge"
                         onClick={() => setUsbMenuOpen((open) => !open)}
-                        className={`flex items-center gap-1 font-mono text-[10px] uppercase px-1.5 py-0.5 rounded border transition-colors ${
+                        className={`h-5 inline-flex items-center justify-center gap-1 font-mono text-[10px] font-semibold uppercase px-1.5 rounded border transition-colors ${
                           usbHasError
                             ? "bg-signal/20 text-signal border-signal"
                             : !outputEnabled && hasUsbUniverse
@@ -1142,7 +1091,7 @@ export function TopStatusBar() {
                             type="button"
                             aria-label="Rescan USB-DMX adapters"
                             onClick={() => void refreshUsbDmxDevices()}
-                            className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-ink border border-steel text-fog hover:text-mist hover:border-plum text-[10px]"
+                            className="h-6 inline-flex items-center justify-center gap-1 px-2 rounded bg-ink border border-steel text-fog hover:text-mist hover:border-plum text-[10px]"
                           >
                             <RefreshCw className="w-3 h-3" />
                             <span>Rescan</span>
@@ -1182,7 +1131,7 @@ export function TopStatusBar() {
                                 );
                               }
                             }}
-                            className="bg-ink border border-steel rounded px-1.5 py-1 text-frost"
+                            className="h-7 bg-ink border border-steel rounded px-1.5 text-frost"
                           >
                             <option value="auto">First Available Adapter</option>
                             {usbDmxDevices.map((dev) => {
@@ -1262,26 +1211,6 @@ export function TopStatusBar() {
               </>
             );
           })()}
-
-          <button
-            type="button"
-            data-testid="toggle-network-output-btn"
-            aria-label={outputEnabled ? "Stop Network Output" : "Start Network Output"}
-            aria-pressed={outputEnabled}
-            title={
-              outputEnabled
-                ? "Stop Art-Net / sACN Network Output"
-                : "Start Art-Net / sACN Network Output"
-            }
-            onClick={() => void setOutputEnabled(!outputEnabled)}
-            className={`p-1 rounded border transition-colors ${
-              outputEnabled
-                ? "bg-pine/25 border-pine text-frost hover:bg-pine/40"
-                : "bg-pitch border-steel text-fog hover:border-ember hover:text-mist"
-            }`}
-          >
-            <Power className="w-3 h-3" />
-          </button>
         </div>
 
         {/* Grand Master */}
@@ -1289,7 +1218,7 @@ export function TopStatusBar() {
           testId="topbar-gm-help"
           text="Grand Master (GM): scales overall DMX output intensity (0–100%) across all universes. Parked channels bypass GM."
         >
-          <div className="flex items-center gap-1.5 bg-ink border border-steel rounded-md px-2 py-1">
+          <div className="h-7 inline-flex items-center gap-1.5 bg-ink border border-steel rounded-md px-2">
             <Cpu className="w-3.5 h-3.5 text-fog" />
             <span className="font-mono text-[11px] text-fog uppercase">GM</span>
             <NumericSlider
@@ -1318,7 +1247,7 @@ export function TopStatusBar() {
               void setBlackout(!blackout);
             }}
             aria-pressed={blackout}
-            className={`px-3.5 py-1 rounded-md font-mono text-xs font-semibold tracking-wider border transition-colors ${
+            className={`h-7 inline-flex items-center justify-center px-3.5 rounded-md font-mono text-xs font-semibold tracking-wider border transition-colors ${
               blackout
                 ? "bg-signal border-frost text-frost"
                 : "bg-ink border-steel text-mist hover:border-signal"

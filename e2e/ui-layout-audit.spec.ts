@@ -267,7 +267,7 @@ test.describe("UI Out-of-Box & Alignment Audit", () => {
     test(`layout & alignment audit at ${vp.name}`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto("/");
-      await expect(page.getByText("TAKTLIGHT")).toBeVisible();
+      await expect(page.getByText("TAKTLIGHT", { exact: true })).toBeVisible();
 
       const allIssues: LayoutIssue[] = [];
 
@@ -314,9 +314,10 @@ test.describe("UI Out-of-Box & Alignment Audit", () => {
             if (await firstScene.isVisible()) {
               await firstScene.click();
             }
-            const fxTile = page.getByTestId("fx-picker-tile-curve_fx");
+            const fxTile = page.getByTestId("fx-picker-tile-mappings");
             if (await fxTile.isVisible()) {
               await fxTile.click();
+              await page.getByTestId("fx-mode-1d-btn").click();
               await page.waitForTimeout(150);
             }
           },

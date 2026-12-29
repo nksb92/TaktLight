@@ -815,6 +815,258 @@ pub fn auto_patch_batch(
     Ok((added_instances, created_universes, outcomes))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ModeSwitchStrategy {
+    #[default]
+    Strict,
+    ShiftFollowing,
+    MoveToNextFree,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModeSwitchConflictFixture {
+    pub id: String,
+    pub name: String,
+    pub universe: u16,
+    pub address: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModeSwitchConflict {
+    pub overflows_universe_boundary: bool,
+    pub colliding_fixtures: Vec<ModeSwitchConflictFixture>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModeSwitchPlan {
+    pub target_universe: u16,
+    pub target_address: u16,
+    /// `(fixture_id, before_u, before_a, after_u, after_a)`
+    pub shifted_fixtures: Vec<(String, u16, u16, u16, u16)>,
+    pub auto_create_universes: Vec<UniverseConfig>,
+    pub cross_protocol_warning: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModeSwitchOutcome {
+    Ready(ModeSwitchPlan),
+    Conflict(ModeSwitchConflict),
+}
+
+fn footprints_overlap(a: &FixtureFootprint, b: &FixtureFootprint) -> bool {
+    let segs_a = [Some(a.head), a.tail];
+    let segs_b = [Some(b.head), b.tail];
+    for sa in segs_a.into_iter().flatten() {
+        for sb in segs_b.into_iter().flatten() {
+            if sa.universe == sb.universe
+                && sa.start_address <= sb.end_address
+                && sb.start_address <= sa.end_address
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Plans an in-place DMX mode switch for `fixture_id` to `new_channel_count`.
+///
+/// - When channels are free at the current address, switches immediately in place.
+/// - When widening collides with neighbors or overflows channel 512:
+///   - `Strict`: returns `ModeSwitchOutcome::Conflict` with colliding fixture details.
+///   - `ShiftFollowing`: keeps `fixture_id` at its current address (unless it overflows 512
+///     with `rollover_split == false`) and cascades only colliding neighbors forward.
+///   - `MoveToNextFree`: moves `fixture_id` to the earliest fitting free block while leaving
+///     all other fixtures untouched.
+pub fn plan_mode_switch(
+    instances: &[FixtureInstance],
+    universes: &[UniverseConfig],
+    fixture_id: &str,
+    new_channel_count: u16,
+    strategy: ModeSwitchStrategy,
+    rollover_split: bool,
+) -> Result<ModeSwitchOutcome, ShowError> {
+    if !(1..=512).contains(&new_channel_count) {
+        return Err(ShowError::InvalidChannelCount(new_channel_count));
+    }
+    let Some(fx) = instances.iter().find(|f| f.id == fixture_id) else {
+        return Err(ShowError::FixtureNotFound(fixture_id.to_string()));
+    };
+
+    let overflows_boundary =
+        (fx.address as u32 + new_channel_count as u32 - 1) > 512 && !rollover_split;
+
+    let mut resized_fx = fx.clone();
+    resized_fx.channel_count = new_channel_count;
+    let new_fp = resized_fx.footprint();
+
+    let mut colliding: Vec<ModeSwitchConflictFixture> = instances
+        .iter()
+        .filter(|other| other.id != fixture_id && footprints_overlap(&new_fp, &other.footprint()))
+        .map(|other| ModeSwitchConflictFixture {
+            id: other.id.clone(),
+            name: other.name.clone(),
+            universe: other.universe,
+            address: other.address,
+        })
+        .collect();
+    colliding.sort_by(|a, b| {
+        a.universe
+            .cmp(&b.universe)
+            .then_with(|| a.address.cmp(&b.address))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+
+    let mut universe_map: HashMap<u16, UniverseConfig> =
+        universes.iter().map(|u| (u.id, u.clone())).collect();
+
+    if !overflows_boundary && colliding.is_empty() {
+        let mut auto_created = Vec::new();
+        let cfg_head = ensure_universe_cfg(new_fp.head.universe, &mut universe_map, &mut auto_created);
+        let mut cross_warning = false;
+        if let Some(tail) = new_fp.tail {
+            let cfg_tail = ensure_universe_cfg(tail.universe, &mut universe_map, &mut auto_created);
+            cross_warning = has_cross_protocol_warning(&cfg_head, &cfg_tail);
+        }
+        return Ok(ModeSwitchOutcome::Ready(ModeSwitchPlan {
+            target_universe: fx.universe,
+            target_address: fx.address,
+            shifted_fixtures: Vec::new(),
+            auto_create_universes: auto_created,
+            cross_protocol_warning: cross_warning,
+        }));
+    }
+
+    match strategy {
+        ModeSwitchStrategy::Strict => Ok(ModeSwitchOutcome::Conflict(ModeSwitchConflict {
+            overflows_universe_boundary: overflows_boundary,
+            colliding_fixtures: colliding,
+        })),
+        ModeSwitchStrategy::MoveToNextFree => {
+            let outcome = find_placement(
+                instances,
+                universes,
+                &fx.name,
+                fx.universe,
+                fx.address,
+                new_channel_count,
+                rollover_split,
+                Some(fixture_id),
+            )?;
+            Ok(ModeSwitchOutcome::Ready(ModeSwitchPlan {
+                target_universe: outcome.universe,
+                target_address: outcome.address,
+                shifted_fixtures: Vec::new(),
+                auto_create_universes: outcome.auto_create_universes,
+                cross_protocol_warning: outcome.cross_protocol_warning,
+            }))
+        }
+        ModeSwitchStrategy::ShiftFollowing => {
+            if overflows_boundary {
+                return Ok(ModeSwitchOutcome::Conflict(ModeSwitchConflict {
+                    overflows_universe_boundary: true,
+                    colliding_fixtures: colliding,
+                }));
+            }
+
+            let mut auto_created: Vec<UniverseConfig> = Vec::new();
+            let mut working_universes: Vec<UniverseConfig> = universes.to_vec();
+            let cfg_head =
+                ensure_universe_cfg(new_fp.head.universe, &mut universe_map, &mut auto_created);
+            let mut cross_warning = false;
+            if let Some(tail) = new_fp.tail {
+                let cfg_tail =
+                    ensure_universe_cfg(tail.universe, &mut universe_map, &mut auto_created);
+                cross_warning = has_cross_protocol_warning(&cfg_head, &cfg_tail);
+            }
+            for u in &auto_created {
+                if !working_universes.iter().any(|e| e.id == u.id) {
+                    working_universes.push(u.clone());
+                }
+            }
+
+            let mut placed: Vec<FixtureInstance> = Vec::with_capacity(instances.len());
+            let mut candidates: Vec<FixtureInstance> = Vec::new();
+
+            for other in instances {
+                if other.id == fixture_id {
+                    continue;
+                }
+                let overlaps_resized = footprints_overlap(&new_fp, &other.footprint());
+                let is_following = (other.universe, other.address) >= (fx.universe, fx.address);
+                if overlaps_resized || is_following {
+                    candidates.push(other.clone());
+                } else {
+                    placed.push(other.clone());
+                }
+            }
+            placed.push(resized_fx);
+
+            candidates.sort_by(|a, b| {
+                a.universe
+                    .cmp(&b.universe)
+                    .then_with(|| a.address.cmp(&b.address))
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+
+            let mut shifted_fixtures = Vec::new();
+            for mut cand in candidates {
+                let needs_shift = check_direct_placement_collision(
+                    &placed,
+                    cand.universe,
+                    cand.address,
+                    cand.channel_count,
+                    None,
+                )
+                .is_some();
+                if needs_shift {
+                    let outcome = find_placement(
+                        &placed,
+                        &working_universes,
+                        &cand.name,
+                        cand.universe,
+                        cand.address,
+                        cand.channel_count,
+                        rollover_split,
+                        None,
+                    )?;
+                    for u in outcome.auto_create_universes {
+                        if !working_universes.iter().any(|e| e.id == u.id) {
+                            working_universes.push(u.clone());
+                            auto_created.push(u);
+                        }
+                    }
+                    if outcome.cross_protocol_warning {
+                        cross_warning = true;
+                    }
+                    let before_u = cand.universe;
+                    let before_a = cand.address;
+                    cand.universe = outcome.universe;
+                    cand.address = outcome.address;
+                    shifted_fixtures.push((
+                        cand.id.clone(),
+                        before_u,
+                        before_a,
+                        outcome.universe,
+                        outcome.address,
+                    ));
+                }
+                placed.push(cand);
+            }
+
+            validate_patch_no_collisions(&placed)?;
+            Ok(ModeSwitchOutcome::Ready(ModeSwitchPlan {
+                target_universe: fx.universe,
+                target_address: fx.address,
+                shifted_fixtures,
+                auto_create_universes: auto_created,
+                cross_protocol_warning: cross_warning,
+            }))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1144,5 +1396,77 @@ mod tests {
         assert_eq!(outcome.universe, 2);
         assert_eq!(outcome.address, 1);
         assert!(outcome.auto_create_universes.iter().any(|u| u.id == 2));
+    }
+
+    #[test]
+    fn mode_switch_fits_in_place_or_shifts_following_or_moves_to_next_free() {
+        let universes = two_artnet_universes();
+        let patch = vec![
+            dummy_fixture("fx_1", "Par 1", 1, 1, 4),
+            dummy_fixture("fx_2", "Par 2", 1, 5, 4),
+            dummy_fixture("fx_3", "Par 3", 1, 20, 4),
+        ];
+
+        // 1. Narrowing or fitting in free gap succeeds immediately under Strict
+        let shrink = plan_mode_switch(&patch, &universes, "fx_1", 3, ModeSwitchStrategy::Strict, false).unwrap();
+        match shrink {
+            ModeSwitchOutcome::Ready(plan) => {
+                assert_eq!((plan.target_universe, plan.target_address), (1, 1));
+                assert!(plan.shifted_fixtures.is_empty());
+            }
+            ModeSwitchOutcome::Conflict(_) => panic!("shrinking mode must fit in place"),
+        }
+
+        // 2. Widening fx_1 from 4ch -> 10ch collides with fx_2 under Strict
+        let strict_conflict =
+            plan_mode_switch(&patch, &universes, "fx_1", 10, ModeSwitchStrategy::Strict, false)
+                .unwrap();
+        match strict_conflict {
+            ModeSwitchOutcome::Conflict(c) => {
+                assert!(!c.overflows_universe_boundary);
+                assert_eq!(c.colliding_fixtures.len(), 1);
+                assert_eq!(c.colliding_fixtures[0].id, "fx_2");
+            }
+            ModeSwitchOutcome::Ready(_) => panic!("expected conflict under strict strategy"),
+        }
+
+        // 3. ShiftFollowing keeps fx_1 at U1.001, shifts fx_2 to U1.011, leaves fx_3 at U1.020 untouched
+        let shifted = plan_mode_switch(
+            &patch,
+            &universes,
+            "fx_1",
+            10,
+            ModeSwitchStrategy::ShiftFollowing,
+            false,
+        )
+        .unwrap();
+        match shifted {
+            ModeSwitchOutcome::Ready(plan) => {
+                assert_eq!((plan.target_universe, plan.target_address), (1, 1));
+                assert_eq!(
+                    plan.shifted_fixtures,
+                    vec![("fx_2".to_string(), 1, 5, 1, 11)]
+                );
+            }
+            ModeSwitchOutcome::Conflict(_) => panic!("expected shift_following to succeed"),
+        }
+
+        // 4. MoveToNextFree leaves fx_2 at U1.005 and moves fx_1 to U1.009 (gap 9..=19 has 11 ch)
+        let moved = plan_mode_switch(
+            &patch,
+            &universes,
+            "fx_1",
+            10,
+            ModeSwitchStrategy::MoveToNextFree,
+            false,
+        )
+        .unwrap();
+        match moved {
+            ModeSwitchOutcome::Ready(plan) => {
+                assert_eq!((plan.target_universe, plan.target_address), (1, 9));
+                assert!(plan.shifted_fixtures.is_empty());
+            }
+            ModeSwitchOutcome::Conflict(_) => panic!("expected move_to_next_free to succeed"),
+        }
     }
 }

@@ -190,7 +190,7 @@ export function AutoPilotPlayerDock() {
                 ? "Audio Capture Active (click to stop)"
                 : "Enable Live Audio Capture"
             }
-            className={`h-7 px-2 rounded border font-mono text-[10px] font-semibold flex items-center gap-1 transition-colors ${
+            className={`h-7 px-2 rounded border font-mono text-[10px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
               liveAudioConfig.enabled
                 ? "bg-pine/25 border-pine text-frost"
                 : "bg-ink border-steel text-fog hover:text-mist hover:border-fog"
@@ -209,7 +209,7 @@ export function AutoPilotPlayerDock() {
             data-testid="autopilot-open-settings-btn"
             onClick={() => openSettingsModal("autopilot")}
             title="Auto-Pilot & Detector Settings"
-            className="w-7 h-7 rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog flex items-center justify-center transition-colors"
+            className="w-7 h-7 rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog inline-flex items-center justify-center transition-colors"
           >
             <Settings className="w-3.5 h-3.5" />
           </button>
@@ -234,7 +234,7 @@ export function AutoPilotPlayerDock() {
               data-testid="autopilot-prev-scene-btn"
               onClick={() => void triggerAutoPilotNext("prev_scene")}
               title="Previous Auto-Pilot Effect"
-              className="w-8 h-8 rounded-full border border-steel bg-ink text-mist hover:border-fog hover:text-frost flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-full border border-steel bg-ink text-mist hover:border-fog hover:text-frost inline-flex items-center justify-center transition-colors"
             >
               <SkipBack className="w-3.5 h-3.5" />
             </button>
@@ -263,7 +263,7 @@ export function AutoPilotPlayerDock() {
                     ? "Resume Energy Auto-Pilot"
                     : "Start Energy Auto-Pilot"
               }
-              className={`h-9 px-3.5 rounded-full border flex items-center justify-center gap-1.5 font-mono text-xs font-bold transition-all ${
+              className={`h-9 px-3.5 rounded-full border inline-flex items-center justify-center gap-1.5 font-mono text-xs font-bold transition-all ${
                 isRunning
                   ? "bg-ember border-frost text-void shadow-[0_0_14px_rgba(255,85,0,0.5)] hover:bg-burnt"
                   : "bg-ember border-ember text-void shadow-[0_0_10px_rgba(255,85,0,0.3)] hover:bg-burnt"
@@ -287,7 +287,7 @@ export function AutoPilotPlayerDock() {
               data-testid="autopilot-next-scene-btn"
               onClick={() => void triggerAutoPilotNext("scene")}
               title="Next Auto-Pilot Effect"
-              className="w-8 h-8 rounded-full border border-steel bg-ink text-mist hover:border-fog hover:text-frost flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-full border border-steel bg-ink text-mist hover:border-fog hover:text-frost inline-flex items-center justify-center transition-colors"
             >
               <SkipForward className="w-3.5 h-3.5" />
             </button>
@@ -298,7 +298,7 @@ export function AutoPilotPlayerDock() {
             data-testid="autopilot-next-color-btn"
             onClick={() => void triggerAutoPilotNext("color")}
             title="Next OKLAB Color Palette / Scene"
-            className="px-2.5 h-8 rounded-full border border-steel bg-ink text-mist hover:border-plum hover:text-frost font-mono text-[10px] flex items-center gap-1 transition-colors"
+            className="px-2.5 h-8 rounded-full border border-steel bg-ink text-mist hover:border-plum hover:text-frost font-mono text-[10px] inline-flex items-center justify-center gap-1 transition-colors"
           >
             <Palette className="w-3 h-3" />
             <span>Color</span>
@@ -348,7 +348,7 @@ export function AutoPilotPlayerDock() {
                 data-testid={`autopilot-queue-item-${sid}`}
                 onClick={() => void promoteAutoPilotScene(sid)}
                 title={`Play '${resolveSceneName(sid)}' next`}
-                className="w-full flex items-center gap-1.5 px-2 py-1 rounded border border-steel/70 bg-ink hover:border-ember text-left text-mist hover:text-frost font-mono text-[10px] transition-colors truncate"
+                className="h-7 w-full flex items-center gap-1.5 px-2 rounded border border-steel/70 bg-ink hover:border-ember text-left text-mist hover:text-frost font-mono text-[10px] transition-colors truncate"
               >
                 <span className="text-fog shrink-0">{idx + 1}.</span>
                 <span className="truncate">{resolveSceneName(sid)}</span>
@@ -365,7 +365,7 @@ export function AutoPilotPlayerDock() {
       >
         <LiveSpectrumDisplay
           metrics={liveAudioMetrics}
-          tier={liveAudioMetrics.energy_tier ?? autopilotStatus.detected_tier}
+          tier={displayTier}
           compact
           embedded
         />

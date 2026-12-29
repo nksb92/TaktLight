@@ -40,12 +40,11 @@ TaktLight ships with the built-in **RLCV3** standard profile (`standard/rlcv3.js
 
 > **Fastest First-Time Setup:** On an empty show, use the **Empty-Patch Quickstart Strip** at the top of **Patch** to quick-patch 4× Generic RGB / RGBW / Dimmer / Strobe fixtures or load any of the 5 curated Starter Shows offline in one click.
 
-1. Open the **Fixtures** tab (`Alt+1`) to browse **2,200+ bundled offline OFL & QLC+ profiles** (or import local `.json`/`.qxf`/`.gdtf` files) and click **Add to Project & Patch** with optional **Alias Prefix** and **Default Group** presets — or switch directly to **Patch** (`Alt+2`) to use the built-in **RLCV3** and **5 Generic** profiles.
-2. In **Patch**, select your fixture profile from the left library panel (or use the pre-selected fixture handed off from **Fixtures**).
-3. Choose an operating **Mode** (for example, `1 Segment (RGB + Dimmer)` for 4-channel washes or `24 Segments (RGB + Dimmer)` for pixel bars).
-4. Set **Count** (e.g., `4`), starting **Universe** (`1`), and starting **DMX Address** (`1`), then click **Patch** (or drag onto the 512-channel address grid). You can rename any fixture inline to a friendly stage nickname (e.g., `SL Wash 1`), export a **CSV / Printable PDF Patch Sheet**, and run **Rig Check** to step through every fixture (`←`/`→`, `Space` cycling White/Red/Green/Blue).
-5. Optional: Click **Auto-Detect Categories** (or assign `Wash`, `Pixel Bar`, `Blinder`, or `Strobe` per fixture) so Energy Auto-Pilot and Auto Timeline automatically tailor effects to each fixture type.
-6. Benchtop test: Select a patched fixture and hold **Locate / Identify** (momentary by default; `Shift+Click` to latch with a Top Bar `LOCATE` warning badge) to drive that fixture to full white and confirm DMX addressing on the physical rig.
+1. Switch to **Patch** (`Alt+2`) and search across **2,200+ bundled offline OFL & QLC+ profiles**, built-in **RLCV3** / **5 Generic** profiles, and your custom profiles directly in the left **Fixture Picker** (`All` | `★ Fav` | `In Show`). *(Need to create a custom profile or import a `.json` / `.qxf` / `.gdtf` file first? Open **Fixtures** (`Alt+1`) to inspect, import, or author it.)*
+2. Click any fixture in the left picker (or drag it straight onto any channel cell in the **512-channel grid**).
+3. In the bottom **Patch Controls** footer, pick a **Mode** (for example, `1 Segment (RGB + Dimmer)` for 4-channel washes or `24 Segments (RGB + Dimmer)` for pixel bars), set **Name Prefix**, optional **Group**, **Qty** (e.g., `4`), **Universe** (`1`), and **Address** (`1`), then click **Patch Fixtures**. You can switch a patched fixture's **DMX Mode**, rename it, or move its address anytime in the right **Fixture Inspector**, export a **CSV / Printable PDF Patch Sheet** (`Export ▾`), and run **Rig Check** to step through every fixture (`←`/`→`, `Space` cycling White/Red/Green/Blue).
+4. Optional: Click **Auto-Detect Categories** (or assign `Wash`, `Pixel Bar`, `Blinder`, or `Strobe` in the right **Fixture Inspector**) so Energy Auto-Pilot and Auto Timeline automatically tailor effects to each fixture type.
+5. Benchtop test: Select a patched fixture and hold **Locate / Identify** (momentary by default; `Shift+Click` to latch with a Top Bar `LOCATE` warning badge) to drive that fixture to full white and confirm DMX addressing on the physical rig.
 
 ![Patch View — 512-Channel Universe Grid and Fixture Roles](../assets/screenshots/patch-view.png)
 
@@ -84,7 +83,7 @@ TaktLight evaluates 1D ordering rules and 2D spatial shaders directly from each 
 3. Align tempo to music:
    * Use **Tempo Tap** to detect BPM from taps, or switch to **Sync Tap** to lock downbeat phase without changing a fixed numeric BPM.
    * Try the global **Speed Master** (`0.25x`–`4x`, `Freeze`) or momentary **Flash / Strobe** buttons.
-4. Try one-click **Energy Auto-Pilot**: click the **AUTO** pill in the Top Status Bar to let live audio drive 4-tier automated scenes and palette rotations immediately.
+4. Try one-click **Energy Auto-Pilot**: click **`START`** in the **Live → Auto-Pilot** player dock to let live audio drive 4-tier automated scenes and palette rotations immediately.
 5. Save your project with **File → Save** (`Ctrl+S`) as a `.takt.xml` file (or export a portable `.takt.zip` bundle via **File → Export Bundle (.takt.zip)...**).
 
 ![Live Control Console — Scene Pads, 2D Stage Preview, Tempo Tap and Energy Auto-Pilot](../assets/screenshots/live-control.png)

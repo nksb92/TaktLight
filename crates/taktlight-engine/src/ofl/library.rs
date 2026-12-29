@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::catalog::{get_catalog_fixture_detail_cached, has_catalog_entry};
 use super::expander::{expand_all_modes, ExpandedFixtureMode};
 use super::model::OflFixtureDefinition;
 use super::validator::{validate_ofl_json_str, SchemaValidationIssue};
@@ -321,7 +323,7 @@ fn build_detail(
 #[derive(Debug, Default)]
 pub struct FixtureLibrary {
     root_dir: Option<PathBuf>,
-    entries: BTreeMap<String, FixtureDetail>,
+    entries: BTreeMap<String, Arc<FixtureDetail>>,
 }
 
 impl FixtureLibrary {
@@ -335,26 +337,26 @@ impl FixtureLibrary {
         if let Ok((def, modes)) = validate_and_parse_ofl(STANDARD_RLCV3_JSON) {
             lib.entries.insert(
                 "standard/rlcv3.json".to_string(),
-                build_detail(
+                Arc::new(build_detail(
                     "standard/rlcv3.json".to_string(),
                     FixtureOrigin::Standard,
                     STANDARD_RLCV3_JSON.to_string(),
                     def,
                     modes,
-                ),
+                )),
             );
         }
         for &(id, raw_json) in STANDARD_GENERIC_PROFILES {
             if let Ok((def, modes)) = validate_and_parse_ofl(raw_json) {
                 lib.entries.insert(
                     id.to_string(),
-                    build_detail(
+                    Arc::new(build_detail(
                         id.to_string(),
                         FixtureOrigin::Standard,
                         raw_json.to_string(),
                         def,
                         modes,
-                    ),
+                    )),
                 );
             }
         }
@@ -386,7 +388,7 @@ impl FixtureLibrary {
                 let id = format!("{prefix}/{file_name}");
                 self.entries.insert(
                     id.clone(),
-                    build_detail(id, origin, raw, def, modes),
+                    Arc::new(build_detail(id, origin, raw, def, modes)),
                 );
             }
         }
@@ -406,7 +408,21 @@ impl FixtureLibrary {
     }
 
     pub fn get_entry(&self, id: &str) -> Option<&FixtureDetail> {
-        self.entries.get(id)
+        self.entries.get(id).map(Arc::as_ref)
+    }
+
+    /// Resolves any profile ID: first from local `standard/*` / `user/*` entries, then
+    /// natively on-demand from the embedded offline `ofl/*` and `qlcplus/*` catalog without
+    /// writing clutter copies into `fixtures/user/`.
+    pub fn resolve_entry(&self, id: &str) -> Option<Arc<FixtureDetail>> {
+        if let Some(entry) = self.entries.get(id) {
+            return Some(Arc::clone(entry));
+        }
+        get_catalog_fixture_detail_cached(id)
+    }
+
+    pub fn has_profile(&self, id: &str) -> bool {
+        self.entries.contains_key(id) || has_catalog_entry(id)
     }
 
     pub fn save_user_fixture(
@@ -437,7 +453,7 @@ impl FixtureLibrary {
             def,
             modes,
         );
-        self.entries.insert(id, detail.clone());
+        self.entries.insert(id, Arc::new(detail.clone()));
         Ok(detail)
     }
 
@@ -473,7 +489,8 @@ impl FixtureLibrary {
             def,
             modes,
         );
-        self.entries.insert(trimmed_id.to_string(), detail.clone());
+        self.entries
+            .insert(trimmed_id.to_string(), Arc::new(detail.clone()));
         Ok(detail)
     }
 
@@ -782,5 +799,41 @@ mod tests {
             assert_eq!(entry.summary.origin, FixtureOrigin::Standard);
             assert!(!entry.expanded_modes.is_empty());
         }
+    }
+
+    #[test]
+    fn resolve_entry_loads_native_ofl_and_qlcplus_profiles_without_cluttering_user_dir() {
+        use crate::ofl::catalog::{search_unified_catalog, CatalogSearchQuery};
+        let temp_dir = std::env::temp_dir().join(format!(
+            "taktlight_native_cat_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&temp_dir);
+        let lib = FixtureLibrary::load(Some(&temp_dir));
+
+        for src in ["ofl", "qlcplus"] {
+            let res = search_unified_catalog(
+                &lib,
+                &CatalogSearchQuery {
+                    source: Some(src.to_string()),
+                    limit: Some(1),
+                    ..Default::default()
+                },
+            );
+            if let Some(first) = res.items.first() {
+                assert!(lib.get_entry(&first.id).is_none());
+                assert!(lib.has_profile(&first.id));
+                let resolved = lib
+                    .resolve_entry(&first.id)
+                    .expect("native catalog entry must resolve on demand");
+                assert_eq!(resolved.summary.id, first.id);
+                assert!(!resolved.expanded_modes.is_empty());
+            }
+        }
+        assert!(
+            !temp_dir.join("user").exists(),
+            "native catalog resolution must not write files into fixtures/user/"
+        );
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }

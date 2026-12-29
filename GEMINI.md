@@ -49,7 +49,7 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   - Accents: `ember` (`#FF5500`), `burnt` (`#D94400`), `cobalt` (`#2255AA`), `plum` (`#8833AA`), `pine` (`#1E6B35`), `signal` (`#CC0000`).
 - **Typography:** Use local `@fontsource/dm-sans` (`font-sans`) for UI prose/headers and `@fontsource/fira-code` (`font-mono`) for numerical metrics, DMX addresses, BPM, timecodes, and status badges.
 - **Layout Hierarchy:** Reserve the top bar strictly for global transport, live `44.0 Hz` telemetry, NIC/output status, Grand Master, and Blackout. Keep workspace navigation in the centered bottom navigation dock (`Fixtures`, `Patch`, `Studio`, `Live`, `Monitor`).
-- **Low Copy Density:** Avoid long explanatory paragraphs inside inspector panels. Prefer concise labels, direct numeric readouts, `NumericSlider` controls (supporting typed values and reset), and `HelpTooltip` popovers for contextual explanations.
+- **Uniform Control Heights & Zero-Noise Copy:** Size all interactive controls with explicit fixed heights (`h-5`..`h-9`, matching every `<button>`, `<input>`, `<select>`, `<HelpLink>`, and segmented wrapper in the same row via `inline-flex items-center justify-center`) rather than `py-*` padding. Omit restating subtitles, pointer/scroll hints, internal path parentheticals, and multi-sentence empty-state tutorials; keep empty states to one short phrase and place non-obvious details in `<HelpTooltip>` / `<HelpLink>`.
 
 ---
 
@@ -70,7 +70,8 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
 
 ---
 
-## 6. Assistant Chat Style
+## 6. Assistant Chat Style & Rule Maintenance
 
 - Start directly with the answer; omit filler, preamble, and sycophancy.
 - Keep technical explanations concise, factual, and linked to exact workspace files.
+- **Workspace Rule & Skill Self-Improvement:** Follow `.agents/rules/customization-self-improvement.md` — when a critical defect (broken/stale instructions, contradiction, safety/regression gap, or repeated user correction) is detected in `.agents/rules/`, `.agents/skills/`, or `GEMINI.md`, append a concise opt-in prompt at the end of the turn and never edit without explicit user confirmation.

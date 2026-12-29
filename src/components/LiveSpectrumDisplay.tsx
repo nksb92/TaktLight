@@ -1,5 +1,5 @@
 import { BarChart3, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   type EnergyTier,
   formatEnergyTierLabel,
@@ -8,6 +8,101 @@ import {
 
 const SPECTRUM_MODE_KEY = "taktlight.liveSpectrumMode";
 const BAND_COUNT = 24;
+const FFT_MIN_HZ = 40;
+const FFT_MAX_HZ = 12_000;
+const FFT_LOG_RATIO = Math.log(FFT_MAX_HZ / FFT_MIN_HZ);
+
+const FREQ_GRID_TICKS: ReadonlyArray<{ hz: number; label: string; normX: number }> = [
+  { hz: 100, label: "100" },
+  { hz: 250, label: "250" },
+  { hz: 500, label: "500" },
+  { hz: 1_000, label: "1k" },
+  { hz: 2_000, label: "2k" },
+  { hz: 5_000, label: "5k" },
+  { hz: 10_000, label: "10k" },
+].map((t) => ({
+  ...t,
+  normX: Math.log(t.hz / FFT_MIN_HZ) / FFT_LOG_RATIO,
+}));
+
+const DB_GRID_TICKS: ReadonlyArray<{ label: string; normY: number }> = [
+  { label: "-10", normY: 0.16 },
+  { label: "-25", normY: 0.4 },
+  { label: "-40", normY: 0.64 },
+  { label: "-55", normY: 0.88 },
+];
+
+export interface EnergyTierCurvePalette {
+  stroke: string;
+  fillTop: string;
+  fillBottom: string;
+  peakStroke: string;
+}
+
+export function getEnergyTierCurveColors(
+  tier: EnergyTier,
+): EnergyTierCurvePalette {
+  switch (tier) {
+    case "high":
+      return {
+        stroke: "#FF5500",
+        fillTop: "rgba(255, 85, 0, 0.24)",
+        fillBottom: "rgba(255, 85, 0, 0.01)",
+        peakStroke: "rgba(255, 85, 0, 0.58)",
+      };
+    case "medium":
+      return {
+        stroke: "#8833AA",
+        fillTop: "rgba(136, 51, 170, 0.28)",
+        fillBottom: "rgba(136, 51, 170, 0.01)",
+        peakStroke: "rgba(136, 51, 170, 0.62)",
+      };
+    case "low":
+      return {
+        stroke: "#2255AA",
+        fillTop: "rgba(34, 85, 170, 0.30)",
+        fillBottom: "rgba(34, 85, 170, 0.01)",
+        peakStroke: "rgba(34, 85, 170, 0.65)",
+      };
+    default:
+      return {
+        stroke: "#8898A8",
+        fillTop: "rgba(136, 152, 168, 0.14)",
+        fillBottom: "rgba(136, 152, 168, 0.01)",
+        peakStroke: "rgba(136, 152, 168, 0.42)",
+      };
+  }
+}
+
+/**
+ * Builds a smooth Catmull-Rom cubic Bezier SVG path clamped within `[yMin, yMax]`
+ * so the FFT curve flows organically without overshooting floor or ceiling bounds.
+ */
+export function buildSmoothSpectrumCurve(
+  points: ReadonlyArray<{ x: number; y: number }>,
+  yMin: number,
+  yMax: number,
+): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) {
+    return `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+  }
+  const clampY = (y: number) => Math.max(yMin, Math.min(yMax, y));
+  let d = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
+    d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+  }
+  return d;
+}
 
 function readInitialMode(): "spectrum" | "classic" {
   try {
@@ -34,6 +129,12 @@ function tierBadgeClass(tier: EnergyTier): string {
   }
 }
 
+const SVG_W = 320;
+const SVG_H = 144;
+const PLOT_TOP = 16;
+const PLOT_BOTTOM = 138;
+const PLOT_SPAN = PLOT_BOTTOM - PLOT_TOP;
+
 export function LiveSpectrumDisplay({
   metrics,
   tier,
@@ -46,6 +147,9 @@ export function LiveSpectrumDisplay({
   embedded?: boolean;
 }) {
   const [mode, setMode] = useState<"spectrum" | "classic">(readInitialMode);
+  const gradId = useId().replace(/:/g, "");
+  const peakHoldRef = useRef<number[]>(new Array(BAND_COUNT).fill(0));
+  const lastPeakUpdateMsRef = useRef<number>(Date.now());
 
   const toggleMode = () => {
     const next = mode === "spectrum" ? "classic" : "spectrum";
@@ -73,6 +177,41 @@ export function LiveSpectrumDisplay({
           if (t < 0.7) return mid * (0.85 + 0.15 * Math.sin(idx * 1.1));
           return high * (0.8 + 0.2 * Math.cos(idx * 0.9));
         });
+
+  // Maintain time-based decaying peak-hold envelope (~1.5 s release) for the dashed secondary curve
+  const nowMs = Date.now();
+  const dtSec = Math.max(
+    0,
+    Math.min(0.25, (nowMs - lastPeakUpdateMsRef.current) / 1000),
+  );
+  lastPeakUpdateMsRef.current = nowMs;
+  const decayFactor = Math.exp(-dtSec / 1.5);
+  const peakBands = peakHoldRef.current;
+  for (let i = 0; i < BAND_COUNT; i++) {
+    const v = bands[i] ?? 0;
+    const decayed = (peakBands[i] ?? 0) * decayFactor;
+    peakBands[i] = v >= decayed ? v : decayed < 0.004 ? 0 : decayed;
+  }
+
+  const curveColors = getEnergyTierCurveColors(tier);
+  const toPoint = (level: number, idx: number) => ({
+    x: (idx / (BAND_COUNT - 1)) * SVG_W,
+    y: PLOT_BOTTOM - level * PLOT_SPAN,
+  });
+
+  const livePoints = bands.map(toPoint);
+  const peakPoints = peakBands.map(toPoint);
+  const liveCurvePath = buildSmoothSpectrumCurve(
+    livePoints,
+    PLOT_TOP,
+    PLOT_BOTTOM,
+  );
+  const areaFillPath = `${liveCurvePath} L ${SVG_W} ${PLOT_BOTTOM} L 0 ${PLOT_BOTTOM} Z`;
+  const peakCurvePath = buildSmoothSpectrumCurve(
+    peakPoints,
+    PLOT_TOP,
+    PLOT_BOTTOM,
+  );
 
   return (
     <div
@@ -104,9 +243,9 @@ export function LiveSpectrumDisplay({
           title={
             mode === "spectrum"
               ? "Switch to classic 3-band meter"
-              : "Switch to 24-band FFT spectrum"
+              : "Switch to curved FFT spectrum"
           }
-          className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-fog flex items-center gap-1 text-[9px]"
+          className="h-6 inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-ink text-mist hover:border-fog text-[9px]"
         >
           {mode === "spectrum" ? (
             <>
@@ -125,33 +264,125 @@ export function LiveSpectrumDisplay({
       {mode === "spectrum" ? (
         <div
           data-testid="live-spectrum-bars"
+          data-energy-tier={tier}
           aria-label="Real-time 24-band FFT spectrum"
-          className={`flex items-end gap-[2px] w-full bg-void/70 rounded px-1.5 py-1 border border-steel/50 ${
-            compact ? "h-12" : "h-16"
+          className={`relative w-full bg-void rounded border border-steel/60 overflow-hidden select-none ${
+            compact ? "h-36" : "h-40"
           }`}
         >
-          {bands.map((level, idx) => {
-            const pct = Math.max(4, Math.round(level * 100));
-            const colorClass =
-              idx < 8
-                ? "bg-cobalt"
-                : idx < 16
-                  ? "bg-plum"
-                  : level > 0.72
-                    ? "bg-ember"
-                    : "bg-ember/80";
-            return (
-              <div
-                key={idx}
-                className="flex-1 h-full flex items-end"
-              >
-                <div
-                  className={`w-full rounded-t-[1px] transition-all duration-75 ${colorClass}`}
-                  style={{ height: `${pct}%` }}
+          {/* SVG Logarithmic Grid + Smooth Peak-Hold Dashed Trace + Live Energy-Tier Spline */}
+          <svg
+            viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+            preserveAspectRatio="none"
+            className="w-full h-full block"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={curveColors.fillTop} />
+                <stop offset="100%" stopColor={curveColors.fillBottom} />
+              </linearGradient>
+            </defs>
+
+            {/* Vertical logarithmic frequency gridlines */}
+            {FREQ_GRID_TICKS.map((tick) => {
+              const x = tick.normX * SVG_W;
+              return (
+                <line
+                  key={tick.label}
+                  x1={x}
+                  y1={0}
+                  x2={x}
+                  y2={SVG_H}
+                  stroke="#4A5A6A"
+                  strokeOpacity={0.22}
+                  strokeWidth={1}
+                  vectorEffect="non-scaling-stroke"
                 />
-              </div>
-            );
-          })}
+              );
+            })}
+
+            {/* Horizontal dB gridlines */}
+            {DB_GRID_TICKS.map((tick) => {
+              const y = PLOT_TOP + tick.normY * PLOT_SPAN;
+              return (
+                <line
+                  key={tick.label}
+                  x1={0}
+                  y1={y}
+                  x2={SVG_W}
+                  y2={y}
+                  stroke="#4A5A6A"
+                  strokeOpacity={0.2}
+                  strokeWidth={1}
+                  vectorEffect="non-scaling-stroke"
+                />
+              );
+            })}
+
+            {/* Soft gradient fill under live FFT spline */}
+            <path d={areaFillPath} fill={`url(#${gradId})`} />
+
+            {/* Dashed peak-hold curve (HOFA secondary trace) */}
+            <path
+              data-testid="live-spectrum-peak-curve"
+              d={peakCurvePath}
+              fill="none"
+              stroke={curveColors.peakStroke}
+              strokeWidth={1.15}
+              strokeDasharray="3 2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+              style={{ transition: "stroke 220ms ease" }}
+            />
+
+            {/* Primary curved FFT spline colored by active Energy Tier */}
+            <path
+              data-testid="live-spectrum-curve"
+              d={liveCurvePath}
+              fill="none"
+              stroke={curveColors.stroke}
+              strokeWidth={1.9}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+              style={{
+                transition: "stroke 220ms ease",
+                filter: `drop-shadow(0 0 3px ${curveColors.fillTop})`,
+              }}
+            />
+          </svg>
+
+          {/* Crisp non-stretched logarithmic Hz labels across top axis */}
+          <div className="pointer-events-none absolute inset-x-0 top-0.5 h-3 font-mono text-[8px] leading-none text-fog/75">
+            {FREQ_GRID_TICKS.map((tick) => (
+              <span
+                key={tick.label}
+                className="absolute -translate-x-1/2"
+                style={{ left: `${tick.normX * 100}%` }}
+              >
+                {tick.label}
+              </span>
+            ))}
+          </div>
+
+          {/* Crisp right-edge dB scale labels */}
+          <div className="pointer-events-none absolute inset-y-0 right-1 font-mono text-[7px] leading-none text-fog/55">
+            {DB_GRID_TICKS.map((tick) => {
+              const topPct =
+                ((PLOT_TOP + tick.normY * PLOT_SPAN) / SVG_H) * 100;
+              return (
+                <span
+                  key={tick.label}
+                  className="absolute right-0 -translate-y-1/2"
+                  style={{ top: `${topPct}%` }}
+                >
+                  {tick.label}
+                </span>
+              );
+            })}
+          </div>
         </div>
       ) : (
         <div

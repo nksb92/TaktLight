@@ -328,7 +328,7 @@ export function StudioWorkspace() {
             type="button"
             aria-pressed={activeGroupFilterId === "all"}
             onClick={() => setActiveGroupFilterId("all")}
-            className={`px-2 py-0.5 rounded border font-mono text-[11px] transition-colors ${
+            className={`h-7 inline-flex items-center justify-center px-2.5 rounded border font-mono text-[11px] transition-colors ${
               activeGroupFilterId === "all"
                 ? "bg-frost text-void border-frost font-semibold"
                 : "bg-ink text-mist border-steel hover:border-fog"
@@ -351,7 +351,7 @@ export function StudioWorkspace() {
                   y: e.clientY,
                 });
               }}
-              className={`px-2 py-0.5 rounded border font-mono text-[11px] truncate max-w-[140px] cursor-pointer transition-colors ${
+              className={`h-7 inline-flex items-center justify-center px-2.5 rounded border font-mono text-[11px] truncate max-w-[140px] cursor-pointer transition-colors ${
                 activeGroupFilterId === grp.id
                   ? "bg-plum/25 border-plum text-frost font-semibold"
                   : "bg-ink border-steel text-mist hover:border-fog"
@@ -400,7 +400,7 @@ export function StudioWorkspace() {
                       });
                     }}
                     title="Create Group from current 2D selection"
-                    className="cursor-pointer flex items-center gap-1 px-1.5 py-0.5 rounded border border-steel bg-ink hover:border-plum font-mono text-[11px] text-mist"
+                    className="cursor-pointer h-7 min-w-[28px] inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-ink hover:border-plum font-mono text-[11px] text-mist"
                   >
                     <Plus className="w-3 h-3 text-plum" />
                     {selectionCount > 0 && (
@@ -412,7 +412,7 @@ export function StudioWorkspace() {
                   {createGroupOpen && (
                     <div
                       data-testid="groups-add-popover"
-                      className="absolute left-0 bottom-7 z-30 flex flex-wrap items-center gap-1.5 bg-slate-dark border border-steel rounded p-2 shadow-xl min-w-[360px]"
+                      className="absolute left-0 bottom-8 z-30 flex flex-wrap items-center gap-1.5 bg-slate-dark border border-steel rounded p-2 shadow-xl min-w-[360px]"
                     >
                       <input
                         aria-label="Group Name"
@@ -420,7 +420,7 @@ export function StudioWorkspace() {
                         value={groupName}
                         onChange={(e) => setGroupName(e.target.value)}
                         placeholder="Group Name"
-                        className="w-28 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                        className="h-7 w-28 bg-ink border border-steel rounded px-2 text-xs text-frost"
                       />
                       <select
                         aria-label="Group Order"
@@ -428,7 +428,7 @@ export function StudioWorkspace() {
                         onChange={(e) =>
                           setGroupOrder(e.target.value as OrderRuleStr)
                         }
-                        className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
+                        className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost"
                       >
                         <option value="linear">Linear</option>
                         <option value="reverse">Reverse</option>
@@ -452,12 +452,12 @@ export function StudioWorkspace() {
                               ? `${selectedFixtureIds.length} selected fixtures`
                               : "fx_001:0..7"
                         }
-                        className="w-28 bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
+                        className="h-7 w-28 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost"
                       />
                       <button
                         type="button"
                         onClick={() => void handleSaveGroup()}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded bg-ink border border-plum hover:bg-plum/20 text-frost text-xs font-semibold"
+                        className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded bg-ink border border-plum hover:bg-plum/20 text-frost text-xs font-semibold"
                       >
                         <Plus className="w-3 h-3 text-plum" />
                         <span>Save Group</span>

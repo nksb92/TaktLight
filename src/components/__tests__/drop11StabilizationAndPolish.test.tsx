@@ -293,7 +293,7 @@ describe("Drop 11 — Stabilization, Linux/MIDI Bugfixes & UX Polish", () => {
     });
   });
 
-  it("#78 & #85 provides resizable SplitHandles in Fixtures and dismissible Copy-Prompt AI banners in Fixtures & Patch", async () => {
+  it("#78 & #85 provides resizable SplitHandles in Fixtures & Patch and Copy-Prompt AI tips in Fixtures & Patch", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -301,12 +301,7 @@ describe("Drop 11 — Stabilization, Linux/MIDI Bugfixes & UX Polish", () => {
     });
 
     const { unmount } = render(<FixtureBuilder />);
-    const leftSplit = screen.getByTestId("fixtures-left-splitter");
     const rightSplit = screen.getByTestId("fixtures-right-splitter");
-    fireEvent.pointerDown(leftSplit, { button: 0, clientX: 270 });
-    fireEvent.pointerMove(window, { clientX: 320 });
-    fireEvent.pointerUp(window);
-    fireEvent.doubleClick(leftSplit);
     fireEvent.pointerDown(rightSplit, { button: 0, clientX: 800 });
     fireEvent.pointerMove(window, { clientX: 740 });
     fireEvent.pointerUp(window);
@@ -320,16 +315,29 @@ describe("Drop 11 — Stabilization, Linux/MIDI Bugfixes & UX Polish", () => {
     unmount();
 
     render(<PatchView />);
-    expect(screen.getByTestId("patch-ai-migration-banner")).toBeInTheDocument();
+    const patchLeftSplit = screen.getByTestId("patch-left-splitter");
+    const patchRightSplit = screen.getByTestId("patch-right-splitter");
+    fireEvent.pointerDown(patchLeftSplit, { button: 0, clientX: 270 });
+    fireEvent.pointerMove(window, { clientX: 320 });
+    fireEvent.pointerUp(window);
+    fireEvent.doubleClick(patchLeftSplit);
+    fireEvent.pointerDown(patchRightSplit, { button: 0, clientX: 900 });
+    fireEvent.pointerMove(window, { clientX: 840 });
+    fireEvent.pointerUp(window);
+    fireEvent.doubleClick(patchRightSplit);
+    act(() => {
+      window.dispatchEvent(new CustomEvent("taktlight:reset-layout"));
+    });
+
+    // Compact AI Migration popover replaces the full-width top banner in Patch
+    fireEvent.click(screen.getByTestId("patch-ai-migration-btn"));
+    expect(screen.getByTestId("patch-ai-migration-popover")).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByTestId("patch-copy-migration-prompt-btn"));
       await Promise.resolve();
     });
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining(".takt.xml"));
     fireEvent.click(screen.getByTestId("patch-setup-mcp-btn"));
-    fireEvent.click(screen.getByTestId("patch-dismiss-ai-banner-btn"));
-    expect(screen.queryByTestId("patch-ai-migration-banner")).not.toBeInTheDocument();
-    expect(window.localStorage.getItem("taktlight.patchAiBannerDismissed.v1")).toBe("1");
   });
 
   it("#80 AutomationSettingsContent copies REST/MCP/OpenAPI URLs, token draft & generic MCP JSON", async () => {

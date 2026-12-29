@@ -171,7 +171,7 @@ export function AutoTimelinePanel({
           type="button"
           aria-label="Close Auto Timeline Panel"
           onClick={onClose}
-          className="p-1 rounded text-fog hover:text-frost hover:bg-ink"
+          className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog shrink-0"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -226,14 +226,11 @@ export function AutoTimelinePanel({
                   : "Run offline whole-track energy and downbeat analysis"
               }
               onClick={() => void handleAnalyze()}
-              className="px-2 py-1 rounded border border-ember/70 bg-ember/20 hover:bg-ember/30 disabled:opacity-40 disabled:cursor-not-allowed text-frost font-semibold shrink-0 flex items-center gap-1"
+              className="h-7 px-2.5 rounded border border-ember/70 bg-ember/20 hover:bg-ember/30 disabled:opacity-40 disabled:cursor-not-allowed text-frost font-semibold shrink-0 inline-flex items-center justify-center gap-1"
             >
               {autoTimelineBusy && <Loader2 className="w-3 h-3 animate-spin" />}
               <span>{analysis ? "Re-analyze" : "Analyze"}</span>
             </button>
-          </div>
-          <div className="text-[9px] text-fog">
-            Adjust BPM &amp; Beat Grid in the Timeline Inspector.
           </div>
         </section>
 
@@ -274,7 +271,7 @@ export function AutoTimelinePanel({
                         type="button"
                         aria-pressed={active}
                         onClick={() => patchSettings({ vocabulary: val })}
-                        className={`px-2 py-0.5 text-[9px] transition-colors ${
+                        className={`h-6 inline-flex items-center justify-center px-2 text-[9px] transition-colors ${
                           active
                             ? "bg-cobalt/40 text-frost font-semibold"
                             : "bg-ink text-fog hover:text-mist"
@@ -292,7 +289,7 @@ export function AutoTimelinePanel({
                   data-testid="auto-timeline-detect-zones-btn"
                   disabled={!analysis || autoTimelineBusy}
                   onClick={() => void handleDetectZones()}
-                  className="flex-1 py-1 rounded border border-cobalt/70 bg-cobalt/20 hover:bg-cobalt/30 disabled:opacity-40 text-frost font-mono text-[10px] font-semibold"
+                  className="flex-1 h-7 inline-flex items-center justify-center rounded border border-cobalt/70 bg-cobalt/20 hover:bg-cobalt/30 disabled:opacity-40 text-frost font-mono text-[10px] font-semibold"
                 >
                   Detect Zones
                 </button>
@@ -314,7 +311,7 @@ export function AutoTimelinePanel({
                     );
                     void updateAutoZones(timelineId, next);
                   }}
-                  className="px-2 py-1 rounded border border-steel bg-ink text-mist hover:bg-slate disabled:opacity-40 font-mono text-[10px]"
+                  className="h-7 inline-flex items-center justify-center px-2.5 rounded border border-steel bg-ink text-mist hover:bg-slate disabled:opacity-40 font-mono text-[10px]"
                   title="Split the zone under the playhead at the nearest beat"
                 >
                   Split
@@ -324,18 +321,12 @@ export function AutoTimelinePanel({
                   data-testid="auto-timeline-clear-zones-btn"
                   disabled={zones.length === 0}
                   onClick={() => void updateAutoZones(timelineId, [])}
-                  className="px-2 py-1 rounded border border-signal/60 bg-signal/15 text-signal hover:bg-signal/25 disabled:opacity-40 font-mono text-[10px] flex items-center gap-1"
+                  className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border border-signal/60 bg-signal/15 text-signal hover:bg-signal/25 disabled:opacity-40 font-mono text-[10px]"
                   title="Delete all energy zones"
                 >
                   <Trash2 className="w-3 h-3" />
                   <span>Clear</span>
                 </button>
-              </div>
-
-              <div className="font-mono text-[9px] text-fog">
-                {zones.length === 0
-                  ? "No zones yet — detect or hover the timeline ENERGY strip to add."
-                  : "Edit, resize, or delete zones directly on the timeline ENERGY strip."}
               </div>
             </div>
           )}
@@ -368,7 +359,7 @@ export function AutoTimelinePanel({
                   onChange={(e) =>
                     patchSettings({ profile_id: e.target.value || null })
                   }
-                  className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-frost"
+                  className="w-full min-w-0 h-7 bg-ink border border-steel rounded px-1.5 text-frost"
                 >
                   <option value="">Default Profile</option>
                   {(showState.energy_profiles ?? []).map((ep) => (
@@ -395,7 +386,7 @@ export function AutoTimelinePanel({
                         "auto-settings-seed",
                       )
                     }
-                    className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-frost"
+                    className="w-full min-w-0 h-7 bg-ink border border-steel rounded px-1.5 text-frost"
                   />
                 </label>
                 <button
@@ -407,7 +398,7 @@ export function AutoTimelinePanel({
                       seed: Math.floor(Math.random() * 0xffffffff) >>> 0,
                     })
                   }
-                  className="p-1.5 rounded border border-steel bg-ink text-mist hover:bg-slate"
+                  className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:bg-slate shrink-0"
                 >
                   <Dices className="w-3.5 h-3.5" />
                 </button>
@@ -425,7 +416,7 @@ export function AutoTimelinePanel({
                         type="button"
                         aria-pressed={excluded}
                         onClick={() => toggleExcludedTier(tier)}
-                        className={`py-1 rounded border text-[9px] ${
+                        className={`h-7 inline-flex items-center justify-center rounded border text-[9px] ${
                           excluded
                             ? "border-signal bg-signal/20 text-frost line-through"
                             : "border-steel bg-ink text-mist"
@@ -553,7 +544,7 @@ export function AutoTimelinePanel({
                 data-testid="auto-timeline-generate-btn"
                 disabled={zones.length === 0 || autoTimelineBusy}
                 onClick={() => void handleGenerate()}
-                className="w-full py-1.5 px-2.5 rounded border border-ember bg-ember hover:bg-burnt disabled:opacity-40 disabled:cursor-not-allowed text-frost font-mono text-[11px] font-semibold flex items-center justify-center gap-1.5"
+                className="w-full h-8 px-2.5 rounded border border-ember bg-ember hover:bg-burnt disabled:opacity-40 disabled:cursor-not-allowed text-frost font-mono text-[11px] font-semibold inline-flex items-center justify-center gap-1.5"
               >
                 {autoTimelineBusy && (
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -618,12 +609,12 @@ export function AutoTimelinePanel({
             <div className="px-4 py-3 font-sans text-xs text-mist">
               Overwrite manually edited zones with freshly detected zones?
             </div>
-            <div className="px-4 py-2.5 border-t border-steel/70 bg-pitch/60 flex items-center justify-end gap-2 font-mono text-[11px]">
+            <div className="px-4 py-2.5 border-t border-steel/70 bg-pitch/60 flex items-center justify-end gap-2 font-mono text-xs">
               <button
                 type="button"
                 data-testid="auto-timeline-overwrite-cancel"
                 onClick={() => setConfirmOverwriteZones(false)}
-                className="px-3 py-1 rounded border border-steel bg-ink text-mist hover:bg-slate"
+                className="h-8 inline-flex items-center justify-center px-3 rounded border border-steel bg-ink text-mist hover:bg-slate"
               >
                 Cancel
               </button>
@@ -631,7 +622,7 @@ export function AutoTimelinePanel({
                 type="button"
                 data-testid="auto-timeline-overwrite-confirm"
                 onClick={() => void runDetectZones()}
-                className="px-3 py-1 rounded border border-ember bg-ember hover:bg-burnt text-frost font-semibold"
+                className="h-8 inline-flex items-center justify-center px-3 rounded border border-ember bg-ember hover:bg-burnt text-frost font-semibold"
               >
                 Overwrite
               </button>

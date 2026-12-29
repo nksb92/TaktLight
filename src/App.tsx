@@ -240,7 +240,10 @@ export function App() {
     activeTab === "scenes" ||
     activeTab === "timeline";
   const isFullViewportWorkspace =
-    isStudio || activeTab === "live" || activeTab === "fixtures";
+    isStudio ||
+    activeTab === "live" ||
+    activeTab === "fixtures" ||
+    activeTab === "patch";
 
   return (
     <div
@@ -264,7 +267,7 @@ export function App() {
               type="button"
               data-testid="autosave-discard-btn"
               onClick={() => void discardAutosave()}
-              className="px-2.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-fog"
+              className="h-7 inline-flex items-center justify-center px-2.5 rounded border border-steel bg-ink text-mist hover:border-fog"
             >
               Discard
             </button>
@@ -272,7 +275,7 @@ export function App() {
               type="button"
               data-testid="autosave-recover-btn"
               onClick={() => void recoverAutosave()}
-              className="px-2.5 py-0.5 rounded bg-ember hover:bg-burnt text-frost font-semibold"
+              className="h-7 inline-flex items-center justify-center px-2.5 rounded bg-ember hover:bg-burnt text-frost font-semibold"
             >
               Recover Autosave
             </button>
@@ -336,7 +339,7 @@ export function App() {
                   dismissToast();
                   void undoShow();
                 }}
-                className="shrink-0 px-2 py-0.5 rounded border border-steel bg-ink text-frost hover:border-ember transition-colors"
+                className="shrink-0 h-6 inline-flex items-center justify-center px-2 rounded border border-steel bg-ink text-frost hover:border-ember transition-colors"
               >
                 Undo
               </button>
@@ -346,7 +349,7 @@ export function App() {
             aria-label="Dismiss notification"
             data-testid="global-toast-dismiss"
             onClick={() => dismissToast()}
-            className="shrink-0 text-fog hover:text-frost leading-none px-1"
+            className="shrink-0 h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink leading-none"
           >
             &times;
           </button>
@@ -378,7 +381,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => cancelUnsavedAction()}
-                className="px-3 py-1.5 rounded border border-steel bg-ink text-xs font-mono text-mist hover:border-fog"
+                className="h-8 inline-flex items-center justify-center px-3 rounded border border-steel bg-ink text-xs font-mono text-mist hover:border-fog"
               >
                 Cancel
               </button>
@@ -388,7 +391,7 @@ export function App() {
                   onClick={() => {
                     void confirmUnsavedAction(false);
                   }}
-                  className="px-3 py-1.5 rounded border border-signal/70 bg-signal/25 text-xs font-mono font-semibold text-frost hover:bg-signal/40"
+                  className="h-8 inline-flex items-center justify-center px-3 rounded border border-signal/70 bg-signal/25 text-xs font-mono font-semibold text-frost hover:bg-signal/40"
                 >
                   Close Anyway
                 </button>
@@ -399,7 +402,7 @@ export function App() {
                     onClick={() => {
                       void confirmUnsavedAction(false);
                     }}
-                    className="px-3 py-1.5 rounded border border-signal/70 bg-signal/20 text-xs font-mono text-frost hover:bg-signal/35"
+                    className="h-8 inline-flex items-center justify-center px-3 rounded border border-signal/70 bg-signal/20 text-xs font-mono text-frost hover:bg-signal/35"
                   >
                     Don&apos;t Save
                   </button>
@@ -408,7 +411,7 @@ export function App() {
                     onClick={() => {
                       void confirmUnsavedAction(true);
                     }}
-                    className="px-3 py-1.5 rounded bg-ember hover:bg-burnt text-xs font-mono font-semibold text-frost"
+                    className="h-8 inline-flex items-center justify-center px-3 rounded bg-ember hover:bg-burnt text-xs font-mono font-semibold text-frost"
                   >
                     {unsavedSaveLabel}
                   </button>

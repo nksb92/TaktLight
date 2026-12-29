@@ -496,7 +496,7 @@ export function ClipAutomationDrawer({
           >
             {clip ? clipLabel : "No Clip Selected"}
           </span>
-          <div className="flex items-center bg-pitch border border-steel rounded p-0.5 font-mono text-[10px]">
+          <div className="h-7 inline-flex items-center bg-pitch border border-steel rounded px-0.5 font-mono text-[10px]">
             <button
               type="button"
               data-testid="automation-tab-speed"
@@ -505,10 +505,10 @@ export function ClipAutomationDrawer({
                 onTargetChange("speed");
                 setSelectedIdx(null);
               }}
-              className={`px-2 py-0.5 rounded transition-colors ${
+              className={`h-5 inline-flex items-center justify-center px-2 rounded transition-colors ${
                 target === "speed"
                   ? "bg-amber-500/20 text-amber-300 border border-amber-400/50"
-                  : "text-gray-400 hover:text-gray-200"
+                  : "text-fog hover:text-mist"
               }`}
             >
               Speed (0–4x)
@@ -521,10 +521,10 @@ export function ClipAutomationDrawer({
                 onTargetChange("dimmer");
                 setSelectedIdx(null);
               }}
-              className={`px-2 py-0.5 rounded transition-colors ${
+              className={`h-5 inline-flex items-center justify-center px-2 rounded transition-colors ${
                 target === "dimmer"
                   ? "bg-sky-500/20 text-sky-300 border border-sky-400/50"
-                  : "text-gray-400 hover:text-gray-200"
+                  : "text-fog hover:text-mist"
               }`}
             >
               Dimmer (0–100%)
@@ -541,7 +541,7 @@ export function ClipAutomationDrawer({
                 data-testid="automation-preset-build"
                 disabled={!clip}
                 onClick={() => applyPreset("build_up")}
-                className="h-7 inline-flex items-center gap-0.5 px-2 rounded border border-steel bg-pitch text-mist hover:border-ember hover:text-frost disabled:opacity-40"
+                className="h-7 inline-flex items-center justify-center gap-0.5 px-2 rounded border border-steel bg-pitch text-mist hover:border-ember hover:text-frost disabled:opacity-40"
               >
                 <span>Build 1</span>
                 <ArrowRight className="w-2.5 h-2.5" />
@@ -552,7 +552,7 @@ export function ClipAutomationDrawer({
                 data-testid="automation-preset-ease"
                 disabled={!clip}
                 onClick={() => applyPreset("ease_down")}
-                className="h-7 inline-flex items-center gap-0.5 px-2 rounded border border-steel bg-pitch text-mist hover:border-ember hover:text-frost disabled:opacity-40"
+                className="h-7 inline-flex items-center justify-center gap-0.5 px-2 rounded border border-steel bg-pitch text-mist hover:border-ember hover:text-frost disabled:opacity-40"
               >
                 <span>Ease 3</span>
                 <ArrowRight className="w-2.5 h-2.5" />
@@ -562,7 +562,7 @@ export function ClipAutomationDrawer({
                 type="button"
                 disabled={!clip}
                 onClick={() => applyPreset("freeze_dip")}
-                className="px-1.5 py-0.5 rounded border border-steel bg-pitch text-gray-300 hover:border-amber-400/60 hover:text-amber-200 disabled:opacity-40"
+                className="h-7 inline-flex items-center justify-center px-2 rounded border border-steel bg-pitch text-mist hover:border-ember hover:text-frost disabled:opacity-40"
               >
                 Freeze Dip
               </button>
@@ -574,7 +574,7 @@ export function ClipAutomationDrawer({
                 data-testid="automation-preset-swell"
                 disabled={!clip}
                 onClick={() => applyPreset("swell")}
-                className="px-1.5 py-0.5 rounded border border-steel bg-pitch text-gray-300 hover:border-sky-400/60 hover:text-sky-200 disabled:opacity-40"
+                className="h-7 inline-flex items-center justify-center px-2 rounded border border-steel bg-pitch text-mist hover:border-cobalt hover:text-frost disabled:opacity-40"
               >
                 Swell
               </button>
@@ -582,7 +582,7 @@ export function ClipAutomationDrawer({
                 type="button"
                 disabled={!clip}
                 onClick={() => applyPreset("ramp_in")}
-                className="px-1.5 py-0.5 rounded border border-steel bg-pitch text-gray-300 hover:border-sky-400/60 hover:text-sky-200 disabled:opacity-40"
+                className="h-7 inline-flex items-center justify-center px-2 rounded border border-steel bg-pitch text-mist hover:border-cobalt hover:text-frost disabled:opacity-40"
               >
                 Ramp In
               </button>
@@ -590,7 +590,7 @@ export function ClipAutomationDrawer({
                 type="button"
                 disabled={!clip}
                 onClick={() => applyPreset("duck_mid")}
-                className="px-1.5 py-0.5 rounded border border-steel bg-pitch text-gray-300 hover:border-sky-400/60 hover:text-sky-200 disabled:opacity-40"
+                className="h-7 inline-flex items-center justify-center px-2 rounded border border-steel bg-pitch text-mist hover:border-cobalt hover:text-frost disabled:opacity-40"
               >
                 Mid Duck
               </button>
@@ -601,7 +601,7 @@ export function ClipAutomationDrawer({
             data-testid="automation-add-keyframe"
             disabled={!clip}
             onClick={handleAddKeyframeAtPlayhead}
-            className="px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40 flex items-center gap-1"
+            className="h-7 inline-flex items-center justify-center gap-1 px-2 rounded border border-pine/60 bg-pine/15 text-frost hover:bg-pine/25 disabled:opacity-40"
             title="Add keyframe at playhead (or double-click curve)"
           >
             <Plus size={11} /> Keyframe
@@ -614,7 +614,7 @@ export function ClipAutomationDrawer({
               setSelectedIdx(null);
             }}
             disabled={!clip || keyframes.length === 0}
-            className="px-1.5 py-0.5 rounded border border-steel bg-pitch text-gray-400 hover:text-rose-300 hover:border-rose-500/50 disabled:opacity-40 flex items-center gap-1"
+            className="h-7 inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-pitch text-fog hover:text-frost hover:border-signal disabled:opacity-40"
             title="Reset curve to default flat 1.0"
           >
             <RotateCcw size={11} /> Clear
@@ -623,7 +623,7 @@ export function ClipAutomationDrawer({
             type="button"
             data-testid="automation-close-drawer"
             onClick={onClose}
-            className="p-1 rounded text-gray-400 hover:text-gray-100 hover:bg-steel/40"
+            className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-pitch text-fog hover:text-frost hover:border-fog"
             title="Close Curve Editor"
           >
             <X size={13} />
@@ -843,15 +843,15 @@ export function ClipAutomationDrawer({
       {/* Selected Keyframe Inspector Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-t border-steel/70 bg-console/60 font-mono text-[10px]">
         {!clip ? (
-          <span className="text-gray-400">
-            Select any effect clip on the timeline to edit its Speed or Dimmer automation curve.
+          <span className="text-fog">
+            Select an effect clip to edit curves.
           </span>
         ) : selectedKf ? (
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-gray-400">
+            <span className="text-fog">
               Keyframe #{(safeSelectedIdx ?? 0) + 1} / {keyframes.length}
             </span>
-            <label className="flex items-center gap-1 text-gray-300">
+            <label className="flex items-center gap-1 text-mist">
               {timeUnit === "beats" ? "Beat" : "Time(s)"}
               <input
                 type="number"
@@ -873,10 +873,10 @@ export function ClipAutomationDrawer({
                     });
                   }
                 }}
-                className="w-16 bg-pitch border border-steel rounded px-1.5 py-0.5 text-gray-100"
+                className="h-6 w-16 bg-pitch border border-steel rounded px-1.5 text-frost"
               />
             </label>
-            <label className="flex items-center gap-1 text-gray-300">
+            <label className="flex items-center gap-1 text-mist">
               {target === "dimmer" ? "Dimmer(%)" : "Speed(x)"}
               <input
                 type="number"
@@ -896,10 +896,10 @@ export function ClipAutomationDrawer({
                     updateSelectedKf({ value: clampAutomationValue(target, val) });
                   }
                 }}
-                className="w-16 bg-pitch border border-steel rounded px-1.5 py-0.5 text-gray-100"
+                className="h-6 w-16 bg-pitch border border-steel rounded px-1.5 text-frost"
               />
             </label>
-            <label className="flex items-center gap-1 text-gray-300">
+            <label className="flex items-center gap-1 text-mist">
               Easing
               <select
                 data-testid="automation-kf-interp-select"
@@ -909,7 +909,7 @@ export function ClipAutomationDrawer({
                     interpolation: e.target.value as KeyframeInterpolation,
                   })
                 }
-                className="bg-pitch border border-steel rounded px-1.5 py-0.5 text-gray-100"
+                className="h-6 bg-pitch border border-steel rounded px-1.5 text-frost"
               >
                 {INTERP_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -922,14 +922,14 @@ export function ClipAutomationDrawer({
               type="button"
               data-testid="automation-delete-kf"
               onClick={handleDeleteSelected}
-              className="px-1.5 py-0.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 flex items-center gap-1"
+              className="h-6 inline-flex items-center justify-center gap-1 px-2 rounded border border-signal/60 bg-signal/15 text-frost hover:bg-signal/30"
             >
               <Trash2 size={10} /> Delete Point
             </button>
           </div>
         ) : (
-          <span className="text-gray-400">
-            Double-click curve or click &ldquo;+ Keyframe&rdquo; to add points.
+          <span className="text-fog">
+            Double-click curve or click + Keyframe.
           </span>
         )}
       </div>

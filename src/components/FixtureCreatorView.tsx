@@ -791,7 +791,7 @@ export function FixtureCreatorView({
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-[11px] text-fog">
-                    <span>Profile Slug (user/&lt;slug&gt;.json)</span>
+                    <span>Profile Slug</span>
                     <input
                       type="text"
                       data-testid="creator-slug-input"
@@ -1470,7 +1470,7 @@ export function FixtureCreatorView({
                         {mode.entries.map((entry, eIdx) => (
                           <div
                             key={eIdx}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-steel bg-pitch font-mono text-[11px] text-mist"
+                            className="h-7 inline-flex items-center gap-1.5 px-2 rounded border border-steel bg-pitch font-mono text-[11px] text-mist"
                           >
                             <span>
                               {entry.kind === "channel"

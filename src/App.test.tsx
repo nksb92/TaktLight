@@ -82,7 +82,11 @@ describe("TaktLight Slice 1 Studio UI", () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
-    expect(screen.getByTestId("project-fixtures-column")).toBeInTheDocument();
+    expect(screen.getByTestId("unified-fixture-db-column")).toBeInTheDocument();
+    expect(screen.getByTestId("fixture-details-column")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("project-fixtures-column"),
+    ).not.toBeInTheDocument();
     expect(screen.getAllByText("RLCV3").length).toBeGreaterThan(0);
 
     // Create custom fixture in Rust-backed Creator, edit name, add a mode, and save
@@ -148,10 +152,13 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Patch$/i }));
 
     expect(screen.getByTestId("patch-universe-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("patch-universe-2")).not.toBeInTheDocument();
+    // Toggle Dual View to display side-by-side Universe 1 & 2 for rollover checking
+    fireEvent.click(screen.getByTestId("patch-dual-view-toggle"));
     expect(screen.getByTestId("patch-universe-2")).toBeInTheDocument();
-    expect(screen.getAllByText(/512 free \| largest block 512/)).toHaveLength(2);
+    expect(screen.getAllByText(/512 free · block 512/)).toHaveLength(2);
 
-    const rolloverSwitch = screen.getByRole("switch", { name: /Rollover/i });
+    const rolloverSwitch = screen.getByTestId("toggle-rollover-split");
     expect(rolloverSwitch).toHaveAttribute("aria-checked", "false");
     fireEvent.click(rolloverSwitch);
     expect(rolloverSwitch).toHaveAttribute("aria-checked", "true");
@@ -167,7 +174,7 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     fireEvent.change(screen.getByLabelText("Start Address"), {
       target: { value: "505" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Patch Fixtures/i }));
+    fireEvent.click(screen.getByText("Patch Fixtures"));
 
     expect(useTaktStore.getState().showState.patch).toHaveLength(1);
     expect(useTaktStore.getState().showState.patch[0].address).toBe(505);
@@ -195,7 +202,7 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     expect(screen.queryByText(/CROSS PROTOCOL SPLIT/i)).not.toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getAllByRole("button", { name: /^Undo$/i })[0]);
+      fireEvent.click(screen.getByLabelText("Undo"));
       await Promise.resolve();
     });
     expect(useTaktStore.getState().showState.patch[0].universe).toBe(1);
@@ -204,10 +211,10 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     fireEvent.keyDown(window, { key: "r" });
     expect(screen.queryByText(/CROSS PROTOCOL SPLIT/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole("button", { name: /^Undo$/i })[0]);
+    fireEvent.click(screen.getByLabelText("Undo"));
     expect(useTaktStore.getState().showState.patch).toHaveLength(0);
 
-    fireEvent.click(screen.getAllByRole("button", { name: /^Redo$/i })[0]);
+    fireEvent.click(screen.getByLabelText("Redo"));
     expect(useTaktStore.getState().showState.patch).toHaveLength(1);
 
     fireEvent.change(screen.getByLabelText("Gamma"), {
@@ -820,9 +827,13 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     expect(screen.queryByRole("button", { name: /^STATIC COLOR$/i })).not.toBeInTheDocument();
     expect(screen.queryByTestId("scene-mode-color")).not.toBeInTheDocument();
 
-    // Pick COLOR FX -> locked COLOR FX submenu (no cross-type switcher)
+    // Pick COLOR FX -> switch to 1D Order inside the effect
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-color_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-color_mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
     });
     expect(screen.getByTestId("fx-submenu-header-color_fx")).toBeInTheDocument();
@@ -1224,7 +1235,11 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
     });
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
     });
 
@@ -1271,8 +1286,8 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
     fireEvent.blur(screen.getByTestId("topbar-gm-help"));
 
     // Patch 2 fixtures and open Studio
-    fireEvent.click(screen.getByRole("button", { name: /Patch Fixtures/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Patch Fixtures/i }));
+    fireEvent.click(screen.getByText("Patch Fixtures"));
+    fireEvent.click(screen.getByText("Patch Fixtures"));
     fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     // 2D Grid Clr leaves zero fixtures selected (reveal selection panel via Select toggle)
@@ -1311,7 +1326,11 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
 
     // Dynamic FX Target Channel selector in CURVE FX
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
     });
     const traitSelect = screen.getByTestId("fx-target-trait-select");

@@ -34,12 +34,20 @@ export interface UnifiedFixtureSearchItem {
 
 export interface CatalogSearchQuery {
   query?: string;
-  source?: "all" | "project" | "ofl" | "qlcplus";
+  source?:
+    | "all"
+    | "project"
+    | "standard"
+    | "custom"
+    | "user_local"
+    | "ofl"
+    | "qlcplus";
   category?: string;
   min_channels?: number | null;
   max_channels?: number | null;
   favorites_only?: boolean;
   favorite_ids?: string[];
+  only_ids?: string[];
   limit?: number;
   offset?: number;
 }
@@ -233,6 +241,60 @@ export function saveAiBannerDismissed(dismissed: boolean): void {
   } catch {
     // Ignore
   }
+}
+
+const CANONICAL_MANUFACTURER_DISPLAY: Record<string, string> = {
+  adj: "ADJ",
+  "american dj": "American DJ",
+  ayrton: "Ayrton",
+  beamz: "BeamZ",
+  cameo: "Cameo",
+  "cameo light": "Cameo",
+  "chauvet dj": "Chauvet DJ",
+  "chauvet professional": "Chauvet Professional",
+  "clay paky": "Clay Paky",
+  dts: "DTS",
+  elation: "Elation",
+  etc: "ETC",
+  etec: "ETEC",
+  eurolite: "Eurolite",
+  futurelight: "Futurelight",
+  glp: "GLP",
+  "jb-lighting": "JB-Lighting",
+  lanta: "Lanta",
+  lightmaxx: "LightmaXX",
+  martin: "Martin",
+  prolights: "Prolights",
+  robe: "Robe",
+  sgm: "SGM",
+  showtec: "Showtec",
+  stairville: "Stairville",
+  "taktlight standard": "TaktLight Standard",
+  varytec: "Varytec",
+};
+
+const SEARCH_TOKEN_ALIASES: Record<string, string[]> = {
+  adj: ["american dj"],
+  mh: ["moving head"],
+  glp: ["german light products"],
+  jb: ["jb-lighting"],
+};
+
+export function normalizeManufacturerDisplay(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const canonical = CANONICAL_MANUFACTURER_DISPLAY[trimmed.toLowerCase()];
+  if (canonical) return canonical;
+  if (/[A-Z]/.test(trimmed)) return trimmed;
+  return trimmed.replace(/(^|[\s\-/_])([a-z])/g, (_, sep: string, ch: string) => {
+    return `${sep}${ch.toUpperCase()}`;
+  });
+}
+
+function tokenMatchesHaystack(haystack: string, token: string): boolean {
+  if (haystack.includes(token)) return true;
+  const aliases = SEARCH_TOKEN_ALIASES[token];
+  return aliases ? aliases.some((alias) => haystack.includes(alias)) : false;
 }
 
 export function formatFixtureSourceBadge(source: FixtureSource): {
@@ -523,7 +585,11 @@ const WEB_SIM_CATALOG_PROFILES: WebSimCatalogProfile[] = [
   },
 ];
 
+const webSimCatalogDetailCache = new Map<string, FixtureDetail>();
+
 export function webSimGetCatalogFixtureDetail(id: string): FixtureDetail | null {
+  const cached = webSimCatalogDetailCache.get(id);
+  if (cached) return cached;
   const entry = WEB_SIM_CATALOG_PROFILES.find((p) => p.id === id);
   if (!entry) return null;
   const val = validateAndExpandOflLocally(entry.rawJson);
@@ -533,7 +599,7 @@ export function webSimGetCatalogFixtureDetail(id: string): FixtureDetail | null 
     shortName?: string;
     categories: string[];
   };
-  return {
+  const detail: FixtureDetail = {
     summary: {
       id: entry.id,
       name: parsed.name,
@@ -551,6 +617,8 @@ export function webSimGetCatalogFixtureDetail(id: string): FixtureDetail | null 
     raw_json: entry.rawJson,
     expanded_modes: val.expanded_modes,
   };
+  webSimCatalogDetailCache.set(id, detail);
+  return detail;
 }
 
 export function webSimSearchFixtureDatabase(
@@ -565,6 +633,8 @@ export function webSimSearchFixtureDatabase(
   const sourceFilter = (params.source ?? "all").toLowerCase();
   const catFilter = (params.category ?? "").trim().toLowerCase();
   const favSet = new Set(params.favorite_ids ?? []);
+  const onlySet =
+    params.only_ids !== undefined ? new Set(params.only_ids) : null;
 
   const projByName = new Map<string, string>();
   for (const s of projectSummaries) {
@@ -596,6 +666,7 @@ export function webSimSearchFixtureDatabase(
   }
 
   for (const entry of WEB_SIM_CATALOG_PROFILES) {
+    if (allItems.some((existing) => existing.id === entry.id)) continue;
     const detail = webSimGetCatalogFixtureDetail(entry.id);
     if (!detail) continue;
     for (const c of detail.summary.categories) allCats.add(c);
@@ -611,7 +682,7 @@ export function webSimSearchFixtureDatabase(
     allItems.push({
       id: entry.id,
       source: entry.source,
-      manufacturer: entry.manufacturer,
+      manufacturer: normalizeManufacturerDisplay(entry.manufacturer),
       name: detail.summary.name,
       short_name: detail.summary.short_name,
       categories: detail.summary.categories,
@@ -625,7 +696,23 @@ export function webSimSearchFixtureDatabase(
   }
 
   const filtered = allItems.filter((item) => {
-    if (sourceFilter === "project" && item.source !== "standard" && item.source !== "user_local") {
+    if (onlySet !== null && !onlySet.has(item.id)) {
+      return false;
+    }
+    if (
+      sourceFilter === "project" &&
+      item.source !== "standard" &&
+      item.source !== "user_local"
+    ) {
+      return false;
+    }
+    if (sourceFilter === "standard" && item.source !== "standard") {
+      return false;
+    }
+    if (
+      (sourceFilter === "custom" || sourceFilter === "user_local") &&
+      item.source !== "user_local"
+    ) {
       return false;
     }
     if (sourceFilter === "ofl" && item.source !== "ofl") return false;
@@ -651,9 +738,16 @@ export function webSimSearchFixtureDatabase(
     if (tokens.length > 0) {
       const hay =
         `${item.manufacturer} ${item.name} ${item.categories.join(" ")}`.toLowerCase();
-      if (!tokens.every((t) => hay.includes(t))) return false;
+      if (!tokens.every((t) => tokenMatchesHaystack(hay, t))) return false;
     }
     return true;
+  });
+
+  // Always pin matching ★ Favorites ahead of non-favorites (when browsing and when searching)
+  filtered.sort((a, b) => {
+    const aFav = favSet.has(a.id) ? 0 : 1;
+    const bFav = favSet.has(b.id) ? 0 : 1;
+    return aFav - bFav;
   });
 
   const offset = params.offset ?? 0;

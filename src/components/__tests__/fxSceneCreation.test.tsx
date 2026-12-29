@@ -102,7 +102,11 @@ describe("FX Scene Creation, Parameter Adaptation & DMX Plausibility (All 6 UI T
     await setStaticDockDimmerFull();
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-color_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-color_mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
     });
     expect(screen.getByTestId("fx-submenu-header-color_fx")).toBeInTheDocument();
@@ -271,7 +275,11 @@ describe("FX Scene Creation, Parameter Adaptation & DMX Plausibility (All 6 UI T
     await setStaticDockColorWhite();
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
     });
     expect(screen.getByTestId("fx-submenu-header-curve_fx")).toBeInTheDocument();

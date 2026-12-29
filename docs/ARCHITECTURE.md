@@ -703,3 +703,19 @@ All additions are backward-compatible (`#[serde(default)]` + `skip_serializing_i
 * **Linux WebKitGTK 4.1 Native Drop & `scrollTop` Guards (`src-tauri/src/lib.rs`, `useClampScroll.ts`):**
   * Registers a non-blocking GTK3 `connect_drag_data_received` listener (`#[cfg(target_os = "linux")]`) emitting `"taktlight://native-file-drop"` with unredacted `file://` paths + coordinates while keeping `dragDropEnabled: false` so internal HTML5 drags stay intact.
   * Separates `flex-col` from `overflow-y-auto` scroll containers across modals and dynamic lists, backed by a `ResizeObserver`-powered `useClampScroll` hook and safe `rollover_enabled: false` default.
+
+---
+
+## 18. Drop 11.1 Architecture: Fixtures & Patch Clean Separation, Native Catalog Resolution & In-Place DMX Mode Switching
+
+* **Native On-Demand Offline Catalog Resolution (`ofl/{catalog,library}.rs`, `show/{compiler,bundle}.rs`):**
+  * `FixtureLibrary` stores local `standard/*` and `user/*` entries as `Arc<FixtureDetail>` and exposes `resolve_entry(id)` which transparently resolves `ofl/*` and `qlcplus/*` catalog IDs on demand through a process-wide `OnceLock<RwLock<HashMap<String, Arc<FixtureDetail>>>>` cache backed by the embedded `offline_fixtures.zip`.
+  * `compile_render_plan`, `patch_fixtures`, `auto_detect_fixture_roles`, `collect_missing_fixtures`, and `export_show_xml_with_embedded` all resolve via `resolve_entry` so patching any offline database fixture uses its canonical `ofl/*` / `qlcplus/*` ID without copying unmodified profiles into `fixtures/user/`.
+  * Portable `.takt.zip` exports (`show/bundle.rs`) still embed JSON snapshots of every non-`standard/` profile for archival portability, while `.takt.zip` and `.takt.xml` imports skip writing already-resolvable `ofl/*` / `qlcplus/*` entries into `fixtures/user/`.
+* **Reversible In-Place DMX Mode Switching & Atomic Batch Patch Operations (`show/{patch,undo}.rs`, `src-tauri/src/{lib.rs,api/}`):**
+  * `plan_mode_switch` evaluates `ModeSwitchStrategy` (`strict`, `shift_following`, `move_to_next_free`) in both Rust and TypeScript (`planModeSwitchLocally`), computing minimal cascading neighbor shifts only for colliding fixtures and guaranteeing collision-free footprints via `validate_patch_no_collisions`.
+  * `ShowCommand::ChangeFixtureMode` records `before`/`after` mode, channel count, address, `shifted_fixtures`, and `auto_created_universes` in a single atomically reversible undo step, synchronized across Tauri IPC (`change_fixture_mode_command`), Local HTTP/OpenAPI (`POST /api/v1/show/patch/:fixture_id/mode` and `PATCH /api/v1/show/patch/:fixture_id`), MCP (`change_fixture_mode`, `36` total tools), and Zustand Web Simulation.
+  * Batch multi-select unpatch, category, and calibration actions execute through `ShowCommand::Batch` / `ShowCommand::UpdateFixtureRoles` so `Ctrl+Z` reverses multi-fixture edits in one step.
+* **Single-Responsibility UI Separation (`App.tsx`, `FixtureBuilder.tsx`, `PatchView.tsx`, `RdmAndStageBoundsPanel.tsx`):**
+  * `Fixtures` is strictly a 2-column library browser & creator (`Unified Fixture Database` | `Profile Inspector`, filter pills `All | Custom | Standard | OFL | QLC+ | Favorites`), with no `Project Fixtures` column or patch handoff controls.
+  * `Patch` joins `isFullViewportWorkspace` as a persisted 3-pane console (`taktlight.patchLayout.v1`, resettable via `Settings → Reset Layout`): Left unified offline picker with pointer drag-to-grid + bottom Patch Controls footer, Center attached Universe tab bar + memoized 512-channel `UniverseChannelGrid` (`Dual View` opt-in) + multi-select Patched Rig Table, Right full Fixture Inspector (single + batch), and `ArtNetRdmModal`.

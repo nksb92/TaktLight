@@ -125,7 +125,7 @@ Switch to the **Live** workspace in the bottom dock (`Alt+4`) when running a sho
 ### How the 3-Tier Scene Resolver Works
 1. **Tier 1 (Explicit Bank Roles — Best Control):** Tag your Studio Banks with Auto-Pilot roles (`Idle`, `Low`, `Medium`, `High`, `Color`) or curate explicit scene/palette pools inside a named `<EnergyProfile>`.
 2. **Tier 2 (Heuristic Classification):** If banks are untagged, TaktLight inspects your show's existing scenes (intensity, rate, and FX complexity) and distributes them across tiers automatically.
-3. **Tier 3 (Zero-Config Procedural Fallback):** Even on a brand-new patched rig with zero authored scenes, clicking **AUTO** in the Top Status Bar synthesizes clean procedural looks and OKLAB palettes tailored to your patched fixture roles.
+3. **Tier 3 (Zero-Config Procedural Fallback):** Even on a brand-new patched rig with zero authored scenes, clicking **`START`** in the **Live → Auto-Pilot** player dock synthesizes clean procedural looks and OKLAB palettes tailored to your patched fixture roles.
 
 ### End-to-End Venue Auto-Pilot Workflow
 1. **Step 1 — Tag Fixture Roles in Patch:** Open **Patch**, click **Auto-Detect Categories**, and verify each fixture is tagged as `Wash`, `Pixel Bar`, `Blinder`, or `Strobe`. Auto-Pilot automatically runs concurrent role-aware lanes so washes hold smooth color beds while pixel bars run chases and strobes fire only on high-energy peaks.
@@ -136,8 +136,8 @@ Switch to the **Live** workspace in the bottom dock (`Alt+4`) when running a sho
    * Under **Tier Rules**, set **FX Rotate** and **Color Rotate** to **`Auto`** (default for `Low`/`Medium`/`High` — automatically adapts `8–64` beat FX phrases and ~2× longer color phrases to BPM and musical texture), **`Hold`** (default for `Idle`), or **`Fixed`** for an exact beat count.
    * Optionally tune per-tier speed multiplier, fade time, dimmer ceiling, and kick flash intensity.
 5. **Step 5 — Engage & Operate Live:**
-   * Click the **`AUTO`** pill in the Top Status Bar to engage Auto-Pilot globally (automatically enabling live audio and beat sync).
-   * Need a specific look right now? Trigger a scene manually in the managed Auto-Pilot bank to pause FX Auto-Pilot (**`AUTO · PAUSED`**), or trigger a scene in your `Colors` bank to hold that color manually (**`Color Manual`**) while FX Auto-Pilot keeps running. Click **`AUTO`** (or **`Next Color`**) to resume smoothly on the next musical boundary.
+   * Click **`START`** in the **Live → Auto-Pilot** player dock to engage Auto-Pilot (automatically enabling live audio and beat sync).
+   * Need a specific look right now? Trigger a scene manually in the managed Auto-Pilot bank to pause FX Auto-Pilot (**`PAUSED`**), or trigger a scene in your `Colors` bank to hold that color manually (**`Color Manual`**) while FX Auto-Pilot keeps running. Click **`RESUME`** (or **`Next Color`**) in the Live Auto-Pilot player dock to resume smoothly on the next musical boundary.
    * Use **Lock Tier** to hold the room at `Low` during speeches/transitions, or click **Next Scene** / **Next Color** to cycle looks manually on demand.
 
 For full DSP details (AGC, 4-band log-spectral-flux, tempogram PLL, beatless ambient handling, hysteresis dwell), see [ENERGY_AUTOPILOT_SPEC.md](../ENERGY_AUTOPILOT_SPEC.md).
@@ -210,8 +210,8 @@ TaktLight ships with **2,221 bundled offline fixture profiles** (`567` Open Fixt
 
 ### Browsing, Importing, or Creating a Profile
 1. Open the **Fixtures** tab (`Alt+1`) in the bottom navigation dock.
-2. Search the **Unified Fixture Database** (`All`, `OFL`, `QLC+`, `Project`, **`★ My Rig`**) — or drag and drop a local `.json`, `.qxf`, or `.gdtf` file anywhere onto the workspace.
-3. Click any result to inspect its DMX mode tabs and `Ch 1..N` channel map in the right column, optionally fill **Alias Prefix** and **Default Group**, and click **Add to Project & Patch →** (or **Edit as Template** to fork a non-destructive custom copy).
+2. Search the **Unified Fixture Database** (`All`, `Custom`, `Standard`, `OFL`, `QLC+`, **`★ Favorites`**) — or drag and drop a local `.json`, `.qxf`, or `.gdtf` file anywhere onto the workspace.
+3. Click any result to inspect its DMX mode tabs and `Ch 1..N` channel map in the right **Profile Inspector**, export its JSON, or click **Edit as Template** (or **Edit Fixture** on custom profiles) to open the Rust-backed Creator. *(To patch any database or custom fixture onto DMX universes, switch to **Patch** (`Alt+2`) and pick or drag it from the left Fixture Picker.)*
 4. To author from scratch, click **`+ Create Custom Fixture`**, pick a **Quick-Start Template** (such as `RGBW Wash / Par`, `8-Cell RGBW Pixel Bar`, or `Moving Head Spot (16-bit)`), and configure:
    * **Channels:** Drag-and-drop reorderable channels with trait roles (`Intensity`, `ColorIntensity`, `ShutterStrobe`, `Color Wheel`, `Gobo Wheel`, `Pan`/`Tilt`, `Zoom`/`Focus`/`Iris`/`Frost`/`Prism`), default DMX bytes, **16-bit (`16b`)** coarse/fine pairing, and expandable DMX `[0..255]` **Capability Ranges**.
    * **Color / Gobo Wheels:** Add or edit wheel slots with hex color pickers for OKLAB color-wheel matching.
@@ -320,9 +320,9 @@ TaktLight supports automated moving heads with **16-bit Pan/Tilt**, **Beam & Opt
 
 ### 3. Live 2D XY Pad, Position/Beam Palettes & Motion FX
 1. Open **Studio → Scene Controls → `POSITION`** and select a target (`All Fixtures`, a Group, or a single moving head — synced automatically with your active Studio selection).
-2. Drag the **2D Pan / Tilt XY Pad** (or focus it and nudge with Arrow keys; hold `Shift` for 5% steps) and click **Save** under Position Palettes to store reusable `<PositionPalette>` presets. Click **Release** to hand control back to scenes.
-3. Dial **Zoom**, **Focus**, **Iris**, **Frost**, **Prism**, **Prism Rot**, **Gobo Rot**, and **Gobo Wheel Slot** (`Open`, `G1..G6`) and save reusable `<BeamPalette>` presets.
-4. Use **Motion FX Oscillator** to pick **Circle**, **Figure-8**, or **Lissajous** (`Ratio X` / `Ratio Y`), set beat rate, pan/tilt amplitude, and `0°–360°` phase spread across the group, and click **Create & Trigger Motion Scene** to save an undoable `<Motion2D>` scene directly into the `Motion` bank.
+2. Drag the **2D Pan / Tilt XY Pad** (or focus it and nudge with Arrow keys; hold `Shift` for 5% steps) and expand **Preset Authoring** to save reusable `<PositionPalette>` presets. Click **Release** to clear live overrides and hand control back to scenes.
+3. Dial **Zoom**, **Focus**, **Iris**, **Frost**, **Prism**, **Prism Rot**, **Gobo Rot**, and **Gobo Wheel Slot** (`Open`, `G1..G6`) and save reusable `<BeamPalette>` presets inside **Preset Authoring**.
+4. Click **+ Add Motion 2D FX** (or **Edit Motion 2D FX** when the selected scene already has one) to author `<Motion2D>` parameters (**Circle**, **Figure-8**, or **Lissajous**, beat rate, phase spread, pan/tilt amplitude, and order) in the right **Scene Inspector**. While a `MOTION 2D` scene is selected, the XY Pad automatically overlays its live motion curve and syncs dragging, **Center**, and Position Palette chips directly to the scene's `Center Pan` / `Center Tilt`.
 
 ---
 

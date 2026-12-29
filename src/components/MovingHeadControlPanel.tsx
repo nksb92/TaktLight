@@ -7,15 +7,13 @@ import {
   RotateCcw,
   Settings2,
   Sliders,
-  Sparkles,
   Trash2,
 } from "lucide-react";
-import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type BeamPaletteDef,
   formatPanTiltDegrees,
   type LiveBeamOverride,
-  type MotionShape2D,
   type PositionPaletteDef,
   quantizeLinear16Bit,
   sampleMotion2DPreviewPoints,
@@ -24,13 +22,8 @@ import { useTaktStore } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { NumericSlider } from "./NumericSlider";
 
-const MOTION_SHAPES: Array<{ id: MotionShape2D; label: string }> = [
-  { id: "circle", label: "Circle" },
-  { id: "figure8", label: "Figure-8" },
-  { id: "lissajous", label: "Lissajous" },
-];
-
 const GOBO_SLOTS = [0, 1, 2, 3, 4, 5, 6] as const;
+const MOTION_CENTER_THROTTLE_MS = 50;
 
 function slugId(prefix: string, name: string, existing: string[]): string {
   const base = `${prefix}_${name
@@ -50,6 +43,7 @@ export function MovingHeadControlPanel({
   syncedTarget?: string;
 } = {}) {
   const showState = useTaktStore((s) => s.showState);
+  const selectedSceneId = useTaktStore((s) => s.selectedSceneId);
   const livePositionOverrides = useTaktStore((s) => s.livePositionOverrides);
   const liveBeamOverrides = useTaktStore((s) => s.liveBeamOverrides);
   const setLivePositionOverride = useTaktStore((s) => s.setLivePositionOverride);
@@ -61,8 +55,6 @@ export function MovingHeadControlPanel({
   const upsertBeamPalette = useTaktStore((s) => s.upsertBeamPalette);
   const deleteBeamPalette = useTaktStore((s) => s.deleteBeamPalette);
   const upsertFxBlock = useTaktStore((s) => s.upsertFxBlock);
-  const upsertScene = useTaktStore((s) => s.upsertScene);
-  const triggerScene = useTaktStore((s) => s.triggerScene);
 
   const [target, setTarget] = useState<string>(syncedTarget || "all");
   useEffect(() => {
@@ -70,22 +62,48 @@ export function MovingHeadControlPanel({
       setTarget(syncedTarget);
     }
   }, [syncedTarget]);
-  const [setupOpen, setSetupOpen] = useState<boolean>(true);
+  const [setupOpen, setSetupOpen] = useState<boolean>(false);
   const [posName, setPosName] = useState<string>("Center Stage");
   const [beamName, setBeamName] = useState<string>("Sharp Prism");
-  const [motionShape, setMotionShape] = useState<MotionShape2D>("circle");
-  const [motionRateBeats, setMotionRateBeats] = useState<number>(8);
-  const [motionPanAmp, setMotionPanAmp] = useState<number>(0.25);
-  const [motionTiltAmp, setMotionTiltAmp] = useState<number>(0.2);
-  const [motionSpreadDeg, setMotionSpreadDeg] = useState<number>(90);
-  const [lissajousX, setLissajousX] = useState<number>(2);
-  const [lissajousY, setLissajousY] = useState<number>(3);
-  const [motionName, setMotionName] = useState<string>("Stage Sweep");
+  const [dragCenterPos, setDragCenterPos] = useState<{
+    pan: number;
+    tilt: number;
+  } | null>(null);
 
   const padRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef<boolean>(false);
+  const lastMotionCommitMsRef = useRef<number>(0);
+  const pendingMotionPosRef = useRef<{ pan: number; tilt: number } | null>(null);
+  const motionThrottleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
-  const activePos = livePositionOverrides[target] ?? { pan: 0.5, tilt: 0.5 };
+  const activeMotionBinding = useMemo(() => {
+    if (!selectedSceneId) return null;
+    const scene = showState.scenes.find((s) => s.id === selectedSceneId);
+    if (!scene) return null;
+    for (const blockId of scene.block_refs) {
+      const block = showState.fx_library.find((b) => b.id === blockId);
+      if (!block) continue;
+      const elementIndex = block.elements.findIndex(
+        (el) => el.kind === "motion_2d",
+      );
+      if (elementIndex >= 0) {
+        const element = block.elements[elementIndex];
+        if (element.kind === "motion_2d") {
+          return { scene, block, elementIndex, element };
+        }
+      }
+    }
+    return null;
+  }, [selectedSceneId, showState.scenes, showState.fx_library]);
+
+  const activePos = activeMotionBinding
+    ? (dragCenterPos ?? {
+        pan: activeMotionBinding.element.center_pan,
+        tilt: activeMotionBinding.element.center_tilt,
+      })
+    : (livePositionOverrides[target] ?? { pan: 0.5, tilt: 0.5 });
   const hasPosOverride = target in livePositionOverrides;
   const activeBeam: LiveBeamOverride = liveBeamOverrides[target] ?? {};
   const hasBeamOverride = target in liveBeamOverrides;
@@ -96,17 +114,108 @@ export function MovingHeadControlPanel({
   const [panCoarse, panFine] = quantizeLinear16Bit(activePos.pan);
   const [tiltCoarse, tiltFine] = quantizeLinear16Bit(activePos.tilt);
 
+  const commitMotionCenterNow = useCallback(
+    (pan: number, tilt: number) => {
+      if (!activeMotionBinding) return;
+      const freshState = useTaktStore.getState();
+      const freshBlock = freshState.showState.fx_library.find(
+        (b) => b.id === activeMotionBinding.block.id,
+      );
+      if (!freshBlock) return;
+      const el = freshBlock.elements[activeMotionBinding.elementIndex];
+      if (!el || el.kind !== "motion_2d") return;
+      const nextElements = freshBlock.elements.map((item, idx) =>
+        idx === activeMotionBinding.elementIndex && item.kind === "motion_2d"
+          ? { ...item, center_pan: pan, center_tilt: tilt }
+          : item,
+      );
+      void upsertFxBlock({ ...freshBlock, elements: nextElements });
+      if (target in freshState.livePositionOverrides) {
+        void clearLivePositionOverride(target);
+      }
+    },
+    [activeMotionBinding, clearLivePositionOverride, target, upsertFxBlock],
+  );
+
+  const scheduleMotionCenterCommit = useCallback(
+    (pan: number, tilt: number, immediate: boolean) => {
+      if (immediate) {
+        if (motionThrottleTimerRef.current !== null) {
+          clearTimeout(motionThrottleTimerRef.current);
+          motionThrottleTimerRef.current = null;
+        }
+        pendingMotionPosRef.current = null;
+        lastMotionCommitMsRef.current = Date.now();
+        commitMotionCenterNow(pan, tilt);
+        return;
+      }
+      const now = Date.now();
+      const elapsed = now - lastMotionCommitMsRef.current;
+      if (elapsed >= MOTION_CENTER_THROTTLE_MS) {
+        lastMotionCommitMsRef.current = now;
+        pendingMotionPosRef.current = null;
+        commitMotionCenterNow(pan, tilt);
+        return;
+      }
+      pendingMotionPosRef.current = { pan, tilt };
+      if (motionThrottleTimerRef.current === null) {
+        motionThrottleTimerRef.current = setTimeout(() => {
+          motionThrottleTimerRef.current = null;
+          const pending = pendingMotionPosRef.current;
+          pendingMotionPosRef.current = null;
+          if (pending) {
+            lastMotionCommitMsRef.current = Date.now();
+            commitMotionCenterNow(pending.pan, pending.tilt);
+          }
+        }, MOTION_CENTER_THROTTLE_MS - elapsed);
+      }
+    },
+    [commitMotionCenterNow],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (motionThrottleTimerRef.current !== null) {
+        clearTimeout(motionThrottleTimerRef.current);
+        motionThrottleTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const applyPosition = useCallback(
+    (pan: number, tilt: number, immediate: boolean) => {
+      const clampedPan = Math.max(0, Math.min(1, pan));
+      const clampedTilt = Math.max(0, Math.min(1, tilt));
+      if (activeMotionBinding) {
+        if (draggingRef.current) {
+          setDragCenterPos({ pan: clampedPan, tilt: clampedTilt });
+        }
+        scheduleMotionCenterCommit(clampedPan, clampedTilt, immediate);
+        return;
+      }
+      void setLivePositionOverride(target, clampedPan, clampedTilt);
+    },
+    [
+      activeMotionBinding,
+      scheduleMotionCenterCommit,
+      setLivePositionOverride,
+      target,
+    ],
+  );
+
   const previewPath = useMemo(() => {
+    if (!activeMotionBinding) return null;
+    const el = activeMotionBinding.element;
     const pts = sampleMotion2DPreviewPoints(
-      motionShape,
+      el.shape,
       activePos.pan,
       activePos.tilt,
-      motionPanAmp,
-      motionTiltAmp,
+      el.pan_amplitude,
+      el.tilt_amplitude,
       48,
-      lissajousX,
-      lissajousY,
-      90,
+      el.lissajous_ratio_x ?? 2,
+      el.lissajous_ratio_y ?? 3,
+      el.lissajous_phase_deg ?? 90,
     );
     return pts
       .map(
@@ -114,17 +223,13 @@ export function MovingHeadControlPanel({
           `${idx === 0 ? "M" : "L"} ${(px * 1000).toFixed(1)} ${((1 - py) * 1000).toFixed(1)}`,
       )
       .join(" ");
-  }, [
-    motionShape,
-    activePos.pan,
-    activePos.tilt,
-    motionPanAmp,
-    motionTiltAmp,
-    lissajousX,
-    lissajousY,
-  ]);
+  }, [activeMotionBinding, activePos.pan, activePos.tilt]);
 
-  const updateXyFromClient = (clientX: number, clientY: number) => {
+  const updateXyFromClient = (
+    clientX: number,
+    clientY: number,
+    immediate: boolean,
+  ) => {
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
     const el = padRef.current;
     if (!el) return;
@@ -133,7 +238,7 @@ export function MovingHeadControlPanel({
     const h = rect.height > 0 ? rect.height : 100;
     const pan = Math.max(0, Math.min(1, (clientX - rect.left) / w));
     const tilt = Math.max(0, Math.min(1, 1 - (clientY - rect.top) / h));
-    void setLivePositionOverride(target, pan, tilt);
+    applyPosition(pan, tilt, immediate);
   };
 
   const handlePadPointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -145,16 +250,21 @@ export function MovingHeadControlPanel({
         // jsdom fallback
       }
     }
-    updateXyFromClient(e.clientX, e.clientY);
+    updateXyFromClient(e.clientX, e.clientY, true);
   };
 
   const handlePadPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!draggingRef.current) return;
-    updateXyFromClient(e.clientX, e.clientY);
+    updateXyFromClient(e.clientX, e.clientY, false);
   };
 
   const handlePadPointerUp = () => {
     draggingRef.current = false;
+    if (pendingMotionPosRef.current) {
+      const pending = pendingMotionPosRef.current;
+      scheduleMotionCenterCommit(pending.pan, pending.tilt, true);
+    }
+    setDragCenterPos(null);
   };
 
   const handlePadKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -167,11 +277,7 @@ export function MovingHeadControlPanel({
     else if (e.key === "ArrowDown") nextTilt -= step;
     else return;
     e.preventDefault();
-    void setLivePositionOverride(
-      target,
-      Math.max(0, Math.min(1, nextPan)),
-      Math.max(0, Math.min(1, nextTilt)),
-    );
+    applyPosition(nextPan, nextTilt, true);
   };
 
   const handleSavePositionPalette = () => {
@@ -223,64 +329,6 @@ export function MovingHeadControlPanel({
     });
   };
 
-  const handleCreateMotionScene = async () => {
-    const label = motionName.trim() || `${motionShape} Motion`;
-    const blockId = slugId(
-      "fx_motion",
-      label,
-      showState.fx_library.map((b) => b.id),
-    );
-    const sceneId = slugId(
-      "sc_motion",
-      label,
-      showState.scenes.map((s) => s.id),
-    );
-    await upsertFxBlock({
-      id: blockId,
-      name: label,
-      target_group: target,
-      duration_beats: motionRateBeats,
-      duration_sec: null,
-      loop_block: true,
-      elements: [
-        {
-          kind: "motion_2d",
-          op: "ltp",
-          shape: motionShape,
-          center_pan: activePos.pan,
-          center_tilt: activePos.tilt,
-          pan_amplitude: motionPanAmp,
-          tilt_amplitude: motionTiltAmp,
-          rate_beats: motionRateBeats,
-          speed_hz: null,
-          rate_cycles: null,
-          phase_deg: 0,
-          phase_spread_deg: motionSpreadDeg,
-          lissajous_ratio_x: lissajousX,
-          lissajous_ratio_y: lissajousY,
-          lissajous_phase_deg: 90,
-          palette_ref: null,
-          order: "linear",
-        },
-      ],
-    });
-    await upsertScene({
-      id: sceneId,
-      name: label,
-      bank: "Motion",
-      target_group: target,
-      priority: 15,
-      fade_in_sec: 0.4,
-      fade_out_sec: 0.4,
-      duration_value: motionRateBeats,
-      duration_unit: "beats",
-      block_refs: [blockId],
-      timeline_ref: null,
-    });
-    await clearLivePositionOverride(target);
-    await triggerScene(sceneId);
-  };
-
   return (
     <div
       data-testid="moving-head-control-panel"
@@ -291,7 +339,7 @@ export function MovingHeadControlPanel({
         <div className="flex items-center gap-1.5 min-w-0">
           <Crosshair className="w-3.5 h-3.5 text-ember shrink-0" />
           <span className="font-sans text-xs font-semibold text-frost truncate">
-            Moving Heads — Static Position &amp; Beam
+            Moving Heads
           </span>
           <HelpLink topic="movingHeads" />
           <button
@@ -301,11 +349,17 @@ export function MovingHeadControlPanel({
               useTaktStore.getState().setStudioLayout({ showInspector: true });
               window.dispatchEvent(new CustomEvent("taktlight:add-motion-2d-fx"));
             }}
-            className="h-7 px-2 rounded border border-steel bg-ink hover:border-ember text-mist hover:text-frost font-mono text-[10px] inline-flex items-center gap-1 shrink-0 transition-colors"
-            title="Add a procedural Circle / Figure-8 / Lissajous Motion 2D FX in the main FX Inspector"
+            className="h-7 px-2 rounded border border-steel bg-ink hover:border-ember text-mist hover:text-frost font-mono text-[10px] inline-flex items-center justify-center gap-1 shrink-0 transition-colors"
+            title={
+              activeMotionBinding
+                ? "Focus this scene's Motion 2D FX in the right Inspector"
+                : "Add a procedural Circle / Figure-8 / Lissajous Motion 2D FX in the main FX Inspector"
+            }
           >
             <Orbit className="w-3 h-3 text-ember" />
-            <span>+ Add Motion 2D FX</span>
+            <span>
+              {activeMotionBinding ? "Edit Motion 2D FX" : "+ Add Motion 2D FX"}
+            </span>
           </button>
         </div>
         <div className="flex items-center gap-1.5 min-w-0">
@@ -320,7 +374,7 @@ export function MovingHeadControlPanel({
             aria-label="Moving Head Target"
             value={target}
             onChange={(e) => setTarget(e.target.value)}
-            className="max-w-[165px] min-w-0 bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-frost focus:outline-none focus:border-ember truncate"
+            className="h-7 max-w-[165px] min-w-0 bg-ink border border-steel rounded px-2 font-mono text-xs text-frost focus:outline-none focus:border-ember truncate"
           >
             <option value="all">All Fixtures</option>
             {showState.groups.map((g) => (
@@ -341,16 +395,26 @@ export function MovingHeadControlPanel({
       <div className="flex flex-col gap-3 min-w-0">
         {/* Section 1: Interactive 2D XY Pad + Position Palettes */}
         <div className="bg-ink/70 border border-steel rounded-panel p-3 flex flex-col gap-2.5 min-w-0">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-mist font-semibold">
-              2D Pan / Tilt XY Pad
-            </span>
-            <div className="flex items-center gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-mist font-semibold truncate">
+                2D Pan / Tilt XY Pad
+              </span>
+              {activeMotionBinding && (
+                <span
+                  data-testid="mh-motion-center-badge"
+                  className="h-5 px-1.5 rounded bg-ember/15 border border-ember/50 text-[10px] font-mono text-ember inline-flex items-center justify-center shrink-0"
+                >
+                  MOTION 2D CENTER
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 data-testid="mh-center-btn"
-                onClick={() => void setLivePositionOverride(target, 0.5, 0.5)}
-                className="px-2 py-0.5 rounded bg-slate border border-steel hover:border-ember text-[10px] font-mono text-mist"
+                onClick={() => applyPosition(0.5, 0.5, true)}
+                className="h-6 px-2 rounded bg-slate border border-steel hover:border-ember text-[10px] font-mono text-mist inline-flex items-center justify-center"
               >
                 Center
               </button>
@@ -359,7 +423,7 @@ export function MovingHeadControlPanel({
                 data-testid="mh-release-pos-btn"
                 disabled={!hasPosOverride}
                 onClick={() => void clearLivePositionOverride(target)}
-                className="px-2 py-0.5 rounded bg-slate border border-steel hover:border-ember text-[10px] font-mono text-fog disabled:opacity-40 flex items-center gap-1"
+                className="h-6 px-2 rounded bg-slate border border-steel hover:border-ember text-[10px] font-mono text-fog disabled:opacity-40 inline-flex items-center justify-center gap-1"
               >
                 <RotateCcw className="w-2.5 h-2.5" />
                 Release
@@ -396,12 +460,13 @@ export function MovingHeadControlPanel({
               {/* Center axes */}
               <line x1="500" y1="0" x2="500" y2="1000" stroke="#4A5A6A" strokeOpacity="0.55" strokeWidth="3" strokeDasharray="12 12" />
               <line x1="0" y1="500" x2="1000" y2="500" stroke="#4A5A6A" strokeOpacity="0.55" strokeWidth="3" strokeDasharray="12 12" />
-              {setupOpen && (
+              {previewPath && (
                 <path
+                  data-testid="mh-motion-preview-path"
                   d={previewPath}
                   fill="none"
                   stroke="#2255AA"
-                  strokeOpacity="0.8"
+                  strokeOpacity="0.85"
                   strokeWidth="6"
                 />
               )}
@@ -427,7 +492,7 @@ export function MovingHeadControlPanel({
                 cx={activePos.pan * 1000}
                 cy={(1 - activePos.tilt) * 1000}
                 r="26"
-                fill={hasPosOverride ? "#FF5500" : "#8898A8"}
+                fill={hasPosOverride || activeMotionBinding ? "#FF5500" : "#8898A8"}
                 stroke="#F2F6FB"
                 strokeWidth="6"
               />
@@ -457,10 +522,8 @@ export function MovingHeadControlPanel({
                   key={pp.id}
                   type="button"
                   data-testid={`pos-palette-${pp.id}`}
-                  onClick={() =>
-                    void setLivePositionOverride(target, pp.pan, pp.tilt)
-                  }
-                  className="px-2 py-0.5 rounded bg-slate border border-steel text-[11px] font-mono text-mist hover:text-frost hover:bg-cobalt/30 hover:border-cobalt"
+                  onClick={() => applyPosition(pp.pan, pp.tilt, true)}
+                  className="h-6 inline-flex items-center justify-center px-2 rounded bg-slate border border-steel text-[11px] font-mono text-mist hover:text-frost hover:border-ember"
                 >
                   {pp.name}
                 </button>
@@ -473,7 +536,7 @@ export function MovingHeadControlPanel({
         <div className="bg-ink/70 border border-steel rounded-panel p-3 flex flex-col gap-2 min-w-0">
           <div className="flex items-center justify-between">
             <span className="font-mono text-[11px] uppercase tracking-wider text-mist font-semibold flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-cobalt" />
+              <Sliders className="w-3.5 h-3.5 text-fog" />
               Beam &amp; Optics
             </span>
             <button
@@ -481,7 +544,7 @@ export function MovingHeadControlPanel({
               data-testid="mh-release-beam-btn"
               disabled={!hasBeamOverride}
               onClick={() => void clearLiveBeamOverride(target)}
-              className="px-2 py-0.5 rounded bg-slate border border-steel hover:border-ember text-[10px] font-mono text-fog disabled:opacity-40 flex items-center gap-1"
+              className="h-6 px-2 rounded bg-slate border border-steel hover:border-ember text-[10px] font-mono text-fog disabled:opacity-40 inline-flex items-center justify-center gap-1"
             >
               <RotateCcw className="w-2.5 h-2.5" />
               Release
@@ -602,7 +665,7 @@ export function MovingHeadControlPanel({
                     onClick={() =>
                       void setLiveBeamOverride(target, { gobo_slot: slot })
                     }
-                    className={`px-2 py-0.5 rounded font-mono text-[11px] border ${
+                    className={`h-6 inline-flex items-center justify-center px-2 rounded font-mono text-[11px] border ${
                       selected
                         ? "bg-ember/25 border-ember text-frost font-semibold"
                         : "bg-pitch border-steel text-fog hover:text-mist"
@@ -624,7 +687,7 @@ export function MovingHeadControlPanel({
                   type="button"
                   data-testid={`beam-palette-${bp.id}`}
                   onClick={() => handleRecallBeamPalette(bp)}
-                  className="px-2 py-0.5 rounded bg-slate border border-steel text-[11px] font-mono text-mist hover:text-frost hover:bg-plum/30 hover:border-plum"
+                  className="h-6 inline-flex items-center justify-center px-2 rounded bg-slate border border-steel text-[11px] font-mono text-mist hover:text-frost hover:border-ember"
                 >
                   {bp.name}
                 </button>
@@ -633,18 +696,18 @@ export function MovingHeadControlPanel({
           )}
         </div>
 
-        {/* Collapsible Setup & Authoring Drawer (keeps Live focused on performance) */}
+        {/* Collapsible Preset Authoring Drawer */}
         <div className="bg-ink/50 border border-steel/70 rounded-panel overflow-hidden">
           <button
             type="button"
             data-testid="mh-setup-toggle-btn"
             aria-expanded={setupOpen}
             onClick={() => setSetupOpen((v) => !v)}
-            className="w-full flex items-center justify-between px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-fog hover:text-frost hover:bg-slate/40 transition-colors"
+            className="w-full h-8 flex items-center justify-between px-3 font-mono text-[11px] uppercase tracking-wider text-fog hover:text-frost hover:bg-slate/40 transition-colors"
           >
             <span className="flex items-center gap-1.5">
               <Settings2 className="w-3.5 h-3.5" />
-              Preset Authoring &amp; Motion FX Generator
+              Preset Authoring
             </span>
             {setupOpen ? (
               <ChevronDown className="w-3.5 h-3.5" />
@@ -667,13 +730,13 @@ export function MovingHeadControlPanel({
                     value={posName}
                     onChange={(e) => setPosName(e.target.value)}
                     placeholder="Position name"
-                    className="flex-1 min-w-0 bg-pitch border border-steel rounded px-2 py-1 text-xs font-sans text-frost focus:outline-none focus:border-ember"
+                    className="flex-1 min-w-0 h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost focus:outline-none focus:border-ember"
                   />
                   <button
                     type="button"
                     data-testid="mh-save-pos-palette-btn"
                     onClick={handleSavePositionPalette}
-                    className="px-2 py-1 rounded bg-ember hover:bg-burnt text-frost font-mono text-[11px] flex items-center gap-1"
+                    className="h-7 px-2.5 rounded bg-ember hover:bg-burnt text-frost font-mono text-[11px] inline-flex items-center justify-center gap-1"
                   >
                     <Plus className="w-3 h-3" />
                     Save
@@ -715,13 +778,13 @@ export function MovingHeadControlPanel({
                     value={beamName}
                     onChange={(e) => setBeamName(e.target.value)}
                     placeholder="Beam preset name"
-                    className="flex-1 min-w-0 bg-pitch border border-steel rounded px-2 py-1 text-xs font-sans text-frost focus:outline-none focus:border-ember"
+                    className="flex-1 min-w-0 h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost focus:outline-none focus:border-ember"
                   />
                   <button
                     type="button"
                     data-testid="mh-save-beam-palette-btn"
                     onClick={handleSaveBeamPalette}
-                    className="px-2 py-1 rounded bg-cobalt hover:bg-cobalt/80 text-frost font-mono text-[11px] flex items-center gap-1"
+                    className="h-7 px-2.5 rounded bg-ink border border-steel hover:border-ember text-frost font-mono text-[11px] inline-flex items-center justify-center gap-1"
                   >
                     <Plus className="w-3 h-3" />
                     Save
@@ -749,131 +812,6 @@ export function MovingHeadControlPanel({
                     ))}
                   </div>
                 )}
-              </div>
-
-              {/* Procedural Motion FX Generator */}
-              <div className="flex flex-col gap-2.5 pt-2 border-t border-steel/50">
-                <span className="font-mono text-[11px] uppercase tracking-wider text-mist font-semibold flex items-center gap-1.5">
-                  <Orbit className="w-3.5 h-3.5 text-plum" />
-                  Motion FX Oscillator
-                </span>
-
-                <div className="flex items-center gap-1 bg-pitch border border-steel rounded p-1">
-                  {MOTION_SHAPES.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      data-testid={`mh-shape-${s.id}`}
-                      onClick={() => setMotionShape(s.id)}
-                      className={`flex-1 px-2 py-1 rounded font-mono text-[11px] transition-colors ${
-                        motionShape === s.id
-                          ? "bg-plum/35 border border-plum text-frost font-semibold"
-                          : "text-fog hover:text-mist border border-transparent"
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-                  <NumericSlider
-                    label="Rate"
-                    layout="stacked"
-                    value={motionRateBeats}
-                    min={1}
-                    max={32}
-                    step={1}
-                    defaultValue={8}
-                    precision={0}
-                    unit="b"
-                    onChange={setMotionRateBeats}
-                  />
-                  <NumericSlider
-                    label="Spread"
-                    layout="stacked"
-                    value={motionSpreadDeg}
-                    min={0}
-                    max={360}
-                    step={15}
-                    defaultValue={90}
-                    precision={0}
-                    unit="°"
-                    onChange={setMotionSpreadDeg}
-                  />
-                  <NumericSlider
-                    label="Pan Amp"
-                    layout="stacked"
-                    value={motionPanAmp}
-                    min={0}
-                    max={0.5}
-                    step={0.01}
-                    defaultValue={0.25}
-                    displayMultiplier={200}
-                    precision={0}
-                    unit="%"
-                    onChange={setMotionPanAmp}
-                  />
-                  <NumericSlider
-                    label="Tilt Amp"
-                    layout="stacked"
-                    value={motionTiltAmp}
-                    min={0}
-                    max={0.5}
-                    step={0.01}
-                    defaultValue={0.2}
-                    displayMultiplier={200}
-                    precision={0}
-                    unit="%"
-                    onChange={setMotionTiltAmp}
-                  />
-                  {motionShape === "lissajous" && (
-                    <>
-                      <NumericSlider
-                        label="Ratio X"
-                        layout="stacked"
-                        value={lissajousX}
-                        min={1}
-                        max={6}
-                        step={1}
-                        defaultValue={2}
-                        precision={0}
-                        onChange={setLissajousX}
-                      />
-                      <NumericSlider
-                        label="Ratio Y"
-                        layout="stacked"
-                        value={lissajousY}
-                        min={1}
-                        max={6}
-                        step={1}
-                        defaultValue={3}
-                        precision={0}
-                        onChange={setLissajousY}
-                      />
-                    </>
-                  )}
-                </div>
-
-                <div className="flex flex-col gap-1.5 pt-2 border-t border-steel/50">
-                  <input
-                    type="text"
-                    aria-label="Motion Scene Name"
-                    value={motionName}
-                    onChange={(e) => setMotionName(e.target.value)}
-                    placeholder="Motion scene name"
-                    className="w-full bg-pitch border border-steel rounded px-2 py-1 text-xs font-sans text-frost focus:outline-none focus:border-ember"
-                  />
-                  <button
-                    type="button"
-                    data-testid="mh-create-motion-scene-btn"
-                    onClick={() => void handleCreateMotionScene()}
-                    className="w-full px-3 py-1.5 rounded bg-ember hover:bg-burnt text-frost font-mono text-xs font-semibold flex items-center justify-center gap-1.5"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Create &amp; Trigger Motion Scene
-                  </button>
-                </div>
               </div>
             </div>
           )}

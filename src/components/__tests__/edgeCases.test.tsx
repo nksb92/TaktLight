@@ -151,7 +151,11 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
 
     // 0-fixture show: creating and triggering FX scenes stays safe
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-color_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-color_mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
       await useTaktStore.getState().triggerScene("sc_new_1", 0);
     });

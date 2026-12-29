@@ -223,7 +223,7 @@ TaktLight supports **Art-Net 4 RDM** (`ArtTodRequest` `0x8000`, `ArtTodData` `0x
 
 ### Discovering RDM Fixtures
 1. Ensure your Ethernet adapter is selected in the Top Status Bar and your Art-Net node has **RDM enabled** on its DMX output ports.
-2. Open **Patch** in the bottom navigation dock and scroll to the **Art-Net RDM Discovery & Remote Management** panel.
+2. Open **Patch** (`Alt+2`) in the bottom navigation dock and click **`RDM`** in the Patch header bar to open the **Art-Net RDM Discovery** modal.
 3. Click **Discover RDM**. TaktLight broadcasts `ArtTodRequest` to online Art-Net nodes and automatically polls discovered responder UIDs (`MMMM:DDDDDDDD`) for `DEVICE_INFO`, `DMX_PERSONALITY_DESCRIPTION`, `DEVICE_MODEL_DESCRIPTION`, `MANUFACTURER_LABEL`, and `DEVICE_LABEL` (rate-limited to 4 RDM packets per 44 Hz tick so DMX output timing is never disturbed).
 
 ### Remote Addressing, Personality & Identify

@@ -181,10 +181,6 @@ export function MissingAudioModal() {
           </h2>
         </div>
 
-        <p className="text-xs text-fog">
-          Relink by folder or select individual files below.
-        </p>
-
         {/* Folder Relink Bar */}
         <div className="bg-pitch border border-steel rounded-md p-2.5 flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -218,7 +214,7 @@ export function MissingAudioModal() {
                     folderInputRef.current?.click();
                   }
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-ember hover:bg-burnt disabled:opacity-50 text-frost font-mono text-xs font-semibold transition-colors"
+                className="h-7 inline-flex items-center justify-center gap-1.5 px-2.5 rounded bg-ember hover:bg-burnt disabled:opacity-50 text-frost font-mono text-xs font-semibold transition-colors"
               >
                 <FolderOpen className="w-3.5 h-3.5" />
                 <span>Select Folder…</span>
@@ -234,7 +230,7 @@ export function MissingAudioModal() {
                 placeholder="C:\Music\ShowTracks"
                 value={folderPathInput}
                 onChange={(e) => setFolderPathInput(e.target.value)}
-                className="flex-1 bg-ink border border-steel rounded px-2 py-1 font-mono text-xs text-mist focus:outline-none focus:border-ember"
+                className="flex-1 h-7 bg-ink border border-steel rounded px-2 font-mono text-xs text-mist focus:outline-none focus:border-ember"
               />
               <button
                 type="button"
@@ -243,7 +239,7 @@ export function MissingAudioModal() {
                 onClick={() => {
                   void handleScanFolderPath();
                 }}
-                className="px-2.5 py-1 rounded bg-ink border border-steel hover:border-ember disabled:opacity-50 font-mono text-xs text-frost transition-colors"
+                className="h-7 inline-flex items-center justify-center px-2.5 rounded bg-ink border border-steel hover:border-ember disabled:opacity-50 font-mono text-xs text-frost transition-colors"
               >
                 Scan Folder Path
               </button>
@@ -291,7 +287,7 @@ export function MissingAudioModal() {
                         entry.baseName,
                       );
                     }}
-                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-ink border border-steel hover:border-ember disabled:opacity-50 font-mono text-[11px] text-mist transition-colors"
+                    className="shrink-0 h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded bg-ink border border-steel hover:border-ember disabled:opacity-50 font-mono text-[11px] text-mist transition-colors"
                   >
                     Select File…
                   </button>
@@ -307,7 +303,7 @@ export function MissingAudioModal() {
                       }}
                       className="hidden"
                     />
-                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] text-mist transition-colors">
+                    <span className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] text-mist transition-colors">
                       Select File…
                     </span>
                   </label>
@@ -327,7 +323,7 @@ export function MissingAudioModal() {
                         [entry.originalKey]: e.target.value,
                       }))
                     }
-                    className="flex-1 bg-ink border border-steel rounded px-2 py-1 font-mono text-[11px] text-mist focus:outline-none focus:border-ember"
+                    className="flex-1 h-7 bg-ink border border-steel rounded px-2 font-mono text-[11px] text-mist focus:outline-none focus:border-ember"
                   />
                   <button
                     type="button"
@@ -337,7 +333,7 @@ export function MissingAudioModal() {
                     onClick={() => {
                       void handleIndividualPathApply(entry.originalKey);
                     }}
-                    className="px-2 py-1 rounded bg-ink border border-steel hover:border-ember disabled:opacity-50 font-mono text-[11px] text-frost"
+                    className="h-7 inline-flex items-center justify-center px-2.5 rounded bg-ink border border-steel hover:border-ember disabled:opacity-50 font-mono text-[11px] text-frost"
                   >
                     Set Path
                   </button>
@@ -361,7 +357,7 @@ export function MissingAudioModal() {
             type="button"
             data-testid="missing-audio-dismiss-btn"
             onClick={dismissMissingAudioModal}
-            className={`px-3 py-1.5 rounded font-mono text-xs transition-colors ${
+            className={`h-8 inline-flex items-center justify-center px-3 rounded font-mono text-xs transition-colors ${
               remainingCount === 0
                 ? "bg-pine/80 hover:bg-pine text-frost font-semibold"
                 : "border border-steel bg-ink text-mist hover:border-fog"

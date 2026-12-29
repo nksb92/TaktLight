@@ -111,10 +111,6 @@ export function MissingFixtureModal() {
           </h2>
         </div>
 
-        <p className="text-xs text-fog">
-          Import an OFL file, remap to an installed profile, or remove.
-        </p>
-
         {statusMessage && (
           <div
             data-testid="missing-fixture-status"
@@ -152,7 +148,7 @@ export function MissingFixtureModal() {
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded border border-steel bg-ink text-[11px] font-mono text-mist hover:border-fog">
+                    <label className="cursor-pointer h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border border-steel bg-ink text-[11px] font-mono text-mist hover:border-fog">
                       <FileJson className="w-3.5 h-3.5 text-ember" />
                       <span>Import JSON</span>
                       <input
@@ -167,7 +163,7 @@ export function MissingFixtureModal() {
                       type="button"
                       disabled={busy}
                       onClick={() => void handleRemove(item.fixture_ids)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-signal/60 bg-signal/15 text-[11px] font-mono text-frost hover:bg-signal/30"
+                      className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border border-signal/60 bg-signal/15 text-[11px] font-mono text-frost hover:bg-signal/30"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Remove</span>
@@ -195,7 +191,7 @@ export function MissingFixtureModal() {
                           },
                         }));
                       }}
-                      className="rounded border border-steel bg-ink px-2 py-1 font-mono text-[11px] text-mist"
+                      className="h-7 rounded border border-steel bg-ink px-2 font-mono text-[11px] text-mist"
                     >
                       {fixtureSummaries.map((f) => (
                         <option key={f.id} value={f.id}>
@@ -215,7 +211,7 @@ export function MissingFixtureModal() {
                           },
                         }))
                       }
-                      className="rounded border border-steel bg-ink px-2 py-1 font-mono text-[11px] text-mist"
+                      className="h-7 rounded border border-steel bg-ink px-2 font-mono text-[11px] text-mist"
                     >
                       {modes.map((m) => (
                         <option key={m.name} value={m.name}>
@@ -229,7 +225,7 @@ export function MissingFixtureModal() {
                       onClick={() =>
                         void handleRemap(item.profile, item.mode, key)
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-ember hover:bg-burnt text-[11px] font-mono font-semibold text-frost disabled:opacity-50"
+                      className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded bg-ember hover:bg-burnt text-[11px] font-mono font-semibold text-frost disabled:opacity-50"
                     >
                       <RefreshCw className="w-3 h-3" />
                       <span>Remap</span>
@@ -246,7 +242,7 @@ export function MissingFixtureModal() {
             type="button"
             data-testid="missing-fixture-dismiss"
             onClick={() => dismissMissingFixtureModal()}
-            className="px-3 py-1.5 rounded border border-steel bg-ink text-xs font-mono text-mist hover:border-fog"
+            className="h-8 inline-flex items-center justify-center px-3 rounded border border-steel bg-ink text-xs font-mono text-mist hover:border-fog"
           >
             Continue Anyway
           </button>

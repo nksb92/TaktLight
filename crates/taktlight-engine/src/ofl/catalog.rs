@@ -6,9 +6,9 @@
 //! definitions grouped into per-manufacturer DEFLATE buckets for sub-millisecond search and
 //! on-demand detail expansion.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Cursor, Read};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
@@ -94,6 +94,8 @@ pub struct CatalogSearchQuery {
     #[serde(default)]
     pub favorite_ids: Vec<String>,
     #[serde(default)]
+    pub only_ids: Option<Vec<String>>,
+    #[serde(default)]
     pub limit: Option<usize>,
     #[serde(default)]
     pub offset: Option<usize>,
@@ -135,6 +137,32 @@ struct OfflineCatalogData {
 }
 
 static OFFLINE_CATALOG: OnceLock<OfflineCatalogData> = OnceLock::new();
+static OFFLINE_DETAIL_CACHE: OnceLock<RwLock<HashMap<String, Arc<FixtureDetail>>>> =
+    OnceLock::new();
+
+pub fn has_catalog_entry(catalog_id: &str) -> bool {
+    load_offline_catalog().by_id.contains_key(catalog_id)
+}
+
+/// Resolves and caches an offline catalog entry (`ofl/...` or `qlcplus/...`) in memory
+/// without copying it into `fixtures/user/`.
+pub fn get_catalog_fixture_detail_cached(catalog_id: &str) -> Option<Arc<FixtureDetail>> {
+    if !has_catalog_entry(catalog_id) {
+        return None;
+    }
+    let cache = OFFLINE_DETAIL_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(guard) = cache.read() {
+        if let Some(hit) = guard.get(catalog_id) {
+            return Some(Arc::clone(hit));
+        }
+    }
+    let detail = get_catalog_fixture_detail(catalog_id).ok()?;
+    let arc = Arc::new(detail);
+    if let Ok(mut guard) = cache.write() {
+        guard.insert(catalog_id.to_string(), Arc::clone(&arc));
+    }
+    Some(arc)
+}
 
 fn load_offline_catalog() -> &'static OfflineCatalogData {
     OFFLINE_CATALOG.get_or_init(|| {
@@ -148,6 +176,19 @@ fn load_offline_catalog() -> &'static OfflineCatalogData {
                     }
                 }
             }
+        }
+
+        for entry in &mut entries {
+            let raw_mfr = entry.manufacturer.trim().to_string();
+            let normalized_mfr = normalize_manufacturer_display(&raw_mfr);
+            if !raw_mfr.is_empty() && raw_mfr != normalized_mfr {
+                if let Some(rest) = entry.name.strip_prefix(&raw_mfr) {
+                    if rest.is_empty() || rest.starts_with(' ') || rest.starts_with('-') {
+                        entry.name = format!("{normalized_mfr}{rest}");
+                    }
+                }
+            }
+            entry.manufacturer = normalized_mfr;
         }
 
         let mut by_id = BTreeMap::new();
@@ -269,6 +310,77 @@ pub fn get_catalog_fixture_detail(catalog_id: &str) -> Result<FixtureDetail, Str
     })
 }
 
+/// Normalizes manufacturer display casing for offline catalog entries (e.g., all-lowercase
+/// OFL folder slugs like `cameo` -> `Cameo`, `beamz` -> `BeamZ`, `jb-lighting` -> `JB-Lighting`).
+pub fn normalize_manufacturer_display(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let canonical = match lower.as_str() {
+        "adj" => Some("ADJ"),
+        "american dj" => Some("American DJ"),
+        "ayrton" => Some("Ayrton"),
+        "beamz" => Some("BeamZ"),
+        "cameo" | "cameo light" => Some("Cameo"),
+        "chauvet dj" => Some("Chauvet DJ"),
+        "chauvet professional" => Some("Chauvet Professional"),
+        "clay paky" => Some("Clay Paky"),
+        "dts" => Some("DTS"),
+        "elation" => Some("Elation"),
+        "etc" => Some("ETC"),
+        "etec" => Some("ETEC"),
+        "eurolite" => Some("Eurolite"),
+        "futurelight" => Some("Futurelight"),
+        "glp" => Some("GLP"),
+        "jb-lighting" => Some("JB-Lighting"),
+        "lanta" => Some("Lanta"),
+        "lightmaxx" => Some("LightmaXX"),
+        "martin" => Some("Martin"),
+        "prolights" => Some("Prolights"),
+        "robe" => Some("Robe"),
+        "sgm" => Some("SGM"),
+        "showtec" => Some("Showtec"),
+        "stairville" => Some("Stairville"),
+        "taktlight standard" => Some("TaktLight Standard"),
+        "varytec" => Some("Varytec"),
+        _ => None,
+    };
+    if let Some(name) = canonical {
+        return name.to_string();
+    }
+    if trimmed.chars().any(|c| c.is_ascii_uppercase()) {
+        return trimmed.to_string();
+    }
+    let mut out = String::with_capacity(trimmed.len());
+    let mut capitalize_next = true;
+    for ch in trimmed.chars() {
+        if capitalize_next && ch.is_ascii_alphabetic() {
+            out.push(ch.to_ascii_uppercase());
+            capitalize_next = false;
+        } else {
+            out.push(ch);
+            capitalize_next = ch == ' ' || ch == '-' || ch == '/' || ch == '_';
+        }
+    }
+    out
+}
+
+fn token_matches_haystack(combined: &str, tok: &str) -> bool {
+    if combined.contains(tok) {
+        return true;
+    }
+    let aliases: &[&str] = match tok {
+        "adj" => &["american dj"],
+        "mh" => &["moving head"],
+        "glp" => &["german light products"],
+        "jb" => &["jb-lighting"],
+        _ => &[],
+    };
+    aliases.iter().any(|alias| combined.contains(alias))
+}
+
 fn score_search_match(haystack_name: &str, haystack_mfr: &str, haystack_cats: &[String], tokens: &[String]) -> Option<u32> {
     if tokens.is_empty() {
         return Some(100);
@@ -279,7 +391,7 @@ fn score_search_match(haystack_name: &str, haystack_mfr: &str, haystack_cats: &[
     let combined = format!("{mfr_l} {name_l} {cats_l}");
 
     for tok in tokens {
-        if !combined.contains(tok.as_str()) {
+        if !token_matches_haystack(&combined, tok.as_str()) {
             return None;
         }
     }
@@ -374,8 +486,17 @@ pub fn search_unified_catalog(
         .filter(|s| !s.is_empty())
         .collect();
     let fav_set: HashSet<&str> = params.favorite_ids.iter().map(String::as_str).collect();
+    let only_set: Option<HashSet<&str>> = params
+        .only_ids
+        .as_ref()
+        .map(|ids| ids.iter().map(String::as_str).collect());
 
     let matches_filters = |item: &UnifiedFixtureSearchItem| -> bool {
+        if let Some(ref allowed) = only_set {
+            if !allowed.contains(item.id.as_str()) {
+                return false;
+            }
+        }
         if params.favorites_only && !fav_set.contains(item.id.as_str()) {
             return false;
         }
@@ -401,16 +522,21 @@ pub fn search_unified_catalog(
         true
     };
 
-    let mut ranked: Vec<(u32, u8, UnifiedFixtureSearchItem)> = Vec::new();
+    let mut ranked: Vec<(u8, u32, u8, UnifiedFixtureSearchItem)> = Vec::new();
 
     // 1. Project fixtures (Standard + UserLocal)
-    if matches!(source_filter.as_str(), "all" | "project" | "standard" | "user_local") {
+    if matches!(
+        source_filter.as_str(),
+        "all" | "project" | "standard" | "user_local" | "custom"
+    ) {
         for s in &project_summaries {
             let item = project_summary_to_search_item(s);
             if source_filter == "standard" && item.source != FixtureSource::Standard {
                 continue;
             }
-            if source_filter == "user_local" && item.source != FixtureSource::UserLocal {
+            if (source_filter == "user_local" || source_filter == "custom")
+                && item.source != FixtureSource::UserLocal
+            {
                 continue;
             }
             if !matches_filters(&item) {
@@ -419,12 +545,13 @@ pub fn search_unified_catalog(
             if let Some(score) =
                 score_search_match(&item.name, &item.manufacturer, &item.categories, &tokens)
             {
+                let fav_rank = if fav_set.contains(item.id.as_str()) { 0 } else { 1 };
                 let source_rank = match item.source {
                     FixtureSource::Standard => 0,
                     FixtureSource::UserLocal => 1,
                     _ => 2,
                 };
-                ranked.push((score, source_rank, item));
+                ranked.push((fav_rank, score, source_rank, item));
             }
         }
     }
@@ -466,24 +593,26 @@ pub fn search_unified_catalog(
             if !matches_filters(&item) {
                 continue;
             }
+            let fav_rank = if fav_set.contains(item.id.as_str()) { 0 } else { 1 };
             let source_rank = match entry.source {
                 FixtureSource::Ofl => 2,
                 FixtureSource::QlcPlus => 3,
                 _ => 4,
             };
-            ranked.push((score, source_rank, item));
+            ranked.push((fav_rank, score, source_rank, item));
         }
     }
 
     ranked.sort_by(|a, b| {
         a.0.cmp(&b.0)
             .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
             .then_with(|| {
-                a.2.manufacturer
+                a.3.manufacturer
                     .to_ascii_lowercase()
-                    .cmp(&b.2.manufacturer.to_ascii_lowercase())
+                    .cmp(&b.3.manufacturer.to_ascii_lowercase())
             })
-            .then_with(|| a.2.name.to_ascii_lowercase().cmp(&b.2.name.to_ascii_lowercase()))
+            .then_with(|| a.3.name.to_ascii_lowercase().cmp(&b.3.name.to_ascii_lowercase()))
     });
 
     let total = ranked.len();
@@ -493,7 +622,7 @@ pub fn search_unified_catalog(
         .into_iter()
         .skip(offset)
         .take(limit)
-        .map(|(_, _, item)| item)
+        .map(|(_, _, _, item)| item)
         .collect();
 
     let mut all_cats: BTreeSet<String> = data.categories.iter().cloned().collect();
@@ -675,5 +804,75 @@ mod tests {
             serde_json::from_str::<FixtureSource>("\"qlc_plus\"").unwrap(),
             FixtureSource::QlcPlus
         );
+    }
+
+    #[test]
+    fn normalizes_manufacturer_display_casing_and_supports_search_aliases() {
+        assert_eq!(normalize_manufacturer_display("cameo"), "Cameo");
+        assert_eq!(normalize_manufacturer_display("beamz"), "BeamZ");
+        assert_eq!(normalize_manufacturer_display("eurolite"), "Eurolite");
+        assert_eq!(normalize_manufacturer_display("adj"), "ADJ");
+        assert_eq!(normalize_manufacturer_display("glp"), "GLP");
+        assert_eq!(normalize_manufacturer_display("jb-lighting"), "JB-Lighting");
+        assert_eq!(normalize_manufacturer_display("stage-line"), "Stage-Line");
+        assert_eq!(normalize_manufacturer_display("Chauvet DJ"), "Chauvet DJ");
+
+        assert!(score_search_match(
+            "Mega TriPar",
+            "American DJ",
+            &["Color Changer".to_string()],
+            &["adj".to_string()],
+        )
+        .is_some());
+        assert!(score_search_match(
+            "Spot 250",
+            "Stairville",
+            &["Moving Head".to_string()],
+            &["mh".to_string()],
+        )
+        .is_some());
+        assert!(score_search_match(
+            "Impression X4",
+            "German Light Products",
+            &["Moving Head".to_string()],
+            &["glp".to_string()],
+        )
+        .is_some());
+        assert!(score_search_match(
+            "P12 Profile",
+            "JB-Lighting",
+            &["Moving Head".to_string()],
+            &["jb".to_string()],
+        )
+        .is_some());
+    }
+
+    #[test]
+    fn pins_matching_favorites_first_when_browsing_and_searching() {
+        let lib = FixtureLibrary::load(None);
+        let fav_id = "standard/generic_rgbw_4ch.json".to_string();
+
+        // Browsing with empty query pins the favorite first
+        let browse = search_unified_catalog(
+            &lib,
+            &CatalogSearchQuery {
+                favorite_ids: vec![fav_id.clone()],
+                limit: Some(10),
+                ..Default::default()
+            },
+        );
+        assert_eq!(browse.items[0].id, fav_id);
+
+        // Searching with a matching query still pins matching favorite ahead of other matches
+        let searched = search_unified_catalog(
+            &lib,
+            &CatalogSearchQuery {
+                query: Some("generic".to_string()),
+                favorite_ids: vec![fav_id.clone()],
+                limit: Some(10),
+                ..Default::default()
+            },
+        );
+        assert_eq!(searched.items[0].id, fav_id);
     }
 }

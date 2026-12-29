@@ -143,7 +143,8 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
     await redInput.fill("250");
     await redInput.press("Enter");
 
-    await tauriPage.getByTestId("fx-picker-tile-curve_fx").click();
+    await tauriPage.getByTestId("fx-picker-tile-mappings").click();
+    await tauriPage.getByTestId("fx-mode-1d-btn").click();
     await expect(tauriPage.getByTestId("fx-submenu-header-curve_fx")).toBeVisible();
     await tauriPage.getByLabel("FX Waveform").selectOption("pulse");
     await expect(tauriPage.getByLabel("Curve Duty Pct value")).toBeVisible();

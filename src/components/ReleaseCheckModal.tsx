@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
+import { HelpTooltip } from "./HelpTooltip";
+import { Switch } from "./Switch";
 
 export function ReleaseCheckContent() {
   const autoCheck = useTaktStore((s) => s.autoCheckReleasesOnStartup);
@@ -22,32 +24,20 @@ export function ReleaseCheckContent() {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-pitch">
       <div className="p-4 flex flex-col gap-3">
-          {/* Read-Only Security Note & Startup Toggle */}
-          <div className="rounded-md border border-steel bg-slate-dark p-3 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex flex-col">
-                <span className="font-sans text-xs font-medium text-frost">
-                  Check for new releases on startup
-                </span>
-                <span className="font-mono text-[10px] text-fog">
-                  Read-only GitHub check · never downloads binaries · silent when offline
-                </span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={autoCheck}
-                data-testid="release-check-auto-toggle"
-                onClick={() => setAutoCheck(!autoCheck)}
-                className={`px-3 py-1 rounded border font-mono text-xs font-semibold transition-colors ${
-                  autoCheck
-                    ? "bg-pine/30 border-pine text-frost"
-                    : "bg-ink border-steel text-fog hover:text-mist"
-                }`}
-              >
-                {autoCheck ? "ON" : "OFF"}
-              </button>
-            </div>
+          {/* Startup Toggle */}
+          <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
+            <span className="font-sans text-xs font-semibold text-frost flex items-center gap-1.5">
+              <span>Check for new releases on startup</span>
+              <HelpTooltip text="Read-only GitHub metadata check; never downloads binaries and stays silent when offline." />
+            </span>
+            <Switch
+              checked={autoCheck}
+              onChange={(next) => setAutoCheck(next)}
+              testId="release-check-auto-toggle"
+              ariaLabel="Check for new releases on startup"
+              size="md"
+              accent="ember"
+            />
           </div>
 
           {/* Actions */}
@@ -57,7 +47,7 @@ export function ReleaseCheckContent() {
               data-testid="release-check-now-btn"
               disabled={isChecking}
               onClick={() => void checkForNewRelease({ silent: false })}
-              className="px-3 py-1.5 rounded bg-ember hover:bg-burnt disabled:opacity-40 text-frost font-mono text-xs font-semibold flex items-center gap-1.5"
+              className="h-8 px-3 rounded bg-ember hover:bg-burnt disabled:opacity-40 text-frost font-mono text-xs font-semibold inline-flex items-center justify-center gap-1.5"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${isChecking ? "animate-spin" : ""}`}
@@ -69,7 +59,7 @@ export function ReleaseCheckContent() {
               type="button"
               data-testid="release-check-open-github-btn"
               onClick={() => void openReleasesPage()}
-              className="px-2.5 py-1.5 rounded border border-steel bg-ink text-mist hover:border-fog font-mono text-xs flex items-center gap-1.5"
+              className="h-8 px-3 rounded border border-steel bg-ink text-mist hover:border-fog font-mono text-xs inline-flex items-center justify-center gap-1.5"
             >
               <ExternalLink className="w-3.5 h-3.5 text-fog" />
               <span>GitHub Releases</span>
@@ -96,9 +86,7 @@ export function ReleaseCheckContent() {
               className="rounded-md border border-steel bg-slate-dark px-3 py-2 flex items-center gap-2 font-mono text-[11px] text-mist"
             >
               <WifiOff className="w-4 h-4 text-fog shrink-0" />
-              <span>
-                Offline or GitHub unreachable. TaktLight continues running offline.
-              </span>
+              <span>Offline or GitHub unreachable.</span>
             </div>
           )}
 
@@ -127,15 +115,12 @@ export function ReleaseCheckContent() {
                 </pre>
               )}
 
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="font-mono text-[10px] text-fog">
-                  Verify SHA256SUMS.txt on GitHub Releases
-                </span>
+              <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   data-testid="release-check-download-github-btn"
                   onClick={() => void openReleasesPage(avail.url)}
-                  className="px-3 py-1.5 rounded bg-ember hover:bg-burnt text-frost font-mono text-xs font-semibold flex items-center gap-1.5"
+                  className="h-8 px-3 rounded bg-ember hover:bg-burnt text-frost font-mono text-xs font-semibold inline-flex items-center justify-center gap-1.5"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>Open on GitHub</span>
@@ -184,7 +169,7 @@ export function ReleaseCheckModal() {
             aria-label="Close Release Check"
             data-testid="release-check-close"
             onClick={() => setOpen(false)}
-            className="p-1 rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog"
+            className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog"
           >
             <X className="w-3.5 h-3.5" />
           </button>

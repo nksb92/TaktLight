@@ -3514,7 +3514,7 @@ export function TimelineEditor({
             </span>
             <span
               data-testid="timeline-header-bpm"
-              className="font-mono text-[10px] text-plum bg-pitch border border-steel/70 rounded px-1.5 py-0.5 shrink-0"
+              className="h-7 inline-flex items-center font-mono text-[10px] text-plum bg-pitch border border-steel/70 rounded px-2 shrink-0"
               title="Current timeline tempo in BPM (edit in Timeline Inspector)"
             >
               {effectiveBpm} BPM
@@ -3529,7 +3529,7 @@ export function TimelineEditor({
               }
               title="Return to Start (Home)"
               aria-label="Return to Start"
-              className="p-1 rounded border border-steel bg-ink hover:border-fog text-mist"
+              className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink hover:border-fog text-mist"
             >
               <SkipBack className="w-3 h-3" />
             </button>
@@ -3543,7 +3543,7 @@ export function TimelineEditor({
                 )
               }
               title="Play or Pause Timeline (Space)"
-              className="flex items-center gap-1 px-2 py-1 rounded bg-ember hover:bg-burnt text-frost font-mono text-[11px] font-semibold transition-colors"
+              className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded bg-ember hover:bg-burnt text-frost font-mono text-[11px] font-semibold transition-colors"
             >
               {timelinePlaying ? (
                 <>
@@ -3568,7 +3568,7 @@ export function TimelineEditor({
                   ? "Loop Enabled: wraps back to 0s at end of last clip"
                   : "One-Shot: stops and releases at end of last clip"
               }
-              className={`p-1 rounded border font-mono text-[10px] transition-colors ${
+              className={`h-7 w-7 inline-flex items-center justify-center rounded border font-mono text-[10px] transition-colors ${
                 currentTimeline.loop_timeline
                   ? "border-pine bg-pine/25 text-frost font-semibold"
                   : "border-steel bg-ink text-fog hover:text-mist"
@@ -3578,7 +3578,7 @@ export function TimelineEditor({
             </button>
 
             <label
-              className="flex items-center gap-1 bg-pitch border border-steel focus-within:border-ember rounded px-1.5 py-0.5 transition-colors"
+              className="h-7 inline-flex items-center gap-1 bg-pitch border border-steel focus-within:border-ember rounded px-1.5 transition-colors"
               title={`Playhead: ${displayPlayheadSec.toFixed(2)}s (${secToBeats(displayPlayheadSec).toFixed(1)}b)`}
             >
               <Clock className="w-3 h-3 text-ember shrink-0" />
@@ -3613,7 +3613,7 @@ export function TimelineEditor({
               data-testid="timeline-add-music-btn"
               onClick={() => void handleAddMusicClick()}
               title="Add Music Track from Audio File (or drag and drop MP3/WAV/OGG/FLAC onto any track)"
-              className="flex items-center gap-1 px-1.5 py-1 rounded border border-steel bg-ink hover:border-cobalt font-mono text-[10px] text-frost"
+              className="h-7 inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-ink hover:border-cobalt font-mono text-[10px] text-frost"
             >
               <Music className="w-3 h-3 text-cobalt" />
               <span>Music</span>
@@ -3629,7 +3629,7 @@ export function TimelineEditor({
                 if (next) setExpandedInspectorOpen(false);
               }}
               title="Auto Timeline: analyze song, detect musical zones, and generate editable Color, FX, and Accent tracks"
-              className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+              className={`h-7 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] transition-colors ${
                 autoPanelOpen
                   ? "border-ember bg-ember/25 text-frost font-semibold"
                   : "border-steel bg-ink text-fog hover:text-mist hover:border-ember/60"
@@ -3665,7 +3665,7 @@ export function TimelineEditor({
                   setKicksPopoverOpen((v) => !v);
                 }}
                 title="Auto-place a chosen Scene/FX on detected Kicks, Snares, or Beats"
-                className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+                className={`h-7 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] transition-colors ${
                   kicksPopoverOpen
                     ? "bg-plum/35 border-plum text-frost font-semibold"
                     : "bg-plum/20 border-plum text-frost hover:bg-plum/30"
@@ -3925,7 +3925,7 @@ export function TimelineEditor({
               data-testid="timeline-split-clip-btn"
               onClick={() => void handleSplitClipAtPlayhead()}
               title="Split selected or hovered clip at the playhead (S)"
-              className="flex items-center gap-1 px-1.5 py-1 rounded bg-ink border border-steel hover:border-ember font-mono text-[10px] text-frost"
+              className="h-7 inline-flex items-center justify-center gap-1 px-2 rounded bg-ink border border-steel hover:border-ember font-mono text-[10px] text-frost"
             >
               <Scissors className="w-3 h-3 text-ember" />
               <span>Split</span>
@@ -3937,7 +3937,7 @@ export function TimelineEditor({
               aria-pressed={automationDrawerOpen}
               onClick={() => setAutomationDrawerOpen(!automationDrawerOpen)}
               title="Curves: animate Speed or Dimmer over time inside a selected FX clip"
-              className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+              className={`h-7 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] transition-colors ${
                 automationDrawerOpen
                   ? "border-amber-400 bg-amber-500/20 text-amber-200 font-semibold"
                   : "border-steel bg-ink text-fog hover:text-mist hover:border-amber-400/60"
@@ -3952,7 +3952,7 @@ export function TimelineEditor({
               data-testid="timeline-waveform-mode-btn"
               onClick={cycleWaveformRenderMode}
               title={`DJ Waveform Mode: ${formatWaveformRenderModeLabel(waveformRenderMode)} (click or press W to cycle 3-Band / RGB / Mono)`}
-              className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+              className={`h-7 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] transition-colors ${
                 waveformRenderMode === "three_band"
                   ? "border-cobalt bg-cobalt/20 text-frost font-semibold"
                   : waveformRenderMode === "rgb"
@@ -3987,7 +3987,7 @@ export function TimelineEditor({
                   setToolsPopoverOpen((v) => !v);
                 }}
                 title="Snap, Guides, Stretch, A/B Loop Region & Section Markers"
-                className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+                className={`h-7 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] transition-colors ${
                   toolsPopoverOpen ||
                   currentTimeline.loop_region_enabled ||
                   stretchToolActive
@@ -4228,7 +4228,7 @@ export function TimelineEditor({
           {/* Right: Units, Zoom, Undo/Redo, Inspector, Expand */}
           <div className="flex flex-wrap items-center gap-1">
             <div
-              className="flex items-center gap-0.5 bg-ink border border-steel rounded p-0.5 font-mono text-[10px]"
+              className="h-7 inline-flex items-center gap-0.5 bg-ink border border-steel rounded px-0.5 font-mono text-[10px]"
               title="Switch ruler and clip inspector between Beats and Seconds"
             >
               <button
@@ -4236,7 +4236,7 @@ export function TimelineEditor({
                 data-testid="timeline-unit-beats"
                 aria-pressed={timeUnit === "beats"}
                 onClick={() => setTimeUnit("beats")}
-                className={`px-1.5 py-0.5 rounded ${
+                className={`h-5 inline-flex items-center justify-center px-1.5 rounded ${
                   timeUnit === "beats"
                     ? "bg-plum/30 text-frost font-semibold"
                     : "text-fog hover:text-mist"
@@ -4249,7 +4249,7 @@ export function TimelineEditor({
                 data-testid="timeline-unit-seconds"
                 aria-pressed={timeUnit === "seconds"}
                 onClick={() => setTimeUnit("seconds")}
-                className={`px-1.5 py-0.5 rounded ${
+                className={`h-5 inline-flex items-center justify-center px-1.5 rounded ${
                   timeUnit === "seconds"
                     ? "bg-cobalt/30 text-frost font-semibold"
                     : "text-fog hover:text-mist"
@@ -4260,7 +4260,7 @@ export function TimelineEditor({
             </div>
 
             <div
-              className="flex items-center gap-0.5 bg-ink border border-steel rounded p-0.5 font-mono text-[10px]"
+              className="h-7 inline-flex items-center gap-0.5 bg-ink border border-steel rounded px-0.5 font-mono text-[10px]"
               title="Zoom timeline horizontally (or hold Ctrl + Mousewheel)"
             >
               <button
@@ -4268,7 +4268,7 @@ export function TimelineEditor({
                 data-testid="timeline-zoom-out"
                 onClick={() => requestZoomChange((z) => z - 0.25)}
                 title="Zoom Out"
-                className="p-0.5 text-mist hover:text-ember"
+                className="h-5 w-5 inline-flex items-center justify-center text-mist hover:text-ember"
               >
                 <ZoomOut className="w-3 h-3" />
               </button>
@@ -4277,7 +4277,7 @@ export function TimelineEditor({
                 data-testid="timeline-zoom-reset"
                 onClick={() => requestZoomChange(() => 1.0)}
                 title="Reset Zoom to 1.0x"
-                className="px-1 text-frost"
+                className="h-5 inline-flex items-center justify-center px-1 text-frost"
               >
                 {timelineZoom.toFixed(1)}×
               </button>
@@ -4286,7 +4286,7 @@ export function TimelineEditor({
                 data-testid="timeline-zoom-in"
                 onClick={() => requestZoomChange((z) => z + 0.5)}
                 title="Zoom In"
-                className="p-0.5 text-mist hover:text-ember"
+                className="h-5 w-5 inline-flex items-center justify-center text-mist hover:text-ember"
               >
                 <ZoomIn className="w-3 h-3" />
               </button>
@@ -4298,7 +4298,7 @@ export function TimelineEditor({
                   type="button"
                   disabled={!canUndo}
                   onClick={() => void undoShow()}
-                  className="p-1 rounded border border-steel bg-ink text-mist disabled:opacity-40"
+                  className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist disabled:opacity-40"
                 >
                   <Undo2 className="w-3 h-3" />
                 </button>
@@ -4306,7 +4306,7 @@ export function TimelineEditor({
                   type="button"
                   disabled={!canRedo}
                   onClick={() => void redoShow()}
-                  className="p-1 rounded border border-steel bg-ink text-mist disabled:opacity-40"
+                  className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist disabled:opacity-40"
                 >
                   <Redo2 className="w-3 h-3" />
                 </button>
@@ -4326,7 +4326,7 @@ export function TimelineEditor({
                   });
                 }}
                 title="Toggle Clip & Timeline Properties Inspector"
-                className={`flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+                className={`h-7 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] transition-colors ${
                   expandedInspectorOpen
                     ? "border-cobalt bg-cobalt/20 text-frost font-semibold"
                     : "border-steel bg-ink text-fog hover:text-mist"
@@ -4350,7 +4350,7 @@ export function TimelineEditor({
                     ? "Collapse Timeline to Bottom-Right Dock"
                     : "Expand Timeline to Full Bottom Width"
                 }
-                className="p-1 rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost"
+                className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost"
               >
                 {expanded ? (
                   <Minimize2 className="w-3.5 h-3.5" />
@@ -6271,7 +6271,7 @@ export function TimelineEditor({
                     : "border-steel/60 bg-ink/40 text-fog hover:border-ember hover:text-mist"
                 }`}
               >
-                Drop Scene or Audio file (MP3, WAV, OGG, FLAC) here to create a new track
+                Drop Scene or Audio to add track
               </div>
             </div>
           </div>

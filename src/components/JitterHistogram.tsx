@@ -204,7 +204,7 @@ export function JitterHistogram() {
                 data-testid="jitter-stats-reset-btn"
                 onClick={() => setDroppedBaseline(telemetry.droppedFrames)}
                 title="Reset lifetime dropped-frame counter baseline"
-                className="font-mono text-[9px] uppercase text-fog hover:text-frost border border-steel/70 rounded px-1 leading-tight"
+                className="h-5 inline-flex items-center justify-center font-mono text-[9px] uppercase text-fog hover:text-frost border border-steel/70 rounded px-1.5"
               >
                 Reset
               </button>

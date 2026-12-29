@@ -157,9 +157,9 @@ export function ColorPaletteBuilderModal({
             type="button"
             aria-label="Close Color Palette Builder"
             onClick={onClose}
-            className="p-1 rounded text-fog hover:text-frost hover:bg-ink"
+            className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
@@ -174,7 +174,7 @@ export function ColorPaletteBuilderModal({
                 type="button"
                 data-testid="palette-builder-new-btn"
                 onClick={startNewPalette}
-                className="flex items-center gap-1 px-2 py-0.5 rounded bg-ember text-pitch font-mono text-[10px] font-semibold hover:bg-ember/90"
+                className="h-6 inline-flex items-center justify-center gap-1 px-2 rounded bg-ember hover:bg-burnt text-frost font-mono text-[10px] font-semibold"
               >
                 <Plus className="w-3 h-3" /> New
               </button>
@@ -240,7 +240,7 @@ export function ColorPaletteBuilderModal({
                   setName(e.target.value);
                   setErrorMsg(null);
                 }}
-                className="bg-ink border border-steel rounded px-2.5 py-1.5 font-sans text-xs text-frost focus:border-ember focus:outline-none"
+                className="h-8 bg-ink border border-steel rounded px-2.5 font-sans text-xs text-frost focus:border-ember focus:outline-none"
               />
             </label>
 
@@ -280,7 +280,7 @@ export function ColorPaletteBuilderModal({
                   type="button"
                   data-testid="palette-builder-add-stop-btn"
                   onClick={() => setStops((prev) => [...prev, "#FFFFFF"])}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-ink border border-steel text-mist hover:border-ember font-mono text-[10px]"
+                  className="h-6 inline-flex items-center justify-center gap-1 px-2 rounded bg-ink border border-steel text-mist hover:border-ember font-mono text-[10px]"
                 >
                   <Plus className="w-3 h-3" /> Add Stop
                 </button>
@@ -316,7 +316,7 @@ export function ColorPaletteBuilderModal({
                           prev.map((c, i) => (i === idx ? val : c)),
                         );
                       }}
-                      className="w-24 bg-ink border border-steel rounded px-1.5 py-0.5 font-mono text-[11px] text-frost"
+                      className="h-6 w-24 bg-ink border border-steel rounded px-1.5 font-mono text-[11px] text-frost"
                     />
                     <div className="ml-auto flex items-center gap-1">
                       <button
@@ -324,7 +324,7 @@ export function ColorPaletteBuilderModal({
                         aria-label={`Move Stop ${idx + 1} Up`}
                         disabled={idx === 0}
                         onClick={() => moveStop(idx, -1)}
-                        className="p-0.5 rounded bg-ink border border-steel text-fog hover:text-frost disabled:opacity-30"
+                        className="h-6 w-6 inline-flex items-center justify-center rounded bg-ink border border-steel text-fog hover:text-frost disabled:opacity-30"
                       >
                         <ArrowUp className="w-3 h-3" />
                       </button>
@@ -333,7 +333,7 @@ export function ColorPaletteBuilderModal({
                         aria-label={`Move Stop ${idx + 1} Down`}
                         disabled={idx === stops.length - 1}
                         onClick={() => moveStop(idx, 1)}
-                        className="p-0.5 rounded bg-ink border border-steel text-fog hover:text-frost disabled:opacity-30"
+                        className="h-6 w-6 inline-flex items-center justify-center rounded bg-ink border border-steel text-fog hover:text-frost disabled:opacity-30"
                       >
                         <ArrowDown className="w-3 h-3" />
                       </button>
@@ -344,7 +344,7 @@ export function ColorPaletteBuilderModal({
                         onClick={() =>
                           setStops((prev) => prev.filter((_, i) => i !== idx))
                         }
-                        className="p-0.5 rounded bg-ink border border-steel text-fog hover:text-signal disabled:opacity-30"
+                        className="h-6 w-6 inline-flex items-center justify-center rounded bg-ink border border-steel text-fog hover:text-signal disabled:opacity-30"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -364,7 +364,7 @@ export function ColorPaletteBuilderModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-1.5 rounded border border-steel bg-ink text-xs font-sans text-mist hover:text-frost"
+                className="h-8 inline-flex items-center justify-center px-3 rounded border border-steel bg-ink text-xs font-mono text-mist hover:text-frost"
               >
                 Cancel
               </button>
@@ -372,7 +372,7 @@ export function ColorPaletteBuilderModal({
                 type="button"
                 data-testid="palette-builder-save-btn"
                 onClick={() => void handleSave()}
-                className="px-3 py-1.5 rounded bg-ember hover:bg-ember/90 text-pitch text-xs font-sans font-semibold"
+                className="h-8 inline-flex items-center justify-center px-3 rounded bg-ember hover:bg-burnt text-frost text-xs font-mono font-semibold"
               >
                 {editingId ? "Update Palette" : "Save Palette"}
               </button>

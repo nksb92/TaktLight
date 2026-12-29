@@ -1,4 +1,4 @@
-import { Crosshair, Radio, RefreshCw, RotateCcw, Sun } from "lucide-react";
+import { Crosshair, Radio, RefreshCw, RotateCcw, Sun, X } from "lucide-react";
 import { useState } from "react";
 import {
   DEFAULT_STAGE_BOUNDS,
@@ -6,6 +6,7 @@ import {
   type StageBounds,
 } from "../lib/movingHeadLogic";
 import type { FixtureInstance } from "../lib/patchLogic";
+import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
@@ -35,7 +36,7 @@ export function StageBoundsInspector({
         <div className="flex items-center gap-1.5">
           <Crosshair className="w-3.5 h-3.5 text-ember" />
           <span className="font-mono text-[11px] uppercase tracking-wider text-mist font-semibold">
-            Stage Bounds (Pan / Tilt Limits)
+            Stage Bounds
           </span>
           <HelpTooltip
             testId="stage-bounds-help"
@@ -52,7 +53,7 @@ export function StageBoundsInspector({
               `sb_${fixture.id}`,
             )
           }
-          className="px-2 py-0.5 rounded bg-ink border border-steel hover:border-ember text-[10px] font-mono text-fog hover:text-mist flex items-center gap-1"
+          className="h-6 px-2 rounded bg-ink border border-steel hover:border-ember text-[10px] font-mono text-fog hover:text-mist inline-flex items-center justify-center gap-1"
         >
           <RotateCcw className="w-2.5 h-2.5" />
           Reset
@@ -97,7 +98,7 @@ export function StageBoundsInspector({
                 pan_min: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
               })
             }
-            className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
           />
         </label>
         <label className="flex flex-col gap-1">
@@ -116,7 +117,7 @@ export function StageBoundsInspector({
                 pan_max: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
               })
             }
-            className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
           />
         </label>
         <label className="flex flex-col gap-1">
@@ -135,7 +136,7 @@ export function StageBoundsInspector({
                 tilt_min: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
               })
             }
-            className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
           />
         </label>
         <label className="flex flex-col gap-1">
@@ -154,7 +155,7 @@ export function StageBoundsInspector({
                 tilt_max: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
               })
             }
-            className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
           />
         </label>
       </div>
@@ -162,7 +163,7 @@ export function StageBoundsInspector({
   );
 }
 
-export function ArtNetRdmPanel() {
+export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
   const discoveredRdmDevices = useTaktStore((s) => s.discoveredRdmDevices);
   const rdmDiscover = useTaktStore((s) => s.rdmDiscover);
   const rdmSetDmxAddress = useTaktStore((s) => s.rdmSetDmxAddress);
@@ -174,14 +175,22 @@ export function ArtNetRdmPanel() {
   return (
     <section
       data-testid="artnet-rdm-panel"
-      className="bg-slate border border-steel rounded-panel p-3 flex flex-col gap-3"
+      className={
+        embedded
+          ? "flex flex-col gap-3"
+          : "bg-slate border border-steel rounded-panel p-3 flex flex-col gap-3"
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Radio className="w-4 h-4 text-cobalt" />
-          <h2 className="font-sans text-sm font-semibold text-frost">
-            Art-Net RDM Discovery &amp; Remote Management
-          </h2>
+          {!embedded && (
+            <>
+              <Radio className="w-4 h-4 text-ember" />
+              <h2 className="font-sans text-sm font-semibold text-frost">
+                Art-Net RDM Discovery &amp; Remote Management
+              </h2>
+            </>
+          )}
           <HelpLink topic="artnetRdm" />
           <span className="font-mono text-[11px] text-fog">
             ({discoveredRdmDevices.length} responder{discoveredRdmDevices.length === 1 ? "" : "s"})
@@ -191,7 +200,7 @@ export function ArtNetRdmPanel() {
           type="button"
           data-testid="rdm-discover-btn"
           onClick={() => void rdmDiscover()}
-          className="px-3 py-1 rounded bg-cobalt hover:bg-cobalt/80 text-frost font-mono text-xs flex items-center gap-1.5"
+          className="h-7 px-3 rounded bg-ember hover:bg-burnt text-frost font-mono text-xs inline-flex items-center justify-center gap-1.5"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           Discover RDM
@@ -200,7 +209,7 @@ export function ArtNetRdmPanel() {
 
       {discoveredRdmDevices.length === 0 ? (
         <p className="font-mono text-xs text-fog">
-          No RDM fixtures discovered yet. Click Discover RDM to send ArtTodRequest to Art-Net nodes.
+          No RDM responders discovered.
         </p>
       ) : (
         <div className="overflow-x-auto">
@@ -267,7 +276,7 @@ export function ArtNetRdmPanel() {
                               [dev.uid]: e.target.value,
                             }))
                           }
-                          className="w-16 bg-ink border border-steel rounded px-1.5 py-0.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                          className="h-7 w-16 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
                         />
                         <button
                           type="button"
@@ -278,7 +287,7 @@ export function ArtNetRdmPanel() {
                               void rdmSetDmxAddress(dev.uid, parsed);
                             }
                           }}
-                          className="px-2 py-0.5 rounded bg-ink border border-steel hover:border-ember text-[10px] text-mist"
+                          className="h-7 px-2 rounded bg-ink border border-steel hover:border-ember text-[11px] text-mist inline-flex items-center justify-center"
                         >
                           Set
                         </button>
@@ -294,7 +303,7 @@ export function ArtNetRdmPanel() {
                             Number.parseInt(e.target.value, 10) || 1,
                           )
                         }
-                        className="bg-ink border border-steel rounded px-1.5 py-0.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                        className="h-7 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
                       >
                         {persOptions.map((p) => (
                           <option key={p.index} value={p.index}>
@@ -311,7 +320,7 @@ export function ArtNetRdmPanel() {
                         onClick={() =>
                           void rdmSetIdentify(dev.uid, !dev.identify_active)
                         }
-                        className={`px-2 py-0.5 rounded font-mono text-[11px] inline-flex items-center gap-1 border ${
+                        className={`h-7 px-2.5 rounded font-mono text-[11px] inline-flex items-center justify-center gap-1 border ${
                           dev.identify_active
                             ? "bg-ember border-ember text-frost font-semibold"
                             : "bg-ink border-steel text-fog hover:text-mist"
@@ -329,5 +338,67 @@ export function ArtNetRdmPanel() {
         </div>
       )}
     </section>
+  );
+}
+
+export function ArtNetRdmModal({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const modalRef = useModalA11y(open, onClose);
+  if (!open) return null;
+
+  return (
+    <div
+      data-testid="artnet-rdm-modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+    >
+      <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Art-Net RDM Discovery & Remote Management"
+        data-testid="artnet-rdm-modal"
+        className="w-full max-w-4xl max-h-[82vh] rounded-panel border border-steel bg-slate-dark shadow-2xl flex flex-col overflow-hidden"
+      >
+        <div className="px-4 py-2.5 border-b border-steel bg-ink flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <Radio className="w-4 h-4 text-ember" />
+            <h2 className="font-sans text-sm font-semibold text-frost">
+              Art-Net RDM Discovery
+            </h2>
+          </div>
+          <button
+            type="button"
+            aria-label="Close Art-Net RDM modal"
+            data-testid="artnet-rdm-modal-close"
+            onClick={onClose}
+            className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-slate-dark text-fog hover:text-frost hover:border-ember"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto p-4">
+          <ArtNetRdmPanel embedded />
+        </div>
+
+        <div className="px-4 py-2.5 border-t border-steel bg-ink flex items-center justify-end shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-8 inline-flex items-center justify-center px-3 rounded border border-steel bg-slate-dark text-xs font-mono text-mist hover:border-ember hover:text-frost"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

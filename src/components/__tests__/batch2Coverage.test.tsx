@@ -93,7 +93,8 @@ describe("Batch 2 Coverage — FixtureBuilder & Rust-Backed Creator", () => {
     fireEvent.click(screen.getByLabelText("Clear search"));
     fireEvent.click(screen.getByTestId("fixture-source-filter-ofl"));
     fireEvent.click(screen.getByTestId("fixture-source-filter-qlcplus"));
-    fireEvent.click(screen.getByTestId("fixture-source-filter-project"));
+    fireEvent.click(screen.getByTestId("fixture-source-filter-custom"));
+    fireEvent.click(screen.getByTestId("fixture-source-filter-standard"));
     fireEvent.click(screen.getByTestId("fixture-source-filter-all"));
 
     fireEvent.change(screen.getByTestId("fixture-channel-filter"), {
@@ -129,12 +130,8 @@ describe("Batch 2 Coverage — FixtureBuilder & Rust-Backed Creator", () => {
     fireEvent.click(screen.getByTestId("fixture-detail-mode-1"));
     fireEvent.click(screen.getByLabelText("Toggle Favorite"));
     fireEvent.click(screen.getByTestId("fixture-favorites-filter-btn"));
-    fireEvent.click(screen.getByTestId("fixture-favorites-filter-btn"));
+    fireEvent.click(screen.getByTestId("fixture-source-filter-all"));
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("fixture-detail-add-only-btn"));
-      await Promise.resolve();
-    });
     await waitFor(() => {
       expect(screen.getByTestId("fixture-detail-export-btn")).toBeInTheDocument();
     });
@@ -274,41 +271,43 @@ describe("Batch 2 Coverage — PatchView", () => {
     render(<PatchView />);
 
     // Read-only banner & cross-protocol split warning
-    expect(screen.getByText(/Opened in read only mode/i)).toBeInTheDocument();
+    expect(screen.getByText(/Opened in read-only mode/i)).toBeInTheDocument();
     expect(screen.getByText(/CROSS PROTOCOL SPLIT/i)).toBeInTheDocument();
 
-    // Mark Universe 2 reviewed
+    // Toggle Dual View to see U2 and mark Universe 2 reviewed, then return to Single View
+    fireEvent.click(screen.getByTestId("patch-dual-view-toggle"));
     const reviewBtn = screen.getByText(/Review output/i);
     fireEvent.click(reviewBtn);
+    fireEvent.click(screen.getByTestId("patch-dual-view-toggle"));
 
     // Universe protocol popover: Art-Net Net/Sub/Uni -> sACN -> Art-Net -> Done
     fireEvent.click(screen.getByTestId("universe-protocol-btn-1"));
     const protoPopover = screen.getByTestId("universe-protocol-popover-1");
     expect(protoPopover).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Universe 1 ArtNet Net"), {
+    fireEvent.change(within(protoPopover).getByLabelText("Universe 1 ArtNet Net"), {
       target: { value: "2" },
     });
-    fireEvent.change(screen.getByLabelText("Universe 1 ArtNet Subnet"), {
+    fireEvent.change(within(protoPopover).getByLabelText("Universe 1 ArtNet Subnet"), {
       target: { value: "3" },
     });
-    fireEvent.change(screen.getByLabelText("Universe 1 ArtNet Uni"), {
+    fireEvent.change(within(protoPopover).getByLabelText("Universe 1 ArtNet Uni"), {
       target: { value: "4" },
     });
 
     // Switch to sACN
-    fireEvent.change(screen.getByLabelText("Universe 1 Protocol"), {
+    fireEvent.change(within(protoPopover).getByLabelText("Universe 1 Protocol"), {
       target: { value: "sacn" },
     });
-    fireEvent.change(screen.getByLabelText("Universe 1 sACN Universe"), {
+    fireEvent.change(within(protoPopover).getByLabelText("Universe 1 sACN Universe"), {
       target: { value: "7" },
     });
-    fireEvent.change(screen.getByLabelText("Universe 1 sACN Priority"), {
+    fireEvent.change(within(protoPopover).getByLabelText("Universe 1 sACN Priority"), {
       target: { value: "120" },
     });
 
     // Switch back to Art-Net and close popover
-    fireEvent.change(screen.getByLabelText("Universe 1 Protocol"), {
+    fireEvent.change(within(protoPopover).getByLabelText("Universe 1 Protocol"), {
       target: { value: "art_net" },
     });
     fireEvent.click(within(protoPopover).getByText("Done"));
@@ -316,17 +315,12 @@ describe("Batch 2 Coverage — PatchView", () => {
     // Resolve split fixtures
     fireEvent.click(screen.getByTestId("resolve-split-fixtures-button"));
 
-    // Navigate universes (Next -> U3 preview, Prev -> U1) & keyboard shortcuts
-    const findBtn = (pattern: RegExp) =>
-      Array.from(document.querySelectorAll("button")).find(
-        (b) =>
-          pattern.test((b.textContent ?? "").trim()) ||
-          pattern.test(b.getAttribute("aria-label") ?? ""),
-      )!;
-    fireEvent.click(findBtn(/^Next$/i));
-    fireEvent.click(findBtn(/^Next$/i));
-    expect(screen.getAllByText(/Preview next/i).length).toBeGreaterThan(0);
-    fireEvent.click(findBtn(/^Prev$/i));
+    // Navigate universes via attached Universe tab bar (+ Universe -> U3, click U1) & keyboard shortcuts
+    fireEvent.click(screen.getByTestId("patch-add-universe-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("patch-universe-tab-3")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("patch-universe-tab-1"));
 
     // Keyboard shortcuts: PageDown, PageUp, R, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y
     fireEvent.keyDown(window, { key: "PageDown" });
@@ -359,14 +353,14 @@ describe("Batch 2 Coverage — PatchView", () => {
     // Click empty cell to set start address
     fireEvent.click(screen.getByTestId("patch-u1-ch100"));
 
-    // Click-to-move via Move button -> hover cell -> Escape cancel
-    fireEvent.click(screen.getByLabelText(`Move ${fx.name}`));
+    // Click-to-move via Right Inspector "Pick Address on Grid" button -> hover cell -> Escape cancel
+    fireEvent.click(screen.getByTestId("inspector-pick-grid-btn"));
     fireEvent.mouseEnter(screen.getByTestId("patch-u1-ch120"));
-    expect(screen.getByText(/Cancel Move/i)).toBeInTheDocument();
+    expect(within(screen.getByTestId("patch-moving-indicator")).getByRole("button", { name: /^Cancel$/i })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
 
     // Click-to-move again -> click target cell
-    fireEvent.click(screen.getByLabelText(`Move ${fx.name}`));
+    fireEvent.click(screen.getByTestId("inspector-pick-grid-btn"));
     fireEvent.mouseEnter(screen.getByTestId("patch-u1-ch200"));
     fireEvent.click(screen.getByTestId("patch-u1-ch200"));
     await waitFor(() => {
@@ -404,7 +398,7 @@ describe("Batch 2 Coverage — PatchView", () => {
     const ctxMenu = screen.getByTestId("patch-fixture-context-menu");
     expect(ctxMenu).toBeInTheDocument();
     fireEvent.click(within(ctxMenu).getByText("Move Fixture"));
-    fireEvent.click(screen.getByText("Cancel Move"));
+    fireEvent.click(within(screen.getByTestId("patch-moving-indicator")).getByRole("button", { name: /^Cancel$/i }));
 
     // Context menu on grid cell -> dismiss via window click
     const movedCell = screen.getByTestId("patch-u1-ch250");

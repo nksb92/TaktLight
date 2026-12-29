@@ -1,7 +1,9 @@
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
   AudioWaveform,
+  BarChart3,
   ChevronDown,
   Copy,
   Crosshair,
@@ -10,6 +12,7 @@ import {
   Link2,
   ListOrdered,
   Orbit,
+  Palette,
   Pause,
   Pencil,
   Play,
@@ -475,8 +478,6 @@ export function SceneAndFxManager({
   );
   const studioLayout = useTaktStore((s) => s.studioLayout);
   const setStudioLayout = useTaktStore((s) => s.setStudioLayout);
-  const gizmoAutoFit = useTaktStore((s) => s.gizmoAutoFit);
-  const setGizmoAutoFit = useTaktStore((s) => s.setGizmoAutoFit);
   const selectedFixtureIds = useTaktStore((s) => s.selectedFixtureIds);
   const selectedCellIndices = useTaktStore((s) => s.selectedCellIndices);
   const activeGroupFilterId = useTaktStore((s) => s.activeGroupFilterId);
@@ -1137,6 +1138,31 @@ export function SceneAndFxManager({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedScene?.id, selectedPrimaryBlockId]);
 
+  const activeProcMotionEl = proceduralElements[activeElementIdx];
+  const activeMotionCenterPan =
+    activeProcMotionEl?.kind === "motion_2d"
+      ? activeProcMotionEl.center_pan
+      : null;
+  const activeMotionCenterTilt =
+    activeProcMotionEl?.kind === "motion_2d"
+      ? activeProcMotionEl.center_tilt
+      : null;
+  useEffect(() => {
+    if (
+      activeMotionCenterPan !== null &&
+      activeMotionCenterPan !== fxMotionCenterPan
+    ) {
+      setFxMotionCenterPan(activeMotionCenterPan);
+    }
+    if (
+      activeMotionCenterTilt !== null &&
+      activeMotionCenterTilt !== fxMotionCenterTilt
+    ) {
+      setFxMotionCenterTilt(activeMotionCenterTilt);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMotionCenterPan, activeMotionCenterTilt]);
+
   type FxParamOverrides = Partial<{
     kind: GeneratorKind;
     trait: string;
@@ -1453,6 +1479,7 @@ export function SceneAndFxManager({
   const pickDaslightFxTile = async (
     tile: DaslightFxSubmenu,
     appendMode: boolean,
+    replaceActiveOnly = false,
   ) => {
     const firstPal =
       showState.color_palettes.find((p) => p.id === fxPaletteRef) ??
@@ -1640,6 +1667,34 @@ export function SceneAndFxManager({
     }
 
     if (
+      replaceActiveOnly &&
+      selectedScene &&
+      selectedScenePrimaryBlock &&
+      proceduralElements.length > 0
+    ) {
+      const targetProcIdx = Math.max(
+        0,
+        Math.min(activeElementIdx, proceduralElements.length - 1),
+      );
+      const preservedStatic = selectedScenePrimaryBlock.elements.filter(
+        isStaticDockElement,
+      );
+      const nextProcedural = proceduralElements.map((existing, idx) =>
+        idx === targetProcIdx ? elem : existing,
+      );
+      const updatedBlk: FxBlockDef = {
+        ...selectedScenePrimaryBlock,
+        elements: [...preservedStatic, ...nextProcedural],
+      };
+      await upsertFxBlock(updatedBlk);
+      if (elem.kind === "spatial_shader_2d") {
+        setActiveShaderGizmoBlockId(updatedBlk.id);
+      }
+      setActiveElementIdx(targetProcIdx);
+      loadElementIntoEditor(updatedBlk, targetProcIdx);
+      setFxPickerMode(false);
+      setFxAppendMode(false);
+    } else if (
       appendMode &&
       selectedScenePrimaryBlock &&
       proceduralElements.length > 0
@@ -2166,21 +2221,43 @@ export function SceneAndFxManager({
                 const isTileSequence = tileBlocks.some((b) =>
                   b.elements.some((el) => el.kind === "scene_sequence"),
                 );
-                const tileFxCount = tileBlocks.reduce(
-                  (acc, b) =>
-                    acc +
-                    b.elements.filter((el) => el.kind !== "static_trait").length,
-                  0,
+                const tileDynElements = tileBlocks.flatMap((b) =>
+                  b.elements.filter((el) => el.kind !== "static_trait"),
                 );
+                const tileFxCount = tileDynElements.length;
+                const singleTileDyn =
+                  tileFxCount === 1 ? tileDynElements[0] : null;
+                const isTileStaticColor =
+                  tileFxCount === 0 &&
+                  tileBlocks.some((b) =>
+                    b.elements.some(
+                      (el) =>
+                        el.kind === "static_trait" && el.trait === "color",
+                    ),
+                  );
                 const TileTypeIcon = isTileTimeline
                   ? AudioWaveform
                   : isTileSequence
                     ? ListOrdered
                     : tileFxCount >= 2 || tileBlocks.length >= 2
                       ? Layers
-                      : tileFxCount === 1
-                        ? Sparkles
-                        : Lightbulb;
+                      : singleTileDyn?.kind === "motion_2d"
+                        ? Orbit
+                        : singleTileDyn?.kind === "step_chase"
+                          ? Sparkles
+                          : singleTileDyn?.kind === "curve_1d" &&
+                              (singleTileDyn.fx_kind_tag === "value_fx" ||
+                                (singleTileDyn.value_stops &&
+                                  singleTileDyn.value_stops.length > 0))
+                            ? BarChart3
+                            : (singleTileDyn &&
+                                "trait" in singleTileDyn &&
+                                singleTileDyn.trait === "color") ||
+                                isTileStaticColor
+                              ? Palette
+                              : singleTileDyn
+                                ? Activity
+                                : Lightbulb;
                 const tileTypeTitle = isTileTimeline
                   ? "Timeline Super-Scene"
                   : isTileSequence
@@ -2381,12 +2458,12 @@ export function SceneAndFxManager({
         >
           {/* Daslight Bank Tabs Strip */}
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-pitch border-b border-steel px-2 py-1">
-            <div className="flex flex-wrap items-center gap-1 font-mono text-[11px]">
+            <div className="flex flex-wrap items-center gap-1 font-mono text-[11px] w-full">
               <button
                 type="button"
                 aria-pressed={selectedBankFilter === "all"}
                 onClick={() => setSelectedBankFilter("all")}
-                className={`px-2 py-0.5 rounded border transition-colors ${
+                className={`h-6 inline-flex items-center justify-center px-2 rounded border transition-colors ${
                   selectedBankFilter === "all"
                     ? "bg-ink text-frost border-amber-400/80 font-semibold"
                     : "bg-slate-dark text-fog border-steel hover:text-mist"
@@ -2472,7 +2549,7 @@ export function SceneAndFxManager({
                         }
                       : undefined
                   }
-                  className={`px-2.5 py-0.5 rounded border transition-colors flex items-center gap-1.5 cursor-grab active:cursor-grabbing ${
+                  className={`h-6 px-2.5 rounded border transition-colors inline-flex items-center justify-center gap-1.5 cursor-grab active:cursor-grabbing ${
                     selectedBankFilter === b
                       ? "bg-ink text-frost border-amber-400 font-semibold"
                       : "bg-slate-dark text-mist border-steel hover:border-fog"
@@ -2507,39 +2584,19 @@ export function SceneAndFxManager({
                   createSceneBank(`Bank ${n}`);
                 }}
                 title="Add Bank (double-click bank name to rename)"
-                className="px-1.5 py-0.5 rounded border border-steel bg-ink text-mist hover:border-ember"
+                className="h-6 w-6 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:border-ember"
               >
                 <Plus className="w-3 h-3" />
               </button>
 
-              {/* Quick + Timeline Super-Scene & Studio BLIND Preview Toggle */}
-              <button
-                type="button"
-                data-testid="studio-quick-timeline-btn"
-                onClick={() => {
-                  void (async () => {
-                    const targetBank =
-                      selectedBankFilter === "all"
-                        ? (allBanks[0] ?? "Bank 1")
-                        : selectedBankFilter;
-                    const sc = await createQuickSceneInBank(targetBank);
-                    await convertSceneToTimeline(sc.id);
-                  })();
-                }}
-                title="Create & open a new Timeline Super-Scene (or drag any audio file onto Studio)"
-                className="px-2 py-0.5 rounded border border-steel bg-ink text-mist hover:border-cobalt hover:text-frost flex items-center gap-1"
-              >
-                <AudioWaveform className="w-3 h-3 text-fog" />
-                <span>+ Timeline</span>
-              </button>
-
+              {/* Studio BLIND Preview Toggle */}
               <button
                 type="button"
                 data-testid="studio-blind-mode-btn"
                 aria-pressed={studioBlindMode}
                 onClick={() => setStudioBlindMode(!studioBlindMode)}
                 title="Studio BLIND Preview: auto-play clicked scenes locally even when TX output is ON"
-                className={`ml-auto px-2 py-0.5 rounded border font-mono text-[10px] font-semibold transition-colors ${
+                className={`ml-auto h-6 inline-flex items-center justify-center px-2 rounded border font-mono text-[10px] font-semibold transition-colors ${
                   studioBlindMode
                     ? "bg-plum/25 border-plum text-frost"
                     : "bg-ink border-steel text-fog hover:text-mist hover:border-fog"
@@ -2568,7 +2625,7 @@ export function SceneAndFxManager({
                   step={0.1}
                   value={batchFadeIn}
                   onChange={(e) => setBatchFadeIn(Number(e.target.value) || 0)}
-                  className="w-14 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                  className="h-6 w-14 bg-ink border border-steel rounded px-1.5 text-frost"
                 />
               </label>
               <label className="flex items-center gap-1 text-fog">
@@ -2580,7 +2637,7 @@ export function SceneAndFxManager({
                   step={0.1}
                   value={batchFadeOut}
                   onChange={(e) => setBatchFadeOut(Number(e.target.value) || 0)}
-                  className="w-14 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                  className="h-6 w-14 bg-ink border border-steel rounded px-1.5 text-frost"
                 />
               </label>
               <label className="flex items-center gap-1 text-fog">
@@ -2594,7 +2651,7 @@ export function SceneAndFxManager({
                   onChange={(e) =>
                     setBatchPriority(Number(e.target.value) || 0)
                   }
-                  className="w-14 bg-ink border border-steel rounded px-1.5 py-0.5 text-frost"
+                  className="h-6 w-14 bg-ink border border-steel rounded px-1.5 text-frost"
                 />
               </label>
               <button
@@ -2607,7 +2664,7 @@ export function SceneAndFxManager({
                     priority: batchPriority,
                   })
                 }
-                className="px-2.5 py-0.5 rounded bg-cobalt text-frost font-semibold"
+                className="h-6 inline-flex items-center justify-center px-2.5 rounded bg-cobalt text-frost font-semibold"
               >
                 Apply
               </button>
@@ -2827,7 +2884,7 @@ export function SceneAndFxManager({
                           });
                         }}
                         title="Bank Options (Recolor, Stackable, Rename, Delete)"
-                        className="p-0.5 rounded text-fog hover:text-frost hover:bg-ink shrink-0"
+                        className="h-5 w-5 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink shrink-0"
                       >
                         <ChevronDown className="w-3 h-3" />
                       </button>
@@ -2839,7 +2896,7 @@ export function SceneAndFxManager({
                         type="button"
                         onClick={() => void releaseBankScenes(bName)}
                         title={`Stop active scenes in ${bName}`}
-                        className="p-0.5 rounded text-fog hover:text-frost hover:bg-ink"
+                        className="h-5 w-5 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink"
                       >
                         <Pause className="w-3 h-3" />
                       </button>
@@ -2851,7 +2908,7 @@ export function SceneAndFxManager({
                           void createQuickSceneInBank(bName);
                         }}
                         title={`Add Scene to ${bName}`}
-                        className="p-0.5 rounded text-fog hover:text-ember hover:bg-ink"
+                        className="h-5 w-5 inline-flex items-center justify-center rounded text-fog hover:text-ember hover:bg-ink"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -2862,7 +2919,7 @@ export function SceneAndFxManager({
                   <div className="p-1.5 flex flex-col gap-1.5 flex-1">
                     {scenesInBank.length === 0 ? (
                       <div className="font-mono text-[10px] text-fog py-4 text-center">
-                        Empty bank. Click +
+                        Empty
                       </div>
                     ) : (
                       scenesInBank.map((sc) => renderSceneTile(sc, bankColor))
@@ -2952,7 +3009,7 @@ export function SceneAndFxManager({
                             selectedScenePrimaryBlock.id,
                           )
                         }
-                        className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-ink border border-pine text-pine font-mono text-[10px]"
+                        className="h-6 inline-flex items-center justify-center gap-1 px-1.5 rounded bg-ink border border-pine text-pine font-mono text-[10px]"
                         title="Make FX Block Unique to this Scene"
                       >
                         <Link2 className="w-3 h-3" />
@@ -2971,7 +3028,7 @@ export function SceneAndFxManager({
                           else void triggerScene(selectedScene.id);
                         }}
                         title={isRun ? "Stop Selected Scene" : "Play Selected Scene"}
-                        className="p-1 rounded bg-ink border border-steel text-mist hover:border-ember"
+                        className="h-6 w-6 inline-flex items-center justify-center rounded bg-ink border border-steel text-mist hover:border-ember"
                       >
                         {isRun ? (
                           <Square className="w-3 h-3 text-signal" />
@@ -3049,7 +3106,7 @@ export function SceneAndFxManager({
                         data-testid="scene-target-select"
                         value={effectiveSceneTarget}
                         onChange={(e) => applySceneTarget(e.target.value)}
-                        className={`flex-1 min-w-0 bg-ink border rounded px-1.5 py-0.5 text-[10px] text-frost focus:outline-none focus:border-ember ${
+                        className={`flex-1 min-w-0 h-6 bg-ink border rounded px-1.5 text-[10px] text-frost focus:outline-none focus:border-ember ${
                           selectionDiffers
                             ? "border-ember ring-1 ring-ember/50"
                             : "border-steel"
@@ -3304,111 +3361,64 @@ export function SceneAndFxManager({
                   <TimelineRightInspector timelineId={selectedScene.timeline_ref} />
                 ) : !selectedScene?.timeline_ref && (selectedScene || fxPickerMode) && inspectorRailTab === "fx" && (
                   <>
-                    {/* UNIFIED 4-TILE FX PICKER (#37) + SEQUENCE & TIMELINE */}
+                    {/* UNIFIED FX PICKER + SEQUENCE & TIMELINE (2D/1D selected inside each FX) */}
                     {fxPickerMode ? (
                       <div className="flex flex-col gap-2 pt-1">
                         <div
                           data-testid="daslight-fx-picker-grid"
-                          className="grid grid-cols-2 gap-2"
+                          className="flex flex-col gap-1.5"
                         >
-                          {/* Tile 1: COLOR FX (2D Stage default | 1D Order) */}
-                          <div className="rounded bg-ink border border-steel hover:border-cobalt p-1.5 flex flex-col justify-between gap-1 min-h-[60px]">
-                            <button
-                              type="button"
-                              data-testid="fx-picker-tile-color_mappings"
-                              onClick={() =>
-                                void pickDaslightFxTile(
-                                  "color_mappings",
-                                  fxAppendMode,
-                                )
-                              }
-                              className="flex-1 text-left font-mono text-[11px] font-semibold text-frost hover:text-cobalt px-0.5"
-                            >
-                              COLOR FX
-                            </button>
-                            <div className="flex items-center gap-1 font-mono text-[9px]">
-                              <span className="px-1 py-0.2 rounded bg-cobalt/20 border border-cobalt/60 text-frost">
-                                2D Stage
-                              </span>
-                              <button
-                                type="button"
-                                data-testid="fx-picker-tile-color_fx"
-                                onClick={() =>
-                                  void pickDaslightFxTile(
-                                    "color_fx",
-                                    fxAppendMode,
-                                  )
-                                }
-                                className="px-1 py-0.2 rounded bg-slate-dark border border-steel text-fog hover:text-frost hover:border-cobalt"
-                              >
-                                1D Order
-                              </button>
-                            </div>
-                          </div>
+                          <button
+                            type="button"
+                            data-testid="fx-picker-tile-color_mappings"
+                            onClick={() =>
+                              void pickDaslightFxTile(
+                                "color_mappings",
+                                fxAppendMode,
+                              )
+                            }
+                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
+                          >
+                            <Palette className="w-3.5 h-3.5 text-ember shrink-0" />
+                            <span>COLOR FX</span>
+                          </button>
 
-                          {/* Tile 2: DIMMER WAVE (2D Stage default | 1D Order) */}
-                          <div className="rounded bg-ink border border-steel hover:border-ember p-1.5 flex flex-col justify-between gap-1 min-h-[60px]">
-                            <button
-                              type="button"
-                              data-testid="fx-picker-tile-mappings"
-                              onClick={() =>
-                                void pickDaslightFxTile("mappings", fxAppendMode)
-                              }
-                              className="flex-1 text-left font-mono text-[11px] font-semibold text-frost hover:text-ember px-0.5"
-                            >
-                              DIMMER WAVE
-                            </button>
-                            <div className="flex items-center gap-1 font-mono text-[9px]">
-                              <span className="px-1 py-0.2 rounded bg-ember/20 border border-ember/60 text-frost">
-                                2D Stage
-                              </span>
-                              <button
-                                type="button"
-                                data-testid="fx-picker-tile-curve_fx"
-                                onClick={() =>
-                                  void pickDaslightFxTile(
-                                    "curve_fx",
-                                    fxAppendMode,
-                                  )
-                                }
-                                className="px-1 py-0.2 rounded bg-slate-dark border border-steel text-fog hover:text-frost hover:border-ember"
-                              >
-                                1D Order
-                              </button>
-                            </div>
-                          </div>
+                          <button
+                            type="button"
+                            data-testid="fx-picker-tile-mappings"
+                            onClick={() =>
+                              void pickDaslightFxTile("mappings", fxAppendMode)
+                            }
+                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
+                          >
+                            <Activity className="w-3.5 h-3.5 text-ember shrink-0" />
+                            <span>DIMMER WAVE</span>
+                          </button>
 
-                          {/* Tile 3: STEP CHASER */}
                           <button
                             type="button"
                             data-testid="fx-picker-tile-chaser_fx"
                             onClick={() =>
                               void pickDaslightFxTile("chaser_fx", fxAppendMode)
                             }
-                            className="h-14 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-mist flex flex-col items-start justify-center px-2"
+                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
                           >
-                            <span className="text-frost">STEP CHASER</span>
-                            <span className="text-[9px] text-fog font-normal">
-                              Color &amp; Dimmer Chase
-                            </span>
+                            <Sparkles className="w-3.5 h-3.5 text-ember shrink-0" />
+                            <span>STEP CHASER</span>
                           </button>
 
-                          {/* Tile 4: DIMMER STEP */}
                           <button
                             type="button"
                             data-testid="fx-picker-tile-value_fx"
                             onClick={() =>
                               void pickDaslightFxTile("value_fx", fxAppendMode)
                             }
-                            className="h-14 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-mist flex flex-col items-start justify-center px-2"
+                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
                           >
-                            <span className="text-frost">DIMMER STEP</span>
-                            <span className="text-[9px] text-fog font-normal">
-                              Stepped Level Curve
-                            </span>
+                            <BarChart3 className="w-3.5 h-3.5 text-ember shrink-0" />
+                            <span>DIMMER STEP</span>
                           </button>
 
-                          {/* Tile 5: MOTION 2D (Moving Head Circle / Figure-8 / Lissajous, #87) */}
                           <button
                             type="button"
                             data-testid="fx-picker-tile-motion_2d"
@@ -3416,16 +3426,14 @@ export function SceneAndFxManager({
                             onClick={() =>
                               void pickDaslightFxTile("motion_2d", fxAppendMode)
                             }
-                            className="col-span-2 h-11 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-frost flex items-center justify-between px-2.5 transition-colors"
+                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
                           >
-                            <span className="inline-flex items-center gap-1.5">
-                              <Orbit className="w-3.5 h-3.5 text-ember" />
-                              <span>MOTION 2D</span>
-                            </span>
-                            <span className="text-[9px] text-fog font-normal">
-                              Circle · Figure-8 · Lissajous
-                            </span>
+                            <Orbit className="w-3.5 h-3.5 text-ember shrink-0" />
+                            <span>MOTION 2D</span>
                           </button>
+
+                          <div className="border-t border-steel/50 my-0.5" />
+
                           <button
                             type="button"
                             data-testid="fx-picker-tile-scene_sequence"
@@ -3436,11 +3444,12 @@ export function SceneAndFxManager({
                                 fxAppendMode,
                               )
                             }
-                            className="col-span-2 h-11 rounded bg-ember/15 border border-ember/60 hover:border-ember hover:bg-ember/25 font-mono text-[11px] font-semibold text-frost flex items-center justify-center gap-1.5 px-2 transition-colors"
+                            className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
                           >
-                            <Layers className="w-3.5 h-3.5 text-ember" />
+                            <ListOrdered className="w-3.5 h-3.5 text-ember shrink-0" />
                             <span>SCENE SEQUENCE</span>
                           </button>
+
                           {!fxAppendMode && (
                             <button
                               type="button"
@@ -3456,9 +3465,9 @@ export function SceneAndFxManager({
                                   await convertSceneToTimeline(sc.id);
                                 })();
                               }}
-                              className="col-span-2 h-11 rounded bg-cobalt/15 border border-cobalt/60 hover:border-cobalt hover:bg-cobalt/25 font-mono text-[11px] font-semibold text-frost flex items-center justify-center gap-1.5 px-2 transition-colors"
+                              className="h-9 rounded bg-ink border border-steel hover:border-ember hover:bg-slate-dark font-mono text-xs font-semibold text-frost inline-flex items-center gap-2 px-3 transition-colors"
                             >
-                              <AudioWaveform className="w-3.5 h-3.5 text-cobalt" />
+                              <AudioWaveform className="w-3.5 h-3.5 text-ember shrink-0" />
                               <span>TIMELINE</span>
                             </button>
                           )}
@@ -3496,7 +3505,7 @@ export function SceneAndFxManager({
                                     );
                                     setFxPickerMode(false);
                                   }}
-                                  className={`px-2 py-0.5 rounded font-mono text-[10px] border shrink-0 ${
+                                  className={`h-6 inline-flex items-center justify-center px-2 rounded font-mono text-[10px] border shrink-0 ${
                                     activeElementIdx === idx
                                       ? "bg-ink border-ember text-frost font-semibold"
                                       : "bg-pitch border-steel text-fog hover:text-mist"
@@ -3516,7 +3525,7 @@ export function SceneAndFxManager({
                               setFxPickerMode(true);
                             }}
                             title="Back to FX Choice Matrix (keeps current FX layer; use trash button below to delete)"
-                            className="p-1 rounded text-fog hover:text-frost hover:bg-ink shrink-0"
+                            className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink shrink-0"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -3552,12 +3561,13 @@ export function SceneAndFxManager({
                                       ? "color_mappings"
                                       : "mappings",
                                     false,
+                                    true,
                                   )
                                 }
-                                className={`px-1.5 py-0.5 ${
+                                className={`h-6 inline-flex items-center justify-center px-2 ${
                                   activeSubmenu === "color_mappings" ||
                                   activeSubmenu === "mappings"
-                                    ? "bg-cobalt/30 text-frost font-semibold"
+                                    ? "bg-ember/25 text-frost font-semibold"
                                     : "text-fog hover:text-mist"
                                 }`}
                               >
@@ -3577,9 +3587,10 @@ export function SceneAndFxManager({
                                       ? "color_fx"
                                       : "curve_fx",
                                     false,
+                                    true,
                                   )
                                 }
-                                className={`px-1.5 py-0.5 border-l border-steel ${
+                                className={`h-6 inline-flex items-center justify-center px-2 border-l border-steel ${
                                   activeSubmenu === "color_fx" ||
                                   activeSubmenu === "curve_fx"
                                     ? "bg-ember/30 text-frost font-semibold"
@@ -4057,56 +4068,6 @@ export function SceneAndFxManager({
                                 });
                               }}
                             />
-
-                            {activeSubmenu === "color_mappings" && (
-                              <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-steel/40">
-                                <button
-                                  type="button"
-                                  data-testid="inspector-gizmo-fit-btn"
-                                  onClick={() => {
-                                    if (!selectedScenePrimaryBlock) return;
-                                    const st = useTaktStore.getState();
-                                    const b = computeTargetGizmoBounds({
-                                      compiledCells: st.compiledCells,
-                                      patch: st.showState.patch,
-                                      groups: st.showState.groups,
-                                      targetGroup:
-                                        selectedScene?.target_group ??
-                                        selectedScenePrimaryBlock.target_group ??
-                                        fxTargetGroup,
-                                      fallbackFixtureIds: st.selectedFixtureIds,
-                                    });
-                                    setFxCenterX(b.centerX);
-                                    setFxCenterY(b.centerY);
-                                    setFxSpatialFreq(b.spatialFreq);
-                                    void syncSelectedSceneBlock({
-                                      centerX: b.centerX,
-                                      centerY: b.centerY,
-                                      boxHalfX: b.boxHalfX,
-                                      boxHalfY: b.boxHalfY,
-                                      spatialFreq: b.spatialFreq,
-                                    });
-                                  }}
-                                  title="Resize and center the 2D shader gizmo around the targeted fixtures"
-                                  className="flex-1 py-1 rounded border border-cobalt bg-cobalt/15 hover:bg-cobalt/30 text-frost font-semibold"
-                                >
-                                  Fit Gizmo to Targets
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-pressed={gizmoAutoFit}
-                                  onClick={() => setGizmoAutoFit(!gizmoAutoFit)}
-                                  title="Automatically refit the 2D gizmo whenever targeted fixtures move"
-                                  className={`px-2 py-1 rounded border ${
-                                    gizmoAutoFit
-                                      ? "border-plum bg-plum/25 text-frost font-semibold"
-                                      : "border-steel bg-ink text-fog hover:text-mist"
-                                  }`}
-                                >
-                                  Auto
-                                </button>
-                              </div>
-                            )}
                           </div>
                         )}
 
@@ -5145,54 +5106,6 @@ export function SceneAndFxManager({
                                 });
                               }}
                             />
-
-                            <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-steel/40">
-                              <button
-                                type="button"
-                                data-testid="inspector-gizmo-fit-btn"
-                                onClick={() => {
-                                  if (!selectedScenePrimaryBlock) return;
-                                  const st = useTaktStore.getState();
-                                  const b = computeTargetGizmoBounds({
-                                    compiledCells: st.compiledCells,
-                                    patch: st.showState.patch,
-                                    groups: st.showState.groups,
-                                    targetGroup:
-                                      selectedScene?.target_group ??
-                                      selectedScenePrimaryBlock.target_group ??
-                                      fxTargetGroup,
-                                    fallbackFixtureIds: st.selectedFixtureIds,
-                                  });
-                                  setFxCenterX(b.centerX);
-                                  setFxCenterY(b.centerY);
-                                  setFxSpatialFreq(b.spatialFreq);
-                                  void syncSelectedSceneBlock({
-                                    centerX: b.centerX,
-                                    centerY: b.centerY,
-                                    boxHalfX: b.boxHalfX,
-                                    boxHalfY: b.boxHalfY,
-                                    spatialFreq: b.spatialFreq,
-                                  });
-                                }}
-                                title="Resize and center the 2D shader gizmo around the targeted fixtures"
-                                className="flex-1 py-1 rounded border border-cobalt bg-cobalt/15 hover:bg-cobalt/30 text-frost font-semibold"
-                              >
-                                Fit Gizmo to Targets
-                              </button>
-                              <button
-                                type="button"
-                                aria-pressed={gizmoAutoFit}
-                                onClick={() => setGizmoAutoFit(!gizmoAutoFit)}
-                                title="Automatically refit the 2D gizmo whenever targeted fixtures move"
-                                className={`px-2 py-1 rounded border ${
-                                  gizmoAutoFit
-                                    ? "border-plum bg-plum/25 text-frost font-semibold"
-                                    : "border-steel bg-ink text-fog hover:text-mist"
-                                }`}
-                              >
-                                Auto
-                              </button>
-                            </div>
                           </div>
                         )}
 
@@ -5201,13 +5114,10 @@ export function SceneAndFxManager({
                             data-testid="motion-2d-inspector"
                             className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2.5 font-mono text-[10px]"
                           >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="text-frost font-semibold inline-flex items-center gap-1.5">
-                                <Orbit className="w-3.5 h-3.5 text-ember" />
-                                <span>Motion 2D Shape</span>
-                              </span>
-                              <span className="text-[9px] text-fog">
-                                Moving Head Pan/Tilt
+                            <div className="flex items-center gap-1.5">
+                              <Orbit className="w-3.5 h-3.5 text-ember" />
+                              <span className="text-frost font-semibold">
+                                Motion 2D Shape
                               </span>
                             </div>
 
@@ -5648,7 +5558,7 @@ export function SceneAndFxManager({
                                 onChange={(e) =>
                                   setSeqAddSceneId(e.target.value)
                                 }
-                                className="flex-1 min-w-0 bg-ink border border-steel rounded px-1.5 py-0.5 text-xs text-frost"
+                                className="flex-1 min-w-0 h-7 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
                               >
                                 <option value="">Select scene to add…</option>
                                 {showState.scenes
@@ -5674,7 +5584,7 @@ export function SceneAndFxManager({
                                     selectedScenePrimaryBlock?.id,
                                   );
                                 }}
-                                className="px-2 py-0.5 rounded bg-ink border border-steel hover:border-ember text-frost disabled:opacity-40"
+                                className="h-7 inline-flex items-center justify-center px-2.5 rounded bg-ink border border-steel hover:border-ember text-frost disabled:opacity-40"
                               >
                                 + Add
                               </button>
@@ -5684,7 +5594,7 @@ export function SceneAndFxManager({
                             <div className="flex flex-col gap-1">
                               {fxSeqSteps.length === 0 ? (
                                 <div className="text-fog text-center py-2">
-                                  No steps yet. Drag a scene above or use + Add.
+                                  No steps yet.
                                 </div>
                               ) : (
                                 fxSeqSteps.map((step, stepIdx) => {
@@ -6070,14 +5980,14 @@ export function SceneAndFxManager({
                                   applyDuration(parsed, undefined);
                                 }
                               }}
-                              className="w-16 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                              className="h-7 w-16 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
                             />
                             <button
                               type="button"
                               data-testid="scene-duration-unit-beats"
                               aria-pressed={curDurUnit === "beats"}
                               onClick={() => applyDuration(undefined, "beats")}
-                              className={`px-2 py-1 rounded border text-[10px] font-semibold ${
+                              className={`h-7 inline-flex items-center justify-center px-2 rounded border text-[10px] font-semibold ${
                                 curDurUnit === "beats"
                                   ? "bg-cobalt text-frost border-cobalt"
                                   : "bg-ink border-steel text-fog hover:text-mist"
@@ -6092,7 +6002,7 @@ export function SceneAndFxManager({
                               onClick={() =>
                                 applyDuration(undefined, "seconds")
                               }
-                              className={`px-2 py-1 rounded border text-[10px] font-semibold ${
+                              className={`h-7 inline-flex items-center justify-center px-2 rounded border text-[10px] font-semibold ${
                                 curDurUnit === "seconds"
                                   ? "bg-cobalt text-frost border-cobalt"
                                   : "bg-ink border-steel text-fog hover:text-mist"
@@ -6106,7 +6016,7 @@ export function SceneAndFxManager({
                               aria-label="Reset Scene Duration"
                               title="Reset to 4 Beats"
                               onClick={() => applyDuration(4, "beats")}
-                              className="p-1 rounded border border-steel bg-ink text-fog hover:text-amber-400"
+                              className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-amber-400"
                             >
                               <RotateCcw className="w-3 h-3" />
                             </button>
@@ -6121,7 +6031,7 @@ export function SceneAndFxManager({
                         data-testid={`toggle-flash-${selectedScene.id}`}
                         aria-pressed={Boolean(flashSceneIds[selectedScene.id])}
                         onClick={() => toggleSceneFlashMode(selectedScene.id)}
-                        className={`px-2 py-1 rounded border text-xs font-semibold flex items-center justify-center gap-1 ${
+                        className={`h-7 px-2 rounded border text-xs font-semibold inline-flex items-center justify-center gap-1 ${
                           flashSceneIds[selectedScene.id]
                             ? "bg-amber-500/25 border-amber-500 text-amber-300"
                             : "bg-ink border-steel text-fog hover:text-mist"
@@ -6153,7 +6063,7 @@ export function SceneAndFxManager({
                       <button
                         type="button"
                         onClick={() => void duplicateScene(selectedScene.id)}
-                        className="flex-1 flex items-center justify-center gap-1 py-1 rounded bg-ink border border-steel text-mist hover:border-cobalt"
+                        className="flex-1 h-7 inline-flex items-center justify-center gap-1 rounded bg-ink border border-steel text-mist hover:border-cobalt"
                       >
                         <Copy className="w-3 h-3" />
                         <span>Duplicate</span>
@@ -6161,7 +6071,7 @@ export function SceneAndFxManager({
                       <button
                         type="button"
                         onClick={() => void deleteScene(selectedScene.id)}
-                        className="flex-1 flex items-center justify-center gap-1 py-1 rounded bg-ink border border-steel text-signal hover:border-signal"
+                        className="flex-1 h-7 inline-flex items-center justify-center gap-1 rounded bg-ink border border-steel text-signal hover:border-signal"
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>Delete</span>
@@ -6182,7 +6092,7 @@ export function SceneAndFxManager({
                       setFxPickerMode(true);
                     }}
                     title="Add FX Layer to Scene"
-                    className="p-1 rounded text-fog hover:text-frost hover:bg-ink"
+                    className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -6190,7 +6100,7 @@ export function SceneAndFxManager({
                     type="button"
                     onClick={() => void removeActiveFxElement()}
                     title="Remove Active FX Layer"
-                    className="p-1 rounded text-fog hover:text-signal hover:bg-ink"
+                    className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-signal hover:bg-ink"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -6198,7 +6108,7 @@ export function SceneAndFxManager({
                     type="button"
                     onClick={() => void moveActiveFxElement(1)}
                     title="Move FX Down"
-                    className="p-1 rounded text-fog hover:text-frost hover:bg-ink"
+                    className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink"
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
                   </button>
@@ -6206,7 +6116,7 @@ export function SceneAndFxManager({
                     type="button"
                     onClick={() => void moveActiveFxElement(-1)}
                     title="Move FX Up"
-                    className="p-1 rounded text-fog hover:text-frost hover:bg-ink"
+                    className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink"
                   >
                     <ArrowUp className="w-3.5 h-3.5" />
                   </button>
@@ -6215,12 +6125,12 @@ export function SceneAndFxManager({
             </div>
 
             {/* Far-Right Vertical Icon Rail (Daslight 5 style) */}
-            <div className="w-8 shrink-0 bg-pitch border-l border-steel flex flex-col items-center py-1.5 gap-2">
+            <div className="w-8 shrink-0 bg-pitch border-l border-steel flex flex-col items-center py-1.5 gap-1.5">
               <button
                 type="button"
                 onClick={() => setInspectorRailTab("fx")}
                 title="FX Rack"
-                className={`p-1.5 rounded transition-colors ${
+                className={`h-7 w-7 inline-flex items-center justify-center rounded transition-colors ${
                   inspectorRailTab === "fx"
                     ? "bg-ink text-frost border border-steel"
                     : "text-fog hover:text-mist"
@@ -6232,7 +6142,7 @@ export function SceneAndFxManager({
                 type="button"
                 onClick={() => setInspectorRailTab("properties")}
                 title="Scene Properties"
-                className={`p-1.5 rounded transition-colors ${
+                className={`h-7 w-7 inline-flex items-center justify-center rounded transition-colors ${
                   inspectorRailTab === "properties"
                     ? "bg-ink text-frost border border-steel"
                     : "text-fog hover:text-mist"
@@ -6244,7 +6154,7 @@ export function SceneAndFxManager({
                 type="button"
                 onClick={() => setInspectorRailTab("settings")}
                 title="Scene Settings & Triggers"
-                className={`p-1.5 rounded transition-colors ${
+                className={`h-7 w-7 inline-flex items-center justify-center rounded transition-colors ${
                   inspectorRailTab === "settings"
                     ? "bg-ink text-frost border border-steel"
                     : "text-fog hover:text-mist"

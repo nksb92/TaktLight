@@ -121,9 +121,9 @@ export function RigCheckModal({
             type="button"
             aria-label="Close Rig Check"
             onClick={handleClose}
-            className="p-1 rounded text-fog hover:text-frost hover:bg-ink"
+            className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
@@ -161,7 +161,7 @@ export function RigCheckModal({
                     onClick={() =>
                       setStepIdx((cur) => (cur - 1 + patch.length) % patch.length)
                     }
-                    className="p-2 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost"
+                    className="h-8 w-8 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost"
                     aria-label="Previous fixture"
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -170,7 +170,7 @@ export function RigCheckModal({
                     type="button"
                     data-testid="rig-check-next-btn"
                     onClick={() => setStepIdx((cur) => (cur + 1) % patch.length)}
-                    className="p-2 rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost"
+                    className="h-8 w-8 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost"
                     aria-label="Next fixture"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -181,7 +181,7 @@ export function RigCheckModal({
               {/* W / R / G / B Cycle Swatches */}
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[10px] uppercase text-fog">
-                  Test Output (Space)
+                  Test Output
                 </span>
                 <div className="flex items-center gap-1.5">
                   {TEST_COLORS.map((c, idx) => (
@@ -191,7 +191,7 @@ export function RigCheckModal({
                       data-testid={`rig-check-color-${c.id}`}
                       aria-pressed={colorIdx === idx}
                       onClick={() => setColorIdx(idx)}
-                      className={`px-2.5 py-1 rounded border font-mono text-[11px] flex items-center gap-1.5 transition-colors ${
+                      className={`h-7 px-2.5 rounded border font-mono text-[11px] inline-flex items-center justify-center gap-1.5 transition-colors ${
                         colorIdx === idx
                           ? "bg-slate border-ember text-frost font-semibold"
                           : "bg-ink border-steel text-mist hover:border-fog"
@@ -220,7 +220,7 @@ export function RigCheckModal({
                       }));
                       setStepIdx((cur) => (cur + 1) % patch.length);
                     }}
-                    className={`px-3 py-1.5 rounded border font-mono text-xs flex items-center gap-1.5 ${
+                    className={`h-8 px-3 rounded border font-mono text-xs inline-flex items-center justify-center gap-1.5 ${
                       statusById[activeFixture.id] === "pass"
                         ? "bg-pine/30 border-pine text-frost font-semibold"
                         : "bg-ink border-steel text-mist hover:border-pine"
@@ -239,7 +239,7 @@ export function RigCheckModal({
                       }));
                       setStepIdx((cur) => (cur + 1) % patch.length);
                     }}
-                    className={`px-3 py-1.5 rounded border font-mono text-xs flex items-center gap-1.5 ${
+                    className={`h-8 px-3 rounded border font-mono text-xs inline-flex items-center justify-center gap-1.5 ${
                       statusById[activeFixture.id] === "issue"
                         ? "bg-signal/25 border-signal text-frost font-semibold"
                         : "bg-ink border-steel text-mist hover:border-signal"
@@ -260,13 +260,12 @@ export function RigCheckModal({
           )}
         </div>
 
-        <div className="px-4 py-2.5 bg-pitch border-t border-steel flex items-center justify-between gap-2 font-mono text-[10px] text-fog">
-          <span>Keys: ← / → Fixture · Space Color · Esc Done</span>
+        <div className="px-4 py-2.5 bg-pitch border-t border-steel flex items-center justify-end gap-2 font-mono">
           <button
             type="button"
             data-testid="rig-check-done-btn"
             onClick={handleClose}
-            className="px-3 py-1.5 rounded border border-ember bg-ember text-frost text-xs font-semibold hover:bg-burnt"
+            className="h-8 inline-flex items-center justify-center px-3 rounded border border-ember bg-ember text-frost text-xs font-semibold hover:bg-burnt"
           >
             Done
           </button>

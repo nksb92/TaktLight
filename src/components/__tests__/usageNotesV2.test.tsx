@@ -167,7 +167,11 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId("fx-picker-tile-curve_fx"));
+      fireEvent.click(screen.getByTestId("fx-picker-tile-mappings"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fx-mode-1d-btn"));
       await Promise.resolve();
     });
 

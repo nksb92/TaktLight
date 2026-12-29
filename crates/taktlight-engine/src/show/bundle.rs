@@ -225,12 +225,16 @@ pub fn export_show_bundle_bytes(
         if !seen_profiles.insert(fx.profile.clone()) {
             continue;
         }
-        if let Some(detail) = library.get_entry(&fx.profile) {
+        if let Some(detail) = library.resolve_entry(&fx.profile) {
             bundled_show
                 .embedded_fixtures
                 .insert(fx.profile.clone(), detail.raw_json.clone());
 
-            if detail.summary.origin == FixtureOrigin::UserLocal {
+            if !fx.profile.starts_with("standard/")
+                && (detail.summary.origin == FixtureOrigin::UserLocal
+                    || fx.profile.starts_with("ofl/")
+                    || fx.profile.starts_with("qlcplus/"))
+            {
                 let base_name = sanitize_archive_filename(&fx.profile, "fixture.json");
                 let file_name = if base_name.ends_with(".json") {
                     base_name
@@ -574,13 +578,18 @@ pub fn import_show_bundle_bytes(
 
     let mut fixtures_imported = Vec::new();
     for (profile_id, raw_str) in staged_fixtures {
-        library
-            .import_fixture_with_id(&profile_id, &raw_str)
-            .map_err(|e| BundleError::InvalidFixture {
-                profile_id: profile_id.clone(),
-                reason: e.to_string(),
-            })?;
-        fixtures_imported.push(profile_id);
+        let is_native_catalog = (profile_id.starts_with("ofl/")
+            || profile_id.starts_with("qlcplus/"))
+            && library.resolve_entry(&profile_id).is_some();
+        if !is_native_catalog {
+            library
+                .import_fixture_with_id(&profile_id, &raw_str)
+                .map_err(|e| BundleError::InvalidFixture {
+                    profile_id: profile_id.clone(),
+                    reason: e.to_string(),
+                })?;
+            fixtures_imported.push(profile_id);
+        }
         verified_count += 1;
     }
 
@@ -826,5 +835,51 @@ mod tests {
 
         let manifest = inspect_show_bundle_bytes(&bytes).unwrap();
         assert!(manifest.audio_tracks.is_empty());
+    }
+
+    #[test]
+    fn bundles_native_ofl_catalog_profile_for_portability_without_polluting_user_library() {
+        use crate::ofl::catalog::{search_unified_catalog, CatalogSearchQuery};
+        let lib = FixtureLibrary::load(None);
+        let ofl_res = search_unified_catalog(
+            &lib,
+            &CatalogSearchQuery {
+                source: Some("ofl".to_string()),
+                limit: Some(1),
+                ..Default::default()
+            },
+        );
+        let Some(first) = ofl_res.items.first() else {
+            return;
+        };
+        let first_mode = &first.modes[0];
+        let mut show = ShowState::default();
+        show.patch.push(FixtureInstance {
+            id: "fx_ofl".to_string(),
+            profile: first.id.clone(),
+            mode: first_mode.name.clone(),
+            name: "Catalog Wash".to_string(),
+            universe: 1,
+            address: 1,
+            channel_count: first_mode.channel_count as u16,
+            grid_pos: GridPos::default(),
+            calibration: FixtureCalibration::default(),
+            role: None,
+            stage_bounds: Default::default(),
+        });
+
+        let (bytes, report) = export_show_bundle_bytes(&show, &lib, None).unwrap();
+        assert_eq!(report.fixtures_bundled, 1);
+        assert!(report.missing_fixtures.is_empty());
+
+        let mut target_lib = FixtureLibrary::load(None);
+        let imported = import_show_bundle_bytes(&bytes, &mut target_lib, None).unwrap();
+        assert_eq!(imported.show.patch[0].profile, first.id);
+        assert!(
+            imported.summary.fixtures_imported.is_empty(),
+            "native catalog profiles should not be copied into user library on import"
+        );
+        assert!(target_lib.get_entry(&first.id).is_none());
+        assert!(target_lib.resolve_entry(&first.id).is_some());
     }
 }
