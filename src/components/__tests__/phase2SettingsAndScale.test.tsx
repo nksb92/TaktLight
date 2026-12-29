@@ -102,7 +102,12 @@ describe("Drop 9.5 Phase 2 — Unified Settings Modal, UI Scale & Tooltips", () 
     expect(useTaktStore.getState().uiScalePct).toBe(100);
     expect(document.documentElement.style.fontSize).toBe("16px");
 
-    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
+    // Workspace Layout switches live inside Appearance & Layout (#81 Part 1)
+    expect(screen.queryByTestId("settings-tab-workspace")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("workspace-layout-minimap")).not.toBeInTheDocument();
+    expect(screen.getByTestId("settings-panel-layout")).toBeInTheDocument();
+    expect(screen.getByTestId("settings-view-toggle-inspector")).toBeInTheDocument();
+    expect(screen.getByTestId("settings-view-toggle-bottom-dock")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("settings-reset-layout-btn"));
     fireEvent.click(screen.getByTestId("settings-modal-close"));
   });

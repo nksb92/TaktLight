@@ -34,6 +34,7 @@ export function StudioWorkspace() {
   const activeScenes = useTaktStore((s) => s.activeScenes);
   const activeGroupFilterId = useTaktStore((s) => s.activeGroupFilterId);
   const selectedCellIndices = useTaktStore((s) => s.selectedCellIndices);
+  const selectedFixtureIds = useTaktStore((s) => s.selectedFixtureIds);
   const compiledCells = useTaktStore((s) => s.compiledCells);
   const canvasOrderRule = useTaktStore((s) => s.canvasOrderRule);
   const selectedSceneId = useTaktStore((s) => s.selectedSceneId);
@@ -153,15 +154,19 @@ export function StudioWorkspace() {
     const chosenCells = selectedCellIndices
       .map((idx) => compiledCells[idx])
       .filter((c): c is NonNullable<typeof c> => Boolean(c));
-    const useSelectionTargets = !hasCustomTargets && chosenCells.length > 0;
-    const targets = useSelectionTargets
+    const useCellSelection = !hasCustomTargets && chosenCells.length > 0;
+    const useFixtureSelection =
+      !hasCustomTargets && !useCellSelection && selectedFixtureIds.length > 0;
+    const targets = useCellSelection
       ? Array.from(
           new Set(chosenCells.map((c) => `${c.fixture_id}:${c.cell_index}`)),
         )
-      : groupTargets
-          .split(",")
-          .map((s) => s.trim())
-          .filter((s) => s.length > 0);
+      : useFixtureSelection
+        ? Array.from(new Set(selectedFixtureIds))
+        : groupTargets
+            .split(",")
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0);
     const id = slugGroupId(
       groupName,
       showState.groups.map((g) => g.id),
@@ -169,7 +174,7 @@ export function StudioWorkspace() {
     await upsertGroup({
       id,
       name: groupName.trim() || "Group",
-      order: useSelectionTargets ? canvasOrderRule : groupOrder,
+      order: useCellSelection || useFixtureSelection ? canvasOrderRule : groupOrder,
       targets,
     });
     setActiveGroupFilterId(id);
@@ -358,70 +363,110 @@ export function StudioWorkspace() {
           ))}
 
           <div ref={createGroupPopoverRef} className="relative">
-            <button
-              type="button"
-              data-testid="groups-add-popover-trigger"
-              aria-expanded={createGroupOpen}
-              onClick={() => setCreateGroupOpen((v) => !v)}
-              title="Create Group"
-              className="cursor-pointer flex items-center gap-1 px-1.5 py-0.5 rounded border border-steel bg-ink hover:border-plum font-mono text-[11px] text-mist"
-            >
-              <Plus className="w-3 h-3 text-plum" />
-              {selectedCellIndices.length > 0 && (
-                <span>({selectedCellIndices.length})</span>
-              )}
-            </button>
-            {createGroupOpen && (
-              <div
-                data-testid="groups-add-popover"
-                className="absolute left-0 bottom-7 z-30 flex flex-wrap items-center gap-1.5 bg-slate-dark border border-steel rounded p-2 shadow-xl min-w-[360px]"
-              >
-                <input
-                  aria-label="Group Name"
-                  type="text"
-                  value={groupName}
-                  onChange={(e) => setGroupName(e.target.value)}
-                  placeholder="Group Name"
-                  className="w-28 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
-                />
-                <select
-                  aria-label="Group Order"
-                  value={groupOrder}
-                  onChange={(e) => setGroupOrder(e.target.value as OrderRuleStr)}
-                  className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
-                >
-                  <option value="linear">Linear</option>
-                  <option value="reverse">Reverse</option>
-                  <option value="center_out">Center Out</option>
-                  <option value="mirror">Mirror</option>
-                  <option value="odd_even">Odd Even</option>
-                  <option value="blocks(2)">Blocks (2)</option>
-                </select>
-                <input
-                  aria-label="Group Targets"
-                  type="text"
-                  value={groupTargets}
-                  onChange={(e) => {
-                    setHasCustomTargets(true);
-                    setGroupTargets(e.target.value);
-                  }}
-                  placeholder={
-                    selectedCellIndices.length > 0
-                      ? `${selectedCellIndices.length} canvas cells`
-                      : "fx_001:0..7"
-                  }
-                  className="w-28 bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
-                />
-                <button
-                  type="button"
-                  onClick={() => void handleSaveGroup()}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-ink border border-plum hover:bg-plum/20 text-frost text-xs font-semibold"
-                >
-                  <Plus className="w-3 h-3 text-plum" />
-                  <span>Save Group</span>
-                </button>
-              </div>
-            )}
+            {(() => {
+              const selectionCount =
+                selectedCellIndices.length > 0
+                  ? selectedCellIndices.length
+                  : selectedFixtureIds.length;
+              return (
+                <>
+                  <button
+                    type="button"
+                    data-testid="groups-add-popover-trigger"
+                    aria-expanded={createGroupOpen}
+                    onClick={() => {
+                      setCreateGroupOpen((wasOpen) => {
+                        const nextOpen = !wasOpen;
+                        if (nextOpen && !hasCustomTargets) {
+                          if (selectedCellIndices.length > 0) {
+                            const cellTargets = Array.from(
+                              new Set(
+                                selectedCellIndices
+                                  .map((idx) => compiledCells[idx])
+                                  .filter((c): c is NonNullable<typeof c> => Boolean(c))
+                                  .map((c) => `${c.fixture_id}:${c.cell_index}`),
+                              ),
+                            );
+                            if (cellTargets.length > 0) {
+                              setGroupTargets(cellTargets.join(", "));
+                            }
+                          } else if (selectedFixtureIds.length > 0) {
+                            setGroupTargets(
+                              Array.from(new Set(selectedFixtureIds)).join(", "),
+                            );
+                          }
+                        }
+                        return nextOpen;
+                      });
+                    }}
+                    title="Create Group from current 2D selection"
+                    className="cursor-pointer flex items-center gap-1 px-1.5 py-0.5 rounded border border-steel bg-ink hover:border-plum font-mono text-[11px] text-mist"
+                  >
+                    <Plus className="w-3 h-3 text-plum" />
+                    {selectionCount > 0 && (
+                      <span data-testid="groups-add-selection-count">
+                        ({selectionCount})
+                      </span>
+                    )}
+                  </button>
+                  {createGroupOpen && (
+                    <div
+                      data-testid="groups-add-popover"
+                      className="absolute left-0 bottom-7 z-30 flex flex-wrap items-center gap-1.5 bg-slate-dark border border-steel rounded p-2 shadow-xl min-w-[360px]"
+                    >
+                      <input
+                        aria-label="Group Name"
+                        type="text"
+                        value={groupName}
+                        onChange={(e) => setGroupName(e.target.value)}
+                        placeholder="Group Name"
+                        className="w-28 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
+                      />
+                      <select
+                        aria-label="Group Order"
+                        value={groupOrder}
+                        onChange={(e) =>
+                          setGroupOrder(e.target.value as OrderRuleStr)
+                        }
+                        className="bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
+                      >
+                        <option value="linear">Linear</option>
+                        <option value="reverse">Reverse</option>
+                        <option value="center_out">Center Out</option>
+                        <option value="mirror">Mirror</option>
+                        <option value="odd_even">Odd Even</option>
+                        <option value="blocks(2)">Blocks (2)</option>
+                      </select>
+                      <input
+                        aria-label="Group Targets"
+                        type="text"
+                        value={groupTargets}
+                        onChange={(e) => {
+                          setHasCustomTargets(true);
+                          setGroupTargets(e.target.value);
+                        }}
+                        placeholder={
+                          selectedCellIndices.length > 0
+                            ? `${selectedCellIndices.length} canvas cells`
+                            : selectedFixtureIds.length > 0
+                              ? `${selectedFixtureIds.length} selected fixtures`
+                              : "fx_001:0..7"
+                        }
+                        className="w-28 bg-ink border border-steel rounded px-2 py-1 text-xs font-mono text-frost"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveGroup()}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded bg-ink border border-plum hover:bg-plum/20 text-frost text-xs font-semibold"
+                      >
+                        <Plus className="w-3 h-3 text-plum" />
+                        <span>Save Group</span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </div>
 

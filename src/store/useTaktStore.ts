@@ -993,7 +993,7 @@ function createInitialState() {
     cellPreviewRgbd: new Uint8Array(0),
     canUndo: false,
     canRedo: false,
-    rolloverEnabled: true,
+    rolloverEnabled: false,
     patchToast: null as string | null,
     crossProtocolWarning: false,
     selectedFixtureInstanceId: null as string | null,
@@ -1705,10 +1705,11 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
       const dv = sc.duration_value ?? 4;
       const du = sc.duration_unit ?? "beats";
       const tr = sc.timeline_ref ? ` timeline_ref="${esc(sc.timeline_ref)}"` : "";
+      const fm = sc.flash_mode ? ` flash_mode="true"` : "";
       const refs = sc.block_refs
         .map((r) => `      <BlockRef ref="${esc(r)}" />`)
         .join("\n");
-      return `    <Scene id="${esc(sc.id)}" name="${esc(sc.name)}"${bStr}${tg} priority="${sc.priority}" fade_in_sec="${sc.fade_in_sec}" fade_out_sec="${sc.fade_out_sec}" duration_value="${dv}" duration_unit="${du}"${tr}>\n${refs}\n    </Scene>`;
+      return `    <Scene id="${esc(sc.id)}" name="${esc(sc.name)}"${bStr}${tg} priority="${sc.priority}" fade_in_sec="${sc.fade_in_sec}" fade_out_sec="${sc.fade_out_sec}" duration_value="${dv}" duration_unit="${du}"${tr}${fm}>\n${refs}\n    </Scene>`;
     })
     .join("\n");
 
@@ -2013,6 +2014,16 @@ function serializeShowXmlLocally(show: ShowStateDto): string {
             attrs.push(
               `feedback_off="${Math.max(0, Math.min(127, Math.round(b.feedback_off_value)))}"`,
             );
+            if (b.feedback_idle_value !== undefined && b.feedback_idle_value !== null) {
+              attrs.push(
+                `feedback_idle="${Math.max(0, Math.min(127, Math.round(b.feedback_idle_value)))}"`,
+              );
+            }
+            if (b.feedback_channel !== undefined && b.feedback_channel !== null) {
+              attrs.push(
+                `feedback_channel="${Math.max(0, Math.min(15, Math.round(b.feedback_channel)))}"`,
+              );
+            }
             return `    <Binding ${attrs.join(" ")} />`;
           })
           .join("\n")}\n  </MidiMappings>`
@@ -2605,6 +2616,7 @@ function parseShowXmlLocally(
       duration_unit,
       block_refs,
       timeline_ref: el.getAttribute("timeline_ref") || null,
+      flash_mode: el.getAttribute("flash_mode") === "true",
     });
   });
 
@@ -3101,6 +3113,12 @@ function parseShowXmlLocally(
       const feedback_on_value = Number.isFinite(fbOnRaw) ? fbOnRaw & 0x7f : 127;
       const fbOffRaw = Number.parseInt(el.getAttribute("feedback_off") || "", 10);
       const feedback_off_value = Number.isFinite(fbOffRaw) ? fbOffRaw & 0x7f : 0;
+      const fbIdleAttr = el.getAttribute("feedback_idle");
+      const fbIdleRaw = fbIdleAttr !== null ? Number.parseInt(fbIdleAttr, 10) : Number.NaN;
+      const feedback_idle_value = Number.isFinite(fbIdleRaw) ? fbIdleRaw & 0x7f : undefined;
+      const fbChAttr = el.getAttribute("feedback_channel");
+      const fbChRaw = fbChAttr !== null ? Number.parseInt(fbChAttr, 10) : Number.NaN;
+      const feedback_channel = Number.isFinite(fbChRaw) ? fbChRaw & 0x0f : undefined;
       const rawId = (el.getAttribute("id") || "").trim();
       midi_mappings.push({
         id: rawId || `midi_${midi_mappings.length + 1}`,
@@ -3112,6 +3130,8 @@ function parseShowXmlLocally(
         feedback_enabled,
         feedback_on_value,
         feedback_off_value,
+        ...(feedback_idle_value !== undefined ? { feedback_idle_value } : {}),
+        ...(feedback_channel !== undefined ? { feedback_channel } : {}),
       });
     });
 
@@ -4426,8 +4446,13 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
             ? true
             : state.missingFixtureModalOpen
           : false;
+      const nextFlashSceneIds: Record<string, boolean> = {};
+      for (const sc of snapshot.show.scenes) {
+        if (sc.flash_mode) nextFlashSceneIds[sc.id] = true;
+      }
       return {
         showState: snapshot.show,
+        flashSceneIds: nextFlashSceneIds,
         universes: nextUniverses,
         dmxByUniverse: nextDmx,
         compiledCells: snapshot.compiled_cells,
@@ -4660,6 +4685,16 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   resetStudioLayout: () => {
     const next = { ...DEFAULT_STUDIO_LAYOUT };
     saveStudioLayoutToStorage(next);
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem("taktlight.liveLayout.v1");
+        window.localStorage.removeItem("taktlight.fixturesLayout.v1");
+        window.localStorage.removeItem("taktlight.studioBankColWidthPx");
+        window.dispatchEvent(new CustomEvent("taktlight:reset-layout"));
+      }
+    } catch {
+      // ignore storage errors
+    }
     set({ studioLayout: next });
   },
 
@@ -4874,7 +4909,8 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   },
 
   openSettingsModal: (tab) => {
-    const nextTab = tab ?? get().settingsModalTab ?? "appearance";
+    const raw = tab ?? get().settingsModalTab ?? "appearance";
+    const nextTab: SettingsTabId = raw === "workspace" ? "appearance" : raw;
     set({ settingsModalOpen: true, settingsModalTab: nextTab });
     if (nextTab === "automation") {
       void get().refreshLocalApiStatus();
@@ -4886,8 +4922,9 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   },
 
   setSettingsModalTab: (tab) => {
-    set({ settingsModalTab: tab });
-    if (tab === "automation") {
+    const nextTab: SettingsTabId = tab === "workspace" ? "appearance" : tab;
+    set({ settingsModalTab: nextTab });
+    if (nextTab === "automation") {
       void get().refreshLocalApiStatus();
     }
   },
@@ -8588,13 +8625,17 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
           await get().setSpeedMultiplier(b.target.multiplier, tSec);
         else if (b.target.type === "scene_trigger")
           await get().triggerScene(b.target.scene_id, tSec);
-      } else if (
-        event.kind === "note_off" &&
-        b.kind === "note" &&
-        b.number === event.note &&
-        b.target.type === "flash_strobe"
-      ) {
-        await get().setFlashStrobe(false);
+      } else if (event.kind === "note_off" && b.kind === "note" && b.number === event.note) {
+        if (b.channel !== 255 && b.channel !== event.channel) continue;
+        if (b.target.type === "flash_strobe") {
+          await get().setFlashStrobe(false);
+        } else if (b.target.type === "scene_trigger") {
+          const targetSceneId = b.target.scene_id;
+          const scene = state.showState.scenes.find((sc) => sc.id === targetSceneId);
+          if (scene?.flash_mode) {
+            await get().releaseScene(targetSceneId, tSec);
+          }
+        }
       } else if (
         event.kind === "control_change" &&
         b.kind === "control_change" &&
@@ -10679,12 +10720,18 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   },
 
   toggleSceneFlashMode: (sceneId) => {
-    set((state) => ({
+    const state = get();
+    const nextFlash = !state.flashSceneIds[sceneId];
+    set({
       flashSceneIds: {
         ...state.flashSceneIds,
-        [sceneId]: !state.flashSceneIds[sceneId],
+        [sceneId]: nextFlash,
       },
-    }));
+    });
+    const scene = state.showState.scenes.find((s) => s.id === sceneId);
+    if (scene) {
+      void get().upsertScene({ ...scene, flash_mode: nextFlash });
+    }
   },
 
   makeFxBlockUniqueForScene: async (sceneId, blockId) => {

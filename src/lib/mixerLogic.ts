@@ -352,6 +352,7 @@ export interface SceneDef {
   duration_unit?: DurationUnit;
   block_refs: string[];
   timeline_ref?: string | null;
+  flash_mode?: boolean;
 }
 
 export interface BeatClockAnchor {
@@ -1576,6 +1577,43 @@ function resolveTarget(
         computeOrderU(rule, i, totalCells),
       ]),
       fixtures: show.patch.map((_, idx) => idx),
+    };
+  }
+
+  if (trimmed.includes(",")) {
+    const seenCells = new Set<number>();
+    const rawCells: number[] = [];
+    const fxSet = new Set<number>();
+    for (const part of trimmed
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)) {
+      const sub = resolveTarget(
+        part,
+        null,
+        show,
+        fixtureCellStarts,
+        fixtureCellCounts,
+        cellToFixture,
+        totalCells,
+      );
+      for (const [cIdx] of sub.cells) {
+        if (!seenCells.has(cIdx)) {
+          seenCells.add(cIdx);
+          rawCells.push(cIdx);
+        }
+      }
+      for (const fxIdx of sub.fixtures) {
+        fxSet.add(fxIdx);
+      }
+    }
+    const rule = orderOverride ?? "linear";
+    return {
+      cells: rawCells.map((cIdx, pos) => [
+        cIdx,
+        computeOrderU(rule, pos, rawCells.length),
+      ]),
+      fixtures: Array.from(fxSet.values()).sort((a, b) => a - b),
     };
   }
 

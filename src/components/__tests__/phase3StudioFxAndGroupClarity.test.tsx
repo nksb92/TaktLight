@@ -153,10 +153,10 @@ describe("Drop 9.5 Phase 3 — 4-Tile FX, StepChase Color, Blind/Dark Hint, Grou
     fireEvent.click(blindBtn);
     expect(blindBtn).toHaveAttribute("aria-pressed", "true");
 
-    // Clicking a scene tile while TX OFF / BLIND auto-plays it and shows honest Dark-Output Hint
+    // Triggering the scene via its left edge strip (or Shift+Click) plays it and shows honest Dark-Output Hint
     const firstScene = useTaktStore.getState().showState.scenes[0];
     await act(async () => {
-      fireEvent.click(screen.getByTestId(`scene-play-zone-${firstScene.id}`));
+      fireEvent.click(screen.getByTestId(`trigger-scene-${firstScene.id}`));
       await Promise.resolve();
     });
     expect(screen.getByTestId("studio-dark-output-hint")).toBeInTheDocument();

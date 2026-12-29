@@ -50,23 +50,23 @@ describe("Drop 4 — Automation, Local API, MCP & Portable Show Bundles UI", () 
       expect(screen.getByTestId("topbar-local-api-pill")).toHaveTextContent("API :9090");
     });
 
-    // MCP tab reflects updated port and auth header across all 4 clients
-    fireEvent.click(screen.getByTestId("automation-tab-mcp"));
-    expect(screen.getByTestId("mcp-client-tab-claude_desktop")).toBeInTheDocument();
-    expect(screen.getByTestId("mcp-client-tab-cursor")).toBeInTheDocument();
-    expect(screen.getByTestId("mcp-client-tab-antigravity")).toBeInTheDocument();
-    expect(screen.getByTestId("mcp-client-tab-generic")).toBeInTheDocument();
+    // Direct Endpoints card reflects updated port across REST, MCP, OpenAPI & WS (#80)
+    expect(screen.getByTestId("endpoint-url-rest")).toHaveTextContent("http://127.0.0.1:9090");
+    expect(screen.getByTestId("endpoint-url-mcp")).toHaveTextContent("http://127.0.0.1:9090/mcp");
+    expect(screen.getByTestId("endpoint-url-openapi")).toHaveTextContent(
+      "http://127.0.0.1:9090/openapi.json",
+    );
 
-    const cursorSnippet = screen.getByTestId("mcp-config-snippet").textContent ?? "";
-    expect(cursorSnippet).toContain("http://127.0.0.1:9090/mcp");
-    expect(cursorSnippet).toContain("Bearer <YOUR_TAKTLIGHT_BEARER_TOKEN>");
+    // Collapsed generic MCP JSON details block reflects updated port and auth header
+    const details = screen.getByTestId("mcp-generic-details");
+    expect(details).toBeInTheDocument();
+    const genericSnippet = screen.getByTestId("mcp-config-snippet").textContent ?? "";
+    expect(genericSnippet).toContain("http://127.0.0.1:9090/mcp");
+    expect(genericSnippet).toContain("Bearer <YOUR_TAKTLIGHT_BEARER_TOKEN>");
 
-    fireEvent.click(screen.getByTestId("mcp-client-tab-claude_desktop"));
-    const claudeSnippet = screen.getByTestId("mcp-config-snippet").textContent ?? "";
-    expect(claudeSnippet).toContain("taktlight-mcp");
-    expect(claudeSnippet).toContain("TAKTLIGHT_API_TOKEN");
-
-    // Duplicate Bundles tab removed from Automation modal (File menu owns bundles)
+    // Per-client snippet tabs & duplicate Bundles tab removed (#80)
+    expect(screen.queryByTestId("automation-tab-mcp")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mcp-client-tab-cursor")).not.toBeInTheDocument();
     expect(screen.queryByTestId("automation-tab-bundles")).not.toBeInTheDocument();
   });
 

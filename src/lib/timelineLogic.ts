@@ -1034,20 +1034,54 @@ export function sampleBandPeaksForColumn(
 
 const AUDIO_FILE_EXT_RE = /\.(wav|mp3|flac|ogg|m4a|aac|opus|aif|aiff)$/i;
 
+export function isSupportedAudioFilePath(path: string): boolean {
+  return AUDIO_FILE_EXT_RE.test(path.trim());
+}
+
 /**
- * Extracts local audio file paths from `text/uri-list` or `file://` drag payloads
- * (used by Linux WebKitGTK where `dataTransfer.files` is often empty on OS file drops).
+ * Extracts the first dropped `File` object from `dataTransfer.files` or `dataTransfer.items`
+ * (some WebKitGTK versions expose files via `items[i].getAsFile()` even when `files` is empty).
+ */
+export function extractDroppedFile(
+  dataTransfer: Pick<DataTransfer, "files" | "items"> | null | undefined,
+): File | null {
+  if (!dataTransfer) return null;
+  if (dataTransfer.files && dataTransfer.files.length > 0 && dataTransfer.files[0]) {
+    return dataTransfer.files[0];
+  }
+  if (dataTransfer.items && dataTransfer.items.length > 0) {
+    for (let i = 0; i < dataTransfer.items.length; i++) {
+      const item = dataTransfer.items[i];
+      if (item && item.kind === "file" && typeof item.getAsFile === "function") {
+        const file = item.getAsFile();
+        if (file) return file;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Extracts local audio file paths from `text/uri-list`, `x-special/gnome-copied-files`,
+ * or `file://` drag payloads (used by Linux WebKitGTK where `dataTransfer.files` is often empty).
  */
 export function extractDroppedAudioPaths(
   dataTransfer: Pick<DataTransfer, "getData"> | null | undefined,
 ): string[] {
   if (!dataTransfer) return [];
   const rawUriList = dataTransfer.getData("text/uri-list") || "";
+  const rawGnome = dataTransfer.getData("x-special/gnome-copied-files") || "";
   const rawPlain = dataTransfer.getData("text/plain") || "";
-  const candidates = `${rawUriList}\n${rawPlain}`
+  const candidates = `${rawUriList}\n${rawGnome}\n${rawPlain}`
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"));
+    .filter(
+      (line) =>
+        line.length > 0 &&
+        !line.startsWith("#") &&
+        line !== "copy" &&
+        line !== "cut",
+    );
 
   const paths: string[] = [];
   for (const entry of candidates) {
@@ -1072,4 +1106,60 @@ export function extractDroppedAudioPaths(
     }
   }
   return paths;
+}
+
+export function resolveNativeAudioDropTarget(
+  paths: readonly string[],
+  x: number,
+  y: number,
+  viewportWidthPx: number,
+  viewportDurationSec: number,
+  fallbackPlayheadSec: number,
+): { audioPath: string; targetTrackId: string; dropSec: number } | null {
+  const audioPath = paths.find((p) => isSupportedAudioFilePath(p));
+  if (!audioPath) return null;
+
+  let targetTrackId = "__new__";
+  let dropSec = Number(fallbackPlayheadSec.toFixed(3));
+  if (typeof document !== "undefined" && typeof document.elementsFromPoint === "function") {
+    const els = document.elementsFromPoint(x, y);
+    const laneEl = els.find((el) => el.hasAttribute("data-track-lane-id"));
+    const newZoneEl = els.find(
+      (el) => el.getAttribute("data-testid") === "timeline-new-track-dropzone",
+    );
+    const hitEl = laneEl ?? newZoneEl;
+    if (laneEl) {
+      targetTrackId = laneEl.getAttribute("data-track-lane-id") || "__new__";
+    }
+    if (hitEl) {
+      const rect = hitEl.getBoundingClientRect();
+      const vw = rect.width > 10 ? rect.width : viewportWidthPx;
+      if (rect.width > 10 && Number.isFinite(x)) {
+        const frac = Math.max(0, Math.min(1, (x - rect.left) / vw));
+        dropSec = Number((frac * viewportDurationSec).toFixed(3));
+      }
+    }
+  }
+  return { audioPath, targetTrackId, dropSec };
+}
+
+/**
+ * Returns true when an external OS file drag had its file list and URI payload
+ * redacted by the WebView (e.g. Linux WebKitGTK 4.1 with `dragDropEnabled: false`).
+ */
+export function isRedactedExternalFileDrop(
+  dataTransfer: Pick<DataTransfer, "types" | "files" | "items" | "getData"> | null | undefined,
+): boolean {
+  if (!dataTransfer) return false;
+  const types = Array.from(dataTransfer.types ?? []);
+  const looksExternal =
+    types.includes("Files") ||
+    types.includes("text/uri-list") ||
+    types.includes("x-special/gnome-copied-files");
+  if (!looksExternal) return false;
+  if (extractDroppedFile(dataTransfer)) return false;
+  const rawUri = (dataTransfer.getData("text/uri-list") || "").trim();
+  const rawGnome = (dataTransfer.getData("x-special/gnome-copied-files") || "").trim();
+  const rawPlain = (dataTransfer.getData("text/plain") || "").trim();
+  return rawUri.length === 0 && rawGnome.length === 0 && rawPlain.length === 0;
 }

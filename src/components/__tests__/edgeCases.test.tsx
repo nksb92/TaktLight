@@ -197,7 +197,8 @@ describe("TaktLight Edge-Case Coverage (Areas 1–5)", () => {
           .patchFixtures(saved.detail.summary.id, "5ch Par", "Par 1", 1, 1, 1);
       }
 
-      // Split 16-segment RLCV4 across U1.490 -> U2
+      // Split 16-segment RLCV4 across U1.490 -> U2 (enable rollover split explicitly, #79)
+      await useTaktStore.getState().setRolloverEnabled(true);
       await useTaktStore
         .getState()
         .patchFixtures(

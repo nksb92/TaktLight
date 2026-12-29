@@ -291,9 +291,22 @@ export function MovingHeadControlPanel({
         <div className="flex items-center gap-1.5 min-w-0">
           <Crosshair className="w-3.5 h-3.5 text-ember shrink-0" />
           <span className="font-sans text-xs font-semibold text-frost truncate">
-            Moving Heads — Position, Beam &amp; Motion FX
+            Moving Heads — Static Position &amp; Beam
           </span>
           <HelpLink topic="movingHeads" />
+          <button
+            type="button"
+            data-testid="mh-jump-motion-2d-btn"
+            onClick={() => {
+              useTaktStore.getState().setStudioLayout({ showInspector: true });
+              window.dispatchEvent(new CustomEvent("taktlight:add-motion-2d-fx"));
+            }}
+            className="h-7 px-2 rounded border border-steel bg-ink hover:border-ember text-mist hover:text-frost font-mono text-[10px] inline-flex items-center gap-1 shrink-0 transition-colors"
+            title="Add a procedural Circle / Figure-8 / Lissajous Motion 2D FX in the main FX Inspector"
+          >
+            <Orbit className="w-3 h-3 text-ember" />
+            <span>+ Add Motion 2D FX</span>
+          </button>
         </div>
         <div className="flex items-center gap-1.5 min-w-0">
           <label

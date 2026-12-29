@@ -4,10 +4,12 @@ import {
   AudioWaveform,
   ChevronDown,
   Copy,
+  Crosshair,
   Layers,
   Lightbulb,
   Link2,
   ListOrdered,
+  Orbit,
   Pause,
   Pencil,
   Play,
@@ -24,6 +26,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { startScenePointerDrag } from "../lib/sceneDrag";
 import { extractDroppedAudioPaths } from "../lib/timelineLogic";
 import { decodeAudioFile } from "../lib/audioEngine";
+import type { MotionShape2D } from "../lib/movingHeadLogic";
 import {
   amplitudeOffsetToRangePct,
   buildCurve1DSvgPreview,
@@ -95,6 +98,7 @@ type DaslightFxSubmenu =
   | "value_fx"
   | "curve_fx"
   | "mappings"
+  | "motion_2d"
   | "scene_sequence";
 type InspectorRailTab = "fx" | "properties" | "settings";
 
@@ -143,6 +147,9 @@ function classifyElementSubmenu(el: FxElementDef | undefined): DaslightFxSubmenu
   if (el.kind === "scene_sequence") {
     return "scene_sequence";
   }
+  if (el.kind === "motion_2d") {
+    return "motion_2d";
+  }
   if (el.kind === "spatial_shader_2d") {
     return el.trait === "color" ? "color_mappings" : "mappings";
   }
@@ -184,6 +191,8 @@ function describeElementShort(el: FxElementDef | undefined): string {
       return "CURVE FX";
     case "mappings":
       return "MAPPINGS";
+    case "motion_2d":
+      return "MOTION 2D";
     case "scene_sequence":
       return "SEQUENCE";
   }
@@ -203,6 +212,8 @@ function submenuLabel(submenu: DaslightFxSubmenu): string {
       return "WAVE CURVE";
     case "mappings":
       return "2D VALUE MAP";
+    case "motion_2d":
+      return "MOTION 2D";
     case "scene_sequence":
       return "SCENE SEQUENCE";
   }
@@ -252,6 +263,14 @@ function buildElementFromForm(params: {
   sequencePlaybackMode?: SequencePlaybackMode;
   sequenceSteps?: SceneSequenceStepDef[];
   sequenceRandomNextScene?: boolean;
+  motionShape?: MotionShape2D;
+  motionCenterPan?: number;
+  motionCenterTilt?: number;
+  motionPanAmp?: number;
+  motionTiltAmp?: number;
+  motionLissajousX?: number;
+  motionLissajousY?: number;
+  motionLissajousPhaseDeg?: number;
 }): FxElementDef {
   const paletteRef = params.paletteRef.trim() ? params.paletteRef.trim() : null;
   const useHz = params.timingMode === "hz";
@@ -355,19 +374,19 @@ function buildElementFromForm(params: {
       return {
         kind: "motion_2d",
         op: params.op,
-        shape: "circle",
-        center_pan: 0.5,
-        center_tilt: 0.5,
-        pan_amplitude: 0.25,
-        tilt_amplitude: 0.2,
+        shape: params.motionShape ?? "circle",
+        center_pan: params.motionCenterPan ?? 0.5,
+        center_tilt: params.motionCenterTilt ?? 0.5,
+        pan_amplitude: params.motionPanAmp ?? 0.25,
+        tilt_amplitude: params.motionTiltAmp ?? 0.2,
         rate_beats: useBeats ? params.rateBeats : null,
         speed_hz: useHz ? params.speedHz : null,
         rate_cycles: !useHz && !useBeats ? rateCycles : null,
         phase_deg: params.phaseDeg,
         phase_spread_deg: params.phaseSpreadDeg,
-        lissajous_ratio_x: 2,
-        lissajous_ratio_y: 3,
-        lissajous_phase_deg: 90,
+        lissajous_ratio_x: params.motionLissajousX ?? 2,
+        lissajous_ratio_y: params.motionLissajousY ?? 3,
+        lissajous_phase_deg: params.motionLissajousPhaseDeg ?? 90,
         palette_ref: paletteRef,
         order: params.order,
       };
@@ -402,7 +421,6 @@ export function SceneAndFxManager({
   const draggingSceneId = useTaktStore((s) => s.draggingSceneId);
   const keyBindings = useTaktStore((s) => s.keyBindings);
   const midiBindings = useTaktStore((s) => s.midiBindings);
-  const outputEnabled = useTaktStore((s) => s.outputEnabled);
   const studioBlindMode = useTaktStore((s) => s.studioBlindMode);
   const setStudioBlindMode = useTaktStore((s) => s.setStudioBlindMode);
   const loadAudioFileFromPath = useTaktStore((s) => s.loadAudioFileFromPath);
@@ -459,6 +477,41 @@ export function SceneAndFxManager({
   const setStudioLayout = useTaktStore((s) => s.setStudioLayout);
   const gizmoAutoFit = useTaktStore((s) => s.gizmoAutoFit);
   const setGizmoAutoFit = useTaktStore((s) => s.setGizmoAutoFit);
+  const selectedFixtureIds = useTaktStore((s) => s.selectedFixtureIds);
+  const selectedCellIndices = useTaktStore((s) => s.selectedCellIndices);
+  const activeGroupFilterId = useTaktStore((s) => s.activeGroupFilterId);
+
+  // Persisted resizable Studio bank column width (#70)
+  const BANK_COL_WIDTH_KEY = "taktlight.studioBankColWidthPx";
+  const DEFAULT_BANK_COL_WIDTH_PX = 195;
+  const [bankColWidthPx, setBankColWidthPx] = useState<number>(() => {
+    try {
+      const raw =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem(BANK_COL_WIDTH_KEY)
+          : null;
+      const n = raw ? Number(raw) : Number.NaN;
+      return Number.isFinite(n)
+        ? Math.max(140, Math.min(360, Math.round(n)))
+        : DEFAULT_BANK_COL_WIDTH_PX;
+    } catch {
+      return DEFAULT_BANK_COL_WIDTH_PX;
+    }
+  });
+  const updateBankColWidth = (nextPx: number) => {
+    const clamped = Math.max(140, Math.min(360, Math.round(nextPx)));
+    setBankColWidthPx(clamped);
+    try {
+      window.localStorage.setItem(BANK_COL_WIDTH_KEY, String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+  };
+  useEffect(() => {
+    const onReset = () => setBankColWidthPx(DEFAULT_BANK_COL_WIDTH_PX);
+    window.addEventListener("taktlight:reset-layout", onReset);
+    return () => window.removeEventListener("taktlight:reset-layout", onReset);
+  }, []);
 
   // Bank UI state
   const [selectedBankFilter, setSelectedBankFilter] = useState<string>("all");
@@ -571,6 +624,14 @@ export function SceneAndFxManager({
   const [fxSeqSteps, setFxSeqSteps] = useState<SceneSequenceStepDef[]>([]);
   const [seqDropNotice, setSeqDropNotice] = useState<string | null>(null);
   const [seqAddSceneId, setSeqAddSceneId] = useState<string>("");
+  const [fxMotionShape, setFxMotionShape] = useState<MotionShape2D>("circle");
+  const [fxMotionCenterPan, setFxMotionCenterPan] = useState(0.5);
+  const [fxMotionCenterTilt, setFxMotionCenterTilt] = useState(0.5);
+  const [fxMotionPanAmp, setFxMotionPanAmp] = useState(0.25);
+  const [fxMotionTiltAmp, setFxMotionTiltAmp] = useState(0.2);
+  const [fxMotionLissajousX, setFxMotionLissajousX] = useState(2);
+  const [fxMotionLissajousY, setFxMotionLissajousY] = useState(3);
+  const [fxMotionLissajousPhaseDeg, setFxMotionLissajousPhaseDeg] = useState(90);
 
   // Batch edit state (zero fades by default)
   const [batchFadeIn, setBatchFadeIn] = useState(0);
@@ -755,48 +816,133 @@ export function SceneAndFxManager({
     return ordered;
   }, [sceneBanks, showState.scenes]);
 
+  const currentSelectionTarget = useMemo(() => {
+    if (selectedCellIndices.length > 0) {
+      const cellRefs = Array.from(
+        new Set(
+          selectedCellIndices
+            .map((idx) => compiledCells[idx])
+            .filter((c): c is NonNullable<typeof c> => Boolean(c))
+            .map((c) => `${c.fixture_id}:${c.cell_index}`),
+        ),
+      );
+      if (cellRefs.length > 0) {
+        return {
+          value: cellRefs.join(","),
+          label: `Current Selection (${cellRefs.length} cell${cellRefs.length === 1 ? "" : "s"})`,
+          shortLabel: `${cellRefs.length}c`,
+        };
+      }
+    }
+    if (selectedFixtureIds.length > 0) {
+      const fxRefs = Array.from(new Set(selectedFixtureIds));
+      return {
+        value: fxRefs.join(","),
+        label: `Current Selection (${fxRefs.length} fixture${fxRefs.length === 1 ? "" : "s"})`,
+        shortLabel: `${fxRefs.length} fx`,
+      };
+    }
+    if (activeGroupFilterId) {
+      const grp = showState.groups.find((g) => g.id === activeGroupFilterId);
+      if (grp) {
+        return {
+          value: grp.id,
+          label: `Current Selection (Group: ${grp.name})`,
+          shortLabel: grp.name,
+        };
+      }
+    }
+    return null;
+  }, [
+    activeGroupFilterId,
+    compiledCells,
+    selectedCellIndices,
+    selectedFixtureIds,
+    showState.groups,
+  ]);
+
+  const effectiveSceneTarget = (
+    selectedScene?.target_group ??
+    selectedScenePrimaryBlock?.target_group ??
+    "all"
+  ).trim() || "all";
+
   const targetOptions = useMemo(() => {
     const opts = [{ value: "all", label: "All Fixtures" }];
+    if (
+      currentSelectionTarget &&
+      !opts.some((o) => o.value === currentSelectionTarget.value)
+    ) {
+      opts.push({
+        value: currentSelectionTarget.value,
+        label: currentSelectionTarget.label,
+      });
+    }
     for (const grp of showState.groups) {
-      opts.push({ value: grp.id, label: `Group: ${grp.name}` });
+      if (!opts.some((o) => o.value === grp.id)) {
+        opts.push({ value: grp.id, label: `Group: ${grp.name}` });
+      }
     }
     for (const fx of showState.patch) {
-      opts.push({ value: fx.id, label: `Fixture: ${fx.name}` });
+      if (!opts.some((o) => o.value === fx.id)) {
+        opts.push({ value: fx.id, label: `Fixture: ${fx.name}` });
+      }
+    }
+    if (
+      effectiveSceneTarget &&
+      effectiveSceneTarget !== "all" &&
+      !opts.some((o) => o.value === effectiveSceneTarget)
+    ) {
+      const parts = effectiveSceneTarget
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      opts.push({
+        value: effectiveSceneTarget,
+        label: `Selection (${parts.length} target${parts.length === 1 ? "" : "s"})`,
+      });
     }
     return opts;
-  }, [showState.groups, showState.patch]);
+  }, [
+    currentSelectionTarget,
+    effectiveSceneTarget,
+    showState.groups,
+    showState.patch,
+  ]);
 
   const targetBeamCount = useMemo(() => {
-    const rawTarget = (
-      selectedScene?.target_group ??
-      selectedScenePrimaryBlock?.target_group ??
-      "all"
-    ).trim();
+    const rawTarget = effectiveSceneTarget;
     if (!rawTarget || rawTarget === "all" || rawTarget === "*") {
       return compiledCells.length;
     }
-    const grp = showState.groups.find((g) => g.id === rawTarget);
-    const refs = grp ? grp.targets : [rawTarget];
     const keys = new Set<string>();
-    for (const ref of refs) {
-      const trimmed = ref.trim();
+    const expandRef = (refStr: string) => {
+      const trimmed = refStr.trim();
+      if (!trimmed) return;
+      const grp = showState.groups.find((g) => g.id === trimmed);
+      if (grp) {
+        for (const sub of grp.targets) expandRef(sub);
+        return;
+      }
       const colonIdx = trimmed.indexOf(":");
       const fxId = colonIdx === -1 ? trimmed : trimmed.slice(0, colonIdx).trim();
       const fx = showState.patch.find((f) => f.id === fxId);
-      if (!fx) continue;
+      if (!fx) return;
       const detail = fixtureDetailsCache[fx.profile];
       const mode = detail?.expanded_modes.find((m) => m.name === fx.mode);
       const cellCount = mode?.cells.length ?? 1;
       for (const cIdx of expandTargetRange(trimmed, cellCount)) {
         keys.add(`${fxId}:${cIdx}`);
       }
+    };
+    for (const part of rawTarget.split(",")) {
+      expandRef(part);
     }
     return keys.size;
   }, [
     compiledCells.length,
+    effectiveSceneTarget,
     fixtureDetailsCache,
-    selectedScene,
-    selectedScenePrimaryBlock,
     showState.groups,
     showState.patch,
   ]);
@@ -826,8 +972,29 @@ export function SceneAndFxManager({
     }
     if (el.kind === "motion_2d") {
       setFxOp(el.op);
+      setFxMotionShape(el.shape);
+      setFxMotionCenterPan(el.center_pan);
+      setFxMotionCenterTilt(el.center_tilt);
+      setFxMotionPanAmp(el.pan_amplitude);
+      setFxMotionTiltAmp(el.tilt_amplitude);
+      setFxMotionLissajousX(el.lissajous_ratio_x ?? 2);
+      setFxMotionLissajousY(el.lissajous_ratio_y ?? 3);
+      setFxMotionLissajousPhaseDeg(el.lissajous_phase_deg ?? 90);
       setFxPhaseDeg(el.phase_deg ?? 0);
       setFxPhaseSpreadDeg(el.phase_spread_deg);
+      setFxOrder(el.order ?? "linear");
+      if (el.speed_hz && el.speed_hz > 0) {
+        setFxTimingMode("hz");
+        setFxSpeedHz(el.speed_hz);
+        setFxRateCycles(el.rate_cycles ?? 1);
+      } else if (el.rate_beats && el.rate_beats > 0) {
+        setFxTimingMode("beats");
+        setFxRateBeats(el.rate_beats);
+        setFxRateCycles(el.rate_cycles ?? 1);
+      } else {
+        setFxTimingMode("cycles");
+        setFxRateCycles(el.rate_cycles ?? 1);
+      }
       return;
     }
     setFxTrait(el.trait);
@@ -1017,6 +1184,14 @@ export function SceneAndFxManager({
     sequencePlaybackMode: SequencePlaybackMode;
     sequenceSteps: SceneSequenceStepDef[];
     sequenceRandomNextScene: boolean;
+    motionShape: MotionShape2D;
+    motionCenterPan: number;
+    motionCenterTilt: number;
+    motionPanAmp: number;
+    motionTiltAmp: number;
+    motionLissajousX: number;
+    motionLissajousY: number;
+    motionLissajousPhaseDeg: number;
   }>;
 
   const getSceneBlockDurationFields = (sc: SceneDef, fallbackBeats: number) => {
@@ -1133,6 +1308,15 @@ export function SceneAndFxManager({
       sequenceSteps: overrides.sequenceSteps ?? fxSeqSteps,
       sequenceRandomNextScene:
         overrides.sequenceRandomNextScene ?? fxSeqRandomNextScene,
+      motionShape: overrides.motionShape ?? fxMotionShape,
+      motionCenterPan: overrides.motionCenterPan ?? fxMotionCenterPan,
+      motionCenterTilt: overrides.motionCenterTilt ?? fxMotionCenterTilt,
+      motionPanAmp: overrides.motionPanAmp ?? fxMotionPanAmp,
+      motionTiltAmp: overrides.motionTiltAmp ?? fxMotionTiltAmp,
+      motionLissajousX: overrides.motionLissajousX ?? fxMotionLissajousX,
+      motionLissajousY: overrides.motionLissajousY ?? fxMotionLissajousY,
+      motionLissajousPhaseDeg:
+        overrides.motionLissajousPhaseDeg ?? fxMotionLissajousPhaseDeg,
     };
 
     const isColorTarget = snap.trait === "color";
@@ -1423,6 +1607,28 @@ export function SceneAndFxManager({
         };
         break;
       }
+      case "motion_2d": {
+        elem = {
+          kind: "motion_2d",
+          op: "ltp",
+          shape: "circle",
+          center_pan: 0.5,
+          center_tilt: 0.5,
+          pan_amplitude: 0.25,
+          tilt_amplitude: 0.2,
+          rate_beats: 8,
+          speed_hz: null,
+          rate_cycles: null,
+          phase_deg: 0,
+          phase_spread_deg: 90,
+          lissajous_ratio_x: 2,
+          lissajous_ratio_y: 3,
+          lissajous_phase_deg: 90,
+          palette_ref: null,
+          order: "linear",
+        };
+        break;
+      }
       case "scene_sequence": {
         elem = {
           kind: "scene_sequence",
@@ -1506,6 +1712,29 @@ export function SceneAndFxManager({
       setFxAppendMode(false);
     }
   };
+
+  const addMotion2dRef = useRef<() => void>(() => {});
+  addMotion2dRef.current = () => {
+    setInspectorRailTab("fx");
+    const existingIdx = proceduralElements.findIndex(
+      (el) => el.kind === "motion_2d",
+    );
+    if (existingIdx >= 0 && selectedScenePrimaryBlock) {
+      setActiveElementIdx(existingIdx);
+      loadElementIntoEditor(selectedScenePrimaryBlock, existingIdx);
+      setFxPickerMode(false);
+      setFxAppendMode(false);
+      return;
+    }
+    void pickDaslightFxTile("motion_2d", proceduralElements.length > 0);
+  };
+  useEffect(() => {
+    const onAddMotion2d = () => addMotion2dRef.current();
+    window.addEventListener("taktlight:add-motion-2d-fx", onAddMotion2d);
+    return () => {
+      window.removeEventListener("taktlight:add-motion-2d-fx", onAddMotion2d);
+    };
+  }, []);
 
   const commitSequenceSteps = async (
     nextSteps: SceneSequenceStepDef[],
@@ -1742,22 +1971,21 @@ export function SceneAndFxManager({
     const keyBind = keyBindings[scene.id];
     const midiBind = derivedMidiBindings[scene.id];
 
-    const borderClass = isSelected
-      ? "border-ember/90 bg-slate"
-      : isActive
-        ? "border-pine bg-pine/15"
+    const borderClass = isActive
+      ? isSelected
+        ? "border-signal bg-signal/40 ring-2 ring-ember"
+        : "border-signal bg-signal/35 hover:bg-signal/45"
+      : isSelected
+        ? "border-ember/90 bg-slate ring-1 ring-ember/70"
         : "border-steel bg-ink hover:border-fog";
 
-    const tileThemeStyle = bankColor
-      ? {
-          borderColor: isSelected || isActive ? bankColor : `${bankColor}66`,
-          backgroundColor: isActive
-            ? `${bankColor}30`
-            : isSelected
-              ? `${bankColor}24`
-              : `${bankColor}12`,
-        }
-      : undefined;
+    const tileThemeStyle =
+      !isActive && bankColor
+        ? {
+            borderColor: isSelected ? bankColor : `${bankColor}66`,
+            backgroundColor: isSelected ? `${bankColor}24` : `${bankColor}12`,
+          }
+        : undefined;
 
     const mappingActiveRing =
       mappingOverlayMode === "key"
@@ -1803,86 +2031,87 @@ export function SceneAndFxManager({
             : ""
         } ${draggingSceneId === scene.id ? "opacity-50" : ""}`}
       >
-        {/* Minimalist Play / Stop / Flash Trigger Pill */}
-        <div className="flex items-center pl-1.5 shrink-0">
-          {isFlash ? (
-            <button
-              type="button"
-              data-testid={`trigger-scene-${scene.id}`}
-              onClick={(e) => e.stopPropagation()}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                void triggerScene(scene.id);
-              }}
-              onPointerUp={(e) => {
-                e.stopPropagation();
+        {/* Thin Left Status / Color Edge Strip -> Toggle Play/Stop or Momentary Flash (#70) */}
+        {isFlash ? (
+          <button
+            type="button"
+            data-testid={`trigger-scene-${scene.id}`}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              void triggerScene(scene.id);
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              void releaseScene(scene.id);
+            }}
+            onPointerLeave={() => {
+              if (isActive) void releaseScene(scene.id);
+            }}
+            title="Hold edge strip for Momentary Flash"
+            aria-label={`Flash ${scene.name}`}
+            className={`w-2.5 shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
+              isActive
+                ? "bg-amber-400 text-void"
+                : "bg-amber-500/75 hover:bg-amber-400 text-void"
+            }`}
+          >
+            <Zap className="w-2 h-2" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-testid={`trigger-scene-${scene.id}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isActive) {
                 void releaseScene(scene.id);
-              }}
-              onPointerLeave={() => {
-                if (isActive) void releaseScene(scene.id);
-              }}
-              title="Momentary Flash"
-              className="w-6 h-6 rounded flex items-center justify-center bg-amber-500 hover:bg-amber-400 text-void"
-            >
-              <Zap className="w-3 h-3" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-testid={`trigger-scene-${scene.id}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (isActive) {
-                  void releaseScene(scene.id);
-                } else {
-                  void triggerScene(scene.id);
-                }
-              }}
-              title={isActive ? "Stop Scene" : "Play Scene"}
-              style={
-                !isActive && bankColor
-                  ? { borderColor: `${bankColor}77` }
-                  : undefined
+              } else {
+                void triggerScene(scene.id);
               }
-              className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${
-                isActive
-                  ? "bg-signal hover:bg-signal/85 text-frost"
-                  : "bg-pitch border border-steel text-fog hover:text-frost hover:border-ember"
-              }`}
-            >
-              {isActive ? (
-                <Square className="w-2.5 h-2.5" />
-              ) : (
-                <Play className="w-2.5 h-2.5" />
-              )}
-            </button>
-          )}
-        </div>
+            }}
+            title={
+              isActive
+                ? `Stop ${scene.name} (or Shift+Click tile)`
+                : `Play ${scene.name} (or Shift+Click tile)`
+            }
+            aria-label={isActive ? `Stop ${scene.name}` : `Play ${scene.name}`}
+            style={
+              !isActive
+                ? { backgroundColor: accentColor }
+                : undefined
+            }
+            className={`w-2.5 shrink-0 transition-opacity cursor-pointer ${
+              isActive
+                ? "bg-signal hover:bg-signal/85"
+                : "opacity-75 hover:opacity-100"
+            }`}
+          />
+        )}
 
-        {/* Main Clickable Area -> Select Scene for Editing */}
+        {/* Main Clickable Area -> Select Scene for Editing Only (Shift+Click toggles Play/Stop) */}
         <div
           data-testid={`scene-play-zone-${scene.id}`}
           onClick={(e) => {
-            const isMultiModifier = e.shiftKey || e.ctrlKey || e.metaKey;
+            if (e.shiftKey && mappingOverlayMode === "off") {
+              if (isActive) {
+                void releaseScene(scene.id);
+              } else {
+                void triggerScene(scene.id);
+              }
+              return;
+            }
+            const isMultiModifier = e.ctrlKey || e.metaKey;
             if (mappingOverlayMode !== "off") {
               setSelectedMappingTarget(scene.id);
             }
             selectSceneForEdit(scene.id, isMultiModifier);
-            if (
-              mappingOverlayMode === "off" &&
-              !isMultiModifier &&
-              !scene.timeline_ref &&
-              (!outputEnabled || studioBlindMode) &&
-              !isActive
-            ) {
-              void triggerScene(scene.id);
-            }
             if (blk) {
               const procEls = blk.elements.filter(
                 (el) => !isStaticDockElement(el),
               );
               if (procEls.length === 0) {
-      setActiveShaderGizmoBlockId(null);
+                setActiveShaderGizmoBlockId(null);
                 setActiveElementIdx(0);
                 setFxPickerMode(true);
               } else {
@@ -1895,7 +2124,7 @@ export function SceneAndFxManager({
               setFxPickerMode(true);
             }
           }}
-          title="Click to edit · Right-click for Flash / Duplicate / Delete"
+          title={`${scene.name} · Click to edit · Shift+Click or click left edge to play/stop · Right-click for options`}
           className="flex-1 px-2 py-1.5 flex flex-col justify-center min-w-0 cursor-pointer"
         >
           <div className="flex items-center justify-between gap-1">
@@ -2401,10 +2630,11 @@ export function SceneAndFxManager({
                   style={
                     bankColor
                       ? {
+                          width: `${bankColWidthPx}px`,
                           borderColor: `${bankColor}55`,
                           borderTopColor: bankColor,
                         }
-                      : undefined
+                      : { width: `${bankColWidthPx}px` }
                   }
                   onDragOver={(e) => {
                     if (
@@ -2446,7 +2676,7 @@ export function SceneAndFxManager({
                     setDraggingBank(null);
                     setDragOverBank(null);
                   }}
-                  className={`w-[165px] min-h-[150px] bg-slate-dark border border-steel border-t-2 border-t-amber-400/90 rounded flex flex-col overflow-hidden shrink-0 transition-opacity ${
+                  className={`relative min-h-[150px] bg-slate-dark border border-steel border-t-2 border-t-amber-400/90 rounded flex flex-col overflow-hidden shrink-0 transition-opacity ${
                     (dragOverBank === bName && draggingBank !== bName) ||
                     (draggingSceneId && dragOverSceneBank === bName)
                       ? "ring-2 ring-ember border-ember"
@@ -2629,7 +2859,7 @@ export function SceneAndFxManager({
                   </div>
 
                   {/* Scene Tiles List */}
-                  <div className="p-1.5 flex flex-col gap-1.5">
+                  <div className="p-1.5 flex flex-col gap-1.5 flex-1">
                     {scenesInBank.length === 0 ? (
                       <div className="font-mono text-[10px] text-fog py-4 text-center">
                         Empty bank. Click +
@@ -2638,6 +2868,34 @@ export function SceneAndFxManager({
                       scenesInBank.map((sc) => renderSceneTile(sc, bankColor))
                     )}
                   </div>
+                  {/* Bank Column Drag-Resize Handle (#70) */}
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={`Resize ${bName} column width`}
+                    data-testid={`bank-resize-${bName}`}
+                    title="Drag to resize bank columns · Double-click to reset"
+                    onDoubleClick={() =>
+                      updateBankColWidth(DEFAULT_BANK_COL_WIDTH_PX)
+                    }
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const startX = e.clientX;
+                      const startWidth = bankColWidthPx;
+                      const onMove = (ev: PointerEvent) => {
+                        updateBankColWidth(startWidth + (ev.clientX - startX));
+                      };
+                      const onUp = () => {
+                        window.removeEventListener("pointermove", onMove);
+                        window.removeEventListener("pointerup", onUp);
+                      };
+                      window.addEventListener("pointermove", onMove);
+                      window.addEventListener("pointerup", onUp);
+                    }}
+                    className="absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize hover:bg-ember/60 transition-colors"
+                  />
                 </div>
               );
             })}
@@ -2726,80 +2984,110 @@ export function SceneAndFxManager({
                 </div>
               </div>
 
-              {/* Always-Visible Scene Target Selector (hidden for Timeline Super-Scenes & Scene Sequences, whose child scenes handle targets) */}
+              {/* Always-Visible Scene Target Selector (#68: Current Selection / Use Selection + diff highlight) */}
               {selectedScene &&
                 !selectedScene.timeline_ref &&
                 !selectedScenePrimaryBlock?.elements.some(
                   (el) => el.kind === "scene_sequence",
-                ) && (
-                <div
-                  data-testid="scene-target-bar"
-                  className="shrink-0 bg-pitch border-b border-steel/70 px-2.5 py-1 flex items-center justify-between gap-2 font-mono text-[10px]"
-                >
-                  <span className="text-fog uppercase shrink-0 flex items-center gap-1">
-                    <span>Target</span>
-                    <HelpTooltip text="Selects which fixtures or group this scene drives. Updates both the Scene and its FX block." />
-                  </span>
-                  <select
-                    aria-label="Scene Target"
-                    data-testid="scene-target-select"
-                    value={
-                      selectedScene.target_group ??
-                      selectedScenePrimaryBlock?.target_group ??
-                      "all"
-                    }
-                    onChange={(e) => {
-                      const nextTarget = e.target.value || "all";
-                      setFxTargetGroup(nextTarget);
-                      void upsertScene({
-                        ...selectedScene,
-                        target_group: nextTarget === "all" ? null : nextTarget,
+                ) && (() => {
+                  const applySceneTarget = (nextTarget: string) => {
+                    const resolved = nextTarget || "all";
+                    setFxTargetGroup(resolved);
+                    void upsertScene({
+                      ...selectedScene,
+                      target_group: resolved === "all" ? null : resolved,
+                    });
+                    if (selectedScenePrimaryBlock) {
+                      const st = useTaktStore.getState();
+                      const nextElements = st.gizmoAutoFit
+                        ? selectedScenePrimaryBlock.elements.map((el) => {
+                            if (el.kind !== "spatial_shader_2d") return el;
+                            const b = computeTargetGizmoBounds({
+                              compiledCells: st.compiledCells,
+                              patch: st.showState.patch,
+                              groups: st.showState.groups,
+                              targetGroup: resolved,
+                              fallbackFixtureIds: st.selectedFixtureIds,
+                            });
+                            return {
+                              ...el,
+                              center_x: b.centerX,
+                              center_y: b.centerY,
+                              box_half_x: b.boxHalfX,
+                              box_half_y: b.boxHalfY,
+                              spatial_freq: b.spatialFreq,
+                            };
+                          })
+                        : selectedScenePrimaryBlock.elements;
+                      void upsertFxBlock({
+                        ...selectedScenePrimaryBlock,
+                        target_group: resolved,
+                        elements: nextElements,
                       });
-                      if (selectedScenePrimaryBlock) {
-                        const st = useTaktStore.getState();
-                        const nextElements = st.gizmoAutoFit
-                          ? selectedScenePrimaryBlock.elements.map((el) => {
-                              if (el.kind !== "spatial_shader_2d") return el;
-                              const b = computeTargetGizmoBounds({
-                                compiledCells: st.compiledCells,
-                                patch: st.showState.patch,
-                                groups: st.showState.groups,
-                                targetGroup: nextTarget,
-                                fallbackFixtureIds: st.selectedFixtureIds,
-                              });
-                              return {
-                                ...el,
-                                center_x: b.centerX,
-                                center_y: b.centerY,
-                                box_half_x: b.boxHalfX,
-                                box_half_y: b.boxHalfY,
-                                spatial_freq: b.spatialFreq,
-                              };
-                            })
-                          : selectedScenePrimaryBlock.elements;
-                        void upsertFxBlock({
-                          ...selectedScenePrimaryBlock,
-                          target_group: nextTarget,
-                          elements: nextElements,
-                        });
-                      }
-                    }}
-                    className="flex-1 min-w-0 bg-ink border border-steel rounded px-1.5 py-0.5 text-[10px] text-frost focus:outline-none focus:border-ember"
-                  >
-                    {targetOptions.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  <span
-                    data-testid="scene-target-beam-count"
-                    className="text-fog shrink-0"
-                  >
-                    {targetBeamCount}b
-                  </span>
-                </div>
-              )}
+                    }
+                  };
+                  const selectionDiffers = Boolean(
+                    currentSelectionTarget &&
+                      currentSelectionTarget.value !== effectiveSceneTarget,
+                  );
+                  return (
+                    <div
+                      data-testid="scene-target-bar"
+                      data-selection-differs={selectionDiffers ? "true" : "false"}
+                      className={`shrink-0 bg-pitch border-b px-2.5 py-1 flex items-center justify-between gap-1.5 font-mono text-[10px] transition-colors ${
+                        selectionDiffers
+                          ? "border-ember/80 bg-ember/10"
+                          : "border-steel/70"
+                      }`}
+                    >
+                      <span className="text-fog uppercase shrink-0 flex items-center gap-1">
+                        <span>Target</span>
+                        <HelpTooltip text="Selects which fixtures or group this scene drives. Updates both the Scene and its FX block." />
+                      </span>
+                      <select
+                        aria-label="Scene Target"
+                        data-testid="scene-target-select"
+                        value={effectiveSceneTarget}
+                        onChange={(e) => applySceneTarget(e.target.value)}
+                        className={`flex-1 min-w-0 bg-ink border rounded px-1.5 py-0.5 text-[10px] text-frost focus:outline-none focus:border-ember ${
+                          selectionDiffers
+                            ? "border-ember ring-1 ring-ember/50"
+                            : "border-steel"
+                        }`}
+                      >
+                        {targetOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      {currentSelectionTarget && (
+                        <button
+                          type="button"
+                          data-testid="scene-target-use-selection-btn"
+                          onClick={() =>
+                            applySceneTarget(currentSelectionTarget.value)
+                          }
+                          title={`Apply ${currentSelectionTarget.label} to this scene's Target`}
+                          className={`h-6 px-1.5 rounded border font-mono text-[9px] inline-flex items-center gap-1 shrink-0 transition-colors ${
+                            selectionDiffers
+                              ? "border-ember bg-ember/25 text-frost font-semibold animate-pulse"
+                              : "border-steel bg-ink text-mist hover:border-ember"
+                          }`}
+                        >
+                          <Crosshair className="w-2.5 h-2.5 text-ember" />
+                          <span>Use Selection</span>
+                        </button>
+                      )}
+                      <span
+                        data-testid="scene-target-beam-count"
+                        className="text-fog shrink-0"
+                      >
+                        {targetBeamCount}b
+                      </span>
+                    </div>
+                  );
+                })()}
 
               {/* Honest WYSIWYG Dark-Output Hint (#40, #41) */}
               {selectedScene &&
@@ -3002,15 +3290,16 @@ export function SceneAndFxManager({
                   );
                 })()}
 
-              {/* Scrollable Inspector Content */}
+              {/* Scrollable Inspector Content (#84: block scroll box wraps flex-col) */}
               <div
                 ref={inspectorScrollRef}
                 data-testid="scene-inspector-scroll"
                 onScroll={(e) => {
                   inspectorScrollTopRef.current = e.currentTarget.scrollTop;
                 }}
-                className="flex-1 min-h-0 overflow-y-auto p-2.5 flex flex-col gap-2"
+                className="flex-1 min-h-0 overflow-y-auto p-2.5"
               >
+                <div className="flex flex-col gap-2">
                 {selectedScene?.timeline_ref && inspectorRailTab === "fx" ? (
                   <TimelineRightInspector timelineId={selectedScene.timeline_ref} />
                 ) : !selectedScene?.timeline_ref && (selectedScene || fxPickerMode) && inspectorRailTab === "fx" && (
@@ -3116,6 +3405,25 @@ export function SceneAndFxManager({
                             <span className="text-frost">DIMMER STEP</span>
                             <span className="text-[9px] text-fog font-normal">
                               Stepped Level Curve
+                            </span>
+                          </button>
+
+                          {/* Tile 5: MOTION 2D (Moving Head Circle / Figure-8 / Lissajous, #87) */}
+                          <button
+                            type="button"
+                            data-testid="fx-picker-tile-motion_2d"
+                            title="Procedural Circle, Figure-8, and Lissajous Pan/Tilt motion for Moving Heads"
+                            onClick={() =>
+                              void pickDaslightFxTile("motion_2d", fxAppendMode)
+                            }
+                            className="col-span-2 h-11 rounded bg-ink border border-steel hover:border-ember font-mono text-[11px] font-semibold text-frost flex items-center justify-between px-2.5 transition-colors"
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <Orbit className="w-3.5 h-3.5 text-ember" />
+                              <span>MOTION 2D</span>
+                            </span>
+                            <span className="text-[9px] text-fog font-normal">
+                              Circle · Figure-8 · Lissajous
                             </span>
                           </button>
                           <button
@@ -4888,6 +5196,263 @@ export function SceneAndFxManager({
                           </div>
                         )}
 
+                        {activeSubmenu === "motion_2d" && (
+                          <div
+                            data-testid="motion-2d-inspector"
+                            className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2.5 font-mono text-[10px]"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-frost font-semibold inline-flex items-center gap-1.5">
+                                <Orbit className="w-3.5 h-3.5 text-ember" />
+                                <span>Motion 2D Shape</span>
+                              </span>
+                              <span className="text-[9px] text-fog">
+                                Moving Head Pan/Tilt
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1">
+                              {(
+                                [
+                                  { id: "circle", label: "Circle" },
+                                  { id: "figure8", label: "Figure-8" },
+                                  { id: "lissajous", label: "Lissajous" },
+                                ] as const
+                              ).map((sh) => (
+                                <button
+                                  key={sh.id}
+                                  type="button"
+                                  data-testid={`fx-motion-shape-${sh.id}`}
+                                  aria-pressed={fxMotionShape === sh.id}
+                                  onClick={() => {
+                                    setFxMotionShape(sh.id);
+                                    void syncSelectedSceneBlock({
+                                      kind: "motion_2d",
+                                      motionShape: sh.id,
+                                    });
+                                  }}
+                                  className={`h-7 rounded border font-mono text-[10px] transition-colors ${
+                                    fxMotionShape === sh.id
+                                      ? "bg-ember/25 border-ember text-frost font-semibold"
+                                      : "bg-ink border-steel text-fog hover:text-mist"
+                                  }`}
+                                >
+                                  {sh.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            <div className="flex flex-col gap-2">
+                              <NumericSlider
+                                label="Rate (Beats)"
+                                ariaLabel="Motion 2D Rate Beats"
+                                layout="stacked"
+                                value={fxRateBeats}
+                                min={0.5}
+                                max={32}
+                                step={0.5}
+                                defaultValue={8}
+                                precision={1}
+                                unit="b"
+                                onChange={(v) => {
+                                  setFxTimingMode("beats");
+                                  setFxRateBeats(v);
+                                  void syncSelectedSceneBlock({
+                                    kind: "motion_2d",
+                                    timingMode: "beats",
+                                    rateBeats: v,
+                                  });
+                                }}
+                              />
+                              <NumericSlider
+                                label="Phase Spread"
+                                ariaLabel="Motion 2D Phase Spread"
+                                layout="stacked"
+                                value={fxPhaseSpreadDeg}
+                                min={0}
+                                max={360}
+                                step={5}
+                                defaultValue={90}
+                                precision={0}
+                                unit="°"
+                                onChange={(v) => {
+                                  setFxPhaseSpreadDeg(v);
+                                  void syncSelectedSceneBlock({
+                                    kind: "motion_2d",
+                                    phaseSpreadDeg: v,
+                                  });
+                                }}
+                              />
+                              <NumericSlider
+                                label="Center Pan"
+                                ariaLabel="Motion 2D Center Pan"
+                                layout="stacked"
+                                value={fxMotionCenterPan}
+                                min={0}
+                                max={1}
+                                step={0.01}
+                                defaultValue={0.5}
+                                displayMultiplier={100}
+                                precision={0}
+                                unit="%"
+                                onChange={(v) => {
+                                  setFxMotionCenterPan(v);
+                                  void syncSelectedSceneBlock({
+                                    kind: "motion_2d",
+                                    motionCenterPan: v,
+                                  });
+                                }}
+                              />
+                              <NumericSlider
+                                label="Center Tilt"
+                                ariaLabel="Motion 2D Center Tilt"
+                                layout="stacked"
+                                value={fxMotionCenterTilt}
+                                min={0}
+                                max={1}
+                                step={0.01}
+                                defaultValue={0.5}
+                                displayMultiplier={100}
+                                precision={0}
+                                unit="%"
+                                onChange={(v) => {
+                                  setFxMotionCenterTilt(v);
+                                  void syncSelectedSceneBlock({
+                                    kind: "motion_2d",
+                                    motionCenterTilt: v,
+                                  });
+                                }}
+                              />
+                              <NumericSlider
+                                label="Pan Amp"
+                                ariaLabel="Motion 2D Pan Amplitude"
+                                layout="stacked"
+                                value={fxMotionPanAmp}
+                                min={0}
+                                max={0.5}
+                                step={0.01}
+                                defaultValue={0.25}
+                                displayMultiplier={200}
+                                precision={0}
+                                unit="%"
+                                onChange={(v) => {
+                                  setFxMotionPanAmp(v);
+                                  void syncSelectedSceneBlock({
+                                    kind: "motion_2d",
+                                    motionPanAmp: v,
+                                  });
+                                }}
+                              />
+                              <NumericSlider
+                                label="Tilt Amp"
+                                ariaLabel="Motion 2D Tilt Amplitude"
+                                layout="stacked"
+                                value={fxMotionTiltAmp}
+                                min={0}
+                                max={0.5}
+                                step={0.01}
+                                defaultValue={0.2}
+                                displayMultiplier={200}
+                                precision={0}
+                                unit="%"
+                                onChange={(v) => {
+                                  setFxMotionTiltAmp(v);
+                                  void syncSelectedSceneBlock({
+                                    kind: "motion_2d",
+                                    motionTiltAmp: v,
+                                  });
+                                }}
+                              />
+                            </div>
+
+                            {fxMotionShape === "lissajous" && (
+                              <div className="flex flex-col gap-2 pt-1 border-t border-steel/60">
+                                <NumericSlider
+                                  label="Ratio X"
+                                  ariaLabel="Motion 2D Lissajous X"
+                                  layout="stacked"
+                                  value={fxMotionLissajousX}
+                                  min={1}
+                                  max={6}
+                                  step={1}
+                                  defaultValue={2}
+                                  precision={0}
+                                  onChange={(v) => {
+                                    setFxMotionLissajousX(v);
+                                    void syncSelectedSceneBlock({
+                                      kind: "motion_2d",
+                                      motionLissajousX: v,
+                                    });
+                                  }}
+                                />
+                                <NumericSlider
+                                  label="Ratio Y"
+                                  ariaLabel="Motion 2D Lissajous Y"
+                                  layout="stacked"
+                                  value={fxMotionLissajousY}
+                                  min={1}
+                                  max={6}
+                                  step={1}
+                                  defaultValue={3}
+                                  precision={0}
+                                  onChange={(v) => {
+                                    setFxMotionLissajousY(v);
+                                    void syncSelectedSceneBlock({
+                                      kind: "motion_2d",
+                                      motionLissajousY: v,
+                                    });
+                                  }}
+                                />
+                                <NumericSlider
+                                  label="Liss. Phase"
+                                  ariaLabel="Motion 2D Lissajous Phase"
+                                  layout="stacked"
+                                  value={fxMotionLissajousPhaseDeg}
+                                  min={0}
+                                  max={360}
+                                  step={15}
+                                  defaultValue={90}
+                                  precision={0}
+                                  unit="°"
+                                  onChange={(v) => {
+                                    setFxMotionLissajousPhaseDeg(v);
+                                    void syncSelectedSceneBlock({
+                                      kind: "motion_2d",
+                                      motionLissajousPhaseDeg: v,
+                                    });
+                                  }}
+                                />
+                              </div>
+                            )}
+
+                            <label className="flex items-center justify-between gap-2 pt-1 border-t border-steel/60">
+                              <span className="text-fog">Order</span>
+                              <select
+                                aria-label="Motion 2D Order"
+                                data-testid="fx-motion-order-select"
+                                value={fxOrder}
+                                onChange={(e) => {
+                                  const ord = e.target.value as OrderRuleStr;
+                                  setFxOrder(ord);
+                                  void syncSelectedSceneBlock({
+                                    kind: "motion_2d",
+                                    order: ord,
+                                  });
+                                }}
+                                className="bg-ink border border-steel rounded px-1.5 py-0.5 text-[10px] text-frost"
+                              >
+                                <option value="linear">Linear</option>
+                                <option value="reverse">Reverse</option>
+                                <option value="center_out">Center Out</option>
+                                <option value="mirror">Mirror</option>
+                                <option value="odd_even">Odd / Even</option>
+                                <option value="blocks(2)">Blocks (2)</option>
+                                <option value="blocks(4)">Blocks (4)</option>
+                              </select>
+                            </label>
+                          </div>
+                        )}
+
                         {activeSubmenu === "scene_sequence" && (
                           <div
                             data-testid="scene-sequence-editor"
@@ -5604,6 +6169,7 @@ export function SceneAndFxManager({
                     </div>
                   </div>
                 )}
+                </div>
               </div>
 
               {/* Daslight Bottom FX Rack Footer (+, Delete, Move Down, Move Up) */}

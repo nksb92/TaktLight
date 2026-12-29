@@ -152,10 +152,12 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     expect(screen.getAllByText(/512 free \| largest block 512/)).toHaveLength(2);
 
     const rolloverSwitch = screen.getByRole("switch", { name: /Rollover/i });
-    expect(rolloverSwitch).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(rolloverSwitch);
     expect(rolloverSwitch).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(rolloverSwitch);
+    expect(rolloverSwitch).toHaveAttribute("aria-checked", "true");
 
+    fireEvent.keyDown(window, { key: "r" });
+    expect(rolloverSwitch).toHaveAttribute("aria-checked", "false");
     fireEvent.keyDown(window, { key: "r" });
     expect(rolloverSwitch).toHaveAttribute("aria-checked", "true");
 
@@ -936,9 +938,8 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     fireEvent.click(screen.getByTestId("trait-tab-color"));
     expect(screen.getByTestId("color-hs-square")).toBeInTheDocument();
 
-    // 4. Key Mapping via Settings -> Workspace & View
+    // 4. Key Mapping via Settings -> Appearance & Layout
     fireEvent.click(screen.getByTestId("topbar-settings-btn"));
-    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
     fireEvent.click(screen.getByTestId("settings-modal-close"));
     expect(screen.getByTestId("mapping-overlay-banner")).toBeInTheDocument();
@@ -946,7 +947,6 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     fireEvent.keyDown(window, { key: "k" });
     expect(useTaktStore.getState().keyBindings["sc_new_1"]).toBe("K");
     fireEvent.click(screen.getByTestId("topbar-settings-btn"));
-    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
     fireEvent.click(screen.getByTestId("settings-modal-close"));
 

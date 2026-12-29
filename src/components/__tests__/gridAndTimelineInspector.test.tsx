@@ -150,14 +150,12 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
     // Assign key binding 'M' to sc_new_1 via Settings > Workspace & View > Key Mapping Overlay
     fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
     fireEvent.click(screen.getByTestId("topbar-settings-btn"));
-    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
     fireEvent.click(screen.getByTestId("settings-modal-close"));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_new_1"));
     fireEvent.keyDown(window, { key: "m" });
     expect(useTaktStore.getState().keyBindings["sc_new_1"]).toBe("M");
     fireEvent.click(screen.getByTestId("topbar-settings-btn"));
-    fireEvent.click(screen.getByTestId("settings-tab-workspace"));
     fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
     fireEvent.click(screen.getByTestId("settings-modal-close"));
 

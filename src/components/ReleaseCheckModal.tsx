@@ -20,7 +20,8 @@ export function ReleaseCheckContent() {
   const avail = releaseCheck.availableRelease;
 
   return (
-    <div className="p-4 overflow-y-auto flex-1 flex flex-col gap-3 bg-pitch">
+    <div className="flex-1 min-h-0 overflow-y-auto bg-pitch">
+      <div className="p-4 flex flex-col gap-3">
           {/* Read-Only Security Note & Startup Toggle */}
           <div className="rounded-md border border-steel bg-slate-dark p-3 flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-3">
@@ -142,6 +143,7 @@ export function ReleaseCheckContent() {
               </div>
             </div>
           )}
+      </div>
     </div>
   );
 }
