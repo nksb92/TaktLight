@@ -152,7 +152,7 @@ export function HazerSafetyPanel() {
       {/* Safety Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Wind className="w-4 h-4 text-cobalt" />
+          <Wind className="w-4 h-4 text-ember" />
           <span className="font-mono text-xs font-semibold text-frost">
             Atmospheric Safety Lanes
           </span>
@@ -187,9 +187,9 @@ export function HazerSafetyPanel() {
                 openAddForm();
               }
             }}
-            className="px-2 py-1 rounded border border-steel bg-ink font-mono text-[10px] font-semibold text-mist hover:border-cobalt hover:text-frost flex items-center gap-1 transition-colors"
+            className="px-2 py-1 rounded border border-steel bg-ink font-mono text-[10px] font-semibold text-mist hover:border-ember hover:text-frost flex items-center gap-1 transition-colors"
           >
-            <Plus className="w-3 h-3 text-cobalt" />
+            <Plus className="w-3 h-3 text-ember" />
             <span>Add Lane</span>
           </button>
         </div>
@@ -199,7 +199,7 @@ export function HazerSafetyPanel() {
       {addOpen && (
         <div
           data-testid="hazer-add-form"
-          className="bg-pitch border border-cobalt/60 rounded p-2.5 flex flex-col gap-2 font-mono text-xs"
+          className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2 font-mono text-xs"
         >
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             <label className="flex flex-col gap-0.5 col-span-2 sm:col-span-1">
@@ -298,7 +298,7 @@ export function HazerSafetyPanel() {
               type="button"
               data-testid="hazer-save-lane-btn"
               onClick={() => void handleSaveLane()}
-              className="px-3 py-1 rounded border border-cobalt bg-cobalt/25 text-frost font-semibold hover:bg-cobalt/40 text-[11px]"
+              className="px-3 py-1 rounded border border-ember bg-ember/20 text-frost font-semibold hover:bg-ember/35 text-[11px]"
             >
               {editingLaneId ? "Update Lane" : "Save Lane"}
             </button>
@@ -418,7 +418,7 @@ export function HazerSafetyPanel() {
                       type="button"
                       aria-label={`Edit hazer lane ${lane.name}`}
                       onClick={() => openEditForm(lane)}
-                      className="p-1 rounded border border-steel text-fog hover:border-cobalt hover:text-frost"
+                      className="p-1 rounded border border-steel text-fog hover:border-ember hover:text-frost"
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
