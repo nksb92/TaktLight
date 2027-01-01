@@ -204,7 +204,7 @@ describe("Drop 2 Live Control UI", () => {
     );
   });
 
-  it("exposes visible Clear button on 2D Grid toolbar in compact Studio mode", async () => {
+  it("exposes Clear Selection on 2D Grid canvas right-click menu in compact Studio mode", async () => {
     useTaktStore.setState({
       activeTab: "studio",
       selectedFixtureIds: ["fx_001"],
@@ -212,6 +212,7 @@ describe("Drop 2 Live Control UI", () => {
     });
     render(<App />);
 
+    fireEvent.contextMenu(screen.getByTestId("fixture-grid-canvas"));
     const clearBtn = screen.getByTestId("grid-toolbar-clear-selection-btn");
     expect(clearBtn).toBeVisible();
     expect(clearBtn).not.toBeDisabled();
@@ -259,10 +260,14 @@ describe("Drop 2 Live Control UI", () => {
     expect(reverted?.duration_beats).toBe(4);
   });
 
-  it("removes legacy Flash All button and supports momentary flash scenes on pads", async () => {
+  it("removes legacy Flash All and New Scene from Live and exposes Add Label & Add Live Fader via right-click menu", async () => {
     render(<App />);
     expect(screen.queryByTestId("live-flash-strobe-btn")).toBeNull();
-    expect(screen.getByTestId("live-add-fader-btn")).toBeInTheDocument();
+    expect(screen.queryByTestId("live-add-fader-btn")).toBeNull();
+    fireEvent.contextMenu(screen.getByTestId("live-scene-pads-scroll"));
+    expect(screen.queryByTestId("live-ctx-add-scene")).toBeNull();
+    expect(screen.getByTestId("live-ctx-add-label")).toBeInTheDocument();
+    expect(screen.getByTestId("live-ctx-add-fader")).toBeInTheDocument();
   });
 
   it("Audio device selector in Settings distinguishes System Default Output [Loopback] from System Default Input", async () => {

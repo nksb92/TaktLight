@@ -263,7 +263,9 @@ describe("Batch 3 Coverage — FixtureGrid2D", () => {
     fireEvent.change(screen.getByLabelText("Grid X"), { target: { value: "0.42" } });
     fireEvent.change(screen.getByLabelText("Grid Y"), { target: { value: "0.48" } });
     fireEvent.change(screen.getByLabelText("Grid Rotation"), { target: { value: "30" } });
+    fireEvent.contextMenu(canvas);
     fireEvent.click(screen.getByRole("button", { name: "Rotate 90 Degrees" }));
+    fireEvent.contextMenu(canvas);
     fireEvent.click(screen.getByTestId("reset-rotation-scale-btn"));
     fireEvent.change(screen.getByLabelText("Grid Scale X"), { target: { value: "0.4" } });
     fireEvent.change(screen.getByLabelText("Grid Scale Y"), { target: { value: "0.1" } });
@@ -682,6 +684,7 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
     fireEvent.click(screen.getByTestId("trait-tab-dimmer"));
     fireEvent.change(screen.getByLabelText("Dimmer Palette Name"), { target: { value: "Dock Dim" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Dimmer Palette" }));
+    fireEvent.contextMenu(screen.getByTestId("recall-dimmer-palette-dim_full"));
     fireEvent.click(screen.getByRole("button", { name: /Delete dimmer Full 100%/i }));
     const srOrderSelects = screen.queryAllByLabelText(/Layer \d+ Order/);
     if (srOrderSelects.length > 0) {

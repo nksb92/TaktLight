@@ -132,6 +132,7 @@ describe("Drop 10.2 Stabilization & UI Uniformity", () => {
       },
     });
     render(<FixtureGrid2D />);
+    fireEvent.contextMenu(screen.getByTestId("fixture-grid-canvas"));
     const clearBtn = screen.getByTestId("grid-toolbar-clear-selection-btn");
     expect(clearBtn).not.toBeDisabled();
     fireEvent.click(clearBtn);

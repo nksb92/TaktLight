@@ -327,14 +327,22 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
       fireEvent.change(traitSel, { target: { value: "dimmer" } });
     });
 
-    // Move FX Up / Down & Remove Active FX Layer via canonical top × button
+    // Move FX Up / Down & Remove Active FX Layer via tab right-click menu
+    fireEvent.contextMenu(screen.getByTestId("fx-stack-tab-1"));
     await act(async () => {
       fireEvent.click(screen.getByTitle("Move FX Up"));
+    });
+    fireEvent.contextMenu(screen.getByTestId("fx-stack-tab-0"));
+    await act(async () => {
       fireEvent.click(screen.getByTitle("Move FX Down"));
+    });
+    fireEvent.contextMenu(screen.getByTestId("fx-stack-tab-1"));
+    await act(async () => {
       fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
     });
 
-    // Remove remaining FX via X button -> back to picker -> click TIMELINE tile
+    // Remove remaining FX via tab right-click -> back to picker -> click TIMELINE tile
+    fireEvent.contextMenu(screen.getByTestId("fx-stack-tab-0"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
     });
@@ -423,7 +431,8 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
 
     // Helper: pick an FX tile cleanly (2D/1D selection lives inside COLOR FX & DIMMER WAVE)
     const pickFx = async (tileId: string) => {
-      if (screen.queryByTestId("toggle-fx-picker-btn")) {
+      if (screen.queryByTestId("fx-stack-tab-0")) {
+        fireEvent.contextMenu(screen.getByTestId("fx-stack-tab-0"));
         fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
       }
       const pickerId =
@@ -515,16 +524,19 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
       target: { value: "scn_1" },
     });
     fireEvent.click(screen.getByTestId("seq-add-scene-btn"));
+    fireEvent.contextMenu(screen.getByTestId("seq-step-row-0"));
     fireEvent.click(screen.getByTestId("seq-step-down-0"));
+    fireEvent.contextMenu(screen.getByTestId("seq-step-row-1"));
     fireEvent.click(screen.getByTestId("seq-step-up-1"));
+    fireEvent.contextMenu(screen.getByTestId("seq-step-row-0"));
     fireEvent.click(screen.getByTestId("seq-step-remove-0"));
   });
 
   it("recolors banks via context menu, applies color scheme to scenes inside, preserves color on rename, and resets", async () => {
     render(<SceneAndFxManager daslightUpper={true} />);
 
-    // Open bank context menu via menu button on Bank 1
-    fireEvent.click(screen.getByTestId("bank-menu-btn-Bank 1"));
+    // Open bank context menu via right-click on Bank 1 header
+    fireEvent.contextMenu(screen.getByTestId("bank-header-Bank 1"));
     expect(screen.getByTestId("bank-context-menu-Bank 1")).toBeInTheDocument();
 
     // Select Blue preset swatch (#3B82F6)

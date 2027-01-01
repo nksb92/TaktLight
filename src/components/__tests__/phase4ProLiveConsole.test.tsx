@@ -207,11 +207,11 @@ describe("Drop 9.5 Phase 4 — Pro Live Console, Auto-Pilot Player Dock, FOH Loc
       await Promise.resolve();
     });
 
-    // Pad sizes S / M / L / XL
-    for (const sz of ["s", "l", "xl", "m"] as const) {
-      fireEvent.click(screen.getByTestId(`live-pad-size-${sz}`));
-      expect(screen.getByTestId(`live-pad-size-${sz}`)).toHaveAttribute("aria-pressed", "true");
-    }
+    // Live Grid Zoom controls (-, +, reset)
+    fireEvent.click(screen.getByTestId("live-grid-zoom-in-btn"));
+    fireEvent.click(screen.getByTestId("live-grid-zoom-out-btn"));
+    fireEvent.click(screen.getByTestId("live-grid-zoom-reset-btn"));
+    expect(screen.getByTestId("live-grid-zoom-control")).toBeInTheDocument();
 
     // Collapse Right Sidebar -> slim persistent Tempo strip appears
     expect(screen.getByTestId("live-right-sidebar")).toBeInTheDocument();
@@ -322,12 +322,13 @@ describe("Drop 9.5 Phase 4 — Pro Live Console, Auto-Pilot Player Dock, FOH Loc
     expect(u1Red[0]).toBeGreaterThan(200);
     expect(u1Red[1]).toBeLessThan(40);
 
+    fireEvent.contextMenu(screen.getByTestId("colormix-row-all"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("colormix-release-all"));
       await Promise.resolve();
     });
     expect(useTaktStore.getState().colorMixOverrides).toHaveLength(0);
-    fireEvent.click(screen.getByTestId("live-view-tab-scenes"));
+    fireEvent.click(screen.getByTestId("live-view-tab-custom-page_1"));
 
     // Real-Time FFT Spectrum Display embedded in Auto-Pilot card + Classic Meter toggle
     expect(screen.getByTestId("live-spectrum-bars")).toBeInTheDocument();

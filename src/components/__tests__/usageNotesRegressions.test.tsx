@@ -325,8 +325,10 @@ describe("Usage Notes Automated Regressions (docs/usage_notes.md)", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
 
+    const tubeItem = screen.getAllByText("Test 8-Segment RGBW Tube")[0];
     await act(async () => {
-      fireEvent.click(screen.getAllByText("Test 8-Segment RGBW Tube")[0]);
+      fireEvent.click(tubeItem);
+      fireEvent.contextMenu(tubeItem);
       await Promise.resolve();
     });
     await act(async () => {

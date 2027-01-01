@@ -362,7 +362,10 @@ describe("Workflow Simplification & Control Deduplication", () => {
     expect(screen.getByTestId("live-learn-mode-banner")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId(`live-scene-pad-${sceneId}`));
     fireEvent.keyDown(window, { key: "z" });
-    expect(useTaktStore.getState().keyBindings[sceneId]).toBe("Z");
+    const boundTile = useTaktStore
+      .getState()
+      .showState.live_tabs?.[0]?.items.find((it) => it.scene_id === sceneId);
+    expect(boundTile?.hotkey).toBe("Z");
     fireEvent.keyDown(window, { key: "Escape" });
 
     fireEvent.click(screen.getByTestId("live-toggle-midi-learn-btn"));

@@ -59,7 +59,8 @@ describe("Drop 9.5 Phase 3 — 4-Tile FX, StepChase Color, Blind/Dark Hint, Grou
     fireEvent.click(screen.getByRole("button", { name: /^COLOR$/i }));
     expect(screen.getByTestId("fx-modulated-badge-color")).toHaveTextContent("FX");
 
-    // Switch back to picker and pick STEP CHASER -> enable Trait-Space Color Mode
+    // Switch back to picker via FX tab right-click and pick STEP CHASER -> enable Trait-Space Color Mode
+    fireEvent.contextMenu(screen.getByTestId("fx-stack-tab-0"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
       await Promise.resolve();
@@ -111,6 +112,7 @@ describe("Drop 9.5 Phase 3 — 4-Tile FX, StepChase Color, Blind/Dark Hint, Grou
     expect(screen.getByTestId("step-chase-color-mode-toggle")).toHaveAttribute("aria-pressed", "false");
 
     // Also test DIMMER WAVE 2D <-> 1D switcher & COLOR FX 2D return
+    fireEvent.contextMenu(screen.getByTestId("fx-stack-tab-0"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
       await Promise.resolve();

@@ -153,14 +153,16 @@ describe("Drop 12 Phase 2: Live Color Mix, Manual Cue List (GO), and 1-Click KEY
       expect(useTaktStore.getState().colorMixOverrides.length).toBe(2);
     });
 
-    // Release Front Wash row via Rel [x]
+    // Release Front Wash row via right-click menu
+    fireEvent.contextMenu(screen.getByTestId("colormix-row-grp_front"));
     fireEvent.click(screen.getByTestId("colormix-release-grp_front"));
     await waitFor(() => {
       expect(useTaktStore.getState().colorMixOverrides.length).toBe(1);
       expect(useTaktStore.getState().colorMixOverrides[0].target_group).toBe("all");
     });
 
-    // Create a custom Color List via modal
+    // Create a custom Color List via right-click menu -> modal
+    fireEvent.contextMenu(screen.getByTestId("color-mix-list-select"));
     fireEvent.click(screen.getByTestId("color-mix-new-list-btn"));
     expect(screen.getByTestId("live-color-list-modal")).toBeInTheDocument();
     fireEvent.change(screen.getByTestId("color-list-name-input"), {

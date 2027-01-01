@@ -102,8 +102,9 @@ describe("Drop 12 Phase 1: Live Faders, Right Sidebar Cleanup & Priority 0-10", 
   it("creates, drives, reorders, edits, and deletes Raw DMX and Scene Intensity faders", async () => {
     render(<LiveControlView />);
 
-    // Open + Fader modal and add a Raw DMX LTP fader at priority 8
-    fireEvent.click(screen.getByTestId("live-add-fader-btn"));
+    // Right-click Live surface -> Add Live Fader… and add a Raw DMX LTP fader at priority 8
+    fireEvent.contextMenu(screen.getByTestId("live-scene-pads-scroll"));
+    fireEvent.click(screen.getByTestId("live-ctx-add-fader"));
     expect(screen.getByTestId("live-fader-modal")).toBeTruthy();
 
     fireEvent.change(screen.getByTestId("live-fader-name-input"), {
@@ -121,16 +122,16 @@ describe("Drop 12 Phase 1: Live Faders, Right Sidebar Cleanup & Priority 0-10", 
     fireEvent.click(screen.getByTestId("live-fader-modal-save"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("live-fader-bank")).toBeTruthy();
+      expect(useTaktStore.getState().showState.live_faders).toHaveLength(1);
     });
 
     const faders = useTaktStore.getState().showState.live_faders ?? [];
-    expect(faders).toHaveLength(1);
     const rawFaderId = faders[0].id;
+    expect(screen.getByTestId(`live-fader-strip-${rawFaderId}`)).toBeTruthy();
     expect(screen.getByTestId(`live-fader-pct-${rawFaderId}`).textContent).toBe("REL");
     expect(screen.getByTestId(`live-fader-prio-badge-${rawFaderId}`).textContent).toBe("P8");
 
-    // Keyboard ArrowUp raises fader and updates simulated DMX byte on U1:CH40
+    // Keyboard Home raises fader and updates simulated DMX byte on U1:CH40
     const track = screen.getByTestId(`live-fader-track-${rawFaderId}`);
     fireEvent.keyDown(track, { key: "Home" });
     await waitFor(() => {
@@ -138,7 +139,7 @@ describe("Drop 12 Phase 1: Live Faders, Right Sidebar Cleanup & Priority 0-10", 
     });
     expect(useTaktStore.getState().dmxByUniverse[1]?.[39]).toBe(255);
 
-    // Right-click a scene pad -> "Display as Fader"
+    // Right-click a scene tile -> "Convert to Fader" replaces it with a fader tile on the page
     fireEvent.contextMenu(screen.getByTestId("live-scene-pad-sc_ov"));
     fireEvent.click(screen.getByTestId("live-pad-ctx-display-fader-sc_ov"));
 
@@ -147,10 +148,11 @@ describe("Drop 12 Phase 1: Live Faders, Right Sidebar Cleanup & Priority 0-10", 
     });
     expect(screen.getByTestId("live-fader-strip-fdr_sc_sc_ov")).toBeTruthy();
 
-    // Delete the scene fader
-    fireEvent.click(screen.getByTestId("delete-live-fader-fdr_sc_sc_ov"));
+    // Convert back to Pad via fader tile right-click menu
+    fireEvent.contextMenu(screen.getByTestId("live-fader-strip-fdr_sc_sc_ov"));
+    fireEvent.click(screen.getByTestId("live-fader-ctx-to-pad-fdr_sc_sc_ov"));
     await waitFor(() => {
-      expect(useTaktStore.getState().showState.live_faders).toHaveLength(1);
+      expect(screen.getByTestId("live-scene-pad-sc_ov")).toBeTruthy();
     });
   });
 

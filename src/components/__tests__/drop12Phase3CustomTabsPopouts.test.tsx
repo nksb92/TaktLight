@@ -7,7 +7,7 @@ import { DmxMonitor } from "../DmxMonitor";
 import { LiveControlView } from "../LiveControlView";
 import { PopoutShell } from "../live/PopoutShell";
 
-describe("Drop 12 Phase 3: Custom Live Tabs & Detachable Pop-Out Windows", () => {
+describe("Drop 12 Phase 3: Unified 2D Live Grid Pages & Detachable Pop-Out Windows", () => {
   beforeEach(() => {
     useTaktStore.setState((prev) => ({
       activeTab: "live",
@@ -52,62 +52,66 @@ describe("Drop 12 Phase 3: Custom Live Tabs & Detachable Pop-Out Windows", () =>
     }));
   });
 
-  it("creates a Custom Live Tab, adds scenes & sections, customizes trigger/hotkey with strict per-tab isolation, and round-trips v1.7 XML", async () => {
+  it("seeds Page 1 with existing scenes, creates an empty Page 2, adds existing scene & label in Edit mode with strict per-page hotkey isolation, and round-trips v1.7 XML", async () => {
     render(<LiveControlView />);
 
-    // Create a new Custom Live Tab
+    // Standard Page 1 is seeded with existing scenes
+    expect(screen.getByTestId("live-view-tab-custom-page_1")).toBeInTheDocument();
+    expect(screen.getByTestId("live-scene-pad-sc_a")).toBeInTheDocument();
+    expect(screen.getByTestId("live-scene-pad-sc_b")).toBeInTheDocument();
+
+    // Create a new empty Live Page (persists Page 1 + creates empty Page 2 in Edit mode)
     fireEvent.click(screen.getByTestId("live-new-custom-tab-btn"));
     await waitFor(() => {
-      expect(useTaktStore.getState().showState.live_tabs).toHaveLength(1);
+      expect(useTaktStore.getState().showState.live_tabs).toHaveLength(2);
     });
-    const tabId = useTaktStore.getState().showState.live_tabs![0].id;
-    expect(screen.getByTestId(`custom-live-tab-${tabId}`)).toBeInTheDocument();
+    const page2 = useTaktStore.getState().showState.live_tabs![1];
+    expect(page2.items).toHaveLength(0);
+    expect(page2.auto_append_scenes).toBe(false);
+    expect(screen.getByTestId(`live-grid-page-${page2.id}`)).toBeInTheDocument();
+    expect(screen.getByTestId("live-grid-edit-palette")).toBeInTheDocument();
 
-    // Open Add Scenes picker from empty state and add sc_b
-    fireEvent.click(screen.getByTestId("custom-tab-empty-add-btn"));
-    expect(screen.getByTestId("custom-tab-add-scenes-modal")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("custom-tab-pick-scene-sc_b"));
-    fireEvent.click(screen.getByTestId("custom-tab-confirm-add-scenes-btn"));
-
+    // Place an existing scene (sc_b) from Edit Palette — never creates a new Studio scene
+    const sceneCountBefore = useTaktStore.getState().showState.scenes.length;
+    fireEvent.click(screen.getByTestId("live-palette-scene-sc_b"));
     await waitFor(() => {
       expect(
-        useTaktStore.getState().showState.live_tabs![0].items,
+        useTaktStore.getState().showState.live_tabs![1].items,
       ).toHaveLength(1);
     });
-    const itemId = useTaktStore.getState().showState.live_tabs![0].items[0].id;
+    expect(useTaktStore.getState().showState.scenes).toHaveLength(sceneCountBefore);
 
-    // Add a named Section
-    fireEvent.change(screen.getByTestId("custom-tab-section-input"), {
-      target: { value: "Drops" },
-    });
-    fireEvent.click(screen.getByTestId("custom-tab-add-section-btn"));
-    await waitFor(() => {
-      expect(
-        useTaktStore.getState().showState.live_tabs![0].sections,
-      ).toHaveLength(1);
-    });
-
-    // Customize pad label, trigger_mode = flash, and tab-scoped hotkey = Q
-    fireEvent.click(screen.getByTestId(`custom-tab-edit-item-${itemId}`));
-    fireEvent.change(screen.getByTestId("custom-tab-item-label-input"), {
+    // Customize selected Scene tile in inline Tile Inspector (label, flash trigger, hotkey Q)
+    fireEvent.change(screen.getByTestId("live-inspector-scene-label"), {
       target: { value: "Big Strobe" },
     });
-    fireEvent.change(screen.getByTestId("custom-tab-item-trigger-select"), {
+    fireEvent.change(screen.getByTestId("live-inspector-scene-trigger"), {
       target: { value: "flash" },
     });
-    fireEvent.change(screen.getByTestId("custom-tab-item-hotkey-input"), {
+    fireEvent.change(screen.getByTestId("live-inspector-scene-hotkey"), {
       target: { value: "Q" },
     });
-    fireEvent.click(screen.getByTestId("custom-tab-item-save-btn"));
 
-    // Exit Edit Mode
-    fireEvent.click(screen.getByTestId("custom-tab-edit-mode-btn"));
+    // Add a Label tile from Edit Palette
+    fireEvent.click(screen.getByTestId("live-palette-add-label-btn"));
+    await waitFor(() => {
+      expect(
+        useTaktStore.getState().showState.live_tabs![1].items,
+      ).toHaveLength(2);
+    });
+    fireEvent.change(screen.getByTestId("live-inspector-label-text"), {
+      target: { value: "Drops" },
+    });
 
-    // Strict per-tab hotkey isolation: global hotkey "A" for sc_a MUST NOT fire while Custom Tab is active
+    // Exit Edit mode into Perform mode
+    fireEvent.click(screen.getByTestId("live-grid-edit-toggle-btn"));
+    expect(screen.queryByTestId("live-grid-edit-palette")).toBeNull();
+
+    // Strict per-page hotkey isolation: Page 1's hotkey "A" MUST NOT fire on Page 2
     fireEvent.keyDown(window, { key: "a" });
     expect(useTaktStore.getState().activeScenes).toHaveLength(0);
 
-    // Tab-scoped hotkey "Q" triggers sc_b (flash momentary: keydown triggers, keyup releases)
+    // Page 2 hotkey "Q" triggers sc_b (flash momentary: keydown triggers, keyup releases)
     fireEvent.keyDown(window, { key: "q" });
     await waitFor(() => {
       expect(
@@ -116,20 +120,25 @@ describe("Drop 12 Phase 3: Custom Live Tabs & Detachable Pop-Out Windows", () =>
     });
     fireEvent.keyUp(window, { key: "q" });
 
-    // Verify v1.7 XML round-trip
+    // Verify v1.7 XML round-trip with 2D coordinates, labels, and auto_append_scenes
     const xml = serializeShowXmlLocally(useTaktStore.getState().showState);
     expect(xml).toContain('version="1.7"');
     expect(xml).toContain("<LiveTabs>");
+    expect(xml).toContain('auto_append_scenes="true"');
+    expect(xml).toContain('kind="label"');
     expect(xml).toContain('trigger_mode="flash"');
     expect(xml).toContain('hotkey="Q"');
     const parsed = parseShowXmlLocally(xml, {});
-    expect(parsed.live_tabs).toHaveLength(1);
-    expect(parsed.live_tabs?.[0].items[0].label).toBe("Big Strobe");
+    expect(parsed.live_tabs).toHaveLength(2);
+    expect(parsed.live_tabs?.[1].items[0].label).toBe("Big Strobe");
+    expect(parsed.live_tabs?.[1].items[1].kind).toBe("label");
+    expect(parsed.live_tabs?.[1].items[1].label).toBe("Drops");
   });
 
   it("opens Pop-Out window state from Live & renders lean PopoutShell with Re-dock", async () => {
     const { unmount } = render(<LiveControlView />);
     fireEvent.click(screen.getByTestId("live-view-tab-color_mix"));
+    fireEvent.contextMenu(screen.getByTestId("live-view-tab-color_mix"));
     fireEvent.click(screen.getByTestId("live-popout-active-tab-btn"));
     await waitFor(() => {
       expect(useTaktStore.getState().openPopoutPanels).toContain(
@@ -138,7 +147,6 @@ describe("Drop 12 Phase 3: Custom Live Tabs & Detachable Pop-Out Windows", () =>
     });
     unmount();
 
-    // Render PopoutShell directly for color_mix and test Re-dock
     render(<PopoutShell panel="color_mix" />);
     expect(screen.getByTestId("popout-shell-color_mix")).toBeInTheDocument();
     expect(screen.getByTestId("live-color-mix-panel")).toBeInTheDocument();
@@ -150,25 +158,51 @@ describe("Drop 12 Phase 3: Custom Live Tabs & Detachable Pop-Out Windows", () =>
     });
   });
 
-  it("supports Send to Tab pad context menu, 2D Stage Preview popout, and DMX Monitor popout", async () => {
+  it("supports Send to Page tile context menu, 2D Stage Preview popout, Page delete, and DMX Monitor popout", async () => {
+    await useTaktStore.getState().upsertLiveTab({
+      id: "page_1",
+      name: "Page 1",
+      color: null,
+      auto_append_scenes: true,
+      sections: [],
+      items: [
+        {
+          id: "ti_a",
+          kind: "scene",
+          scene_id: "sc_a",
+          label: null,
+          color: null,
+          trigger_mode: "inherit",
+          hotkey: null,
+          section_id: null,
+          col: 0,
+          row: 0,
+          col_span: 2,
+          row_span: 2,
+        },
+      ],
+    });
     await useTaktStore.getState().upsertLiveTab({
       id: "tab_busk",
       name: "Busk Deck",
       color: null,
+      auto_append_scenes: false,
       sections: [],
       items: [],
     });
     const { unmount } = render(<LiveControlView />);
-    // Right-click sc_a pad and Send to Tab
+    // Right-click sc_a tile and Send to Page -> Busk Deck
     fireEvent.contextMenu(screen.getByTestId("live-scene-pad-sc_a"));
     fireEvent.click(screen.getByTestId("live-pad-ctx-send-tab-tab_busk"));
     await waitFor(() => {
       expect(
-        useTaktStore.getState().showState.live_tabs?.[0].items,
+        useTaktStore.getState().showState.live_tabs?.[1].items,
       ).toHaveLength(1);
     });
-    // Switch to custom tab via tab pill and pop out 2D stage preview & custom tab
+
+    // Switch to Busk Deck and pop out 2D stage preview & page
     fireEvent.click(screen.getByTestId("live-view-tab-custom-tab_busk"));
+    fireEvent.contextMenu(screen.getByTestId("live-view-tab-custom-tab_busk"));
     fireEvent.click(screen.getByTestId("live-popout-active-tab-btn"));
     fireEvent.click(screen.getByTestId("live-popout-stage-preview-btn"));
     await waitFor(() => {
@@ -179,15 +213,20 @@ describe("Drop 12 Phase 3: Custom Live Tabs & Detachable Pop-Out Windows", () =>
         "popout-tab-tab_busk",
       );
     });
-    // Delete custom tab -> falls back to Scenes tab cleanly
-    fireEvent.click(screen.getByTestId("custom-tab-edit-mode-btn"));
-    fireEvent.click(screen.getByTestId("custom-tab-delete-btn"));
+
+    // Right-click Busk Deck page pill -> Delete Page -> falls back to Page 1 cleanly
+    fireEvent.contextMenu(screen.getByTestId("live-view-tab-custom-tab_busk"));
+    fireEvent.click(screen.getByTestId("live-tab-ctx-delete"));
     await waitFor(() => {
-      expect(useTaktStore.getState().showState.live_tabs).toHaveLength(0);
+      expect(useTaktStore.getState().showState.live_tabs).toHaveLength(1);
     });
     unmount();
 
-    // DMX Monitor popout button
+    // PopoutShell renders Live Grid Page directly
+    const { unmount: unmountPop } = render(<PopoutShell panel="tab:page_1" />);
+    expect(screen.getByTestId("live-grid-page-page_1")).toBeInTheDocument();
+    unmountPop();
+
     render(<DmxMonitor />);
     fireEvent.click(screen.getByTestId("monitor-popout-btn"));
     await waitFor(() => {
