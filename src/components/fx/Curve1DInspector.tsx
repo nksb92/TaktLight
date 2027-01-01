@@ -1,3 +1,8 @@
+import { useRef } from "react";
+import {
+  evaluateCurve1DPlayhead,
+  resolveElementBasePhase,
+} from "../../lib/fxPreviewLogic";
 import {
 type MergeOp,
 rangePctToAmplitudeOffset,
@@ -7,19 +12,28 @@ type Waveform1D
 import { type OrderRuleStr } from "../../lib/patchLogic";
 import { NumericSlider } from "../NumericSlider";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
+import { useLiveFxRaf } from "./useLiveFxRaf";
 
 
 export function Curve1DInspector({ editor }: { editor: SceneFxEditorApi }) {
   const {
+    selectedSceneId,
+    selectedScene,
+    selectedScenePrimaryBlock,
     fxOp,
     setFxOp,
     fxWaveform,
     setFxWaveform,
+    fxAmplitude,
     setFxAmplitude,
+    fxOffset,
     setFxOffset,
+    fxTimingMode,
     setFxTimingMode,
     fxRateCycles,
     setFxRateCycles,
+    fxRateBeats,
+    fxSpeedHz,
     fxPhaseDeg,
     setFxPhaseDeg,
     fxPhaseSpreadDeg,
@@ -41,6 +55,86 @@ export function Curve1DInspector({ editor }: { editor: SceneFxEditorApi }) {
     curveSvg,
   } = editor;
 
+  const playheadLineRef = useRef<SVGLineElement | null>(null);
+  const playheadDotRef = useRef<SVGCircleElement | null>(null);
+  const fixtureDotRefs = useRef<Array<SVGCircleElement | null>>([]);
+  const valuePlayheadRef = useRef<HTMLDivElement | null>(null);
+  const isVisible = activeSubmenu === "curve_fx" || activeSubmenu === "value_fx";
+
+  const { isLivePlaying } = useLiveFxRaf(
+    {
+      enabled: isVisible,
+      selectedSceneId,
+      selectedScene: selectedScene ?? null,
+      selectedBlock: selectedScenePrimaryBlock ?? null,
+    },
+    (clock) => {
+      const basePhase = clock.playing
+        ? resolveElementBasePhase({
+            bBlock: clock.bBlock,
+            tLocal: clock.tLocal,
+            cycleCycles: clock.cycleCycles,
+            timingMode: fxTimingMode,
+            rateCycles: fxRateCycles,
+            rateBeats: fxRateBeats,
+            speedHz: fxSpeedHz,
+          })
+        : 0;
+
+      if (activeSubmenu === "value_fx") {
+        if (valuePlayheadRef.current) {
+          const norm = (((basePhase + fxPhaseDeg / 360) % 1) + 1) % 1;
+          valuePlayheadRef.current.style.left = `${(norm * 100).toFixed(1)}%`;
+          valuePlayheadRef.current.style.opacity = clock.playing ? "1" : "0";
+        }
+        return;
+      }
+
+      const ph = evaluateCurve1DPlayhead({
+        waveform: fxWaveform,
+        basePhaseCycles: basePhase,
+        phaseDeg: fxPhaseDeg,
+        phaseSpreadDeg: fxPhaseSpreadDeg,
+        duty: fxDuty,
+        amplitude: fxAmplitude,
+        offset: fxOffset,
+        isBipolarAdd,
+        fixtureCount: curveSvg.fixtureDots.length,
+        width: 260,
+        height: 64,
+      });
+
+      if (playheadLineRef.current) {
+        playheadLineRef.current.setAttribute("x1", ph.playheadX.toFixed(1));
+        playheadLineRef.current.setAttribute("x2", ph.playheadX.toFixed(1));
+        playheadLineRef.current.style.opacity = clock.playing ? "0.7" : "0";
+      }
+      if (playheadDotRef.current) {
+        playheadDotRef.current.setAttribute("cx", ph.playheadX.toFixed(1));
+        playheadDotRef.current.setAttribute("cy", ph.playheadY.toFixed(1));
+        playheadDotRef.current.dataset.live = clock.playing ? "true" : "false";
+        playheadDotRef.current.style.opacity = clock.playing ? "1" : "0";
+      }
+      if (clock.playing) {
+        for (let i = 0; i < ph.dots.length; i++) {
+          const c = fixtureDotRefs.current[i];
+          const pt = ph.dots[i];
+          if (!c || !pt) continue;
+          c.setAttribute("cx", pt.x.toFixed(1));
+          c.setAttribute("cy", pt.y.toFixed(1));
+        }
+      } else {
+        for (let i = 0; i < curveSvg.fixtureDots.length; i++) {
+          const c = fixtureDotRefs.current[i];
+          const dot = curveSvg.fixtureDots[i];
+          if (!c || !dot) continue;
+          c.setAttribute("cx", String(dot.x));
+          c.setAttribute("cy", String(dot.y));
+        }
+      }
+    },
+  );
+
   return (
     <>
                         {/* LOCKED SUBMENU 4: VALUE FX */}
@@ -60,7 +154,7 @@ export function Curve1DInspector({ editor }: { editor: SceneFxEditorApi }) {
                               );
                               return (
                                 <>
-                                  <div className="flex h-4 w-full rounded overflow-hidden border border-steel">
+                                  <div className="relative flex h-4 w-full rounded overflow-hidden border border-steel">
                                     {Array.from({ length: 16 }).map((_, i) => {
                                       const v = sampleValueStops(
                                         stops,
@@ -79,6 +173,12 @@ export function Curve1DInspector({ editor }: { editor: SceneFxEditorApi }) {
                                         />
                                       );
                                     })}
+                                    <div
+                                      ref={valuePlayheadRef}
+                                      data-testid="value-fx-live-playhead"
+                                      className="absolute top-0 bottom-0 w-0.5 bg-ember pointer-events-none"
+                                      style={{ left: "0%", opacity: 0 }}
+                                    />
                                   </div>
 
                                   <div className="flex flex-wrap items-center gap-1">
@@ -308,6 +408,7 @@ export function Curve1DInspector({ editor }: { editor: SceneFxEditorApi }) {
 
                             <svg
                               data-testid="curve-1d-svg-preview"
+                              data-live={isLivePlaying ? "true" : "false"}
                               viewBox="0 0 260 64"
                               preserveAspectRatio="xMidYMid meet"
                               className="w-full h-16 bg-void rounded border border-steel/60"
@@ -326,17 +427,44 @@ export function Curve1DInspector({ editor }: { editor: SceneFxEditorApi }) {
                                 stroke="#FF5500"
                                 strokeWidth="2.5"
                               />
-                              {curveSvg.fixtureDots.map((dot) => (
+                              <line
+                                ref={playheadLineRef}
+                                data-testid="curve-1d-live-playhead-line"
+                                x1="8"
+                                y1="6"
+                                x2="8"
+                                y2="58"
+                                stroke="#F2F6FB"
+                                strokeWidth="1"
+                                strokeDasharray="2 2"
+                                style={{ opacity: 0 }}
+                              />
+                              {curveSvg.fixtureDots.map((dot, idx) => (
                                 <circle
                                   key={dot.index}
+                                  ref={(node) => {
+                                    fixtureDotRefs.current[idx] = node;
+                                  }}
                                   cx={dot.x}
                                   cy={dot.y}
-                                  r="4"
+                                  r="3.5"
                                   fill="#2255AA"
                                   stroke="#F2F6FB"
                                   strokeWidth="1"
                                 />
                               ))}
+                              <circle
+                                ref={playheadDotRef}
+                                data-testid="curve-1d-live-playhead"
+                                data-live={isLivePlaying ? "true" : "false"}
+                                cx="8"
+                                cy={curveSvg.baselineY}
+                                r="5"
+                                fill="#FF5500"
+                                stroke="#F2F6FB"
+                                strokeWidth="1.5"
+                                style={{ opacity: 0 }}
+                              />
                             </svg>
 
                             <NumericSlider

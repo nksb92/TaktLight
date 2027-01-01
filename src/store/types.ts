@@ -57,6 +57,7 @@ type TrackEnergyAnalysis
 } from "../lib/mixerLogic";
 import {
 type BeamPaletteDef,
+type CalibrationPreviewRuntime,
 type LiveBeamOverride,
 type LivePositionOverride,
 type PositionPaletteDef,
@@ -334,6 +335,7 @@ export interface EngineSnapshotDto {
   hazer_runtime?: Record<string, HazerLaneRuntimeDto>;
   live_position_overrides?: Record<string, LivePositionOverride>;
   live_beam_overrides?: Record<string, LiveBeamOverride>;
+  calibration_preview?: CalibrationPreviewRuntime | null;
 }
 
 export interface MissingFixtureItem {
@@ -452,9 +454,12 @@ export interface TaktStoreState {
   discoveredRdmDevices: RdmDeviceInfo[];
   livePositionOverrides: Record<string, LivePositionOverride>;
   liveBeamOverrides: Record<string, LiveBeamOverride>;
+  calibrationPreview: CalibrationPreviewRuntime | null;
   hazerRuntime: Record<string, HazerLaneRuntimeDto>;
   waveformRenderMode: WaveformRenderMode;
   shortcutsModalOpen: boolean;
+  gettingStartedOpen: boolean;
+  gettingStartedDismissed: boolean;
   localApiStatus: LocalApiStatusDto;
   mcpClientConfigs: McpClientConfigsBundleDto | null;
   settingsModalOpen: boolean;
@@ -767,6 +772,9 @@ export interface TaktStoreState {
   clearLivePositionOverride: (target?: string | null) => Promise<void>;
   setLiveBeamOverride: (target: string, beam: LiveBeamOverride) => Promise<void>;
   clearLiveBeamOverride: (target?: string | null) => Promise<void>;
+  setCalibrationPreview: (
+    preview: CalibrationPreviewRuntime | null,
+  ) => Promise<void>;
   rdmDiscover: (options?: { net?: number; addresses?: number[]; targetIp?: string }) => Promise<void>;
   rdmSetDmxAddress: (uid: string, dmxAddress: number) => Promise<void>;
   rdmSetPersonality: (uid: string, personality: number) => Promise<void>;
@@ -823,6 +831,8 @@ export interface TaktStoreState {
   setWaveformRenderMode: (mode: WaveformRenderMode) => void;
   cycleWaveformRenderMode: () => void;
   setShortcutsModalOpen: (open: boolean) => void;
+  openGettingStarted: () => void;
+  closeGettingStarted: (dontShowAgain?: boolean) => void;
   upsertTimeline: (timeline: TimelineDef, coalesceKey?: string) => Promise<void>;
   deleteTimeline: (id: string) => Promise<void>;
   setTimelineTransport: (

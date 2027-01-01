@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Suspense, useEffect } from "react";
 import { BottomNavBar } from "./components/BottomNavBar";
+import { GettingStartedTour } from "./components/GettingStartedTour";
 import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
 import { MissingAudioModal } from "./components/MissingAudioModal";
 import { MissingFixtureModal } from "./components/MissingFixtureModal";
@@ -303,6 +304,7 @@ export function App() {
         </Suspense>
       </main>
       <BottomNavBar />
+      <GettingStartedTour />
       <SettingsModal />
       <KeyboardShortcutsModal />
       <MissingAudioModal />

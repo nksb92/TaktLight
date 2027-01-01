@@ -29,7 +29,7 @@ TaktStoreState
 export function createLiveSlice(
   set: StoreSet,
   get: StoreGet,
-): Pick<TaktStoreState, "setLivePositionOverride" | "clearLivePositionOverride" | "setLiveBeamOverride" | "clearLiveBeamOverride" | "setLiveLayers" | "triggerScene" | "releaseScene" | "releaseAllScenes" | "setLiveBpm" | "tapTempo" | "setTapSyncMode" | "syncTap" | "setSpeedMultiplier" | "setSpeedFrozen" | "setFlashStrobe" | "setGroupDimmerOverride" | "setLiveFadeOverride" | "setQuickColorOverride" | "setFohShowLock" | "setIdentifiedFixture"> {
+): Pick<TaktStoreState, "setLivePositionOverride" | "clearLivePositionOverride" | "setLiveBeamOverride" | "clearLiveBeamOverride" | "setCalibrationPreview" | "setLiveLayers" | "triggerScene" | "releaseScene" | "releaseAllScenes" | "setLiveBpm" | "tapTempo" | "setTapSyncMode" | "syncTap" | "setSpeedMultiplier" | "setSpeedFrozen" | "setFlashStrobe" | "setGroupDimmerOverride" | "setLiveFadeOverride" | "setQuickColorOverride" | "setFohShowLock" | "setIdentifiedFixture"> {
   return {
   setLivePositionOverride: async (target, pan, tilt) => {
     const t = target.trim() || "all";
@@ -112,6 +112,39 @@ export function createLiveSlice(
       delete next[target];
       return { liveBeamOverrides: next };
     });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  setCalibrationPreview: async (preview) => {
+    const normalized =
+      preview && preview.fixture_ids.length > 0
+        ? {
+            fixture_ids: preview.fixture_ids
+              .map((id) => id.trim())
+              .filter((id) => id.length > 0),
+            pan: Math.max(0, Math.min(1, preview.pan)),
+            tilt: Math.max(0, Math.min(1, preview.tilt)),
+            mirrored_pan_fixture_ids: (
+              preview.mirrored_pan_fixture_ids ?? []
+            )
+              .map((id) => id.trim())
+              .filter((id) => id.length > 0),
+          }
+        : null;
+    const finalPreview =
+      normalized && normalized.fixture_ids.length > 0 ? normalized : null;
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_calibration_preview_command",
+        { preview: finalPreview },
+        "Failed to update Moving Head calibration preview",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set({ calibrationPreview: finalPreview });
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
   },
 

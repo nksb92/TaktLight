@@ -8,7 +8,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_STAGE_BOUNDS,
   type RdmDeviceInfo,
@@ -20,23 +20,58 @@ import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
+import { MovingHeadCalibrationBar } from "./MovingHeadCalibrationBar";
 import { NumericSlider } from "./NumericSlider";
+import { StageBoundsPad } from "./StageBoundsPad";
 import { Switch } from "./Switch";
 import { ScrollArea } from "./ui";
 
 export function StageBoundsInspector({
   fixture,
+  fixtures,
 }: {
   fixture: FixtureInstance;
+  fixtures?: FixtureInstance[];
 }) {
   const updateFixtureStageBounds = useTaktStore(
     (s) => s.updateFixtureStageBounds,
   );
+  const targetFixtures = useMemo(
+    () => (fixtures && fixtures.length > 0 ? fixtures : [fixture]),
+    [fixture, fixtures],
+  );
   const bounds = sanitizeStageBounds(fixture.stage_bounds);
+  const [calibrating, setCalibrating] = useState(false);
+  const [jogPos, setJogPos] = useState({ pan: 0.5, tilt: 0.5 });
+  const [symmetricMirror, setSymmetricMirror] = useState(
+    () => targetFixtures.length > 1,
+  );
+  const [mirroredIds, setMirroredIds] = useState<string[]>(() =>
+    targetFixtures.length > 1
+      ? targetFixtures.filter((_, idx) => idx % 2 === 1).map((f) => f.id)
+      : [],
+  );
+
+  const fixtureKey = targetFixtures.map((f) => f.id).join(",");
+  useEffect(() => {
+    setMirroredIds(
+      targetFixtures.length > 1
+        ? targetFixtures.filter((_, idx) => idx % 2 === 1).map((f) => f.id)
+        : [],
+    );
+    setSymmetricMirror(targetFixtures.length > 1);
+  }, [fixtureKey]);
+
+  const applyBoundsToAll = (next: StageBounds) => {
+    const clean = sanitizeStageBounds(next);
+    for (const fx of targetFixtures) {
+      void updateFixtureStageBounds(fx.id, clean, `sb_${fx.id}`);
+    }
+  };
 
   const patchBounds = (patch: Partial<StageBounds>) => {
     const next = sanitizeStageBounds({ ...bounds, ...patch });
-    void updateFixtureStageBounds(fixture.id, next, `sb_${fixture.id}`);
+    applyBoundsToAll(next);
   };
 
   return (
@@ -49,6 +84,7 @@ export function StageBoundsInspector({
           <Crosshair className="w-3.5 h-3.5 text-ember" />
           <span className="font-mono text-[11px] uppercase tracking-wider text-mist font-semibold">
             Stage Bounds
+            {targetFixtures.length > 1 ? ` (${targetFixtures.length})` : ""}
           </span>
           <HelpTooltip
             testId="stage-bounds-help"
@@ -58,19 +94,39 @@ export function StageBoundsInspector({
         <button
           type="button"
           data-testid="stage-bounds-reset-btn"
-          onClick={() =>
-            void updateFixtureStageBounds(
-              fixture.id,
-              DEFAULT_STAGE_BOUNDS,
-              `sb_${fixture.id}`,
-            )
-          }
+          onClick={() => applyBoundsToAll(DEFAULT_STAGE_BOUNDS)}
           className="h-6 px-2 rounded bg-ink border border-steel hover:border-ember text-[10px] font-mono text-fog hover:text-mist inline-flex items-center justify-center gap-1"
         >
           <RotateCcw className="w-2.5 h-2.5" />
           Reset
         </button>
       </div>
+
+      {/* Live Jog & Capture Min/Max Calibration Bar (#99) */}
+      <MovingHeadCalibrationBar
+        fixtures={targetFixtures}
+        calibrating={calibrating}
+        onSetCalibrating={setCalibrating}
+        jogPos={jogPos}
+        onSetJogPos={(pan, tilt) => setJogPos({ pan, tilt })}
+        symmetricMirror={symmetricMirror}
+        onSetSymmetricMirror={setSymmetricMirror}
+        mirroredFixtureIds={mirroredIds}
+        onToggleMirroredFixture={(id) =>
+          setMirroredIds((prev) =>
+            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+          )
+        }
+      />
+
+      {/* Visual 2D Safe-Zone Box with Draggable Handles (#99) */}
+      <StageBoundsPad
+        bounds={bounds}
+        onChangeBounds={applyBoundsToAll}
+        calibrating={calibrating}
+        jogPos={jogPos}
+        onJogPosition={(pan, tilt) => setJogPos({ pan, tilt })}
+      />
 
       <div className="flex flex-wrap items-center gap-4 text-xs font-mono text-mist">
         <Switch

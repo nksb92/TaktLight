@@ -1,5 +1,7 @@
 import { ExternalLink, Move, Sun, Trash2 } from "lucide-react";
+import { hasMovingHeadCapabilities } from "../../lib/movingHeadLogic";
 import type { FixtureDetail } from "../../lib/oflBuilder";
+import { useTaktStore } from "../../store/useTaktStore";
 import {
   FIXTURE_ROLES,
   type FixtureCalibration,
@@ -253,6 +255,27 @@ export function PatchFixtureInspector({
                 Apply Calibration to {validSelectedIds.length} Fixtures
               </button>
             </div>
+
+            {(() => {
+              const st = useTaktStore.getState();
+              const selectedMovingHeads = st.showState.patch.filter(
+                (fx) =>
+                  validSelectedIds.includes(fx.id) &&
+                  hasMovingHeadCapabilities(
+                    st.fixtureDetailsCache[fx.profile],
+                    fx.mode,
+                  ).hasPanTilt,
+              );
+              if (selectedMovingHeads.length === 0) return null;
+              return (
+                <div className="bg-pitch border border-steel/70 rounded p-2.5">
+                  <StageBoundsInspector
+                    fixture={selectedMovingHeads[0]}
+                    fixtures={selectedMovingHeads}
+                  />
+                </div>
+              );
+            })()}
 
             <button
               type="button"

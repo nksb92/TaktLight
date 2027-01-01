@@ -45,6 +45,13 @@ export interface LivePositionOverride {
   tilt: number;
 }
 
+export interface CalibrationPreviewRuntime {
+  fixture_ids: string[];
+  pan: number;
+  tilt: number;
+  mirrored_pan_fixture_ids: string[];
+}
+
 export interface LiveBeamOverride {
   zoom?: number | null;
   focus?: number | null;
@@ -145,6 +152,74 @@ export function quantizeLinear16Bit(norm: number): [number, number] {
 export function formatPanTiltDegrees(norm: number, maxDeg: number): string {
   const deg = clamp01(norm) * maxDeg;
   return `${deg.toFixed(1)}°`;
+}
+
+export type StageBoundCaptureEdge =
+  | "pan_min"
+  | "pan_max"
+  | "tilt_min"
+  | "tilt_max";
+
+/**
+ * Computes updated `StageBounds` when capturing a live physical jog coordinate (`rawPan`, `rawTilt`)
+ * for a given edge. For symmetrically mirrored opposing-truss fixtures (`mirrored = true`),
+ * Pan captures map `pan_min -> pan_max = 1 - rawPan` and `pan_max -> pan_min = 1 - rawPan`
+ * with `pan_invert = true` so logical 0..1 sweeps stay mirrored across the stage centerline.
+ */
+export function applyCalibrationCaptureToBounds(
+  current: StageBounds | null | undefined,
+  edge: StageBoundCaptureEdge,
+  rawPan: number,
+  rawTilt: number,
+  mirrored: boolean,
+): StageBounds {
+  const b = sanitizeStageBounds(current);
+  const p = clamp01(rawPan);
+  const t = clamp01(rawTilt);
+
+  if (edge === "tilt_min") {
+    return sanitizeStageBounds({
+      ...b,
+      tilt_min: t,
+      tilt_max: Math.max(b.tilt_max, t),
+    });
+  }
+  if (edge === "tilt_max") {
+    return sanitizeStageBounds({
+      ...b,
+      tilt_min: Math.min(b.tilt_min, t),
+      tilt_max: t,
+    });
+  }
+  if (mirrored) {
+    const mp = clamp01(1 - p);
+    if (edge === "pan_min") {
+      return sanitizeStageBounds({
+        ...b,
+        pan_invert: true,
+        pan_min: Math.min(b.pan_min, mp),
+        pan_max: mp,
+      });
+    }
+    return sanitizeStageBounds({
+      ...b,
+      pan_invert: true,
+      pan_min: mp,
+      pan_max: Math.max(b.pan_max, mp),
+    });
+  }
+  if (edge === "pan_min") {
+    return sanitizeStageBounds({
+      ...b,
+      pan_min: p,
+      pan_max: Math.max(b.pan_max, p),
+    });
+  }
+  return sanitizeStageBounds({
+    ...b,
+    pan_min: Math.min(b.pan_min, p),
+    pan_max: p,
+  });
 }
 
 export function evaluateMotion2DPhase(

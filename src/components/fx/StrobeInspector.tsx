@@ -1,13 +1,20 @@
+import { useRef } from "react";
+import { evaluateStrobePreviewCells } from "../../lib/fxPreviewLogic";
 import {
 snapSoftwareStrobeHz
 } from "../../lib/mixerLogic";
 import { NumericSlider } from "../NumericSlider";
 import { Switch } from "../Switch";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
+import { useLiveFxRaf } from "./useLiveFxRaf";
 
+const STROBE_CELL_COUNT = 8;
 
 export function StrobeInspector({ editor }: { editor: SceneFxEditorApi }) {
   const {
+    selectedSceneId,
+    selectedScene,
+    selectedScenePrimaryBlock,
     fxAmplitude,
     setFxAmplitude,
     fxStrobeMode,
@@ -24,6 +31,42 @@ export function StrobeInspector({ editor }: { editor: SceneFxEditorApi }) {
     syncSelectedSceneBlock,
   } = editor;
 
+  const cellRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const isVisible = activeSubmenu === "strobe";
+
+  const { isLivePlaying, isBlindPreview } = useLiveFxRaf(
+    {
+      enabled: isVisible,
+      selectedSceneId,
+      selectedScene: selectedScene ?? null,
+      selectedBlock: selectedScenePrimaryBlock ?? null,
+    },
+    (clock) => {
+      const states = evaluateStrobePreviewCells({
+        cellCount: STROBE_CELL_COUNT,
+        playing: clock.playing,
+        tLocal: clock.tLocal,
+        bBlock: clock.bBlock,
+        rateHz: fxStrobeRateHz,
+        duty: fxStrobeDuty,
+        mode: fxStrobeMode,
+        hardwareShutter: fxStrobeHardware,
+      });
+      const flashHex = fxStrobeFlashColor || "#FFFFFF";
+      const alpha = Math.max(0.15, Math.min(1, fxAmplitude));
+      for (let i = 0; i < states.length; i++) {
+        const el = cellRefs.current[i];
+        if (!el) continue;
+        const on = states[i];
+        el.dataset.flash = on ? "true" : "false";
+        el.style.backgroundColor = on ? flashHex : "#0D1117";
+        el.style.opacity = on ? String(alpha) : "0.45";
+        el.style.borderColor = on ? "#FF5500" : "rgba(74, 90, 106, 0.6)";
+        el.style.boxShadow = on ? `0 0 8px ${flashHex}` : "none";
+      }
+    },
+  );
+
   return (
     <>
                         {activeSubmenu === "strobe" && (
@@ -31,6 +74,47 @@ export function StrobeInspector({ editor }: { editor: SceneFxEditorApi }) {
                             data-testid="strobe-fx-inspector"
                             className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2.5 font-mono text-[10px]"
                           >
+                            <div
+                              data-testid="strobe-live-preview"
+                              data-live={isLivePlaying ? "true" : "false"}
+                              className="bg-void border border-steel/60 rounded p-1.5 flex flex-col gap-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-1 text-[9px]">
+                                <span className="text-fog uppercase tracking-wider">
+                                  Flash Preview
+                                </span>
+                                <span
+                                  data-testid="strobe-live-badge"
+                                  className={`h-4 px-1.5 rounded border inline-flex items-center ${
+                                    isLivePlaying
+                                      ? "bg-ember/20 border-ember/60 text-frost"
+                                      : "bg-ink border-steel/60 text-fog"
+                                  }`}
+                                >
+                                  {isLivePlaying
+                                    ? isBlindPreview
+                                      ? "BLIND"
+                                      : "LIVE"
+                                    : "IDLE"}
+                                </span>
+                              </div>
+                              <div className="flex gap-1">
+                                {Array.from({ length: STROBE_CELL_COUNT }).map(
+                                  (_, idx) => (
+                                    <div
+                                      key={idx}
+                                      ref={(node) => {
+                                        cellRefs.current[idx] = node;
+                                      }}
+                                      data-testid={`strobe-preview-cell-${idx}`}
+                                      data-flash="false"
+                                      className="flex-1 h-4 rounded-sm border border-steel/60 bg-pitch"
+                                    />
+                                  ),
+                                )}
+                              </div>
+                            </div>
+
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-fog">Mode</span>
                               <div className="inline-flex h-7 items-center gap-0.5 px-0.5 rounded border border-steel bg-ink">

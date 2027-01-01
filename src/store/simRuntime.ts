@@ -314,6 +314,7 @@ export function synthesizeSimulationBuffer(state: {
   identifiedFixtureId?: string | null;
   livePositionOverrides?: Record<string, LivePositionOverride>;
   liveBeamOverrides?: Record<string, LiveBeamOverride>;
+  calibrationPreview?: import("../lib/movingHeadLogic").CalibrationPreviewRuntime | null;
   quickColorOverrideHex?: string | null;
 }): ArrayBuffer {
   const hasBase =
@@ -360,6 +361,46 @@ export function synthesizeSimulationBuffer(state: {
           palette_ref: null,
           hex_start: state.quickColorOverrideHex ?? "#FFFFFF",
           hex_end: state.quickColorOverrideHex ?? "#FFFFFF",
+        },
+      },
+    );
+  }
+
+  if (state.calibrationPreview && state.calibrationPreview.fixture_ids.length > 0) {
+    const calTarget = state.calibrationPreview.fixture_ids.join(",");
+    combinedLiveLayers.push(
+      {
+        id: "__cal_dim__",
+        name: "Calibration Dimmer",
+        enabled: true,
+        priority: 999999,
+        trigger_order: 999996,
+        alpha: 1,
+        target: calTarget,
+        order_override: null,
+        trait_spec: {
+          trait_kind: "dimmer",
+          op: "ltp",
+          palette_ref: null,
+          value_start: 1,
+          value_end: 1,
+        },
+      },
+      {
+        id: "__cal_color__",
+        name: "Calibration White",
+        enabled: true,
+        priority: 999999,
+        trigger_order: 999997,
+        alpha: 1,
+        target: calTarget,
+        order_override: null,
+        trait_spec: {
+          trait_kind: "color",
+          op: "ltp",
+          palette_ref: null,
+          hex_start: "#FFFFFF",
+          hex_end: "#FFFFFF",
         },
       },
     );
@@ -419,6 +460,42 @@ export function synthesizeSimulationBuffer(state: {
 
   const universeBuffers = state.universes.map((uni, idx) => {
     const dmx = simOut.dmxByUniverse[idx] ?? new Uint8Array(DMX_UNIVERSE_CHANNELS);
+    if (state.calibrationPreview && state.calibrationPreview.fixture_ids.length > 0) {
+      const cal = state.calibrationPreview;
+      for (const fx of state.showState.patch) {
+        if (fx.universe !== uni.id) continue;
+        if (!cal.fixture_ids.includes(fx.id)) continue;
+        const detail = state.fixtureDetailsCache[fx.profile];
+        const mode = detail?.expanded_modes.find((m) => m.name === fx.mode);
+        if (!mode) continue;
+        const mirrored = cal.mirrored_pan_fixture_ids.includes(fx.id);
+        const rawPan = Math.max(0, Math.min(1, mirrored ? 1 - cal.pan : cal.pan));
+        const rawTilt = Math.max(0, Math.min(1, cal.tilt));
+        const p16 = Math.round(rawPan * 65535);
+        const t16 = Math.round(rawTilt * 65535);
+        mode.channels.forEach((ch, chIdx) => {
+          const dmxAddr = fx.address + chIdx;
+          if (dmxAddr < 1 || dmxAddr > 512) return;
+          if (ch.role.kind === "pan") {
+            dmx[dmxAddr - 1] = (p16 >> 8) & 0xff;
+            if (typeof ch.fine_channel_offset === "number") {
+              const fineAddr = fx.address + ch.fine_channel_offset;
+              if (fineAddr >= 1 && fineAddr <= 512) {
+                dmx[fineAddr - 1] = p16 & 0xff;
+              }
+            }
+          } else if (ch.role.kind === "tilt") {
+            dmx[dmxAddr - 1] = (t16 >> 8) & 0xff;
+            if (typeof ch.fine_channel_offset === "number") {
+              const fineAddr = fx.address + ch.fine_channel_offset;
+              if (fineAddr >= 1 && fineAddr <= 512) {
+                dmx[fineAddr - 1] = t16 & 0xff;
+              }
+            }
+          }
+        });
+      }
+    }
     for (const [key, val] of Object.entries(state.parkedChannels)) {
       const [uStr, chStr] = key.split(":");
       const uId = Number(uStr);

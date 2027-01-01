@@ -1,6 +1,11 @@
 import {
 Plus
 } from "lucide-react";
+import { useRef } from "react";
+import {
+  evaluateStepPhaserPreview,
+  resolveElementBasePhase,
+} from "../../lib/fxPreviewLogic";
 import {
 type StepPhaserStepDef
 } from "../../lib/mixerLogic";
@@ -8,13 +13,21 @@ import { type OrderRuleStr } from "../../lib/patchLogic";
 import { NumericSlider } from "../NumericSlider";
 import { Switch } from "../Switch";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
+import { useLiveFxRaf } from "./useLiveFxRaf";
 
 
 export function StepPhaserInspector({ editor }: { editor: SceneFxEditorApi }) {
   const {
+    selectedSceneId,
+    selectedScene,
+    selectedScenePrimaryBlock,
+    fxTimingMode,
     setFxTimingMode,
+    fxRateCycles,
     fxRateBeats,
     setFxRateBeats,
+    fxSpeedHz,
+    fxPhaseDeg,
     fxPhaseSpreadDeg,
     setFxPhaseSpreadDeg,
     fxPhaserSteps,
@@ -27,6 +40,80 @@ export function StepPhaserInspector({ editor }: { editor: SceneFxEditorApi }) {
     syncSelectedSceneBlock,
   } = editor;
 
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const dotRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const activeStepLabelRef = useRef<HTMLSpanElement | null>(null);
+  const isVisible = activeSubmenu === "step_phaser";
+
+  const { isLivePlaying, isBlindPreview } = useLiveFxRaf(
+    {
+      enabled: isVisible,
+      selectedSceneId,
+      selectedScene: selectedScene ?? null,
+      selectedBlock: selectedScenePrimaryBlock ?? null,
+    },
+    (clock) => {
+      if (!clock.playing) {
+        for (let i = 0; i < fxPhaserSteps.length; i++) {
+          const btn = tabRefs.current[i];
+          const dot = dotRefs.current[i];
+          if (btn) {
+            btn.dataset.liveActive = "false";
+            btn.style.boxShadow = "";
+          }
+          if (dot) {
+            dot.style.opacity = "0";
+          }
+        }
+        if (progressBarRef.current) {
+          progressBarRef.current.style.width = "0%";
+        }
+        if (activeStepLabelRef.current) {
+          activeStepLabelRef.current.textContent = "IDLE";
+        }
+        return;
+      }
+
+      const basePhase = resolveElementBasePhase({
+        bBlock: clock.bBlock,
+        tLocal: clock.tLocal,
+        cycleCycles: clock.cycleCycles,
+        timingMode: fxTimingMode === "cycles" ? "beats" : fxTimingMode,
+        rateCycles: fxRateCycles,
+        rateBeats: fxRateBeats,
+        speedHz: fxSpeedHz,
+      });
+      const res = evaluateStepPhaserPreview({
+        basePhaseCycles: basePhase,
+        phaseDeg: fxPhaseDeg,
+        steps: fxPhaserSteps,
+      });
+      if (!res) return;
+
+      for (let i = 0; i < fxPhaserSteps.length; i++) {
+        const isCur = i === res.activeIdx;
+        const btn = tabRefs.current[i];
+        const dot = dotRefs.current[i];
+        if (btn) {
+          btn.dataset.liveActive = isCur ? "true" : "false";
+          btn.style.boxShadow = isCur
+            ? "0 0 0 1px rgba(255, 85, 0, 0.9)"
+            : "";
+        }
+        if (dot) {
+          dot.style.opacity = isCur ? "1" : "0";
+        }
+      }
+      if (progressBarRef.current) {
+        progressBarRef.current.style.width = `${Math.round(res.localProgress * 100)}%`;
+      }
+      if (activeStepLabelRef.current) {
+        activeStepLabelRef.current.textContent = `S${res.activeIdx + 1}`;
+      }
+    },
+  );
+
   return (
     <>
                         {activeSubmenu === "step_phaser" && (
@@ -34,6 +121,48 @@ export function StepPhaserInspector({ editor }: { editor: SceneFxEditorApi }) {
                             data-testid="step-phaser-fx-inspector"
                             className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2 font-mono text-[10px]"
                           >
+                            <div
+                              data-testid="step-phaser-live-preview"
+                              data-live={isLivePlaying ? "true" : "false"}
+                              className="bg-void border border-steel/60 rounded px-2 py-1.5 flex flex-col gap-1"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[9px]">
+                                <span className="text-fog uppercase tracking-wider">
+                                  Active Step
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    ref={activeStepLabelRef}
+                                    data-testid="step-phaser-live-step-label"
+                                    className="text-frost font-semibold"
+                                  >
+                                    {isLivePlaying ? "S1" : "IDLE"}
+                                  </span>
+                                  <span
+                                    className={`h-4 px-1.5 rounded border inline-flex items-center ${
+                                      isLivePlaying
+                                        ? "bg-ember/20 border-ember/60 text-frost"
+                                        : "bg-ink border-steel/60 text-fog"
+                                    }`}
+                                  >
+                                    {isLivePlaying
+                                      ? isBlindPreview
+                                        ? "BLIND"
+                                        : "LIVE"
+                                      : "IDLE"}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="h-1.5 w-full rounded-full bg-ink overflow-hidden">
+                                <div
+                                  ref={progressBarRef}
+                                  data-testid="step-phaser-live-progress"
+                                  className="h-full bg-ember"
+                                  style={{ width: "0%" }}
+                                />
+                              </div>
+                            </div>
+
                             <NumericSlider
                               layout="stacked"
                               label="Rate (Beats)"
@@ -139,8 +268,12 @@ export function StepPhaserInspector({ editor }: { editor: SceneFxEditorApi }) {
                                 {fxPhaserSteps.map((_, idx) => (
                                   <button
                                     key={idx}
+                                    ref={(node) => {
+                                      tabRefs.current[idx] = node;
+                                    }}
                                     type="button"
                                     data-testid={`step-phaser-tab-${idx}`}
+                                    data-live-active="false"
                                     onClick={() => setSelectedPhaserStepIdx(idx)}
                                     className={`h-6 px-2 rounded border text-[10px] inline-flex items-center gap-1 ${
                                       selectedPhaserStepIdx === idx
@@ -148,6 +281,13 @@ export function StepPhaserInspector({ editor }: { editor: SceneFxEditorApi }) {
                                         : "bg-ink border-steel text-fog hover:text-mist"
                                     }`}
                                   >
+                                    <span
+                                      ref={(node) => {
+                                        dotRefs.current[idx] = node;
+                                      }}
+                                      className="w-1.5 h-1.5 rounded-full bg-ember transition-opacity"
+                                      style={{ opacity: 0 }}
+                                    />
                                     <span>S{idx + 1}</span>
                                   </button>
                                 ))}
