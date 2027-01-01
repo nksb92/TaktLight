@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import {
   Check,
   Copy,
@@ -108,7 +109,7 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
   );
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto bg-pitch">
+    <ScrollArea className="flex-1 min-h-0 bg-pitch">
       <div className="p-4 flex flex-col gap-3">
         {/* Server Controls */}
         <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex flex-col gap-3">
@@ -335,7 +336,7 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
           </div>
         </details>
       </div>
-    </div>
+    </ScrollArea>
   );
 }
 

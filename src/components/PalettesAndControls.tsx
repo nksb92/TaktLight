@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import {
   AlertTriangle,
   Power,
@@ -1154,7 +1155,7 @@ export function PalettesAndControls({
 
             {/* CATEGORY 3: POSITION & MOVING HEADS (16-Bit XY Pad, Position/Beam Palettes & Motion FX) */}
             {traitCategory === "position" && (
-              <div className="flex-1 min-w-0 min-h-[300px] overflow-y-auto">
+              <ScrollArea className="flex-1 min-w-0 min-h-[300px]">
                 <MovingHeadControlPanel
                   syncedTarget={
                     activeGroupFilterId !== "all"
@@ -1162,7 +1163,7 @@ export function PalettesAndControls({
                       : (selectedScene?.target_group ?? "all")
                   }
                 />
-              </div>
+              </ScrollArea>
             )}
 
             {/* CATEGORY 4: FADER (Manual Layer Stack & Palette Manager) */}

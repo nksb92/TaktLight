@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import { Keyboard, X } from "lucide-react";
 import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
@@ -79,7 +80,7 @@ export function KeyboardShortcutsModal() {
           </button>
         </div>
 
-        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[70vh] overflow-y-auto">
+        <ScrollArea className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[70vh]">
           {SHORTCUT_GROUPS.map((group) => (
             <div
               key={group.title}
@@ -107,7 +108,7 @@ export function KeyboardShortcutsModal() {
               </div>
             </div>
           ))}
-        </div>
+        </ScrollArea>
       </div>
     </div>
   );

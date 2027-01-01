@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import {
   AlertTriangle,
   ArrowRight,
@@ -1661,7 +1662,7 @@ export function PatchView() {
           </div>
 
           {/* Scrollable Unified Profile List (Drag to 512-ch grid or click to load in footer) */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-1.5">
+          <ScrollArea className="flex-1 min-h-0 p-1.5">
             <div className="flex flex-col gap-1">
               {pickerResult && pickerResult.items.length === 0 ? (
                 <div className="p-4 text-center flex flex-col items-center gap-2 text-xs text-fog">
@@ -1753,7 +1754,7 @@ export function PatchView() {
                 </button>
               )}
             </div>
-          </div>
+          </ScrollArea>
 
           {/* Bottom Patch Controls Footer */}
           <div
@@ -2045,7 +2046,7 @@ export function PatchView() {
           </div>
 
           {/* Center Scroll Area (WebKitGTK-safe scroll container) */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-2.5">
+          <ScrollArea className="flex-1 min-h-0 p-2.5">
             <div className="flex flex-col gap-3">
               {/* 512-Channel Universe Grid Card(s) */}
               <div
@@ -2988,7 +2989,7 @@ export function PatchView() {
                 </section>
               )}
             </div>
-          </div>
+          </ScrollArea>
         </section>
 
         <SplitHandle
@@ -3041,7 +3042,7 @@ export function PatchView() {
             )}
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto p-3">
+          <ScrollArea className="flex-1 min-h-0 p-3">
             {validSelectedIds.length === 0 ? (
               <div className="py-10 text-center text-xs font-mono text-fog">
                 Select a patched fixture.
@@ -3683,7 +3684,7 @@ export function PatchView() {
                 </div>
               )
             )}
-          </div>
+          </ScrollArea>
         </aside>
       </div>
 

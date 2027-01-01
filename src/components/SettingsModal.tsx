@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import {
   AudioLines,
   HelpCircle,
@@ -193,10 +194,10 @@ export function SettingsModal() {
             })}
           </nav>
 
-          <div
+          <ScrollArea
             ref={contentScrollRef}
             data-testid="settings-content-scroll"
-            className="flex-1 min-w-0 min-h-0 overflow-y-auto bg-pitch"
+            className="flex-1 min-w-0 min-h-0 bg-pitch"
           >
             {effectiveTab === "appearance" && (
               <div
@@ -715,7 +716,7 @@ export function SettingsModal() {
                 <ReleaseCheckContent />
               </div>
             )}
-          </div>
+          </ScrollArea>
         </div>
       </div>
     </div>

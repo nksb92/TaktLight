@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import {
   ChevronDown,
   ChevronRight,
@@ -194,7 +195,7 @@ export function AutoTimelinePanel({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto divide-y divide-steel/60 text-xs">
+      <ScrollArea className="flex-1 divide-y divide-steel/60 text-xs">
         {/* Compact Track Analysis Status (Beat Grid editing lives in Timeline Inspector) */}
         <section className="p-2.5 flex flex-col gap-1.5 font-mono text-[10px]">
           <div className="flex items-center justify-between gap-2">
@@ -573,7 +574,7 @@ export function AutoTimelinePanel({
             </div>
           )}
         </section>
-      </div>
+      </ScrollArea>
       {confirmOverwriteZones && (
         <div
           role="dialog"

@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import { Crosshair, Radio, RefreshCw, RotateCcw, Sun, X } from "lucide-react";
 import { useState } from "react";
 import {
@@ -385,9 +386,9 @@ export function ArtNetRdmModal({
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto p-4">
+        <ScrollArea className="flex-1 min-h-0 p-4">
           <ArtNetRdmPanel embedded />
-        </div>
+        </ScrollArea>
 
         <div className="px-4 py-2.5 border-t border-steel bg-ink flex items-center justify-end shrink-0">
           <button

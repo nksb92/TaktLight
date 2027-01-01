@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import {
   Crosshair,
   LayoutGrid,
@@ -2122,7 +2123,7 @@ export function FixtureGrid2D({
         <div className="flex-1 min-h-0 flex gap-1.5 items-stretch">
           {/* Left Vertical Pixel Sub-Selection Rail */}
           {showSelectionPanels && (
-            <div className="w-9 shrink-0 bg-pitch border border-steel rounded py-1 px-0.5 flex flex-col items-center gap-1 font-mono text-[9px] overflow-y-auto">
+            <ScrollArea className="w-9 shrink-0 bg-pitch border border-steel rounded py-1 px-0.5 flex flex-col items-center gap-1 font-mono text-[9px]">
               {PATTERN_FILTERS.map((f) => (
                 <button
                   key={f.pattern}
@@ -2154,7 +2155,7 @@ export function FixtureGrid2D({
               >
                 None
               </button>
-            </div>
+            </ScrollArea>
           )}
 
           {/* Center 2D Grid Canvas */}
@@ -2213,7 +2214,7 @@ export function FixtureGrid2D({
                 </div>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1">
+              <ScrollArea className="flex-1 min-h-0 flex flex-col gap-1">
                 {showState.groups.length > 0 && (
                   <div className="flex flex-col gap-0.5 pb-1 mb-1 border-b border-steel/60">
                     <span className="font-mono text-[9px] uppercase text-fog px-0.5">
@@ -2290,7 +2291,7 @@ export function FixtureGrid2D({
                     );
                   })
                 )}
-              </div>
+              </ScrollArea>
             </div>
 
             {/* Compact Footer: Save Selection as Group */}

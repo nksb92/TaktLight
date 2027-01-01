@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import { type ChangeEvent, useState } from "react";
 import { AlertTriangle, FileJson, RefreshCw, Trash2 } from "lucide-react";
 import { useModalA11y } from "../lib/useModalA11y";
@@ -120,7 +121,7 @@ export function MissingFixtureModal() {
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto flex flex-col gap-2.5 pr-1">
+        <ScrollArea className="flex-1 flex flex-col gap-2.5 pr-1">
           {missingFixtures.map((item) => {
             const key = `${item.profile}::${item.mode}`;
             const sel = getSelection(key);
@@ -235,7 +236,7 @@ export function MissingFixtureModal() {
               </div>
             );
           })}
-        </div>
+        </ScrollArea>
 
         <div className="flex items-center justify-end gap-2 pt-1 border-t border-steel/60">
           <button

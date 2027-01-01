@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Activity,
@@ -778,10 +779,10 @@ export function LiveControlView() {
             </div>
           )}
 
-          <div
+          <ScrollArea
             ref={padScrollRef}
             data-testid="live-scene-pads-scroll"
-            className="flex-1 min-h-0 overflow-y-auto pr-1"
+            className="flex-1 min-h-0 pr-1"
           >
             <div className="flex flex-col gap-3">
             {filteredScenesByBank.length === 0 ? (
@@ -1004,7 +1005,7 @@ export function LiveControlView() {
               ))
             )}
             </div>
-          </div>
+          </ScrollArea>
           </section>
 
           {/* Resizable & Collapsible 2D Live Stage Output Visualizer */}
@@ -1110,11 +1111,11 @@ export function LiveControlView() {
                 }))
               }
             />
-            <div
+            <ScrollArea
               ref={sidebarScrollRef}
               data-testid="live-right-sidebar"
               style={{ width: `${liveLayout.rightSidebarPx}px` }}
-              className="w-full lg:shrink-0 min-h-0 overflow-y-auto pr-0.5"
+              className="w-full lg:shrink-0 min-h-0 pr-0.5"
             >
             <div className="flex flex-col gap-2.5">
           {/* Beat Sync & Speed Master Card */}
@@ -1373,7 +1374,7 @@ export function LiveControlView() {
               </button>
             </div>
 
-            <div className="max-h-28 overflow-y-auto pr-1">
+            <ScrollArea className="max-h-28 pr-1">
               <div className="flex flex-col gap-1">
               {showState.groups.length === 0 ? (
                 <p className="font-mono text-xs text-fog py-1.5">
@@ -1408,7 +1409,7 @@ export function LiveControlView() {
                 })
               )}
               </div>
-            </div>
+            </ScrollArea>
           </section>
 
           {/* Auto-Pilot Player (with embedded Live FFT Spectrum) directly below Group Dimmers & Flash */}
@@ -1788,7 +1789,7 @@ export function LiveControlView() {
             )}
 
             {/* Bindings Table */}
-            <div className="border border-steel rounded overflow-hidden max-h-40 overflow-y-auto">
+            <ScrollArea className="border border-steel rounded overflow-hidden max-h-40">
               <table className="w-full text-left font-mono text-xs">
                 <thead className="bg-ink text-fog text-[10px] uppercase border-b border-steel">
                   <tr>
@@ -1847,7 +1848,7 @@ export function LiveControlView() {
                   )}
                 </tbody>
               </table>
-            </div>
+            </ScrollArea>
           </div>
         )}
 
@@ -1977,7 +1978,7 @@ export function LiveControlView() {
         {ioTab === "hazer" && <HazerSafetyPanel />}
       </section>
             </div>
-            </div>
+            </ScrollArea>
           </>
         )}
       </div>

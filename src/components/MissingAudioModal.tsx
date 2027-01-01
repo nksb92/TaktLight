@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import { ChangeEvent, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, FileAudio, FolderOpen } from "lucide-react";
 import { useModalA11y } from "../lib/useModalA11y";
@@ -248,7 +249,7 @@ export function MissingAudioModal() {
         </div>
 
         {/* Individual Missing Files List */}
-        <div className="flex flex-col gap-2 overflow-y-auto pr-1">
+        <ScrollArea className="flex flex-col gap-2 pr-1">
           {missingAudioFiles.map((entry) => (
             <div
               key={entry.originalKey}
@@ -341,7 +342,7 @@ export function MissingAudioModal() {
               )}
             </div>
           ))}
-        </div>
+        </ScrollArea>
 
         {statusMessage && (
           <div

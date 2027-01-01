@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import {
   ArrowRight,
   Check,
@@ -618,7 +619,7 @@ export function FixtureBuilder() {
           </div>
 
           {/* Search Results List (WebKitGTK-safe scroll container) */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-2">
+          <ScrollArea className="flex-1 min-h-0 p-2">
             <div className="flex flex-col gap-1">
               {searchResult && searchResult.items.length === 0 ? (
                 <div className="p-6 text-center flex flex-col items-center gap-2 text-xs text-fog">
@@ -730,7 +731,7 @@ export function FixtureBuilder() {
                 </button>
               )}
             </div>
-          </div>
+          </ScrollArea>
 
           {searchResult && (
             <div className="px-3 py-1 border-t border-steel bg-ink flex items-center justify-end font-mono text-[10px] text-fog shrink-0">
@@ -842,7 +843,7 @@ export function FixtureBuilder() {
               </div>
 
               {/* Expanded Channel / Trait Table */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-2 bg-pitch">
+              <ScrollArea className="flex-1 min-h-0 p-2 bg-pitch">
                 {activeMode && (
                   <div className="flex flex-col gap-1">
                     <div className="px-1 pb-1 flex items-center justify-between font-mono text-[10px] text-fog">
@@ -879,7 +880,7 @@ export function FixtureBuilder() {
                     </table>
                   </div>
                 )}
-              </div>
+              </ScrollArea>
 
               {/* Profile Authoring & Export Actions */}
               <div className="p-3 border-t border-steel bg-ink flex flex-col gap-2 shrink-0">

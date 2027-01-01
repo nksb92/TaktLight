@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import {
   CheckCircle2,
   ExternalLink,
@@ -22,7 +23,7 @@ export function ReleaseCheckContent() {
   const avail = releaseCheck.availableRelease;
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto bg-pitch">
+    <ScrollArea className="flex-1 min-h-0 bg-pitch">
       <div className="p-4 flex flex-col gap-3">
           {/* Startup Toggle */}
           <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
@@ -129,7 +130,7 @@ export function ReleaseCheckContent() {
             </div>
           )}
       </div>
-    </div>
+    </ScrollArea>
   );
 }
 

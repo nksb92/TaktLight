@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import {
   Flame,
   Lock,
@@ -314,7 +315,7 @@ export function HazerSafetyPanel() {
           </div>
         )
       ) : (
-        <div className="flex flex-col gap-2 max-h-60 overflow-y-auto pr-0.5">
+        <ScrollArea className="flex flex-col gap-2 max-h-60 pr-0.5">
           {lanes.map((lane) => {
             const rt = hazerRuntime[lane.id] ?? {
               armed: false,
@@ -497,7 +498,7 @@ export function HazerSafetyPanel() {
               </div>
             );
           })}
-        </div>
+        </ScrollArea>
       )}
       <ConfirmModal
         open={pendingDeleteLane !== null}
