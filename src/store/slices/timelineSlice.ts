@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
-getDecodedAudioAsset
+  getDecodedAudioAsset,
+  reanalyzeAudioClip,
 } from "../../lib/audioEngine";
 import {
 buildFallbackTrackEnergyAnalysis,
@@ -492,6 +493,35 @@ export function createTimelineSlice(
         },
         autoTimelineBusy: false,
       }));
+      // Also synchronize transient markers & Beat Grid BPM/downbeat in one unified pass
+      const localTransientRes = reanalyzeAudioClip(resolvedKey, sens);
+      if (localTransientRes) {
+        get().setClipAudioAnalysis(resolvedKey, localTransientRes, timelineId);
+      }
+      if (result.estimated_bpm > 0) {
+        let clipStartSec = 0;
+        const freshTl = get().showState.timelines.find((t) => t.id === timelineId);
+        if (freshTl) {
+          for (const tr of freshTl.tracks) {
+            const c = tr.clips.find((cl) => cl.audio_file === resolvedKey);
+            if (c) {
+              clipStartSec = c.start_sec;
+              break;
+            }
+          }
+          const syncedBpm = Math.max(
+            20,
+            Math.min(300, Math.round(result.estimated_bpm)),
+          );
+          const syncedOffset = Number(
+            Math.max(0, clipStartSec + (result.grid_offset_sec ?? 0)).toFixed(3),
+          );
+          await get().applyBeatGridCorrection(timelineId, {
+            bpm: syncedBpm,
+            gridOffsetSec: syncedOffset,
+          });
+        }
+      }
       return result;
     } catch (err) {
       set({ autoTimelineBusy: false });

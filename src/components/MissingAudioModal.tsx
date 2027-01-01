@@ -1,8 +1,13 @@
-import { ScrollArea } from "./ui";
-import { ChangeEvent, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, FileAudio, FolderOpen } from "lucide-react";
-import { useModalA11y } from "../lib/useModalA11y";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FileAudio,
+  FolderOpen,
+  Keyboard,
+} from "lucide-react";
+import { type ChangeEvent, useRef, useState } from "react";
 import { isTauriEnvironment, useTaktStore } from "../store/useTaktStore";
+import { Modal, ScrollArea } from "./ui";
 
 export function MissingAudioModal() {
   const missingAudioFiles = useTaktStore((s) => s.missingAudioFiles);
@@ -25,21 +30,18 @@ export function MissingAudioModal() {
     (s) => s.dismissMissingAudioModal,
   );
 
+  const [showManualPaths, setShowManualPaths] = useState(false);
   const [folderPathInput, setFolderPathInput] = useState("");
-  const [individualPaths, setIndividualPaths] = useState<Record<string, string>>(
-    {},
-  );
+  const [individualPaths, setIndividualPaths] = useState<
+    Record<string, string>
+  >({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const isOpen = missingAudioModalOpen && missingAudioFiles.length > 0;
 
-  const dialogRef = useModalA11y(
-    missingAudioModalOpen && missingAudioFiles.length > 0,
-    () => dismissMissingAudioModal(),
-  );
-
-  if (!missingAudioModalOpen || missingAudioFiles.length === 0) {
+  if (!isOpen) {
     return null;
   }
 
@@ -166,24 +168,50 @@ export function MissingAudioModal() {
   };
 
   return (
-    <div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Missing Timeline Audio Files"
-      data-testid="missing-audio-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+    <Modal
+      open={isOpen}
+      onClose={dismissMissingAudioModal}
+      title={`Missing Audio (${remainingCount} missing)`}
+      ariaLabel="Missing Timeline Audio Files"
+      testId="missing-audio-modal"
+      maxWidthClassName="max-w-2xl"
+      icon={<AlertTriangle className="w-4 h-4 text-ember shrink-0" />}
+      headerRight={
+        inTauri ? (
+          <button
+            type="button"
+            data-testid="missing-audio-toggle-manual-paths"
+            aria-pressed={showManualPaths}
+            onClick={() => setShowManualPaths((v) => !v)}
+            className={`h-7 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[11px] transition-colors ${
+              showManualPaths
+                ? "bg-ember/20 border-ember text-frost"
+                : "bg-ink border-steel text-fog hover:text-mist"
+            }`}
+          >
+            <Keyboard className="w-3 h-3" />
+            <span>Paste path…</span>
+          </button>
+        ) : undefined
+      }
+      footer={
+        <button
+          type="button"
+          data-testid="missing-audio-dismiss-btn"
+          onClick={dismissMissingAudioModal}
+          className={`h-8 inline-flex items-center justify-center px-3 rounded font-mono text-xs transition-colors ${
+            remainingCount === 0
+              ? "bg-pine/80 hover:bg-pine text-frost font-semibold"
+              : "border border-steel bg-ink text-mist hover:border-fog"
+          }`}
+        >
+          {remainingCount === 0 ? "Done" : "Continue Without Missing Audio"}
+        </button>
+      }
     >
-      <div className="w-full max-w-2xl rounded-panel border border-steel bg-slate-dark p-4 shadow-2xl flex flex-col gap-3 max-h-[85vh]">
-        <div className="flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-ember shrink-0" />
-          <h2 className="font-sans text-sm font-semibold text-frost">
-            Missing Audio ({remainingCount} missing)
-          </h2>
-        </div>
-
+      <div className="p-4 flex flex-col gap-3 max-h-[72vh] overflow-hidden">
         {/* Folder Relink Bar */}
-        <div className="bg-pitch border border-steel rounded-md p-2.5 flex flex-col gap-2">
+        <div className="bg-pitch border border-steel rounded-md p-2.5 flex flex-col gap-2 shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[10px] uppercase text-fog">
               Relink by Folder
@@ -223,7 +251,7 @@ export function MissingAudioModal() {
             </div>
           </div>
 
-          {inTauri && (
+          {inTauri && showManualPaths && (
             <div className="flex items-center gap-2">
               <input
                 type="text"
@@ -231,6 +259,11 @@ export function MissingAudioModal() {
                 placeholder="C:\Music\ShowTracks"
                 value={folderPathInput}
                 onChange={(e) => setFolderPathInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && folderPathInput.trim()) {
+                    void handleScanFolderPath();
+                  }
+                }}
                 className="flex-1 h-7 bg-ink border border-steel rounded px-2 font-mono text-xs text-mist focus:outline-none focus:border-ember"
               />
               <button
@@ -249,7 +282,7 @@ export function MissingAudioModal() {
         </div>
 
         {/* Individual Missing Files List */}
-        <ScrollArea className="flex flex-col gap-2 pr-1">
+        <ScrollArea className="flex-1 min-h-0 flex flex-col gap-2 pr-1">
           {missingAudioFiles.map((entry) => (
             <div
               key={entry.originalKey}
@@ -311,7 +344,7 @@ export function MissingAudioModal() {
                 )}
               </div>
 
-              {inTauri && !entry.resolved && (
+              {inTauri && showManualPaths && !entry.resolved && (
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
@@ -324,6 +357,14 @@ export function MissingAudioModal() {
                         [entry.originalKey]: e.target.value,
                       }))
                     }
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "Enter" &&
+                        (individualPaths[entry.originalKey] ?? "").trim()
+                      ) {
+                        void handleIndividualPathApply(entry.originalKey);
+                      }
+                    }}
                     className="flex-1 h-7 bg-ink border border-steel rounded px-2 font-mono text-[11px] text-mist focus:outline-none focus:border-ember"
                   />
                   <button
@@ -347,27 +388,12 @@ export function MissingAudioModal() {
         {statusMessage && (
           <div
             data-testid="missing-audio-status"
-            className="font-mono text-[11px] text-mist bg-ink border border-steel/70 rounded px-2.5 py-1.5"
+            className="font-mono text-[11px] text-mist bg-ink border border-steel/70 rounded px-2.5 py-1.5 shrink-0"
           >
             {statusMessage}
           </div>
         )}
-
-        <div className="flex items-center justify-end gap-2 pt-1 border-t border-steel/50">
-          <button
-            type="button"
-            data-testid="missing-audio-dismiss-btn"
-            onClick={dismissMissingAudioModal}
-            className={`h-8 inline-flex items-center justify-center px-3 rounded font-mono text-xs transition-colors ${
-              remainingCount === 0
-                ? "bg-pine/80 hover:bg-pine text-frost font-semibold"
-                : "border border-steel bg-ink text-mist hover:border-fog"
-            }`}
-          >
-            {remainingCount === 0 ? "Done" : "Continue Without Missing Audio"}
-          </button>
-        </div>
       </div>
-    </div>
+    </Modal>
   );
 }

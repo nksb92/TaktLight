@@ -353,50 +353,55 @@ export function EnergyAutoPilotPanel({
       <div className="flex flex-col gap-2 bg-pitch border border-steel/70 rounded p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              data-testid="autopilot-enable-toggle"
-              aria-pressed={autopilotStatus.enabled}
-              onClick={() => {
-                void configureEnergyAutoPilot({
-                  enabled: !autopilotStatus.enabled,
-                  profile_id: activeProfile.id,
-                  resume_if_paused: true,
-                });
-              }}
-              className={`h-7 px-3 rounded border font-mono text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 ${
-                autopilotStatus.enabled
-                  ? autopilotStatus.paused_by_manual
-                    ? "bg-plum/30 border-plum text-frost"
-                    : "bg-ember border-frost text-frost"
-                  : "bg-ink border-steel text-mist hover:border-ember"
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>
-                {autopilotStatus.enabled
-                  ? autopilotStatus.paused_by_manual
-                    ? "PAUSED"
-                    : "AUTO-PILOT ON"
-                  : "AUTO-PILOT"}
-              </span>
-            </button>
+            {!hideTransport && (
+              <>
+                <button
+                  type="button"
+                  data-testid="autopilot-enable-toggle"
+                  aria-pressed={autopilotStatus.enabled}
+                  onClick={() => {
+                    void configureEnergyAutoPilot({
+                      enabled: !autopilotStatus.enabled,
+                      profile_id: activeProfile.id,
+                      resume_if_paused: true,
+                    });
+                  }}
+                  className={`h-7 px-3 rounded border font-mono text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 ${
+                    autopilotStatus.enabled
+                      ? autopilotStatus.paused_by_manual
+                        ? "bg-plum/30 border-plum text-frost"
+                        : "bg-ember border-frost text-frost"
+                      : "bg-ink border-steel text-mist hover:border-ember"
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>
+                    {autopilotStatus.enabled
+                      ? autopilotStatus.paused_by_manual
+                        ? "PAUSED"
+                        : "AUTO-PILOT ON"
+                      : "AUTO-PILOT"}
+                  </span>
+                </button>
 
-            {autopilotStatus.enabled && autopilotStatus.paused_by_manual && (
-              <button
-                type="button"
-                data-testid="autopilot-resume-btn"
-                onClick={() =>
-                  void configureEnergyAutoPilot({
-                    enabled: true,
-                    resume_if_paused: true,
-                  })
-                }
-                className="h-7 px-2.5 rounded border border-pine bg-pine/25 text-frost font-mono text-xs font-semibold inline-flex items-center justify-center gap-1 hover:bg-pine/40"
-              >
-                <Play className="w-3 h-3" />
-                <span>Resume</span>
-              </button>
+                {autopilotStatus.enabled &&
+                  autopilotStatus.paused_by_manual && (
+                    <button
+                      type="button"
+                      data-testid="autopilot-resume-btn"
+                      onClick={() =>
+                        void configureEnergyAutoPilot({
+                          enabled: true,
+                          resume_if_paused: true,
+                        })
+                      }
+                      className="h-7 px-2.5 rounded border border-pine bg-pine/25 text-frost font-mono text-xs font-semibold inline-flex items-center justify-center gap-1 hover:bg-pine/40"
+                    >
+                      <Play className="w-3 h-3" />
+                      <span>Resume</span>
+                    </button>
+                  )}
+              </>
             )}
             <HelpLink topic="energyAutoPilot" />
 

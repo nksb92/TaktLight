@@ -9,6 +9,7 @@ import { type OrderRuleStr } from "../../lib/patchLogic";
 import { NumericSlider } from "../NumericSlider";
 import { Switch } from "../Switch";
 import {
+type DaslightFxSubmenu,
 submenuLabel
 } from "./sceneFxHelpers";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
@@ -56,13 +57,43 @@ export function ColorFxInspector({ editor }: { editor: SceneFxEditorApi }) {
 
   return (
     <>
-                        {/* Locked FX Submenu Header + [2D Stage | 1D Order] Switcher (#37) */}
+                        {/* Non-Destructive FX Type Switcher + [2D Stage | 1D Order] Switcher */}
                         <div className="flex items-center justify-between gap-2 px-0.5">
                           <div
                             data-testid={`fx-submenu-header-${activeSubmenu}`}
-                            className="font-mono text-[10px] font-semibold tracking-wider text-amber-400"
+                            className="flex items-center gap-1 min-w-0 flex-1"
                           >
-                            {submenuLabel(activeSubmenu)}
+                            <span className="sr-only">
+                              {submenuLabel(activeSubmenu)}
+                            </span>
+                            <select
+                              aria-label="Change Active FX Type"
+                              data-testid="fx-type-switcher"
+                              value={activeSubmenu}
+                              onChange={(e) =>
+                                void pickDaslightFxTile(
+                                  e.target.value as DaslightFxSubmenu,
+                                  false,
+                                  true,
+                                )
+                              }
+                              className="h-6 min-w-0 max-w-full truncate bg-ink border border-steel hover:border-ember rounded px-1 font-mono text-[10px] font-semibold tracking-wide text-amber-400 focus:outline-none focus:border-ember cursor-pointer"
+                            >
+                              <option value="color_mappings">
+                                2D COLOR MAP
+                              </option>
+                              <option value="color_fx">1D COLOR WAVE</option>
+                              <option value="mappings">2D DIMMER WAVE</option>
+                              <option value="curve_fx">1D DIMMER WAVE</option>
+                              <option value="chaser_fx">STEP CHASER</option>
+                              <option value="value_fx">DIMMER STEP</option>
+                              <option value="motion_2d">MOTION 2D</option>
+                              <option value="strobe">STROBE</option>
+                              <option value="audio_meter">AUDIO METER</option>
+                              <option value="step_phaser">STEP PHASER</option>
+                              <option value="scene_sequence">SEQUENCE</option>
+                              <option value="scene_stack">SCENE STACK</option>
+                            </select>
                           </div>
                           {(activeSubmenu === "color_mappings" ||
                             activeSubmenu === "color_fx" ||
@@ -70,7 +101,7 @@ export function ColorFxInspector({ editor }: { editor: SceneFxEditorApi }) {
                             activeSubmenu === "curve_fx") && (
                             <div
                               data-testid="fx-dimension-switcher"
-                              className="inline-flex rounded border border-steel bg-ink overflow-hidden font-mono text-[9px]"
+                              className="shrink-0 inline-flex rounded border border-steel bg-ink overflow-hidden font-mono text-[9px]"
                             >
                               <button
                                 type="button"

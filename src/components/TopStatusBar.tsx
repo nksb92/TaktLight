@@ -108,6 +108,7 @@ const EngineTelemetryPill = memo(function EngineTelemetryPill({
 
 export function TopStatusBar() {
   const parkedChannels = useTaktStore((s) => s.parkedChannels);
+  const clearAllParked = useTaktStore((s) => s.clearAllParked);
   const identifiedFixtureId = useTaktStore((s) => s.identifiedFixtureId);
   const setIdentifiedFixture = useTaktStore((s) => s.setIdentifiedFixture);
   const showState = useTaktStore((s) => s.showState);
@@ -133,7 +134,6 @@ export function TopStatusBar() {
   const activeInterface = useTaktStore((s) => s.activeInterface);
   const discoveredNodes = useTaktStore((s) => s.discoveredNodes);
   const isDirty = useTaktStore((s) => s.isDirty);
-  const autosaveEnabled = useTaktStore((s) => s.autosaveEnabled);
   const recentProjects = useTaktStore((s) => s.recentProjects);
   const canUndo = useTaktStore((s) => s.canUndo);
   const canRedo = useTaktStore((s) => s.canRedo);
@@ -141,9 +141,6 @@ export function TopStatusBar() {
   const releaseCheckStatus = useTaktStore((s) => s.releaseCheckStatus);
 
   const setActiveTab = useTaktStore((s) => s.setActiveTab);
-  const setReleaseCheckModalOpen = useTaktStore(
-    (s) => s.setReleaseCheckModalOpen,
-  );
   const openSettingsModal = useTaktStore((s) => s.openSettingsModal);
   const stepUiScalePct = useTaktStore((s) => s.stepUiScalePct);
   const setUiScalePct = useTaktStore((s) => s.setUiScalePct);
@@ -153,7 +150,6 @@ export function TopStatusBar() {
   const setGrandMaster = useTaktStore((s) => s.setGrandMaster);
   const setNetworkAdapter = useTaktStore((s) => s.setNetworkAdapter);
   const setOutputEnabled = useTaktStore((s) => s.setOutputEnabled);
-  const setAutosaveEnabled = useTaktStore((s) => s.setAutosaveEnabled);
   const undoShow = useTaktStore((s) => s.undoShow);
   const redoShow = useTaktStore((s) => s.redoShow);
   const requestProjectAction = useTaktStore((s) => s.requestProjectAction);
@@ -389,7 +385,7 @@ export function TopStatusBar() {
             <button
               type="button"
               data-testid="topbar-release-available-pill"
-              onClick={() => setReleaseCheckModalOpen(true)}
+              onClick={() => openSettingsModal("updates")}
               className="h-7 px-2 rounded-md border border-ember bg-ember/20 text-frost hover:bg-ember/35 font-mono text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
             >
               <ExternalLink className="w-3 h-3 text-ember" />
@@ -572,29 +568,6 @@ export function TopStatusBar() {
 
                 <button
                   type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={autosaveEnabled}
-                  data-testid="menu-file-autosave-toggle"
-                  onClick={() => {
-                    void setAutosaveEnabled(!autosaveEnabled);
-                  }}
-                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-3"
-                >
-                  <span className="flex items-center gap-2">
-                    <History className="w-3.5 h-3.5 text-fog" />
-                    <span>Autosave</span>
-                  </span>
-                  <span
-                    className={`text-[10px] font-semibold ${
-                      autosaveEnabled ? "text-pine" : "text-fog"
-                    }`}
-                  >
-                    {autosaveEnabled ? "ON" : "OFF"}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
                   role="menuitem"
                   data-testid="menu-file-close"
                   onClick={() => {
@@ -768,7 +741,7 @@ export function TopStatusBar() {
                   data-testid="menu-help-check-releases"
                   onClick={() => {
                     setOpenMenu(null);
-                    setReleaseCheckModalOpen(true);
+                    openSettingsModal("updates");
                   }}
                   className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center justify-between gap-2"
                 >
@@ -928,10 +901,28 @@ export function TopStatusBar() {
         {parkedCount > 0 && (
           <div
             data-testid="topbar-park-override-badge"
-            className="h-7 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-md bg-signal/20 border border-signal text-frost font-mono text-xs font-medium"
+            className="h-7 inline-flex items-center rounded-md bg-signal/20 border border-signal text-frost font-mono text-xs font-medium overflow-hidden"
           >
-            <Lock className="w-3.5 h-3.5 text-signal" />
-            <span>PARK: {parkedCount} CH</span>
+            <button
+              type="button"
+              data-testid="topbar-jump-parked-btn"
+              onClick={() => setActiveTab("monitor")}
+              title="Click to inspect parked channels in DMX Monitor"
+              className="h-full px-2 inline-flex items-center gap-1.5 hover:bg-signal/30 transition-colors"
+            >
+              <Lock className="w-3.5 h-3.5 text-signal" />
+              <span>PARK: {parkedCount} CH</span>
+            </button>
+            <button
+              type="button"
+              data-testid="topbar-release-parked-btn"
+              aria-label="Release all parked channels"
+              title="Release all parked channels"
+              onClick={() => void clearAllParked()}
+              className="h-full px-1.5 border-l border-signal/60 hover:bg-signal/40 inline-flex items-center justify-center transition-colors"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
       </div>

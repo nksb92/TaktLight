@@ -11,7 +11,6 @@ import {
   RotateCcw,
   Settings,
   ShieldCheck,
-  Sliders,
   Sparkles,
   X,
 } from "lucide-react";
@@ -21,7 +20,6 @@ import { useModalA11y } from "../lib/useModalA11y";
 import { type SettingsTabId, useTaktStore } from "../store/useTaktStore";
 import { AutomationSettingsContent } from "./AutomationSettingsModal";
 import { EnergyAutoPilotPanel } from "./EnergyAutoPilotPanel";
-import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
 import { ReleaseCheckContent } from "./ReleaseCheckModal";
@@ -36,7 +34,7 @@ const SETTINGS_TABS: ReadonlyArray<{
 }> = [
   { id: "appearance", label: "Appearance & Layout", icon: Monitor },
   { id: "project", label: "Project & Safety", icon: History },
-  { id: "io", label: "Audio / MIDI / Net", icon: AudioLines },
+  { id: "io", label: "Live Audio", icon: AudioLines },
   { id: "autopilot", label: "Auto-Pilot", icon: Sparkles },
   { id: "automation", label: "Automation & API", icon: Plug },
   { id: "updates", label: "Updates", icon: ShieldCheck },
@@ -78,22 +76,11 @@ export function SettingsModal() {
   const studioLayout = useTaktStore((s) => s.studioLayout);
   const setStudioLayout = useTaktStore((s) => s.setStudioLayout);
   const resetStudioLayout = useTaktStore((s) => s.resetStudioLayout);
-  const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
-  const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
 
   const autosaveEnabled = useTaktStore((s) => s.autosaveEnabled);
   const setAutosaveEnabled = useTaktStore((s) => s.setAutosaveEnabled);
-  const rolloverEnabled = useTaktStore((s) => s.rolloverEnabled);
-  const setRolloverEnabled = useTaktStore((s) => s.setRolloverEnabled);
   const setShortcutsModalOpen = useTaktStore((s) => s.setShortcutsModalOpen);
 
-  const interfaces = useTaktStore((s) => s.interfaces);
-  const adapterSelection = useTaktStore((s) => s.adapterSelection);
-  const setNetworkAdapter = useTaktStore((s) => s.setNetworkAdapter);
-  const usbDmxDevices = useTaktStore((s) => s.usbDmxDevices);
-  const refreshUsbDmxDevices = useTaktStore((s) => s.refreshUsbDmxDevices);
-  const midiStatus = useTaktStore((s) => s.midiStatus);
-  const setMidiSoftTakeover = useTaktStore((s) => s.setMidiSoftTakeover);
   const liveAudioConfig = useTaktStore((s) => s.liveAudioConfig);
   const liveAudioLastError = useTaktStore((s) => s.liveAudioLastError);
   const audioInputDevices = useTaktStore((s) => s.audioInputDevices);
@@ -110,11 +97,6 @@ export function SettingsModal() {
   useClampScroll(contentScrollRef, [effectiveTab, open], { resetToTop: true });
 
   if (!open) return null;
-
-  const adapterKey =
-    adapterSelection.mode === "named"
-      ? `named:${adapterSelection.name}`
-      : adapterSelection.mode;
 
   return (
     <div
@@ -315,23 +297,6 @@ export function SettingsModal() {
                         ariaLabel="Toggle 2D Grid & Dock"
                       />
                     </div>
-
-                    <div className="rounded border border-steel/70 bg-pitch px-3 py-2 flex items-center justify-between gap-3">
-                      <span className="font-sans text-xs font-medium text-frost flex items-center gap-1.5">
-                        <span>Key Mapping Overlay</span>
-                        <HelpTooltip text="Click any scene in Studio or Live to bind a keyboard trigger key." />
-                      </span>
-                      <SettingsSwitch
-                        checked={mappingOverlayMode === "key"}
-                        onToggle={() =>
-                          setMappingOverlayMode(
-                            mappingOverlayMode === "key" ? "off" : "key",
-                          )
-                        }
-                        testId="toggle-key-map-overlay"
-                        ariaLabel="Toggle Key Mapping Overlay"
-                      />
-                    </div>
                   </div>
                 </div>
               </div>
@@ -352,19 +317,6 @@ export function SettingsModal() {
                     onToggle={() => void setAutosaveEnabled(!autosaveEnabled)}
                     testId="settings-autosave-toggle"
                     ariaLabel="Automatic Show Autosave"
-                  />
-                </div>
-
-                <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
-                  <span className="font-sans text-xs font-semibold text-frost flex items-center gap-1.5">
-                    <span>DMX Universe Rollover Split</span>
-                    <HelpTooltip text="Allows multi-channel fixtures to span universe boundaries automatically." />
-                  </span>
-                  <SettingsSwitch
-                    checked={rolloverEnabled}
-                    onToggle={() => void setRolloverEnabled(!rolloverEnabled)}
-                    testId="settings-rollover-toggle"
-                    ariaLabel="DMX Universe Rollover Split"
                   />
                 </div>
 
@@ -393,80 +345,6 @@ export function SettingsModal() {
                 data-testid="settings-panel-io"
                 className="p-4 flex flex-col gap-3"
               >
-                <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-sans text-xs font-semibold text-frost">
-                      Network DMX Output Interface
-                    </span>
-                    <HelpLink topic="hardwareNetwork" label="Network Docs" />
-                  </div>
-                  <select
-                    aria-label="Settings Network Output Adapter"
-                    data-testid="settings-network-adapter-select"
-                    value={adapterKey}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === "auto") void setNetworkAdapter({ mode: "auto" });
-                      else if (val === "offline")
-                        void setNetworkAdapter({ mode: "offline" });
-                      else if (val.startsWith("named:")) {
-                        const name = val.slice(6);
-                        const iface = interfaces.find((i) => i.name === name);
-                        void setNetworkAdapter({
-                          mode: "named",
-                          name,
-                          subnet_cidr: iface?.subnet_cidr ?? "0.0.0.0/0",
-                        });
-                      }
-                    }}
-                    className="h-8 bg-ink border border-steel rounded px-2.5 font-mono text-xs text-frost"
-                  >
-                    <option value="auto">Auto Interface</option>
-                    {interfaces.map((iface) => (
-                      <option key={iface.name} value={`named:${iface.name}`}>
-                        {iface.name} ({iface.ipv4})
-                      </option>
-                    ))}
-                    <option value="offline">Offline / Preview Only</option>
-                  </select>
-                </div>
-
-                <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className="font-sans text-xs font-semibold text-frost">
-                      USB-DMX Interfaces
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded border border-steel bg-ink font-mono text-[10px] text-fog">
-                      {usbDmxDevices.length} detected
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="settings-rescan-usb-btn"
-                    onClick={() => void refreshUsbDmxDevices()}
-                    className="h-8 px-3 rounded border border-steel bg-ink text-mist hover:border-fog font-mono text-xs inline-flex items-center justify-center gap-1.5"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5 text-fog" />
-                    <span>Rescan USB</span>
-                  </button>
-                </div>
-
-                <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex items-center justify-between gap-3">
-                  <span className="font-sans text-xs font-semibold text-frost flex items-center gap-1.5">
-                    <Sliders className="w-3.5 h-3.5 text-fog" />
-                    <span>MIDI Soft-Takeover (Fader Pickup)</span>
-                    <HelpTooltip text="Prevents sudden brightness jumps when hardware faders mismatch live values." />
-                  </span>
-                  <SettingsSwitch
-                    checked={Boolean(midiStatus.soft_takeover_enabled)}
-                    onToggle={() =>
-                      void setMidiSoftTakeover(!midiStatus.soft_takeover_enabled)
-                    }
-                    testId="settings-midi-takeover-toggle"
-                    ariaLabel="MIDI Soft-Takeover"
-                  />
-                </div>
-
                 <div className="rounded-md border border-steel bg-slate-dark p-3.5 flex flex-col gap-3 font-mono text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">

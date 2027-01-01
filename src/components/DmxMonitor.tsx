@@ -9,7 +9,9 @@ import {
 } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
+import { JitterHistogram } from "./JitterHistogram";
 import { NumericSlider } from "./NumericSlider";
+import { ScrollArea } from "./ui";
 
 const CHANNEL_INDICES = Array.from({ length: 512 }, (_, idx) => idx + 1);
 const QUICK_PRESETS = [0, 64, 128, 192, 255];
@@ -141,6 +143,8 @@ export function DmxMonitor() {
   const setChannelPark = useTaktStore((s) => s.setChannelPark);
   const clearAllParked = useTaktStore((s) => s.clearAllParked);
   const toggleHistogram = useTaktStore((s) => s.toggleHistogram);
+  const selectFixtureInstance = useTaktStore((s) => s.selectFixtureInstance);
+  const setActiveTab = useTaktStore((s) => s.setActiveTab);
   const [parkDraftValue, setParkDraftValue] = useState<number>(0);
 
   const channelOwnership = useMemo(() => {
@@ -217,8 +221,8 @@ export function DmxMonitor() {
   }, [selectedUniverseId, selectedChannel, selectedParkedValue]);
 
   return (
-    <section className="bg-slate border-[1.5px] border-steel rounded-panel p-4 flex flex-col gap-4">
-      {/* Header & Controls */}
+    <section className="flex-1 min-h-0 bg-slate border-[1.5px] border-steel rounded-panel p-3.5 flex flex-col gap-3 overflow-hidden">
+      {/* Header & Controls (stays stationary when Jitter Histogram toggles) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h2 className="font-sans text-base font-semibold text-mist">
@@ -388,7 +392,10 @@ export function DmxMonitor() {
         </div>
       </div>
 
+      {histogramOpen && <JitterHistogram />}
+
       {/* Main Content: 32x16 Matrix + Channel Park Inspector */}
+      <ScrollArea className="flex-1 min-h-0 pr-1">
       <div className="flex flex-col xl:flex-row gap-4 items-start">
         {/* 512-Channel 32x16 Grid */}
         <div className="w-full overflow-x-auto">
@@ -445,22 +452,44 @@ export function DmxMonitor() {
 
           {selectedChannel !== null && (
             <div className="flex flex-col gap-3 mt-3">
-              {selectedOwner && (
-                <div
-                  data-testid="dmx-channel-owner-badge"
-                  className="bg-pitch border border-cobalt/60 rounded-md px-3 py-1.5 font-mono text-[11px]"
-                >
-                  <div className="text-[10px] uppercase text-fog">
-                    PATCHED FIXTURE
+              {selectedOwner &&
+                (patch.some((f) => f.id === selectedOwner.fixtureId) ? (
+                  <button
+                    type="button"
+                    data-testid="dmx-channel-owner-badge"
+                    onClick={() => {
+                      selectFixtureInstance(selectedOwner.fixtureId);
+                      setActiveTab("patch");
+                    }}
+                    title="Click to inspect this fixture in Patch"
+                    className="w-full text-left bg-pitch border border-cobalt/60 hover:border-ember rounded-md px-3 py-1.5 font-mono text-[11px] transition-colors"
+                  >
+                    <div className="text-[10px] uppercase text-fog">
+                      PATCHED FIXTURE →
+                    </div>
+                    <div className="text-frost font-medium truncate">
+                      {selectedOwner.fixtureName}
+                    </div>
+                    <div className="text-mist text-[10px] truncate">
+                      {selectedOwner.channelName}
+                    </div>
+                  </button>
+                ) : (
+                  <div
+                    data-testid="dmx-channel-owner-badge"
+                    className="bg-pitch border border-cobalt/60 rounded-md px-3 py-1.5 font-mono text-[11px]"
+                  >
+                    <div className="text-[10px] uppercase text-fog">
+                      PATCHED FIXTURE
+                    </div>
+                    <div className="text-frost font-medium truncate">
+                      {selectedOwner.fixtureName}
+                    </div>
+                    <div className="text-mist text-[10px] truncate">
+                      {selectedOwner.channelName}
+                    </div>
                   </div>
-                  <div className="text-frost font-medium truncate">
-                    {selectedOwner.fixtureName}
-                  </div>
-                  <div className="text-mist text-[10px] truncate">
-                    {selectedOwner.channelName}
-                  </div>
-                </div>
-              )}
+                ))}
               <div className="flex items-center justify-between bg-pitch border border-steel rounded-md px-3 py-2">
                 <div>
                   <div className="font-mono text-[10px] uppercase text-fog">
@@ -499,13 +528,11 @@ export function DmxMonitor() {
                   onChange={(val) => {
                     const rounded = Math.round(val);
                     setParkDraftValue(rounded);
-                    if (selectedParkedValue !== undefined) {
-                      void setChannelPark(
-                        selectedUniverseId,
-                        selectedChannel,
-                        rounded,
-                      );
-                    }
+                    void setChannelPark(
+                      selectedUniverseId,
+                      selectedChannel,
+                      rounded,
+                    );
                   }}
                   onReset={() => {
                     setParkDraftValue(0);
@@ -583,6 +610,7 @@ export function DmxMonitor() {
           )}
         </aside>
       </div>
+      </ScrollArea>
     </section>
   );
 }

@@ -8,7 +8,6 @@ import {
   Copy,
   Crosshair,
   Download,
-  ExternalLink,
   FolderOpen,
   Grid3X3,
   Move,
@@ -31,11 +30,8 @@ import {
 } from "../lib/fixtureCatalogLogic";
 import type { FixtureDetail } from "../lib/oflBuilder";
 import {
-  FIXTURE_ROLES,
   type FixtureCalibration,
   type FixtureInstance,
-  type FixtureRole,
-  formatFixtureRoleLabel,
   formatFixtureRoleShortBadge,
   formatUniverseProtocolSublabel,
   getFixtureFootprint,
@@ -45,7 +41,6 @@ import {
   previewPlacement,
   resolveUniverseDisplayConfig,
   suggestFixtureRole,
-  type WhiteMode,
 } from "../lib/patchLogic";
 import {
   buildPatchSheetCsv,
@@ -58,10 +53,14 @@ import {
 } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
-import { ArtNetRdmModal, StageBoundsInspector } from "./RdmAndStageBoundsPanel";
-import { RigCheckModal } from "./RigCheckModal";
+import { PatchFixtureInspector } from "./patch/PatchFixtureInspector";
+import { ArtNetRdmModal } from "./RdmAndStageBoundsPanel";
+import { type RigCheckFixtureStatus, RigCheckModal } from "./RigCheckModal";
 import { SplitHandle } from "./SplitHandle";
 import { Switch } from "./Switch";
+
+const VALID_IPV4_RE =
+  /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
 
 const PATCH_LAYOUT_KEY = "taktlight.patchLayout.v1";
 const DEFAULT_PATCH_LAYOUT = { leftPx: 270, rightPx: 320 };
@@ -297,6 +296,10 @@ export function PatchView() {
   const inspectFixtureInLibrary = useTaktStore(
     (s) => s.inspectFixtureInLibrary,
   );
+  const patchHandoffPreset = useTaktStore((s) => s.patchHandoffPreset);
+  const clearPatchHandoffPreset = useTaktStore(
+    (s) => s.clearPatchHandoffPreset,
+  );
   const openSettingsModal = useTaktStore((s) => s.openSettingsModal);
   const upsertGroup = useTaktStore((s) => s.upsertGroup);
   const importShowXml = useTaktStore((s) => s.importShowXml);
@@ -308,6 +311,11 @@ export function PatchView() {
 
   // Header menus & modals
   const [rigCheckOpen, setRigCheckOpen] = useState(false);
+  const [rigCheckFocusId, setRigCheckFocusId] = useState<string | null>(null);
+  const [rigCheckStatusById, setRigCheckStatusById] = useState<
+    Record<string, RigCheckFixtureStatus>
+  >({});
+  const [ipDraftByUni, setIpDraftByUni] = useState<Record<number, string>>({});
   const [rdmModalOpen, setRdmModalOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [aiPopoverOpen, setAiPopoverOpen] = useState(false);
@@ -498,6 +506,33 @@ export function PatchView() {
     pickerQuery,
     searchFixtureDatabase,
   ]);
+
+  // Consume one-click handoff from Fixtures workspace ("Patch in Show" / "Save & Patch")
+  useEffect(() => {
+    if (!patchHandoffPreset) return;
+    const { profileId, modeName } = patchHandoffPreset;
+    clearPatchHandoffPreset();
+    setPickerFilter("all");
+    setPickerQuery("");
+    setSelectedProfileId(profileId);
+    if (modeName) {
+      setSelectedModeName(modeName);
+    }
+    addressTouchedRef.current = false;
+    void getFixtureProfile(profileId).then((detail) => {
+      if (!detail) return;
+      setSelectedProfileDetail(detail);
+      setNamePrefix(detail.summary.short_name || detail.summary.name);
+      if (
+        modeName &&
+        detail.expanded_modes.some((m) => m.name === modeName)
+      ) {
+        setSelectedModeName(modeName);
+      } else if (detail.expanded_modes[0]) {
+        setSelectedModeName(detail.expanded_modes[0].name);
+      }
+    });
+  }, [clearPatchHandoffPreset, getFixtureProfile, patchHandoffPreset]);
 
   // Load full detail for selected picker profile
   useEffect(() => {
@@ -1816,12 +1851,18 @@ export function PatchView() {
                 </span>
                 <input
                   aria-label="Patch Group"
+                  list="patch-existing-groups-list"
                   type="text"
                   placeholder="Optional…"
                   value={defaultGroupName}
                   onChange={(e) => setDefaultGroupName(e.target.value)}
                   className="h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost placeholder:text-fog focus:outline-none focus:border-ember"
                 />
+                <datalist id="patch-existing-groups-list">
+                  {showState.groups.map((grp) => (
+                    <option key={grp.id} value={grp.name} />
+                  ))}
+                </datalist>
               </label>
             </div>
 
@@ -2109,7 +2150,10 @@ export function PatchView() {
                           {config.review_output && (
                             <button
                               type="button"
-                              onClick={() => void markUniverseReviewed(uniId)}
+                              onClick={() => {
+                                setEditingUniverseId(uniId);
+                                void markUniverseReviewed(uniId);
+                              }}
                               className="h-6 px-2 rounded bg-ember hover:bg-burnt text-frost font-mono text-[10px] font-semibold"
                             >
                               Review output
@@ -2224,21 +2268,69 @@ export function PatchView() {
                                     aria-label={`Universe ${uniId} ArtNet Unicast IP`}
                                     type="text"
                                     placeholder="192.168.1.100"
-                                    value={config.protocol.mode.target_ip}
+                                    value={
+                                      ipDraftByUni[uniId] ??
+                                      config.protocol.mode.target_ip
+                                    }
                                     onChange={(e) => {
                                       if (config.protocol.protocol !== "art_net")
                                         return;
-                                      void configureUniverse({
-                                        ...config,
-                                        review_output: false,
-                                        protocol: {
-                                          ...config.protocol,
-                                          mode: {
-                                            mode: "unicast",
-                                            target_ip: e.target.value.trim(),
+                                      const raw = e.target.value;
+                                      const trimmed = raw.trim();
+                                      setIpDraftByUni((prev) => ({
+                                        ...prev,
+                                        [uniId]: raw,
+                                      }));
+                                      if (VALID_IPV4_RE.test(trimmed)) {
+                                        void configureUniverse({
+                                          ...config,
+                                          review_output: false,
+                                          protocol: {
+                                            ...config.protocol,
+                                            mode: {
+                                              mode: "unicast",
+                                              target_ip: trimmed,
+                                            },
                                           },
-                                        },
+                                        });
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      if (
+                                        config.protocol.protocol !==
+                                          "art_net" ||
+                                        config.protocol.mode.mode !== "unicast"
+                                      )
+                                        return;
+                                      const draft =
+                                        ipDraftByUni[uniId]?.trim();
+                                      setIpDraftByUni((prev) => {
+                                        const next = { ...prev };
+                                        delete next[uniId];
+                                        return next;
                                       });
+                                      if (
+                                        draft &&
+                                        draft !==
+                                          config.protocol.mode.target_ip
+                                      ) {
+                                        void configureUniverse({
+                                          ...config,
+                                          review_output: false,
+                                          protocol: {
+                                            ...config.protocol,
+                                            mode: {
+                                              mode: "unicast",
+                                              target_ip: draft,
+                                            },
+                                          },
+                                        });
+                                      }
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.currentTarget.blur();
+                                      }
                                     }}
                                     className="h-7 w-28 bg-ink border border-steel rounded px-1.5 text-frost"
                                   />
@@ -2376,21 +2468,68 @@ export function PatchView() {
                                     aria-label={`Universe ${uniId} sACN Unicast IP`}
                                     type="text"
                                     placeholder="192.168.1.100"
-                                    value={config.protocol.mode.target_ip}
+                                    value={
+                                      ipDraftByUni[uniId] ??
+                                      config.protocol.mode.target_ip
+                                    }
                                     onChange={(e) => {
                                       if (config.protocol.protocol !== "sacn")
                                         return;
-                                      void configureUniverse({
-                                        ...config,
-                                        review_output: false,
-                                        protocol: {
-                                          ...config.protocol,
-                                          mode: {
-                                            mode: "unicast",
-                                            target_ip: e.target.value.trim(),
+                                      const raw = e.target.value;
+                                      const trimmed = raw.trim();
+                                      setIpDraftByUni((prev) => ({
+                                        ...prev,
+                                        [uniId]: raw,
+                                      }));
+                                      if (VALID_IPV4_RE.test(trimmed)) {
+                                        void configureUniverse({
+                                          ...config,
+                                          review_output: false,
+                                          protocol: {
+                                            ...config.protocol,
+                                            mode: {
+                                              mode: "unicast",
+                                              target_ip: trimmed,
+                                            },
                                           },
-                                        },
+                                        });
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      if (
+                                        config.protocol.protocol !== "sacn" ||
+                                        config.protocol.mode.mode !== "unicast"
+                                      )
+                                        return;
+                                      const draft =
+                                        ipDraftByUni[uniId]?.trim();
+                                      setIpDraftByUni((prev) => {
+                                        const next = { ...prev };
+                                        delete next[uniId];
+                                        return next;
                                       });
+                                      if (
+                                        draft &&
+                                        draft !==
+                                          config.protocol.mode.target_ip
+                                      ) {
+                                        void configureUniverse({
+                                          ...config,
+                                          review_output: false,
+                                          protocol: {
+                                            ...config.protocol,
+                                            mode: {
+                                              mode: "unicast",
+                                              target_ip: draft,
+                                            },
+                                          },
+                                        });
+                                      }
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.currentTarget.blur();
+                                      }
                                     }}
                                     className="h-7 w-28 bg-ink border border-steel rounded px-1.5 text-frost"
                                   />
@@ -2874,7 +3013,33 @@ export function PatchView() {
                                   )}
                                 </td>
                                 <td className="py-1.5 px-2.5 font-sans font-medium text-frost whitespace-nowrap">
-                                  {fx.name}
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <span>{fx.name}</span>
+                                    {rigCheckStatusById[fx.id] === "issue" && (
+                                      <button
+                                        type="button"
+                                        data-testid={`rig-issue-badge-${fx.id}`}
+                                        title="Flagged during Rig Check — click to re-test (right-click to clear)"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setRigCheckFocusId(fx.id);
+                                          setRigCheckOpen(true);
+                                        }}
+                                        onContextMenu={(e) => {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          setRigCheckStatusById((prev) => {
+                                            const next = { ...prev };
+                                            delete next[fx.id];
+                                            return next;
+                                          });
+                                        }}
+                                        className="px-1.5 py-0.5 rounded border border-signal bg-signal/20 font-mono text-[9px] font-semibold text-frost uppercase hover:bg-signal/35"
+                                      >
+                                        ISSUE
+                                      </button>
+                                    )}
+                                  </span>
                                 </td>
                                 <td className="py-1.5 px-2.5 font-mono text-[11px] text-fog">
                                   <span className="text-mist">
@@ -3014,686 +3179,90 @@ export function PatchView() {
         />
 
         {/* RIGHT PANE: Full Canonical Fixture Inspector (Single + Batch Multi-Select) */}
-        <aside
-          aria-label="Fixture Inspector"
-          data-testid="patch-inspector-pane"
-          style={{ width: `${patchLayout.rightPx}px` }}
-          className="w-full lg:w-auto lg:shrink-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
-        >
-          <div className="px-3 py-2 border-b border-steel bg-ink flex items-center justify-between gap-2 shrink-0">
-            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-frost truncate">
-              {validSelectedIds.length > 1
-                ? `${validSelectedIds.length} Fixtures Selected`
-                : selectedFixture
-                  ? `Inspector · ${selectedFixture.id}`
-                  : "Fixture Inspector"}
-            </h2>
-            {validSelectedIds.length > 1 && (
-              <button
-                type="button"
-                data-testid="batch-clear-selection-btn"
-                onClick={() =>
-                  setMultiSelectedIds(
-                    validSelectedIds[0] ? [validSelectedIds[0]] : [],
-                  )
-                }
-                className="h-6 px-2 rounded border border-steel bg-pitch font-mono text-[10px] text-fog hover:text-frost"
-              >
-                Single
-              </button>
-            )}
-          </div>
-
-          <ScrollArea className="flex-1 min-h-0 p-3">
-            {validSelectedIds.length === 0 ? (
-              <div className="py-10 text-center text-xs font-mono text-fog">
-                Select a patched fixture.
-              </div>
-            ) : validSelectedIds.length > 1 ? (
-              /* MULTI-SELECT BATCH INSPECTOR */
-              <div
-                data-testid="patch-batch-inspector"
-                className="flex flex-col gap-3"
-              >
-                <div className="flex flex-col gap-1.5 bg-pitch border border-steel/70 rounded p-2.5">
-                  <label
-                    htmlFor="batch-role-select"
-                    className="font-mono text-[10px] uppercase text-fog"
-                  >
-                    Batch Auto-Pilot Category
-                  </label>
-                  <select
-                    id="batch-role-select"
-                    data-testid="batch-role-select"
-                    defaultValue=""
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      if (raw === "__noop") return;
-                      void batchUpdateFixtureRoles(
-                        validSelectedIds,
-                        raw ? (raw as FixtureRole) : null,
-                      );
-                    }}
-                    className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
-                  >
-                    <option value="__noop">Choose category to apply…</option>
-                    <option value="">Unassigned (Global)</option>
-                    {FIXTURE_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {formatFixtureRoleLabel(r)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex flex-col gap-2 bg-pitch border border-steel/70 rounded p-2.5">
-                  <span className="font-mono text-[10px] uppercase text-fog font-semibold">
-                    Batch Calibration
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="flex flex-col gap-0.5">
-                      <span className="font-mono text-[10px] text-fog">
-                        Gamma
-                      </span>
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={1}
-                        max={4}
-                        value={batchCalDraft.gamma}
-                        onChange={(e) =>
-                          setBatchCalDraft((p) => ({
-                            ...p,
-                            gamma: Math.max(
-                              1,
-                              Math.min(4, Number(e.target.value) || 2.2),
-                            ),
-                          }))
-                        }
-                        className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-0.5">
-                      <span className="font-mono text-[10px] text-fog">
-                        White Mode
-                      </span>
-                      <select
-                        value={batchCalDraft.white_mode}
-                        onChange={(e) =>
-                          setBatchCalDraft((p) => ({
-                            ...p,
-                            white_mode: e.target.value as WhiteMode,
-                          }))
-                        }
-                        className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost"
-                      >
-                        <option value="replace">replace</option>
-                        <option value="add">add</option>
-                        <option value="off">off</option>
-                      </select>
-                    </label>
-                    <label className="flex flex-col gap-0.5">
-                      <span className="font-mono text-[10px] text-fog">
-                        Min Dimmer
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={254}
-                        value={batchCalDraft.min_dimmer_dmx}
-                        onChange={(e) =>
-                          setBatchCalDraft((p) => ({
-                            ...p,
-                            min_dimmer_dmx: Math.max(
-                              0,
-                              Math.min(254, Number(e.target.value) || 0),
-                            ),
-                          }))
-                        }
-                        className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-0.5">
-                      <span className="font-mono text-[10px] text-fog">
-                        Max Dimmer
-                      </span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={255}
-                        value={batchCalDraft.max_dimmer_dmx}
-                        onChange={(e) =>
-                          setBatchCalDraft((p) => ({
-                            ...p,
-                            max_dimmer_dmx: Math.max(
-                              1,
-                              Math.min(255, Number(e.target.value) || 255),
-                            ),
-                          }))
-                        }
-                        className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost"
-                      />
-                    </label>
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="batch-apply-calibration-btn"
-                    onClick={() =>
-                      void batchUpdateFixtureCalibration(
-                        validSelectedIds,
-                        batchCalDraft,
-                      )
-                    }
-                    className="h-8 w-full rounded bg-ember hover:bg-burnt text-xs font-medium text-frost"
-                  >
-                    Apply Calibration to {validSelectedIds.length} Fixtures
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  data-testid="batch-unpatch-btn"
-                  onClick={() => {
-                    const toRemove = [...validSelectedIds];
-                    setMultiSelectedIds([]);
-                    void batchUnpatchFixtures(toRemove);
-                  }}
-                  className="h-8 w-full inline-flex items-center justify-center gap-1.5 rounded border border-signal/70 bg-signal/20 hover:bg-signal/35 text-xs font-medium text-frost"
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-signal" />
-                  <span>Unpatch {validSelectedIds.length} Fixtures</span>
-                </button>
-              </div>
-            ) : (
-              selectedFixture && (
-                /* SINGLE FIXTURE INSPECTOR */
-                <div className="flex flex-col gap-3">
-                  {/* Name + Quick Locate/Unpatch */}
-                  <div className="flex flex-col gap-1.5">
-                    <label
-                      htmlFor="inspector-fixture-name"
-                      className="font-mono text-[10px] uppercase text-fog"
-                    >
-                      Fixture Name
-                    </label>
-                    <input
-                      id="inspector-fixture-name"
-                      data-testid="inspector-fixture-name-input"
-                      type="text"
-                      value={inspectorNameDraft}
-                      onChange={(e) => setInspectorNameDraft(e.target.value)}
-                      onBlur={commitInspectorName}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") commitInspectorName();
-                        if (e.key === "Escape") {
-                          setInspectorNameDraft(selectedFixture.name);
-                        }
-                      }}
-                      className="h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost focus:outline-none focus:border-ember"
-                    />
-                    <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-                      <button
-                        type="button"
-                        data-testid="inspector-locate-btn"
-                        aria-pressed={
-                          identifiedFixtureId === selectedFixture.id
-                        }
-                        onClick={() =>
-                          void setIdentifiedFixture(
-                            identifiedFixtureId === selectedFixture.id
-                              ? null
-                              : selectedFixture.id,
-                          )
-                        }
-                        className={`h-7 inline-flex items-center justify-center gap-1 rounded border font-mono text-xs ${
-                          identifiedFixtureId === selectedFixture.id
-                            ? "bg-frost border-frost text-void font-semibold"
-                            : "bg-ink border-steel text-mist hover:border-ember"
-                        }`}
-                      >
-                        <Sun className="w-3.5 h-3.5" />
-                        <span>
-                          {identifiedFixtureId === selectedFixture.id
-                            ? "Stop Locate"
-                            : "Locate"}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="inspector-unpatch-btn"
-                        onClick={() => void unpatchFixture(selectedFixture.id)}
-                        className="h-7 inline-flex items-center justify-center gap-1 rounded border border-signal/70 bg-signal/15 hover:bg-signal/30 font-mono text-xs text-frost"
-                      >
-                        <Trash2 className="w-3.5 h-3.5 text-signal" />
-                        <span>Unpatch</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Profile & Jump to Fixtures */}
-                  <div className="bg-pitch border border-steel/70 rounded p-2 flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono text-[10px] uppercase text-fog">
-                        Profile
-                      </span>
-                      <span className="font-mono text-[10px] text-mist truncate">
-                        {selectedDetail?.summary.name ?? selectedFixture.profile}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="inspector-open-in-fixtures-btn"
-                      onClick={() =>
-                        inspectFixtureInLibrary(selectedFixture.profile)
-                      }
-                      className="h-7 w-full inline-flex items-center justify-center gap-1.5 rounded border border-steel bg-ink text-xs text-mist hover:border-ember hover:text-frost"
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      <span>Inspect / Edit Profile in Fixtures</span>
-                    </button>
-                  </div>
-
-                  {/* DMX Address & Move */}
-                  <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] uppercase text-fog font-semibold">
-                        DMX Address
-                      </span>
-                      <span className="font-mono text-[10px] text-ember">
-                        {formatCompactFootprint(selectedFixture)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5 items-end">
-                      <label className="flex flex-col gap-0.5">
-                        <span className="font-mono text-[10px] text-fog">
-                          Uni
-                        </span>
-                        <input
-                          aria-label="Fixture Universe"
-                          data-testid="inspector-universe-input"
-                          type="number"
-                          min={1}
-                          max={256}
-                          value={inspectorUniDraft}
-                          onChange={(e) => setInspectorUniDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") commitInspectorMove();
-                          }}
-                          className="h-7 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-0.5">
-                        <span className="font-mono text-[10px] text-fog">
-                          Addr
-                        </span>
-                        <input
-                          aria-label="Fixture Address"
-                          data-testid="inspector-address-input"
-                          type="number"
-                          min={1}
-                          max={512}
-                          value={inspectorAddrDraft}
-                          onChange={(e) =>
-                            setInspectorAddrDraft(e.target.value)
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") commitInspectorMove();
-                          }}
-                          className="h-7 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        data-testid="inspector-move-apply-btn"
-                        onClick={commitInspectorMove}
-                        className="h-7 inline-flex items-center justify-center rounded border border-steel bg-ink hover:border-ember text-xs font-mono text-frost"
-                      >
-                        Apply
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="inspector-pick-grid-btn"
-                      onClick={() => {
-                        setMovingFixtureId(
-                          movingFixtureId === selectedFixture.id
-                            ? null
-                            : selectedFixture.id,
-                        );
-                        setHoverTarget(null);
-                      }}
-                      className={`h-7 w-full inline-flex items-center justify-center gap-1.5 rounded border font-mono text-xs ${
-                        movingFixtureId === selectedFixture.id
-                          ? "border-ember bg-ember text-frost"
-                          : "border-steel bg-ink text-mist hover:border-ember"
-                      }`}
-                    >
-                      <Move className="w-3 h-3" />
-                      <span>
-                        {movingFixtureId === selectedFixture.id
-                          ? "Picking Grid Cell…"
-                          : "Pick Address on Grid"}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* In-Place DMX Mode Switcher */}
-                  <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-2">
-                    <label
-                      htmlFor="inspector-dmx-mode"
-                      className="font-mono text-[10px] uppercase text-fog font-semibold flex items-center justify-between"
-                    >
-                      <span>DMX Mode</span>
-                      <span className="text-ember">
-                        {selectedFixture.channel_count}ch
-                      </span>
-                    </label>
-                    <select
-                      id="inspector-dmx-mode"
-                      aria-label="Fixture DMX Mode"
-                      data-testid="inspector-dmx-mode-select"
-                      value={selectedFixture.mode}
-                      onChange={(e) =>
-                        void handleRequestModeSwitch(e.target.value)
-                      }
-                      className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
-                    >
-                      {(selectedDetail?.expanded_modes ?? []).length > 0 ? (
-                        (selectedDetail?.expanded_modes ?? []).map((m) => (
-                          <option key={m.name} value={m.name}>
-                            {m.name} ({m.channel_count}ch)
-                          </option>
-                        ))
-                      ) : (
-                        <option value={selectedFixture.mode}>
-                          {selectedFixture.mode} ({selectedFixture.channel_count}
-                          ch)
-                        </option>
-                      )}
-                    </select>
-
-                    {modeConflict &&
-                      modeConflict.fixtureId === selectedFixture.id && (
-                        <div
-                          data-testid="mode-switch-conflict-card"
-                          className="rounded border border-ember bg-ember/15 p-2 flex flex-col gap-2 text-xs"
-                        >
-                          <div className="text-[11px] text-frost leading-snug">
-                            <strong>{modeConflict.targetMode}</strong> (
-                            {modeConflict.targetChannelCount}ch){" "}
-                            {modeConflict.conflict.collidingFixtures.length > 0
-                              ? `overlaps ${modeConflict.conflict.collidingFixtures
-                                  .map(
-                                    (c) =>
-                                      `${c.name} (U${c.universe}.${pad3(c.address)})`,
-                                  )
-                                  .join(", ")}`
-                              : "overflows channel 512"}
-                            .
-                          </div>
-                          <div className="flex flex-col gap-1">
-                            {!modeConflict.conflict
-                              .overflowsUniverseBoundary && (
-                              <button
-                                type="button"
-                                data-testid="mode-switch-shift-btn"
-                                onClick={() =>
-                                  void handleResolveModeConflict(
-                                    "shift_following",
-                                  )
-                                }
-                                className="h-7 w-full rounded bg-ember hover:bg-burnt text-xs font-medium text-frost"
-                              >
-                                Shift Following Fixtures
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              data-testid="mode-switch-move-btn"
-                              onClick={() =>
-                                void handleResolveModeConflict(
-                                  "move_to_next_free",
-                                )
-                              }
-                              className="h-7 w-full rounded border border-steel bg-ink hover:border-ember text-xs text-frost"
-                            >
-                              Move to Next Free Spot
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="mode-switch-cancel-btn"
-                              onClick={() => setModeConflict(null)}
-                              className="h-7 w-full rounded border border-steel bg-pitch text-xs text-fog hover:text-mist"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                  </div>
-
-                  {/* Auto-Pilot Category */}
-                  <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1.5">
-                    <label
-                      htmlFor="fixture-autopilot-role"
-                      className="text-[10px] font-mono uppercase text-fog font-semibold flex items-center gap-1"
-                    >
-                      <span>Auto-Pilot Category</span>
-                      <HelpTooltip
-                        testId="cal-help-autopilot-role"
-                        text="Optional behavioral category for Energy Auto-Pilot (Wash, Pixel Bar, Blinder, Strobe). Leave Unassigned to keep global behavior."
-                      />
-                    </label>
-                    <select
-                      id="fixture-autopilot-role"
-                      aria-label="Auto-Pilot Category"
-                      data-testid="fixture-role-select"
-                      value={selectedFixture.role ?? ""}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        void updateFixtureRole(
-                          selectedFixture.id,
-                          raw ? (raw as FixtureRole) : null,
-                        );
-                      }}
-                      className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
-                    >
-                      <option value="">Unassigned (Global)</option>
-                      {FIXTURE_ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {formatFixtureRoleLabel(r)}
-                        </option>
-                      ))}
-                    </select>
-                    {!selectedFixture.role && selectedSuggestedRole && (
-                      <button
-                        type="button"
-                        data-testid="fixture-apply-suggested-role"
-                        onClick={() =>
-                          void updateFixtureRole(
-                            selectedFixture.id,
-                            selectedSuggestedRole,
-                          )
-                        }
-                        className="h-7 px-2 rounded border border-ember/60 bg-ember/15 hover:bg-ember/25 text-[11px] font-mono text-frost"
-                      >
-                        Use {formatFixtureRoleLabel(selectedSuggestedRole)}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Dimmer & White Calibration */}
-                  <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-2">
-                    <span className="font-mono text-[10px] uppercase text-fog font-semibold">
-                      Dimmer &amp; White Calibration
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="flex flex-col gap-0.5">
-                        <label
-                          htmlFor="cal-gamma"
-                          className="text-[10px] font-mono uppercase text-fog flex items-center gap-1"
-                        >
-                          <span>Gamma</span>
-                          <HelpTooltip
-                            testId="cal-help-gamma"
-                            text="Perceptual dimming curve exponent (1.0 = linear DMX, 2.2 = smooth LED curve)."
-                          />
-                        </label>
-                        <input
-                          id="cal-gamma"
-                          aria-label="Gamma"
-                          type="number"
-                          step="0.1"
-                          min="1.0"
-                          max="4.0"
-                          value={selectedFixture.calibration.gamma}
-                          onChange={(e) =>
-                            updateCalField({
-                              gamma: Math.max(
-                                1.0,
-                                Math.min(4.0, Number(e.target.value) || 2.2),
-                              ),
-                            })
-                          }
-                          className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
-                        />
-                      </div>
-
-                      <div className="flex flex-col gap-0.5">
-                        <label
-                          htmlFor="cal-white-mode"
-                          className="text-[10px] font-mono uppercase text-fog flex items-center gap-1"
-                        >
-                          <span>White Mode</span>
-                          <HelpTooltip
-                            testId="cal-help-white-mode"
-                            text="Controls how RGBW fixtures use their White LED: 'replace' moves shared RGB into W, 'add' boosts W alongside RGB, 'off' uses RGB only."
-                          />
-                        </label>
-                        <select
-                          id="cal-white-mode"
-                          aria-label="White Mode"
-                          value={selectedFixture.calibration.white_mode}
-                          onChange={(e) =>
-                            updateCalField({
-                              white_mode: e.target.value as WhiteMode,
-                            })
-                          }
-                          className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
-                        >
-                          <option value="replace">replace</option>
-                          <option value="add">add</option>
-                          <option value="off">off</option>
-                        </select>
-                      </div>
-
-                      <div className="flex flex-col gap-0.5">
-                        <label
-                          htmlFor="cal-min-dimmer"
-                          className="text-[10px] font-mono uppercase text-fog flex items-center gap-1"
-                        >
-                          <span>Min Dimmer</span>
-                          <HelpTooltip
-                            testId="cal-help-min-dimmer"
-                            text="Lowest non-zero DMX value (0–254) where LEDs visibly ignite."
-                          />
-                        </label>
-                        <input
-                          id="cal-min-dimmer"
-                          aria-label="Min Dimmer DMX"
-                          type="number"
-                          min={0}
-                          max={254}
-                          value={selectedFixture.calibration.min_dimmer_dmx}
-                          onChange={(e) =>
-                            updateCalField({
-                              min_dimmer_dmx: Math.max(
-                                0,
-                                Math.min(254, Number(e.target.value) || 0),
-                              ),
-                            })
-                          }
-                          className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
-                        />
-                      </div>
-
-                      <div className="flex flex-col gap-0.5">
-                        <label
-                          htmlFor="cal-max-dimmer"
-                          className="text-[10px] font-mono uppercase text-fog flex items-center gap-1"
-                        >
-                          <span>Max Dimmer</span>
-                          <HelpTooltip
-                            testId="cal-help-max-dimmer"
-                            text="Upper DMX ceiling (1–255) for dimmer output."
-                          />
-                        </label>
-                        <input
-                          id="cal-max-dimmer"
-                          aria-label="Max Dimmer DMX"
-                          type="number"
-                          min={1}
-                          max={255}
-                          value={selectedFixture.calibration.max_dimmer_dmx}
-                          onChange={(e) =>
-                            updateCalField({
-                              max_dimmer_dmx: Math.max(
-                                1,
-                                Math.min(255, Number(e.target.value) || 255),
-                              ),
-                            })
-                          }
-                          className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
-                        />
-                      </div>
-
-                      <div className="flex flex-col gap-0.5 col-span-2">
-                        <label
-                          htmlFor="cal-white-gain"
-                          className="text-[10px] font-mono uppercase text-fog flex items-center gap-1"
-                        >
-                          <span>White Gain</span>
-                          <HelpTooltip
-                            testId="cal-help-white-gain"
-                            text="Multiplier (0.0–2.0) applied to the derived White channel."
-                          />
-                        </label>
-                        <input
-                          id="cal-white-gain"
-                          aria-label="White Gain"
-                          type="number"
-                          step="0.05"
-                          min={0}
-                          max={2.0}
-                          value={selectedFixture.calibration.white_gain}
-                          onChange={(e) =>
-                            updateCalField({
-                              white_gain: Math.max(
-                                0,
-                                Math.min(2.0, Number(e.target.value) || 0),
-                              ),
-                            })
-                          }
-                          className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
-                        />
-                      </div>
-                    </div>
-
-                    {selectedHasPanTilt && (
-                      <StageBoundsInspector fixture={selectedFixture} />
-                    )}
-                  </div>
-                </div>
-              )
-            )}
-          </ScrollArea>
-        </aside>
+        <PatchFixtureInspector
+          rightPx={patchLayout.rightPx}
+          validSelectedIds={validSelectedIds}
+          selectedFixture={selectedFixture}
+          selectedDetail={selectedDetail}
+          selectedHasPanTilt={selectedHasPanTilt}
+          selectedSuggestedRole={selectedSuggestedRole}
+          identifiedFixtureId={identifiedFixtureId}
+          movingFixtureId={movingFixtureId}
+          inspectorNameDraft={inspectorNameDraft}
+          inspectorUniDraft={inspectorUniDraft}
+          inspectorAddrDraft={inspectorAddrDraft}
+          batchCalDraft={batchCalDraft}
+          modeConflict={modeConflict}
+          onClearMultiSelect={() =>
+            setMultiSelectedIds(validSelectedIds[0] ? [validSelectedIds[0]] : [])
+          }
+          onBatchRoleChange={(role) =>
+            void batchUpdateFixtureRoles(validSelectedIds, role)
+          }
+          onBatchCalFieldChange={(patch) => {
+            setBatchCalDraft((prev) => ({ ...prev, ...patch }));
+            for (const fid of validSelectedIds) {
+              const inst = showState.patch.find((f) => f.id === fid);
+              if (inst) {
+                void updateFixtureCalibration(
+                  fid,
+                  { ...inst.calibration, ...patch },
+                  `batch_cal_${Object.keys(patch).join("_")}`,
+                );
+              }
+            }
+          }}
+          onBatchApplyFullCalibration={() =>
+            void batchUpdateFixtureCalibration(validSelectedIds, batchCalDraft)
+          }
+          onBatchUnpatch={() => {
+            const toRemove = [...validSelectedIds];
+            setMultiSelectedIds([]);
+            void batchUnpatchFixtures(toRemove);
+          }}
+          onInspectorNameChange={setInspectorNameDraft}
+          onCommitInspectorName={commitInspectorName}
+          onCancelInspectorName={() => {
+            if (selectedFixture) setInspectorNameDraft(selectedFixture.name);
+          }}
+          onToggleLocate={(fixtureId) =>
+            void setIdentifiedFixture(
+              identifiedFixtureId === fixtureId ? null : fixtureId,
+            )
+          }
+          onUnpatchSingle={(fixtureId) => void unpatchFixture(fixtureId)}
+          onInspectProfileInFixtures={inspectFixtureInLibrary}
+          onInspectorUniChange={setInspectorUniDraft}
+          onInspectorAddrChange={setInspectorAddrDraft}
+          onCommitInspectorMove={commitInspectorMove}
+          onTogglePickOnGrid={(fixtureId) => {
+            setMovingFixtureId(movingFixtureId === fixtureId ? null : fixtureId);
+            setHoverTarget(null);
+          }}
+          onRequestModeSwitch={(modeName) =>
+            void handleRequestModeSwitch(modeName)
+          }
+          onResolveModeConflict={(strategy) =>
+            void handleResolveModeConflict(strategy)
+          }
+          onCancelModeConflict={() => setModeConflict(null)}
+          onUpdateRole={(fixtureId, role) =>
+            void updateFixtureRole(fixtureId, role)
+          }
+          onUpdateCalField={updateCalField}
+        />
       </div>
 
       {/* Modals */}
       <RigCheckModal
         open={rigCheckOpen}
-        onClose={() => setRigCheckOpen(false)}
+        onClose={() => {
+          setRigCheckOpen(false);
+          setRigCheckFocusId(null);
+        }}
+        initialFixtureId={rigCheckFocusId}
+        statusById={rigCheckStatusById}
+        onStatusChange={setRigCheckStatusById}
       />
       <ArtNetRdmModal
         open={rdmModalOpen}

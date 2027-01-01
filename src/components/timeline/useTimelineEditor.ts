@@ -18,6 +18,7 @@ selectAutoFillHitTimes,
 snapTimeSecToTargets
 } from "../../lib/timelineLogic";
 
+import { useTaktStore } from "../../store/useTaktStore";
 import { useTimelineClipActions } from "./useTimelineClipActions";
 import { useTimelineDragAndKeys } from "./useTimelineDragAndKeys";
 import { type TimelineEditorProps,useTimelineState } from "./useTimelineState";
@@ -86,6 +87,16 @@ export function useTimelineEditor(props: TimelineEditorProps) {
     handleJumpMarker,
     handleDuplicateSelectedClip,
   } = combined;
+
+  useEffect(() => {
+    const onToggleCurves = () => {
+      const cur = useTaktStore.getState().timelineAutomationDrawerOpen;
+      useTaktStore.getState().setTimelineAutomationDrawerOpen(!cur);
+    };
+    window.addEventListener("taktlight:toggle-clip-curves", onToggleCurves);
+    return () =>
+      window.removeEventListener("taktlight:toggle-clip-curves", onToggleCurves);
+  }, []);
 
   const handleDeleteSelectedClip = useCallback(async () => {
     if (!currentTimeline || !resolvedSelectedClip) return;

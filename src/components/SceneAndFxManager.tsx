@@ -5,10 +5,8 @@ Link2,
 Pencil,
 Play,
 Plus,
-Settings,
 Sparkles,
 Square,
-Trash2,
 X
 } from "lucide-react";
 import {
@@ -558,7 +556,7 @@ export function SceneAndFxManager({
                 </div>
               </ScrollArea>
 
-              {/* Daslight Bottom FX Rack Footer (+, Delete, Move Down, Move Up) */}
+              {/* Daslight Bottom FX Rack Footer (+, Move Down, Move Up — active FX delete lives on top × button) */}
               {selectedScene && inspectorRailTab === "fx" && !fxPickerMode && (
                 <div className="shrink-0 bg-slate border-t border-steel px-2 py-1 flex items-center justify-end gap-1">
                   <button
@@ -571,14 +569,6 @@ export function SceneAndFxManager({
                     className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void removeActiveFxElement()}
-                    title="Remove Active FX Layer"
-                    className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-signal hover:bg-ink"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
@@ -600,7 +590,7 @@ export function SceneAndFxManager({
               )}
             </div>
 
-            {/* Far-Right Vertical Icon Rail (Daslight 5 style) */}
+            {/* Far-Right Vertical Icon Rail (2 tabs: FX Rack | Scene Properties & Triggers) */}
             <div className="w-8 shrink-0 bg-pitch border-l border-steel flex flex-col items-center py-1.5 gap-1.5">
               <button
                 type="button"
@@ -619,24 +609,13 @@ export function SceneAndFxManager({
                 onClick={() => setInspectorRailTab("properties")}
                 title="Scene Properties"
                 className={`h-7 w-7 inline-flex items-center justify-center rounded transition-colors ${
-                  inspectorRailTab === "properties"
-                    ? "bg-ink text-frost border border-steel"
-                    : "text-fog hover:text-mist"
-                }`}
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setInspectorRailTab("settings")}
-                title="Scene Settings & Triggers"
-                className={`h-7 w-7 inline-flex items-center justify-center rounded transition-colors ${
+                  inspectorRailTab === "properties" ||
                   inspectorRailTab === "settings"
                     ? "bg-ink text-frost border border-steel"
                     : "text-fog hover:text-mist"
                 }`}
               >
-                <Settings className="w-3.5 h-3.5" />
+                <Pencil className="w-3.5 h-3.5" />
               </button>
             </div>
           </section>

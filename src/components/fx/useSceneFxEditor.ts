@@ -323,6 +323,8 @@ export function useSceneFxEditor(props: {
         };
         break;
       }
+      default:
+        return;
     }
 
     if (

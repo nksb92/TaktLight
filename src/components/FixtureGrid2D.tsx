@@ -4,7 +4,6 @@ import {
   LayoutGrid,
   Magnet,
   Maximize2,
-  Plus,
   Redo2,
   RotateCcw,
   RotateCw,
@@ -144,9 +143,6 @@ export function FixtureGrid2D({
     (s) => s.toggleSelectFixtureInstance,
   );
   const setSelectedFixtureIds = useTaktStore((s) => s.setSelectedFixtureIds);
-  const createGroupFromSelectedFixtures = useTaktStore(
-    (s) => s.createGroupFromSelectedFixtures,
-  );
   const updateFixtureGridPos = useTaktStore((s) => s.updateFixtureGridPos);
   const batchUpdateFixtureGridPos = useTaktStore(
     (s) => s.batchUpdateFixtureGridPos,
@@ -179,7 +175,6 @@ export function FixtureGrid2D({
     "fixtures",
   );
   const [showSelectionPanels, setShowSelectionPanels] = useState<boolean>(!_compact);
-  const [quickGroupName, setQuickGroupName] = useState<string>("Stage Group");
   const [arrangeMenuOpen, setArrangeMenuOpen] = useState(false);
 
   const handleQuickArrange = (preset: QuickArrangePreset) => {
@@ -1849,11 +1844,6 @@ export function FixtureGrid2D({
     };
   }, [fixtureDetailsCache, orderRule, showState.patch, targetRefInput]);
 
-  const selectionCountForGroup =
-    selectedFixtureIds.length ||
-    selectedCellIndices.length ||
-    (selectedFixture ? 1 : 0);
-
   return (
     <div className="h-full min-h-0 flex flex-col">
       <section className="h-full min-h-0 bg-slate-dark border border-steel rounded p-1.5 flex flex-col gap-1.5">
@@ -2220,33 +2210,6 @@ export function FixtureGrid2D({
               </div>
 
               <ScrollArea className="flex-1 min-h-0 flex flex-col gap-1">
-                {showState.groups.length > 0 && (
-                  <div className="flex flex-col gap-0.5 pb-1 mb-1 border-b border-steel/60">
-                    <span className="font-mono text-[9px] uppercase text-fog px-0.5">
-                      Groups
-                    </span>
-                    {showState.groups.map((grp) => (
-                      <button
-                        key={grp.id}
-                        type="button"
-                        data-testid={`grid-select-group-${grp.id}`}
-                        onClick={() => {
-                          const fxIds = Array.from(
-                            new Set(
-                              grp.targets
-                                .map((t) => t.split(":")[0])
-                                .filter(Boolean),
-                            ),
-                          );
-                          setSelectedFixtureIds(fxIds);
-                        }}
-                        className="px-1.5 py-0.5 rounded border border-plum/50 bg-plum/10 hover:bg-plum/25 text-left font-mono text-[10px] text-frost truncate"
-                      >
-                        {grp.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
                 {showState.patch.length === 0 ? (
                   <span className="font-mono text-[10px] text-fog py-4 text-center">
                     No fixtures patched
@@ -2297,41 +2260,6 @@ export function FixtureGrid2D({
                   })
                 )}
               </ScrollArea>
-            </div>
-
-            {/* Compact Footer: Save Selection as Group */}
-            <div className="shrink-0 flex items-center gap-1 border-t border-steel/60 pt-1">
-              <input
-                aria-label="Quick Selection Group Name"
-                type="text"
-                value={quickGroupName}
-                onChange={(e) => setQuickGroupName(e.target.value)}
-                placeholder="Group..."
-                className="h-7 w-full min-w-0 bg-ink border border-steel rounded px-2 text-[11px] font-sans text-frost"
-              />
-              <button
-                type="button"
-                data-testid="create-group-from-fixtures-btn"
-                disabled={showState.patch.length === 0}
-                onClick={() => {
-                  const nameToCreate = quickGroupName.trim() || "Stage Group";
-                  void createGroupFromSelectedFixtures(nameToCreate);
-                  setQuickGroupName("");
-                }}
-                title={
-                  selectedCellIndices.length > 0
-                    ? `Save ${selectedCellIndices.length} selected cell(s) as Group`
-                    : `Save Selection (${selectionCountForGroup}) as Group`
-                }
-                className="h-7 min-w-[28px] px-2 rounded bg-ember hover:bg-burnt text-frost disabled:opacity-40 shrink-0 inline-flex items-center justify-center gap-0.5 font-mono text-[10px]"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                {selectedCellIndices.length > 0 && (
-                  <span data-testid="selected-cells-group-badge">
-                    {selectedCellIndices.length}c
-                  </span>
-                )}
-              </button>
             </div>
           </div>
           )}

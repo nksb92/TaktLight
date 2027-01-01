@@ -11,11 +11,22 @@ SECTION_MARKER_PRESETS
 import {
 type SnapGridSubdivision
 } from "../../lib/timelineLogic";
+import { useTaktStore } from "../../store/useTaktStore";
 
 import type { TimelineEditorApi } from "./useTimelineEditor";
 
 
 export function TimelineToolsPopover({ editor }: { editor: TimelineEditorApi }) {
+  const timelineShowTransients = useTaktStore((s) => s.timelineShowTransients);
+  const setTimelineShowTransients = useTaktStore(
+    (s) => s.setTimelineShowTransients,
+  );
+  const timelineProjectTransients = useTaktStore(
+    (s) => s.timelineProjectTransients,
+  );
+  const setTimelineProjectTransients = useTaktStore(
+    (s) => s.setTimelineProjectTransients,
+  );
   const {
     showBeats,
     setShowBeats,
@@ -183,6 +194,38 @@ export function TimelineToolsPopover({ editor }: { editor: TimelineEditorApi }) 
                         }`}
                       >
                         Energy overlay
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="toggle-show-transients"
+                        aria-pressed={timelineShowTransients}
+                        onClick={() =>
+                          setTimelineShowTransients(!timelineShowTransients)
+                        }
+                        className={`px-1.5 py-0.5 rounded border transition-colors ${
+                          timelineShowTransients
+                            ? "bg-amber-500/20 border-amber-400 text-amber-200 font-semibold"
+                            : "bg-ink border-steel text-fog hover:text-mist"
+                        }`}
+                      >
+                        Transients
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="toggle-project-transients"
+                        aria-pressed={timelineProjectTransients}
+                        onClick={() =>
+                          setTimelineProjectTransients(
+                            !timelineProjectTransients,
+                          )
+                        }
+                        className={`px-1.5 py-0.5 rounded border transition-colors ${
+                          timelineProjectTransients
+                            ? "bg-plum/25 border-plum text-frost font-semibold"
+                            : "bg-ink border-steel text-fog hover:text-mist"
+                        }`}
+                      >
+                        Project to FX
                       </button>
                     </div>
                   </div>

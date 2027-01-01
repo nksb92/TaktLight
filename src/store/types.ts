@@ -457,8 +457,6 @@ export interface TaktStoreState {
   shortcutsModalOpen: boolean;
   localApiStatus: LocalApiStatusDto;
   mcpClientConfigs: McpClientConfigsBundleDto | null;
-  automationModalOpen: boolean;
-  releaseCheckModalOpen: boolean;
   settingsModalOpen: boolean;
   settingsModalTab: SettingsTabId;
   uiScalePct: number;
@@ -567,8 +565,6 @@ export interface TaktStoreState {
   loadRecentProjects: () => Promise<void>;
   saveProjectToFile: () => Promise<boolean>;
   saveProjectAsFile: () => Promise<boolean>;
-  setAutomationModalOpen: (open: boolean) => void;
-  setReleaseCheckModalOpen: (open: boolean) => void;
   openSettingsModal: (tab?: SettingsTabId) => void;
   closeSettingsModal: () => void;
   setSettingsModalTab: (tab: SettingsTabId) => void;

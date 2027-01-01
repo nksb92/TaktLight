@@ -1051,8 +1051,10 @@ export function createPatchSlice(
   selectFixtureInstance: (id) => set({ selectedFixtureInstanceId: id }),
 
 
-  setFocusedPatchUniverse: (universeId) =>
-    set({ focusedPatchUniverse: Math.max(1, universeId) }),
+  setFocusedPatchUniverse: (universeId) => {
+    const nextUni = Math.max(1, universeId);
+    set({ focusedPatchUniverse: nextUni, selectedUniverseId: nextUni });
+  },
 
 
   rdmDiscover: async (options) => {

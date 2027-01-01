@@ -593,8 +593,6 @@ export function createInitialState() {
       DEFAULT_LOCAL_API_STATUS.port,
       false,
     ) as McpClientConfigsBundleDto | null,
-    automationModalOpen: false,
-    releaseCheckModalOpen: false,
     settingsModalOpen: false,
     settingsModalTab: "appearance" as SettingsTabId,
     uiScalePct: loadUiScaleFromStorage(),

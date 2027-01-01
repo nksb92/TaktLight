@@ -17,9 +17,11 @@ Undo2,
 ZoomIn,
 ZoomOut
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import {
 formatWaveformRenderModeLabel
 } from "../../lib/timelineLogic";
+import { useTaktStore } from "../../store/useTaktStore";
 import { HelpLink } from "../HelpLink";
 
 import { TimelineKicksPopover } from "./TimelineKicksPopover";
@@ -27,6 +29,32 @@ import { TimelineToolsPopover } from "./TimelineToolsPopover";
 import type { TimelineEditorApi } from "./useTimelineEditor";
 
 export function TimelineToolbar({ editor }: { editor: TimelineEditorApi }) {
+  const applyBeatGridCorrection = useTaktStore(
+    (s) => s.applyBeatGridCorrection,
+  );
+  const [bpmPopoverOpen, setBpmPopoverOpen] = useState(false);
+  const bpmPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!bpmPopoverOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        bpmPopoverRef.current &&
+        !bpmPopoverRef.current.contains(e.target as Node)
+      ) {
+        setBpmPopoverOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBpmPopoverOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [bpmPopoverOpen]);
   const {
     hideUndoRedo,
     expanded,
@@ -82,13 +110,90 @@ export function TimelineToolbar({ editor }: { editor: TimelineEditorApi }) {
             <span data-testid="timeline-content-length" className="sr-only">
               {contentDurationSec.toFixed(1)}s
             </span>
-            <span
-              data-testid="timeline-header-bpm"
-              className="h-7 inline-flex items-center font-mono text-[10px] text-plum bg-pitch border border-steel/70 rounded px-2 shrink-0"
-              title="Current timeline tempo in BPM (edit in Timeline Inspector)"
-            >
-              {effectiveBpm} BPM
-            </span>
+            <div ref={bpmPopoverRef} className="relative shrink-0">
+              <button
+                type="button"
+                data-testid="timeline-header-bpm"
+                aria-expanded={bpmPopoverOpen}
+                onClick={() => setBpmPopoverOpen((v) => !v)}
+                className="h-7 inline-flex items-center font-mono text-[10px] text-plum bg-pitch border border-steel/70 hover:border-plum rounded px-2 cursor-pointer"
+                title="Click for quick BPM & Beat Grid controls"
+              >
+                {effectiveBpm} BPM
+              </button>
+              {bpmPopoverOpen && (
+                <div
+                  data-testid="timeline-bpm-popover"
+                  className="absolute left-0 top-full mt-1 z-50 w-56 rounded border border-steel bg-slate-dark p-2 shadow-2xl flex flex-col gap-1.5 font-mono text-[10px]"
+                >
+                  <div className="flex items-center gap-1">
+                    <input
+                      aria-label="Quick Timeline BPM"
+                      type="number"
+                      min={20}
+                      max={300}
+                      step={0.5}
+                      value={effectiveBpm}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        if (!Number.isNaN(val) && val >= 20 && val <= 300) {
+                          void applyBeatGridCorrection(currentTimeline.id, {
+                            bpm: val,
+                            gridOffsetSec: currentTimeline.grid_offset_sec,
+                          });
+                        }
+                      }}
+                      className="flex-1 min-w-0 h-7 bg-ink border border-steel rounded px-1.5 text-frost"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void applyBeatGridCorrection(currentTimeline.id, {
+                          bpm: Math.max(
+                            20,
+                            Number((effectiveBpm * 0.5).toFixed(2)),
+                          ),
+                          gridOffsetSec: currentTimeline.grid_offset_sec,
+                        })
+                      }
+                      className="h-7 px-2 rounded border border-steel bg-ink text-mist hover:border-plum"
+                    >
+                      ×0.5
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void applyBeatGridCorrection(currentTimeline.id, {
+                          bpm: Math.min(
+                            300,
+                            Number((effectiveBpm * 2).toFixed(2)),
+                          ),
+                          gridOffsetSec: currentTimeline.grid_offset_sec,
+                        })
+                      }
+                      className="h-7 px-2 rounded border border-steel bg-ink text-mist hover:border-plum"
+                    >
+                      ×2
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void applyBeatGridCorrection(currentTimeline.id, {
+                        bpm: effectiveBpm,
+                        gridOffsetSec: Number(
+                          Math.max(0, displayPlayheadSec).toFixed(3),
+                        ),
+                      });
+                      setBpmPopoverOpen(false);
+                    }}
+                    className="h-7 px-2 rounded border border-plum/70 bg-plum/15 hover:bg-plum/30 text-frost inline-flex items-center justify-center"
+                  >
+                    Align Beat 1.1 to Playhead
+                  </button>
+                </div>
+              )}
+            </div>
 
             <span className="h-4 w-px bg-steel/60 mx-0.5" />
 
@@ -196,7 +301,7 @@ export function TimelineToolbar({ editor }: { editor: TimelineEditorApi }) {
               onClick={() => {
                 const next = !autoPanelOpen;
                 setAutoPanelOpen(next);
-                if (next) setExpandedInspectorOpen(false);
+                if (next && expanded) setExpandedInspectorOpen(true);
               }}
               title="Auto Timeline: analyze song, detect musical zones, and generate editable Color, FX, and Accent tracks"
               className={`h-7 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] transition-colors ${

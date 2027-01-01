@@ -2,6 +2,7 @@ import { Camera, Layers } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FxBlockDef, FxElementDef, SceneStackEntryDef } from "../lib/mixerLogic";
 import { useTaktStore } from "../store/useTaktStore";
+import { serializeBeamOverridesToFxElements } from "./fx/movingHeadSceneHelpers";
 import { Switch } from "./Switch";
 import { Modal, ScrollArea } from "./ui";
 
@@ -187,30 +188,7 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
       for (const target of activeBeamOverrideIds) {
         const bv = liveBeamOverrides[target];
         if (!bv) continue;
-        if (bv.zoom != null) {
-          inlineOverrides.push({
-            kind: "static_trait",
-            trait: "zoom",
-            op: "ltp",
-            target_group: target,
-            palette_ref: null,
-            value_start: bv.zoom,
-            value_end: bv.zoom,
-            order: null,
-          });
-        }
-        if (bv.focus != null) {
-          inlineOverrides.push({
-            kind: "static_trait",
-            trait: "focus",
-            op: "ltp",
-            target_group: target,
-            palette_ref: null,
-            value_start: bv.focus,
-            value_end: bv.focus,
-            order: null,
-          });
-        }
+        inlineOverrides.push(...serializeBeamOverridesToFxElements(target, bv));
       }
     }
     if (includeLiveLayers) {

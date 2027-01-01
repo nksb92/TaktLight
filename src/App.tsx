@@ -1,13 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Suspense, useEffect } from "react";
-import { AutomationSettingsModal } from "./components/AutomationSettingsModal";
 import { BottomNavBar } from "./components/BottomNavBar";
-import { JitterHistogram } from "./components/JitterHistogram";
 import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
 import { MissingAudioModal } from "./components/MissingAudioModal";
 import { MissingFixtureModal } from "./components/MissingFixtureModal";
-import { ReleaseCheckModal } from "./components/ReleaseCheckModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { TopStatusBar } from "./components/TopStatusBar";
 import {
@@ -22,7 +19,6 @@ import { isTauriEnvironment, useTaktStore } from "./store/useTaktStore";
 
 export function App() {
   const activeTab = useTaktStore((s) => s.activeTab);
-  const histogramOpen = useTaktStore((s) => s.histogramOpen);
   const initEngineConnection = useTaktStore((s) => s.initEngineConnection);
   const closePromptOpen = useTaktStore((s) => s.closePromptOpen);
   const pendingUnsavedAction = useTaktStore((s) => s.pendingUnsavedAction);
@@ -245,7 +241,8 @@ export function App() {
     isStudio ||
     activeTab === "live" ||
     activeTab === "fixtures" ||
-    activeTab === "patch";
+    activeTab === "patch" ||
+    activeTab === "monitor";
 
   return (
     <div
@@ -298,12 +295,7 @@ export function App() {
             </div>
           }
         >
-          {activeTab === "monitor" && (
-            <>
-              {histogramOpen && <JitterHistogram />}
-              <DmxMonitor />
-            </>
-          )}
+          {activeTab === "monitor" && <DmxMonitor />}
           {activeTab === "patch" && <PatchView />}
           {isStudio && <StudioWorkspace />}
           {activeTab === "live" && <LiveControlView />}
@@ -312,8 +304,6 @@ export function App() {
       </main>
       <BottomNavBar />
       <SettingsModal />
-      <AutomationSettingsModal />
-      <ReleaseCheckModal />
       <KeyboardShortcutsModal />
       <MissingAudioModal />
       <MissingFixtureModal />

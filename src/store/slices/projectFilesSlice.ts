@@ -17,6 +17,7 @@ import {
 FixtureDetail,
 validateAndExpandOflLocally
 } from "../../lib/oflBuilder";
+import { webSimGetCatalogFixtureDetail } from "../../lib/fixtureCatalogLogic";
 import {
 collectShowAudioRefs
 } from "../simRuntime";
@@ -757,7 +758,15 @@ export function createProjectFilesSlice(
       }
     }
     const state = get();
-    const detail = state.fixtureDetailsCache[newProfile];
+    let detail = state.fixtureDetailsCache[newProfile] ?? null;
+    let nextCache = state.fixtureDetailsCache;
+    if (!detail) {
+      const catDetail = webSimGetCatalogFixtureDetail(newProfile);
+      if (catDetail) {
+        detail = catDetail;
+        nextCache = { ...state.fixtureDetailsCache, [newProfile]: catDetail };
+      }
+    }
     const mode = detail?.expanded_modes.find((m) => m.name === newMode);
     if (!detail || !mode) {
       return {
@@ -780,10 +789,8 @@ export function createProjectFilesSlice(
     );
     set({
       showState: nextShow,
-      compiledCells: compileCellsLocally(
-        nextShow.patch,
-        state.fixtureDetailsCache,
-      ),
+      fixtureDetailsCache: nextCache,
+      compiledCells: compileCellsLocally(nextShow.patch, nextCache),
       missingFixtures: nextMissing,
       missingFixtureModalOpen:
         nextMissing.length > 0 ? state.missingFixtureModalOpen : false,
@@ -797,9 +804,27 @@ export function createProjectFilesSlice(
 
 
   removeMissingFixtureInstances: async (fixtureIds) => {
-    for (const id of fixtureIds) {
-      await get().unpatchFixture(id);
-    }
+    await get().batchUnpatchFixtures(fixtureIds);
+    set((state) => {
+      const idSet = new Set(fixtureIds);
+      const nextMissing = state.missingFixtures
+        .map((m) => {
+          const keptIdx = m.fixture_ids
+            .map((id, idx) => (!idSet.has(id) ? idx : -1))
+            .filter((idx) => idx >= 0);
+          return {
+            ...m,
+            fixture_ids: keptIdx.map((idx) => m.fixture_ids[idx]),
+            fixture_names: keptIdx.map((idx) => m.fixture_names[idx] ?? ""),
+          };
+        })
+        .filter((m) => m.fixture_ids.length > 0);
+      return {
+        missingFixtures: nextMissing,
+        missingFixtureModalOpen:
+          nextMissing.length > 0 ? state.missingFixtureModalOpen : false,
+      };
+    });
   },
 
   };

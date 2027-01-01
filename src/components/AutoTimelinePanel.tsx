@@ -20,6 +20,7 @@ import {
   DEFAULT_AUTO_TIMELINE_SETTINGS,
   type SectionVocabulary,
   type TimelineDef,
+  type TrackEnergyAnalysis,
 } from "../lib/mixerLogic";
 import { useTaktStore } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
@@ -44,9 +45,11 @@ function formatDurationMinSec(sec: number): string {
 export function AutoTimelinePanel({
   timelineId,
   onClose,
+  embedded = false,
 }: {
   timelineId: string;
-  onClose: () => void;
+  onClose?: () => void;
+  embedded?: boolean;
 }) {
   const showState = useTaktStore((s) => s.showState);
   const trackEnergyByTimeline = useTaktStore((s) => s.trackEnergyByTimeline);
@@ -128,6 +131,20 @@ export function AutoTimelinePanel({
   const handleGenerate = async () => {
     setErrorMsg(null);
     try {
+      let curAnalysis: TrackEnergyAnalysis | undefined =
+        useTaktStore.getState().trackEnergyByTimeline[timelineId];
+      if (!curAnalysis && musicClip) {
+        const analyzed = await analyzeTrackEnergy(timelineId);
+        if (analyzed) curAnalysis = analyzed;
+      }
+      const curZones =
+        useTaktStore
+          .getState()
+          .showState.timelines.find((t) => t.id === timelineId)?.auto_zones ??
+        [];
+      if (curZones.length === 0 && curAnalysis) {
+        await detectAutoZones(timelineId);
+      }
       if (!hasLoopRegion && settings.scope === "loop_region") {
         await updateAutoTimelineSettings(timelineId, { scope: "full" });
       }
@@ -156,27 +173,35 @@ export function AutoTimelinePanel({
   return (
     <aside
       data-testid="auto-timeline-panel"
-      className="w-80 shrink-0 h-full bg-pitch border-l border-steel flex flex-col overflow-hidden"
+      className={
+        embedded
+          ? "w-full flex-1 min-h-0 bg-pitch flex flex-col overflow-hidden"
+          : "w-80 shrink-0 h-full bg-pitch border-l border-steel flex flex-col overflow-hidden"
+      }
     >
       {/* Header */}
-      <div className="px-3 py-2 border-b border-steel bg-slate-dark flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Sparkles className="w-3.5 h-3.5 text-ember shrink-0" />
-          <span className="font-sans text-xs font-semibold text-frost truncate">
-            Auto Timeline
-          </span>
-          <HelpTooltip text="Analyze one music clip on the timeline to detect BPM, downbeat, and energy zones, then generate editable Color, FX, and Accent tracks." />
-          <HelpLink topic="autoTimeline" />
+      {!embedded && (
+        <div className="px-3 py-2 border-b border-steel bg-slate-dark flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Sparkles className="w-3.5 h-3.5 text-ember shrink-0" />
+            <span className="font-sans text-xs font-semibold text-frost truncate">
+              Auto Timeline
+            </span>
+            <HelpTooltip text="Analyze one music clip on the timeline to detect BPM, downbeat, and energy zones, then generate editable Color, FX, and Accent tracks." />
+            <HelpLink topic="autoTimeline" />
+          </div>
+          {onClose && (
+            <button
+              type="button"
+              aria-label="Close Auto Timeline Panel"
+              onClick={onClose}
+              className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
-        <button
-          type="button"
-          aria-label="Close Auto Timeline Panel"
-          onClick={onClose}
-          className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost hover:border-fog shrink-0"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
-      </div>
+      )}
 
       {errorMsg && (
         <div
@@ -543,14 +568,18 @@ export function AutoTimelinePanel({
               <button
                 type="button"
                 data-testid="auto-timeline-generate-btn"
-                disabled={zones.length === 0 || autoTimelineBusy}
+                disabled={(zones.length === 0 && !musicClip) || autoTimelineBusy}
                 onClick={() => void handleGenerate()}
                 className="w-full h-8 px-2.5 rounded border border-ember bg-ember hover:bg-burnt disabled:opacity-40 disabled:cursor-not-allowed text-frost font-mono text-[11px] font-semibold inline-flex items-center justify-center gap-1.5"
               >
                 {autoTimelineBusy && (
                   <Loader2 className="w-3 h-3 animate-spin" />
                 )}
-                <span>Generate</span>
+                <span>
+                  {zones.length === 0 && musicClip
+                    ? "Analyze & Generate"
+                    : "Generate"}
+                </span>
               </button>
 
               {autoTimelineReport && (

@@ -29,8 +29,6 @@ import {
   type FixtureCreatorSpec,
   formatChannelRoleLabel,
   formatFixtureSourceBadge,
-  loadAiBannerDismissed,
-  saveAiBannerDismissed,
 } from "../lib/fixtureCatalogLogic";
 import type { FixtureDetail } from "../lib/oflBuilder";
 import { useTaktStore } from "../store/useTaktStore";
@@ -77,13 +75,7 @@ function saveFixturesLayout(layout: { rightPx: number }) {
   }
 }
 
-type CatalogFilterTab =
-  | "all"
-  | "custom"
-  | "standard"
-  | "ofl"
-  | "qlcplus"
-  | "favorites";
+type CatalogFilterTab = "all" | "custom" | "standard" | "ofl" | "qlcplus";
 type ChannelRangeFilter = "all" | "1-8" | "9-24" | "25-64" | "65+";
 
 function parseChannelRange(
@@ -122,14 +114,17 @@ export function FixtureBuilder() {
     (s) => s.parseFixtureCreatorSpec,
   );
   const toggleFavoriteFixture = useTaktStore((s) => s.toggleFavoriteFixture);
+  const handoffFixtureToPatch = useTaktStore((s) => s.handoffFixtureToPatch);
   const openSettingsModal = useTaktStore((s) => s.openSettingsModal);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const aiPopoverRef = useRef<HTMLDivElement | null>(null);
 
   // Unified Database Search State
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilterTab, setActiveFilterTab] =
     useState<CatalogFilterTab>("all");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [channelRangeFilter, setChannelRangeFilter] =
     useState<ChannelRangeFilter>("all");
@@ -147,13 +142,9 @@ export function FixtureBuilder() {
   );
   const [selectedModeIdx, setSelectedModeIdx] = useState(0);
   const [fixturesLayout, setFixturesLayout] = useState(loadFixturesLayout);
+  const [aiPopoverOpen, setAiPopoverOpen] = useState(false);
   const [aiPromptCopied, setAiPromptCopied] = useState(false);
   const [dragActive, setDragActive] = useState(false);
-
-  // Dismissible AI-Agent Tip Banner
-  const [aiBannerDismissed, setAiBannerDismissed] = useState<boolean>(() =>
-    loadAiBannerDismissed(),
-  );
 
   // Confirmed Delete Modal (Custom profiles only)
   const [pendingDelete, setPendingDelete] = useState<{
@@ -220,11 +211,11 @@ export function FixtureBuilder() {
       parseChannelRange(channelRangeFilter);
     void searchFixtureDatabase({
       query: searchQuery,
-      source: activeFilterTab === "favorites" ? "all" : activeFilterTab,
+      source: activeFilterTab,
       category: categoryFilter === "all" ? undefined : categoryFilter,
       min_channels,
       max_channels,
-      favorites_only: activeFilterTab === "favorites",
+      favorites_only: favoritesOnly,
       favorite_ids: favoriteFixtureIds,
       limit: resultLimit,
       offset: 0,
@@ -241,12 +232,34 @@ export function FixtureBuilder() {
     categoryFilter,
     channelRangeFilter,
     favoriteFixtureIds,
+    favoritesOnly,
     fixtureLibraryRevision,
     fixtureSummaries,
     resultLimit,
     searchFixtureDatabase,
     searchQuery,
   ]);
+
+  useEffect(() => {
+    if (!aiPopoverOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        aiPopoverRef.current &&
+        !aiPopoverRef.current.contains(e.target as Node)
+      ) {
+        setAiPopoverOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAiPopoverOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [aiPopoverOpen]);
 
   // Load full Rust-expanded detail for inspected fixture
   useEffect(() => {
@@ -412,6 +425,70 @@ export function FixtureBuilder() {
         </div>
 
         <div className="flex items-center gap-2">
+          <div ref={aiPopoverRef} className="relative">
+            <button
+              type="button"
+              data-testid="fixtures-ai-popover-btn"
+              aria-expanded={aiPopoverOpen}
+              onClick={() => setAiPopoverOpen((v) => !v)}
+              className={`h-7 inline-flex items-center justify-center gap-1.5 px-2.5 rounded border text-xs transition-colors ${
+                aiPopoverOpen
+                  ? "border-ember bg-ember/20 text-frost"
+                  : "border-steel bg-ink text-mist hover:border-ember"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-ember" />
+              <span>AI Convert</span>
+            </button>
+
+            {aiPopoverOpen && (
+              <div
+                data-testid="fixtures-ai-popover"
+                className="absolute right-0 top-full mt-1.5 z-40 w-80 rounded-panel border border-steel bg-slate-dark p-3 shadow-2xl flex flex-col gap-2.5 text-xs"
+              >
+                <p className="text-mist leading-relaxed">
+                  Convert any PDF manual or{" "}
+                  <code className="font-mono text-frost">.ssl2</code> /{" "}
+                  <code className="font-mono text-frost">.qxf</code> file into a
+                  TaktLight OFL JSON profile with an AI coding agent, then click{" "}
+                  <strong className="text-frost">Import</strong>.
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="fixtures-copy-ai-prompt-btn"
+                    onClick={() => void handleCopyAiOflPrompt()}
+                    className="flex-1 h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border border-ember/80 bg-ink text-xs text-frost hover:bg-ember/25"
+                  >
+                    {aiPromptCopied ? (
+                      <>
+                        <Check className="w-3 h-3 text-pine" />
+                        <span>Copied Prompt</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3 text-ember" />
+                        <span>Copy Prompt</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="fixtures-setup-mcp-btn"
+                    onClick={() => {
+                      setAiPopoverOpen(false);
+                      openSettingsModal("automation");
+                    }}
+                    className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border border-steel bg-ink text-xs text-frost hover:border-ember"
+                  >
+                    <span>MCP / API</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <input
             ref={fileInputRef}
             type="file"
@@ -440,65 +517,6 @@ export function FixtureBuilder() {
           </button>
         </div>
       </div>
-
-      {/* Dismissible AI-Agent Tip Banner */}
-      {!aiBannerDismissed && (
-        <div
-          data-testid="fixtures-ai-agent-banner"
-          className="bg-ember/15 border border-ember/70 rounded-panel px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
-        >
-          <div className="flex items-center gap-2 text-frost">
-            <Sparkles className="w-3.5 h-3.5 text-ember shrink-0" />
-            <span>
-              Have a PDF manual or <code className="font-mono">.ssl2</code> /{" "}
-              <code className="font-mono">.qxf</code> profile? An AI coding
-              agent can convert it directly into a TaktLight OFL JSON file —
-              then click <strong>Import</strong>.
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              data-testid="fixtures-copy-ai-prompt-btn"
-              onClick={() => void handleCopyAiOflPrompt()}
-              className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border border-ember/80 bg-ink text-xs text-frost hover:bg-ember/25"
-            >
-              {aiPromptCopied ? (
-                <>
-                  <Check className="w-3 h-3 text-pine" />
-                  <span>Copied Prompt</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3 h-3 text-ember" />
-                  <span>Copy Prompt</span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              data-testid="fixtures-setup-mcp-btn"
-              onClick={() => openSettingsModal("automation")}
-              className="h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border border-steel bg-slate-dark text-xs text-frost hover:border-ember"
-            >
-              <span>Setup MCP / API</span>
-              <ArrowRight className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              aria-label="Dismiss AI Agent Tip"
-              data-testid="fixtures-dismiss-ai-banner-btn"
-              onClick={() => {
-                setAiBannerDismissed(true);
-                saveAiBannerDismissed(true);
-              }}
-              className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-slate-dark text-fog hover:text-frost"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* 2-Column Resizable Master-Detail Library Browser */}
       <div className="flex flex-col lg:flex-row gap-2 lg:gap-0 flex-1 min-h-0 min-w-0">
@@ -567,18 +585,22 @@ export function FixtureBuilder() {
               <button
                 type="button"
                 data-testid="fixture-favorites-filter-btn"
+                aria-pressed={favoritesOnly}
                 onClick={() => {
-                  setActiveFilterTab("favorites");
+                  setFavoritesOnly((v) => !v);
                   setResultLimit(60);
                 }}
                 className={`h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded border text-xs font-sans ${
-                  activeFilterTab === "favorites"
-                    ? "border-ember bg-ember text-frost font-medium"
+                  favoritesOnly
+                    ? "border-ember bg-ember/25 text-frost font-medium"
                     : "border-steel bg-pitch text-fog hover:text-mist"
                 }`}
               >
-                <Star className="w-3 h-3" />
-                <span>Favorites ({favoriteFixtureIds.length})</span>
+                <Star
+                  className="w-3 h-3"
+                  fill={favoritesOnly ? "currentColor" : "none"}
+                />
+                <span>Fav ({favoriteFixtureIds.length})</span>
               </button>
 
               <select
@@ -882,25 +904,43 @@ export function FixtureBuilder() {
                 )}
               </ScrollArea>
 
-              {/* Profile Authoring & Export Actions */}
+              {/* Profile Authoring, Patch Handoff & Export Actions */}
               <div className="p-3 border-t border-steel bg-ink flex flex-col gap-2 shrink-0">
-                <button
-                  type="button"
-                  data-testid="fixture-detail-edit-template-btn"
-                  onClick={() =>
-                    inspectedId &&
-                    void handleOpenEditOrTemplate(
-                      inspectedId,
-                      !isCustomProfile,
-                    )
-                  }
-                  className="h-8 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded bg-ember hover:bg-burnt text-xs font-medium text-frost"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>
-                    {isCustomProfile ? "Edit Fixture" : "Edit as Template"}
-                  </span>
-                </button>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="fixture-detail-patch-handoff-btn"
+                    onClick={() =>
+                      inspectedId &&
+                      handoffFixtureToPatch({
+                        profileId: inspectedId,
+                        modeName: activeMode?.name ?? null,
+                      })
+                    }
+                    className="h-8 w-full inline-flex items-center justify-center gap-1.5 px-2.5 rounded bg-ember hover:bg-burnt text-xs font-medium text-frost"
+                  >
+                    <span>Patch in Show</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="fixture-detail-edit-template-btn"
+                    onClick={() =>
+                      inspectedId &&
+                      void handleOpenEditOrTemplate(
+                        inspectedId,
+                        !isCustomProfile,
+                      )
+                    }
+                    className="h-8 w-full inline-flex items-center justify-center gap-1.5 px-2.5 rounded border border-steel bg-slate-dark hover:border-ember text-xs font-medium text-frost"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>
+                      {isCustomProfile ? "Edit Fixture" : "Edit as Template"}
+                    </span>
+                  </button>
+                </div>
 
                 <div
                   className={

@@ -17,18 +17,21 @@ export function TimelineClipInspector({ editor }: { editor: TimelineEditorApi })
 
   return (
     <>
-      {expanded && expandedInspectorOpen && !autoPanelOpen && (
+      {expanded && (expandedInspectorOpen || autoPanelOpen) && (
         <aside
           data-testid="timeline-expanded-inspector-sidebar"
-          className="w-[290px] shrink-0 border-l border-steel bg-slate-dark/95 flex flex-col min-h-0"
+          className="w-[300px] shrink-0 border-l border-steel bg-slate-dark/95 flex flex-col min-h-0"
         >
           <ScrollArea className="flex-1 min-h-0 p-2">
-            <TimelineRightInspector timelineId={currentTimeline.id} />
+            <TimelineRightInspector
+              timelineId={currentTimeline.id}
+              initialTab={autoPanelOpen ? "auto" : undefined}
+            />
           </ScrollArea>
         </aside>
       )}
 
-      {autoPanelOpen && (
+      {!expanded && autoPanelOpen && (
         <AutoTimelinePanel
           timelineId={currentTimeline.id}
           onClose={() => setAutoPanelOpen(false)}
