@@ -507,80 +507,12 @@ export function CustomLiveTabView({
         title={`Add Scenes to "${tab.name}"`}
         testId="custom-tab-add-scenes-modal"
         maxWidthClassName="max-w-lg"
-      >
-        <div className="flex flex-col gap-2.5">
-          <div className="flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setPickerBank("__all__")}
-              className={`h-6 px-2 rounded border font-mono text-[10px] ${
-                pickerBank === "__all__"
-                  ? "border-frost bg-frost text-void font-semibold"
-                  : "border-steel bg-ink text-fog"
-              }`}
-            >
-              All Banks
-            </button>
-            {banks.map((b) => (
-              <button
-                key={b}
-                type="button"
-                onClick={() => setPickerBank(b)}
-                className={`h-6 px-2 rounded border font-mono text-[10px] ${
-                  pickerBank === b
-                    ? "border-ember bg-ember/25 text-frost font-semibold"
-                    : "border-steel bg-ink text-fog"
-                }`}
-              >
-                {b}
-              </button>
-            ))}
-          </div>
-
-          <ScrollArea className="max-h-64 pr-1">
-            <div className="grid grid-cols-2 gap-1.5">
-              {showState.scenes
-                .filter(
-                  (sc) =>
-                    pickerBank === "__all__" ||
-                    (sc.bank?.trim() || "Unassigned") === pickerBank,
-                )
-                .map((sc) => {
-                  const selected = pickerSelectedIds.includes(sc.id);
-                  return (
-                    <button
-                      key={sc.id}
-                      type="button"
-                      data-testid={`custom-tab-pick-scene-${sc.id}`}
-                      aria-pressed={selected}
-                      onClick={() =>
-                        setPickerSelectedIds((prev) =>
-                          prev.includes(sc.id)
-                            ? prev.filter((id) => id !== sc.id)
-                            : [...prev, sc.id],
-                        )
-                      }
-                      className={`h-9 px-2.5 rounded border text-left font-sans text-xs flex items-center justify-between ${
-                        selected
-                          ? "border-ember bg-ember/20 text-frost font-semibold"
-                          : "border-steel bg-pitch text-mist hover:border-fog"
-                      }`}
-                    >
-                      <span className="truncate">{sc.name}</span>
-                      <span className="font-mono text-[9px] text-fog shrink-0 ml-1">
-                        {sc.bank || "—"}
-                      </span>
-                    </button>
-                  );
-                })}
-            </div>
-          </ScrollArea>
-
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-steel/60">
+        footer={
+          <>
             <button
               type="button"
               onClick={() => setPickerOpen(false)}
-              className="h-8 px-3 rounded border border-steel bg-ink font-mono text-xs text-mist"
+              className="h-8 px-3 rounded border border-steel bg-ink font-mono text-xs text-mist hover:text-frost"
             >
               Cancel
             </button>
@@ -607,11 +539,80 @@ export function CustomLiveTabView({
                 });
                 setPickerOpen(false);
               }}
-              className="h-8 px-3 rounded border border-ember bg-ember font-mono text-xs font-semibold text-void hover:bg-burnt disabled:opacity-40"
+              className="h-8 px-4 rounded border border-ember bg-ember font-mono text-xs font-semibold text-void hover:bg-burnt disabled:opacity-40"
             >
               Add ({pickerSelectedIds.length})
             </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPickerBank("__all__")}
+              className={`h-7 px-2.5 rounded border font-mono text-[11px] inline-flex items-center justify-center ${
+                pickerBank === "__all__"
+                  ? "border-frost bg-frost text-void font-semibold"
+                  : "border-steel bg-ink text-fog hover:text-mist"
+              }`}
+            >
+              All Banks
+            </button>
+            {banks.map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => setPickerBank(b)}
+                className={`h-7 px-2.5 rounded border font-mono text-[11px] inline-flex items-center justify-center ${
+                  pickerBank === b
+                    ? "border-ember bg-ember/25 text-frost font-semibold"
+                    : "border-steel bg-ink text-fog hover:text-mist"
+                }`}
+              >
+                {b}
+              </button>
+            ))}
           </div>
+
+          <ScrollArea className="max-h-72 min-h-[120px] pr-1">
+            <div className="grid grid-cols-2 gap-2">
+              {showState.scenes
+                .filter(
+                  (sc) =>
+                    pickerBank === "__all__" ||
+                    (sc.bank?.trim() || "Unassigned") === pickerBank,
+                )
+                .map((sc) => {
+                  const selected = pickerSelectedIds.includes(sc.id);
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      data-testid={`custom-tab-pick-scene-${sc.id}`}
+                      aria-pressed={selected}
+                      onClick={() =>
+                        setPickerSelectedIds((prev) =>
+                          prev.includes(sc.id)
+                            ? prev.filter((id) => id !== sc.id)
+                            : [...prev, sc.id],
+                        )
+                      }
+                      className={`h-9 px-3 rounded border text-left font-sans text-xs flex items-center justify-between gap-2 ${
+                        selected
+                          ? "border-ember bg-ember/20 text-frost font-semibold"
+                          : "border-steel bg-pitch text-mist hover:border-fog"
+                      }`}
+                    >
+                      <span className="truncate">{sc.name}</span>
+                      <span className="font-mono text-[10px] text-fog shrink-0">
+                        {sc.bank || "—"}
+                      </span>
+                    </button>
+                  );
+                })}
+            </div>
+          </ScrollArea>
         </div>
       </Modal>
 
@@ -622,9 +623,38 @@ export function CustomLiveTabView({
         title="Customize Pad"
         testId="custom-tab-item-modal"
         maxWidthClassName="max-w-sm"
+        footer={
+          editingItem ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="h-8 px-3 rounded border border-steel bg-ink font-mono text-xs text-mist hover:text-frost"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="custom-tab-item-save-btn"
+                onClick={() => {
+                  void upsertLiveTab({
+                    ...tab,
+                    items: tab.items.map((it) =>
+                      it.id === editingItem.id ? editingItem : it,
+                    ),
+                  });
+                  setEditingItem(null);
+                }}
+                className="h-8 px-4 rounded border border-ember bg-ember font-mono text-xs font-semibold text-void hover:bg-burnt"
+              >
+                Save Pad
+              </button>
+            </>
+          ) : undefined
+        }
       >
         {editingItem && (
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-3">
             <label className="flex flex-col gap-1">
               <span className="font-mono text-[10px] uppercase text-fog">
                 Custom Label (optional)
@@ -640,7 +670,7 @@ export function CustomLiveTabView({
                   })
                 }
                 placeholder="Inherit scene name"
-                className="h-8 rounded border border-steel bg-pitch px-2 font-sans text-xs text-frost"
+                className="h-8 rounded border border-steel bg-pitch px-2.5 font-sans text-xs text-frost"
               />
             </label>
 
@@ -657,7 +687,7 @@ export function CustomLiveTabView({
                     trigger_mode: e.target.value as LiveTabTriggerMode,
                   })
                 }
-                className="h-8 rounded border border-steel bg-pitch px-2 font-mono text-xs text-frost"
+                className="h-8 rounded border border-steel bg-pitch px-2.5 font-mono text-xs text-frost"
               >
                 <option value="inherit">Inherit from Scene</option>
                 <option value="latch">Latch (Toggle)</option>
@@ -681,7 +711,7 @@ export function CustomLiveTabView({
                   })
                 }
                 placeholder="e.g. Q, 1, F1"
-                className="h-8 rounded border border-steel bg-pitch px-2 font-mono text-xs text-frost"
+                className="h-8 rounded border border-steel bg-pitch px-2.5 font-mono text-xs text-frost"
               />
             </label>
 
@@ -698,7 +728,7 @@ export function CustomLiveTabView({
                       section_id: e.target.value || null,
                     })
                   }
-                  className="h-8 rounded border border-steel bg-pitch px-2 font-sans text-xs text-frost"
+                  className="h-8 rounded border border-steel bg-pitch px-2.5 font-sans text-xs text-frost"
                 >
                   <option value="">(Top Grid)</option>
                   {tab.sections.map((sec) => (
@@ -709,32 +739,6 @@ export function CustomLiveTabView({
                 </select>
               </label>
             )}
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-steel/60">
-              <button
-                type="button"
-                onClick={() => setEditingItem(null)}
-                className="h-8 px-3 rounded border border-steel bg-ink font-mono text-xs text-mist"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                data-testid="custom-tab-item-save-btn"
-                onClick={() => {
-                  void upsertLiveTab({
-                    ...tab,
-                    items: tab.items.map((it) =>
-                      it.id === editingItem.id ? editingItem : it,
-                    ),
-                  });
-                  setEditingItem(null);
-                }}
-                className="h-8 px-3 rounded border border-ember bg-ember font-mono text-xs font-semibold text-void"
-              >
-                Save Pad
-              </button>
-            </div>
           </div>
         )}
       </Modal>

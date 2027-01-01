@@ -66,6 +66,44 @@ export function LiveColorListModal({
       title={isNew ? "New Color List" : "Edit Color List"}
       testId="live-color-list-modal"
       maxWidthClassName="max-w-lg"
+      footer={
+        <div className="w-full flex items-center justify-between gap-2">
+          {canDelete && onDelete ? (
+            <button
+              type="button"
+              data-testid="color-list-delete-btn"
+              onClick={async () => {
+                await onDelete(initialList.id);
+                onClose();
+              }}
+              className="h-8 inline-flex items-center justify-center gap-1.5 rounded border border-signal/60 bg-signal/10 px-3 font-mono text-xs text-signal hover:bg-signal/20"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete List
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-8 inline-flex items-center justify-center rounded border border-steel bg-ink px-3 font-mono text-xs text-mist hover:text-frost"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              data-testid="color-list-save-btn"
+              disabled={!name.trim() || swatches.length === 0}
+              onClick={() => void handleSave()}
+              className="h-8 inline-flex items-center justify-center rounded border border-ember bg-ember px-4 font-mono text-xs font-semibold text-void hover:bg-burnt disabled:opacity-40"
+            >
+              Save List
+            </button>
+          </div>
+        </div>
+      }
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-end gap-2">
@@ -186,43 +224,6 @@ export function LiveColorListModal({
             ))}
           </div>
         </ScrollArea>
-
-        <div className="flex items-center justify-between pt-2 border-t border-steel/60">
-          {canDelete && onDelete ? (
-            <button
-              type="button"
-              data-testid="color-list-delete-btn"
-              onClick={async () => {
-                await onDelete(initialList.id);
-                onClose();
-              }}
-              className="h-8 inline-flex items-center justify-center gap-1.5 rounded border border-signal/60 bg-signal/10 px-3 font-mono text-xs text-signal hover:bg-signal/20"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              Delete List
-            </button>
-          ) : (
-            <span />
-          )}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-8 inline-flex items-center justify-center rounded border border-steel bg-ink px-3 font-mono text-xs text-mist hover:text-frost"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              data-testid="color-list-save-btn"
-              disabled={!name.trim() || swatches.length === 0}
-              onClick={() => void handleSave()}
-              className="h-8 inline-flex items-center justify-center rounded border border-ember bg-ember px-3 font-mono text-xs font-semibold text-void hover:bg-burnt disabled:opacity-40"
-            >
-              Save List
-            </button>
-          </div>
-        </div>
       </div>
     </Modal>
   );
