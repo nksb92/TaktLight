@@ -741,6 +741,43 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                     .collect(),
             })
         },
+        live_tabs: LiveTabsXml {
+            entries: show
+                .live_tabs
+                .iter()
+                .map(|t| LiveTabXml {
+                    id: t.id.clone(),
+                    name: t.name.clone(),
+                    color: t.color.clone(),
+                    sections: t
+                        .sections
+                        .iter()
+                        .map(|s| LiveTabSectionXml {
+                            id: s.id.clone(),
+                            name: s.name.clone(),
+                            color: s.color.clone(),
+                        })
+                        .collect(),
+                    items: t
+                        .items
+                        .iter()
+                        .map(|it| LiveTabItemXml {
+                            id: it.id.clone(),
+                            scene_id: it.scene_id.clone(),
+                            label: it.label.clone(),
+                            color: it.color.clone(),
+                            trigger_mode: match it.trigger_mode {
+                                LiveTabTriggerMode::Inherit => None,
+                                LiveTabTriggerMode::Latch => Some("latch".to_string()),
+                                LiveTabTriggerMode::Flash => Some("flash".to_string()),
+                            },
+                            hotkey: it.hotkey.clone(),
+                            section_id: it.section_id.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        },
     };
 
     let mut buffer = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");

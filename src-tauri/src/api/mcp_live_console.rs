@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use taktlight_engine::show::xml::{LiveColorListDef, LiveFaderDef};
+use taktlight_engine::show::xml::{LiveColorListDef, LiveFaderDef, LiveTabDef};
 
 use crate::AppState;
 
@@ -154,6 +154,30 @@ pub(crate) fn extra_mcp_tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": { "fade_sec": { "type": "number", "minimum": 0.0 } }
+            }
+        }),
+        json!({
+            "name": "upsert_live_tab",
+            "description": "Create or update a Custom Live Tab with flat items and optional named sections.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id", "name"],
+                "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "color": { "type": "string" },
+                    "sections": { "type": "array" },
+                    "items": { "type": "array" }
+                }
+            }
+        }),
+        json!({
+            "name": "delete_live_tab",
+            "description": "Delete a Custom Live Tab (undoable).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["tab_id"],
+                "properties": { "tab_id": { "type": "string" } }
             }
         }),
     ]
@@ -334,6 +358,26 @@ pub(crate) fn try_dispatch_extra_mcp_tool(
                 .map(|v| v as f32);
             let snap = app.cue_list_stop(fade_sec);
             Some(ok(json!({ "cue_list": snap.cue_list })))
+        }
+        "upsert_live_tab" => Some(match serde_json::from_value::<LiveTabDef>(args) {
+            Ok(tab) => match app.upsert_live_tab(tab) {
+                Ok(snap) => ok(json!({
+                    "revision": snap.revision,
+                    "live_tabs": snap.show.live_tabs
+                })),
+                Err(e) => err(e),
+            },
+            Err(e) => err(format!("Invalid live tab payload: {e}")),
+        }),
+        "delete_live_tab" => {
+            let tab_id = args.get("tab_id").and_then(Value::as_str).unwrap_or("");
+            Some(match app.delete_live_tab(tab_id) {
+                Ok(snap) => ok(json!({
+                    "revision": snap.revision,
+                    "live_tabs": snap.show.live_tabs
+                })),
+                Err(e) => err(e),
+            })
         }
         _ => None,
     }

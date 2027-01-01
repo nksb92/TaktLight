@@ -1554,3 +1554,63 @@ fn drop12_phase2_v1_7_color_mix_lists_and_manual_go_cue_list_xml_roundtrip() {
         other => panic!("expected SceneSequence, got {other:?}"),
     }
 }
+
+#[test]
+fn drop12_phase3_v1_7_custom_live_tabs_xml_roundtrip_and_scene_delete_unlink() {
+    let mut show = ShowState::default();
+    show.scenes.push(SceneDef {
+        id: "sc_a".into(),
+        name: "Scene A".into(),
+        bank: Some("Main".into()),
+        target_group: None,
+        priority: 5,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec![],
+        timeline_ref: None,
+        flash_mode: false,
+    });
+    show.live_tabs.push(LiveTabDef {
+        id: "tab_dj".into(),
+        name: "DJ Busk".into(),
+        color: Some("#FF5500".into()),
+        sections: vec![LiveTabSectionDef {
+            id: "sec_drops".into(),
+            name: "Drops".into(),
+            color: Some("#2255AA".into()),
+        }],
+        items: vec![LiveTabItemDef {
+            id: "item_1".into(),
+            scene_id: "sc_a".into(),
+            label: Some("Big Drop".into()),
+            color: Some("#CC0000".into()),
+            trigger_mode: LiveTabTriggerMode::Flash,
+            hotkey: Some("Q".into()),
+            section_id: Some("sec_drops".into()),
+        }],
+    });
+
+    let xml = serialize_show_xml(&show).expect("serialize live_tabs");
+    assert!(xml.contains("<LiveTabs>"));
+    assert!(xml.contains("trigger_mode=\"flash\""));
+    assert!(xml.contains("hotkey=\"Q\""));
+
+    let mut parsed = deserialize_show_xml(&xml).expect("deserialize live_tabs");
+    assert_eq!(parsed.live_tabs, show.live_tabs);
+
+    // Atomic DeleteScene cleanup removes referencing item and undo restores it
+    let mut hist = crate::show::undo::UndoHistory::default();
+    hist.execute(
+        &mut parsed,
+        crate::show::undo::ShowCommand::DeleteScene {
+            removed: show.scenes[0].clone(),
+        },
+    )
+    .expect("delete scene");
+    assert!(parsed.live_tabs[0].items.is_empty());
+    hist.undo(&mut parsed).expect("undo delete scene");
+    assert_eq!(parsed.live_tabs[0].items.len(), 1);
+    assert_eq!(parsed.live_tabs[0].items[0].scene_id, "sc_a");
+}

@@ -975,6 +975,89 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
             .and_then(|cm| cm.active_list_id.as_deref())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
+        live_tabs: parsed
+            .live_tabs
+            .entries
+            .into_iter()
+            .filter_map(|t| {
+                let id = t.id.trim().to_string();
+                let name = t.name.trim().to_string();
+                if id.is_empty() || name.is_empty() {
+                    return None;
+                }
+                let sections = t
+                    .sections
+                    .into_iter()
+                    .filter_map(|s| {
+                        let sid = s.id.trim().to_string();
+                        let sname = s.name.trim().to_string();
+                        if sid.is_empty() || sname.is_empty() {
+                            return None;
+                        }
+                        Some(LiveTabSectionDef {
+                            id: sid,
+                            name: sname,
+                            color: s
+                                .color
+                                .map(|c| c.trim().to_string())
+                                .filter(|c| !c.is_empty()),
+                        })
+                    })
+                    .collect();
+                let items = t
+                    .items
+                    .into_iter()
+                    .filter_map(|it| {
+                        let iid = it.id.trim().to_string();
+                        let scene_id = it.scene_id.trim().to_string();
+                        if iid.is_empty() || scene_id.is_empty() {
+                            return None;
+                        }
+                        let trigger_mode = match it
+                            .trigger_mode
+                            .as_deref()
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .as_deref()
+                        {
+                            Some("latch") => LiveTabTriggerMode::Latch,
+                            Some("flash") => LiveTabTriggerMode::Flash,
+                            _ => LiveTabTriggerMode::Inherit,
+                        };
+                        Some(LiveTabItemDef {
+                            id: iid,
+                            scene_id,
+                            label: it
+                                .label
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty()),
+                            color: it
+                                .color
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty()),
+                            trigger_mode,
+                            hotkey: it
+                                .hotkey
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty()),
+                            section_id: it
+                                .section_id
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty()),
+                        })
+                    })
+                    .collect();
+                Some(LiveTabDef {
+                    id,
+                    name,
+                    color: t
+                        .color
+                        .map(|c| c.trim().to_string())
+                        .filter(|c| !c.is_empty()),
+                    sections,
+                    items,
+                })
+            })
+            .collect(),
     })
 }
 

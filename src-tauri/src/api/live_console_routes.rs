@@ -5,7 +5,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 
-use taktlight_engine::show::xml::{LiveColorListDef, LiveFaderDef};
+use taktlight_engine::show::xml::{LiveColorListDef, LiveFaderDef, LiveTabDef};
 
 use crate::api::schemas::ApiError;
 use crate::api::ApiRouterState;
@@ -72,6 +72,18 @@ pub(crate) fn attach_live_console_routes(router: Router<ApiRouterState>) -> Rout
         .route(
             "/api/v1/runtime/cue-list/stop",
             post(runtime_cue_list_stop_handler),
+        )
+        .route(
+            "/api/v1/show/live-tabs",
+            get(list_live_tabs_handler).put(upsert_live_tab_handler),
+        )
+        .route(
+            "/api/v1/show/live-tabs/reorder",
+            post(reorder_live_tabs_handler),
+        )
+        .route(
+            "/api/v1/show/live-tabs/:id",
+            delete(delete_live_tab_handler),
         )
 }
 
@@ -342,6 +354,59 @@ async fn runtime_cue_list_stop_handler(
     Ok(Json(ctx.app.cue_list_stop(fade)))
 }
 
+async fn list_live_tabs_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<LiveTabDef>>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    let snap = ctx.app.build_show_snapshot(None, false);
+    Ok(Json(snap.show.live_tabs))
+}
+
+async fn upsert_live_tab_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(tab): Json<LiveTabDef>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    let snap = ctx
+        .app
+        .upsert_live_tab(tab)
+        .map_err(|e| ApiError::validation(e, None))?;
+    Ok(Json(snap))
+}
+
+async fn delete_live_tab_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    let snap = ctx
+        .app
+        .delete_live_tab(&id)
+        .map_err(|e| ApiError::not_found(e))?;
+    Ok(Json(snap))
+}
+
+#[derive(Deserialize)]
+struct ReorderTabsReq {
+    ordered_ids: Vec<String>,
+}
+
+async fn reorder_live_tabs_handler(
+    State(ctx): State<ApiRouterState>,
+    headers: HeaderMap,
+    Json(req): Json<ReorderTabsReq>,
+) -> Result<Json<ShowSnapshotDto>, ApiError> {
+    ctx.check_auth(&headers, None)?;
+    let snap = ctx
+        .app
+        .reorder_live_tabs(req.ordered_ids)
+        .map_err(|e| ApiError::validation(e, None))?;
+    Ok(Json(snap))
+}
+
 pub(crate) fn live_console_openapi_paths() -> serde_json::Map<String, serde_json::Value> {
     let ok = |desc: &str| {
         json!({
@@ -517,6 +582,46 @@ pub(crate) fn live_console_openapi_paths() -> serde_json::Map<String, serde_json
                 "operationId": "cueListStop",
                 "summary": "Smoothly stop all active Manual Cue List steps",
                 "responses": ok("EngineSnapshotDto")
+            }
+        }),
+    );
+    map.insert(
+        "/api/v1/show/live-tabs".to_string(),
+        json!({
+            "get": {
+                "tags": ["Show Authoring"],
+                "operationId": "listLiveTabs",
+                "summary": "List Custom Live Tabs",
+                "responses": ok("LiveTabDef array")
+            },
+            "put": {
+                "tags": ["Show Authoring"],
+                "operationId": "upsertLiveTab",
+                "summary": "Create or update a Custom Live Tab",
+                "responses": ok("Updated ShowSnapshotDto")
+            }
+        }),
+    );
+    map.insert(
+        "/api/v1/show/live-tabs/{id}".to_string(),
+        json!({
+            "delete": {
+                "tags": ["Show Authoring"],
+                "operationId": "deleteLiveTab",
+                "summary": "Delete a Custom Live Tab",
+                "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                "responses": ok("Updated ShowSnapshotDto")
+            }
+        }),
+    );
+    map.insert(
+        "/api/v1/show/live-tabs/reorder".to_string(),
+        json!({
+            "post": {
+                "tags": ["Show Authoring"],
+                "operationId": "reorderLiveTabs",
+                "summary": "Reorder Custom Live Tabs",
+                "responses": ok("Updated ShowSnapshotDto")
             }
         }),
     );

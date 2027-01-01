@@ -93,6 +93,12 @@ pub(super) struct TaktLightShowXml {
         skip_serializing_if = "Option::is_none"
     )]
     pub(super) live_color_mix: Option<LiveColorMixXml>,
+    #[serde(
+        rename = "LiveTabs",
+        default,
+        skip_serializing_if = "LiveTabsXml::is_empty"
+    )]
+    pub(super) live_tabs: LiveTabsXml,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -395,6 +401,68 @@ pub(super) struct LiveColorSwatchXml {
     pub(super) name: String,
     #[serde(rename = "@hex")]
     pub(super) hex: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(super) struct LiveTabsXml {
+    #[serde(rename = "LiveTab", default)]
+    pub(super) entries: Vec<LiveTabXml>,
+}
+
+impl LiveTabsXml {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct LiveTabXml {
+    #[serde(rename = "@id")]
+    pub(super) id: String,
+    #[serde(rename = "@name")]
+    pub(super) name: String,
+    #[serde(rename = "@color", default, skip_serializing_if = "Option::is_none")]
+    pub(super) color: Option<String>,
+    #[serde(rename = "Section", default)]
+    pub(super) sections: Vec<LiveTabSectionXml>,
+    #[serde(rename = "Item", default)]
+    pub(super) items: Vec<LiveTabItemXml>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct LiveTabSectionXml {
+    #[serde(rename = "@id")]
+    pub(super) id: String,
+    #[serde(rename = "@name")]
+    pub(super) name: String,
+    #[serde(rename = "@color", default, skip_serializing_if = "Option::is_none")]
+    pub(super) color: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct LiveTabItemXml {
+    #[serde(rename = "@id")]
+    pub(super) id: String,
+    #[serde(rename = "@scene_id")]
+    pub(super) scene_id: String,
+    #[serde(rename = "@label", default, skip_serializing_if = "Option::is_none")]
+    pub(super) label: Option<String>,
+    #[serde(rename = "@color", default, skip_serializing_if = "Option::is_none")]
+    pub(super) color: Option<String>,
+    #[serde(
+        rename = "@trigger_mode",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) trigger_mode: Option<String>,
+    #[serde(rename = "@hotkey", default, skip_serializing_if = "Option::is_none")]
+    pub(super) hotkey: Option<String>,
+    #[serde(
+        rename = "@section_id",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) section_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

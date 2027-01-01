@@ -12,7 +12,8 @@ pub use super::undo_history::{
 };
 use super::xml::{
     BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef, HazerLaneDef,
-    LiveColorListDef, LiveFaderDef, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
+    LiveColorListDef, LiveFaderDef, LiveTabDef, PositionPaletteDef, SceneDef, ShowState,
+    TimelineDef,
 };
 use super::ShowError;
 
@@ -196,6 +197,17 @@ pub enum ShowCommand {
         next_main: String,
         next_accent: String,
         next_active_list_id: Option<String>,
+    },
+    UpsertLiveTab {
+        previous: Option<LiveTabDef>,
+        tab: LiveTabDef,
+    },
+    DeleteLiveTab {
+        removed: LiveTabDef,
+    },
+    ReorderLiveTabs {
+        before: Vec<LiveTabDef>,
+        after: Vec<LiveTabDef>,
     },
     ReplaceShowState {
         before: Box<ShowState>,
@@ -658,6 +670,22 @@ impl ShowCommand {
                 state.live_main_color = next_main.clone();
                 state.live_accent_color = next_accent.clone();
                 state.active_color_list_id = next_active_list_id.clone();
+                Ok(())
+            }
+            Self::UpsertLiveTab { tab, .. } => {
+                if let Some(existing) = state.live_tabs.iter_mut().find(|t| t.id == tab.id) {
+                    *existing = tab.clone();
+                } else {
+                    state.live_tabs.push(tab.clone());
+                }
+                Ok(())
+            }
+            Self::DeleteLiveTab { removed } => {
+                state.live_tabs.retain(|t| t.id != removed.id);
+                Ok(())
+            }
+            Self::ReorderLiveTabs { after, .. } => {
+                state.live_tabs = after.clone();
                 Ok(())
             }
             Self::RenameSceneBank {
@@ -1159,6 +1187,24 @@ impl ShowCommand {
                 state.live_main_color = prev_main.clone();
                 state.live_accent_color = prev_accent.clone();
                 state.active_color_list_id = prev_active_list_id.clone();
+                Ok(())
+            }
+            Self::UpsertLiveTab { previous, tab } => {
+                if let Some(prev) = previous {
+                    if let Some(existing) = state.live_tabs.iter_mut().find(|t| t.id == tab.id) {
+                        *existing = prev.clone();
+                    }
+                } else {
+                    state.live_tabs.retain(|t| t.id != tab.id);
+                }
+                Ok(())
+            }
+            Self::DeleteLiveTab { removed } => {
+                state.live_tabs.push(removed.clone());
+                Ok(())
+            }
+            Self::ReorderLiveTabs { before, .. } => {
+                state.live_tabs = before.clone();
                 Ok(())
             }
             Self::ReplaceShowState { before, .. } => {

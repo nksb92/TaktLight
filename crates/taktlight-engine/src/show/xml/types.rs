@@ -87,19 +87,62 @@ pub fn default_live_accent_color() -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct LiveColorSwatchDef {
     pub name: String,
     pub hex: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct LiveColorListDef {
     pub id: String,
     pub name: String,
     #[serde(default)]
     pub swatches: Vec<LiveColorSwatchDef>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveTabTriggerMode {
+    #[default]
+    Inherit,
+    Latch,
+    Flash,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub struct LiveTabSectionDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub struct LiveTabItemDef {
+    pub id: String,
+    pub scene_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub trigger_mode: LiveTabTriggerMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hotkey: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub struct LiveTabDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub sections: Vec<LiveTabSectionDef>,
+    #[serde(default)]
+    pub items: Vec<LiveTabItemDef>,
 }
 
 pub fn default_club_color_list() -> LiveColorListDef {
@@ -997,6 +1040,8 @@ pub struct ShowState {
     pub live_accent_color: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_color_list_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub live_tabs: Vec<LiveTabDef>,
 }
 
 impl Default for ShowState {
@@ -1030,6 +1075,7 @@ impl Default for ShowState {
             live_main_color: default_live_main_color(),
             live_accent_color: default_live_accent_color(),
             active_color_list_id: None,
+            live_tabs: Vec::new(),
         }
     }
 }

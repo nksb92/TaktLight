@@ -451,6 +451,30 @@ pub(crate) fn cue_list_stop_command(
 }
 
 #[tauri::command]
+pub(crate) fn upsert_live_tab_command(
+    state: State<'_, AppState>,
+    tab: taktlight_engine::show::xml::LiveTabDef,
+) -> Result<ShowSnapshotDto, String> {
+    state.upsert_live_tab(tab)
+}
+
+#[tauri::command]
+pub(crate) fn delete_live_tab_command(
+    state: State<'_, AppState>,
+    tab_id: String,
+) -> Result<ShowSnapshotDto, String> {
+    state.delete_live_tab(&tab_id)
+}
+
+#[tauri::command]
+pub(crate) fn reorder_live_tabs_command(
+    state: State<'_, AppState>,
+    ordered_ids: Vec<String>,
+) -> Result<ShowSnapshotDto, String> {
+    state.reorder_live_tabs(ordered_ids)
+}
+
+#[tauri::command]
 pub(crate) fn set_identified_fixture_command(
     state: State<'_, AppState>,
     fixture_id: Option<String>,

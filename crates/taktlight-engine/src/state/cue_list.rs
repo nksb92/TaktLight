@@ -5,7 +5,6 @@ use crate::show::xml::SceneSequenceStepDef;
 /// Active or smoothly releasing Color Mix override on a target group (`"all"` or group ID).
 /// Sorted by `trigger_order` ascending during evaluation so latest-clicked wins (LTP).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct ColorMixOverride {
     pub target_group: String,
     pub hex: String,
@@ -59,7 +58,6 @@ impl ColorMixOverride {
 /// Uses the same `release_start_alpha` fade math as `ActiveSceneInstance` so rapid
 /// double-GO, BACK, and direct jumps crossfade smoothly with zero hard cuts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct ActiveCueStep {
     pub step_index: usize,
     pub scene_id: String,
@@ -107,7 +105,6 @@ impl ActiveCueStep {
 
 /// Live Manual Cue List runtime state (ephemeral `RuntimeControl` plane).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
 pub struct CueListRuntime {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loaded_scene_id: Option<String>,

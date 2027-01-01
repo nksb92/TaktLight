@@ -108,6 +108,9 @@ pub fn unlink_scene_references(state: &mut ShowState, scene_id: &str) {
             LiveFaderSource::SceneIntensity { scene_id: sid } if sid == scene_id
         )
     });
+    for tab in &mut state.live_tabs {
+        tab.items.retain(|it| it.scene_id != scene_id);
+    }
 }
 
 /// Clears dangling `group_id` references from Live Faders when a fixture group is deleted.

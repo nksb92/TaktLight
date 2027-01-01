@@ -975,4 +975,68 @@ impl AppState {
             .send(ApiEvent::runtime_updated("cue_list_stopped"));
         self.snapshot()
     }
+
+    pub fn upsert_live_tab(
+        &self,
+        mut tab: taktlight_engine::show::xml::LiveTabDef,
+    ) -> Result<ShowSnapshotDto, String> {
+        tab.id = tab.id.trim().to_string();
+        tab.name = tab.name.trim().to_string();
+        if tab.id.is_empty() || tab.name.is_empty() {
+            return Err("Live tab id and name must be non-empty".to_string());
+        }
+        let previous = self
+            .show_state
+            .read()
+            .live_tabs
+            .iter()
+            .find(|t| t.id == tab.id)
+            .cloned();
+        self.execute_show_command(
+            ShowCommand::UpsertLiveTab { previous, tab },
+            Some("Updated Custom Live Tab".to_string()),
+            false,
+        )
+    }
+
+    pub fn delete_live_tab(&self, tab_id: &str) -> Result<ShowSnapshotDto, String> {
+        let removed = self
+            .show_state
+            .read()
+            .live_tabs
+            .iter()
+            .find(|t| t.id == tab_id)
+            .cloned()
+            .ok_or_else(|| format!("Custom Live Tab '{tab_id}' not found"))?;
+        self.execute_show_command(
+            ShowCommand::DeleteLiveTab { removed },
+            Some("Deleted Custom Live Tab".to_string()),
+            false,
+        )
+    }
+
+    pub fn reorder_live_tabs(&self, ordered_ids: Vec<String>) -> Result<ShowSnapshotDto, String> {
+        let before = self.show_state.read().live_tabs.clone();
+        let mut after = Vec::with_capacity(before.len());
+        for id in &ordered_ids {
+            if let Some(t) = before.iter().find(|item| &item.id == id) {
+                if !after
+                    .iter()
+                    .any(|item: &taktlight_engine::show::xml::LiveTabDef| item.id == t.id)
+                {
+                    after.push(t.clone());
+                }
+            }
+        }
+        for t in &before {
+            if !after.iter().any(|item| item.id == t.id) {
+                after.push(t.clone());
+            }
+        }
+        self.execute_show_command(
+            ShowCommand::ReorderLiveTabs { before, after },
+            Some("Reordered Custom Live Tabs".to_string()),
+            false,
+        )
+    }
 }
