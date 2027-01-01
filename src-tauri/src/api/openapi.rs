@@ -31,7 +31,7 @@ fn ok_json(description: &str) -> Value {
 
 /// Generates a complete OpenAPI 3.1.0 specification for the opt-in TaktLight Local API.
 pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
-    json!({
+    let mut spec = json!({
         "openapi": "3.1.0",
         "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
         "info": {
@@ -1221,5 +1221,11 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                 }
             }
         }
-    })
+    });
+    if let Some(paths) = spec.get_mut("paths").and_then(|v| v.as_object_mut()) {
+        for (k, v) in super::live_console_routes::live_console_openapi_paths() {
+            paths.insert(k, v);
+        }
+    }
+    spec
 }

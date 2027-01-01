@@ -42,3 +42,19 @@ pub fn migrate_v0_9_to_v1_0(raw_xml: &str) -> String {
     }
     migrated
 }
+
+/// Migrates legacy pre-v1.7 scene priority values onto the normal Pass 1 band (`1..=7`)
+/// of the unified Drop 12 `0..=10` scale:
+/// - unset/default `<= 0` and legacy default `8..=11` (e.g. `10`) map to `5` (`DEFAULT_SCENE_PRIORITY`)
+/// - relative ordering across legacy shows (`5 < 10 < 15 < 20`) is preserved (`4 < 5 < 6 < 7`)
+/// - pre-v1.7 scenes are never accidentally promoted into the new Pass 2 override tier (`8..=10`).
+pub fn migrate_legacy_priority(raw_priority: i32) -> i32 {
+    match raw_priority {
+        ..=0 => super::types::DEFAULT_SCENE_PRIORITY,
+        1..=3 => raw_priority,
+        4..=7 => 4,
+        8..=11 => super::types::DEFAULT_SCENE_PRIORITY,
+        12..=17 => 6,
+        _ => 7,
+    }
+}

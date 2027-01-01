@@ -88,6 +88,7 @@ impl Engine {
         let has_identified = runtime.identified_fixture_id.is_some();
         let has_calibration = runtime.calibration_preview.is_some();
         let has_live_override = runtime.flash_strobe_active
+            || !runtime.live_fader_values.is_empty()
             || !runtime.live_position_overrides.is_empty()
             || !runtime.live_beam_overrides.is_empty()
             || plan.fixtures.iter().any(|f| f.has_pan_tilt)
@@ -218,6 +219,60 @@ impl Engine {
                         }
                     },
                 );
+            }
+        }
+
+        // Stage 4 Step 6.2: Live Raw DMX Faders (0% = Released/Inactive even in LTP mode).
+        // Ordered by (priority, trigger_order); scaled by Grand Master / Blackout; below Hazer & Park.
+        if !plan.live_faders.is_empty() && !runtime.live_fader_values.is_empty() {
+            let mut active_raw: Vec<(&crate::state::plan::CompiledLiveFader, f32, u64)> = plan
+                .live_faders
+                .iter()
+                .filter_map(|f| {
+                    if !matches!(
+                        f.source,
+                        crate::state::plan::CompiledLiveFaderSource::RawDmx { .. }
+                    ) {
+                        return None;
+                    }
+                    let lvl = runtime.live_fader_values.get(&f.id).copied().unwrap_or(0.0);
+                    if lvl <= 1e-4 {
+                        return None;
+                    }
+                    let order = runtime
+                        .live_fader_trigger_order
+                        .get(&f.id)
+                        .copied()
+                        .unwrap_or(0);
+                    Some((f, lvl.clamp(0.0, 1.0), order))
+                })
+                .collect();
+            active_raw.sort_by_key(|(f, _, order)| (f.priority, *order));
+            for (fader, lvl, _) in active_raw {
+                if let crate::state::plan::CompiledLiveFaderSource::RawDmx {
+                    ref channels,
+                    merge_mode,
+                } = fader.source
+                {
+                    let byte = ((lvl * 255.0 * master_scale).round().clamp(0.0, 255.0)) as u8;
+                    for ch_ref in channels {
+                        if let Some(u_idx) = ch_ref.universe_index {
+                            if let Some(uni) = universes.get_mut(u_idx) {
+                                if (1..=512).contains(&ch_ref.channel) {
+                                    let slot = &mut uni.dmx[(ch_ref.channel - 1) as usize];
+                                    match merge_mode {
+                                        crate::show::xml::RawDmxMergeMode::Htp => {
+                                            *slot = (*slot).max(byte);
+                                        }
+                                        crate::show::xml::RawDmxMergeMode::Ltp => {
+                                            *slot = byte;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

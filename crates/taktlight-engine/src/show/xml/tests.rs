@@ -1057,7 +1057,7 @@ fn phase3_step_chase_colors_and_sequence_random_roundtrip_xml() {
 #[test]
 fn drop11_5_phase1_xml_v1_6_roundtrip_and_v1_5_compat() {
     let mut show = ShowState::default();
-    assert_eq!(show.version, "1.6");
+    assert_eq!(show.version, CURRENT_SHOW_SCHEMA_VERSION);
     show.fx_library.push(FxBlockDef {
         id: "blk_d115_p1".into(),
         name: "Club FX".into(),
@@ -1113,7 +1113,7 @@ fn drop11_5_phase1_xml_v1_6_roundtrip_and_v1_5_compat() {
     });
 
     let xml = serialize_show_xml(&show).expect("serialize v1.6");
-    assert!(xml.contains("version=\"1.6\""));
+    assert!(xml.contains(&format!("version=\"{CURRENT_SHOW_SCHEMA_VERSION}\"")));
     assert!(xml.contains("shutter_mode=\"strobe_hz\""));
     assert!(xml.contains("chase_colors=\"#FF0000,#00FF00,#0088FF\""));
     assert!(xml.contains("color_mode=\"random_fixture\""));
@@ -1364,4 +1364,120 @@ fn drop11_5_phase3_scene_stack_xml_roundtrip() {
         }
         other => panic!("expected SceneStack, got {other:?}"),
     }
+}
+
+#[test]
+fn drop12_phase1_v1_7_live_faders_midi_targets_and_priority_migration() {
+    let legacy_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<TaktLightShow version="1.6" name="Legacy Priority" bpm="120">
+  <NetworkOutputs frame_rate_hz="44" adapter="auto" offline_fallback="true" artsync="true">
+    <Universe id="1" protocol="artnet" mode="broadcast" net="0" subnet="0" uni="0"/>
+  </NetworkOutputs>
+  <Scenes>
+    <Scene id="sc_zero" name="Zero Default" priority="0" fade_in_sec="0" fade_out_sec="0"/>
+    <Scene id="sc_high" name="Legacy 25" priority="25" fade_in_sec="0" fade_out_sec="0"/>
+    <Scene id="sc_mid" name="Legacy 7" priority="7" fade_in_sec="0" fade_out_sec="0"/>
+  </Scenes>
+</TaktLightShow>"#;
+    let migrated = deserialize_show_xml(legacy_xml).expect("migrate legacy v1.6");
+    assert_eq!(migrated.version, CURRENT_SHOW_SCHEMA_VERSION);
+    assert_eq!(migrated.scenes[0].priority, 5);
+    assert_eq!(migrated.scenes[1].priority, 7);
+    assert_eq!(migrated.scenes[2].priority, 4);
+
+    let mut show = ShowState::default();
+    show.scenes.push(SceneDef {
+        id: "sc_0".into(),
+        name: "Explicit Zero".into(),
+        bank: Some("Bank 1".into()),
+        target_group: None,
+        priority: 0,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec![],
+        timeline_ref: None,
+        flash_mode: false,
+    });
+    show.live_faders = vec![
+        LiveFaderDef {
+            id: "fdr_raw".into(),
+            name: "Mirrorball".into(),
+            source: LiveFaderSource::RawDmx {
+                channels: vec![
+                    DmxChannelRef {
+                        universe: 1,
+                        channel: 5,
+                    },
+                    DmxChannelRef {
+                        universe: 1,
+                        channel: 12,
+                    },
+                ],
+                merge_mode: RawDmxMergeMode::Ltp,
+            },
+            priority: 9,
+            color: Some("#FF5500".into()),
+        },
+        LiveFaderDef {
+            id: "fdr_scene".into(),
+            name: "Front Wash".into(),
+            source: LiveFaderSource::SceneIntensity {
+                scene_id: "sc_0".into(),
+            },
+            priority: 5,
+            color: None,
+        },
+        LiveFaderDef {
+            id: "fdr_grp".into(),
+            name: "Back Bars".into(),
+            source: LiveFaderSource::GroupDimmer {
+                group_id: "grp_back".into(),
+            },
+            priority: 5,
+            color: None,
+        },
+    ];
+    show.midi_mappings.push(crate::midi::MidiBindingDef {
+        id: "m_fdr".into(),
+        channel: 0,
+        kind: crate::midi::MidiMessageKind::ControlChange,
+        number: 48,
+        target: crate::midi::MidiTarget::LiveFader {
+            fader_id: "fdr_raw".into(),
+        },
+        bank: Some(0),
+        feedback_enabled: true,
+        feedback_on_value: 127,
+        feedback_off_value: 0,
+        feedback_idle_value: None,
+        feedback_channel: None,
+    });
+    show.midi_mappings.push(crate::midi::MidiBindingDef {
+        id: "m_go".into(),
+        channel: 0,
+        kind: crate::midi::MidiMessageKind::Note,
+        number: 60,
+        target: crate::midi::MidiTarget::CueGo,
+        bank: None,
+        feedback_enabled: true,
+        feedback_on_value: 127,
+        feedback_off_value: 0,
+        feedback_idle_value: None,
+        feedback_channel: None,
+    });
+
+    let xml = serialize_show_xml(&show).expect("serialize v1.7");
+    assert!(xml.contains("<LiveFaders>"));
+    assert!(xml.contains("kind=\"raw_dmx\""));
+    assert!(xml.contains("channels=\"1:5,1:12\""));
+    assert!(xml.contains("target_type=\"live_fader\""));
+    assert!(xml.contains("target_type=\"cue_go\""));
+
+    let parsed = deserialize_show_xml(&xml).expect("deserialize v1.7");
+    // v1.7 preserves explicit priority 0 without remapping to 5
+    assert_eq!(parsed.scenes[0].priority, 0);
+    assert_eq!(parsed.live_faders, show.live_faders);
+    assert_eq!(parsed.midi_mappings.len(), 2);
 }

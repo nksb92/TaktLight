@@ -12,7 +12,7 @@ use crate::ofl::model::OflColor;
 use crate::protocol::usb_dmx::{UsbDmxProfile, UsbDmxUniverseRoute};
 use crate::show::patch::{FixtureCalibration, FixtureRole, StageBounds};
 use crate::show::spatial::OrderRule;
-use crate::show::xml::{FxBlockDef, SceneDef, TimelineDef};
+use crate::show::xml::{FxBlockDef, RawDmxMergeMode, SceneDef, TimelineDef};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
@@ -244,6 +244,35 @@ pub struct CompiledHazerLane {
     pub cooldown_sec: f32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledRawDmxChannel {
+    pub universe_id: u16,
+    pub universe_index: Option<usize>,
+    pub channel: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CompiledLiveFaderSource {
+    RawDmx {
+        channels: Vec<CompiledRawDmxChannel>,
+        merge_mode: RawDmxMergeMode,
+    },
+    SceneIntensity {
+        scene_id: String,
+    },
+    GroupDimmer {
+        group_id: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompiledLiveFader {
+    pub id: String,
+    pub name: String,
+    pub source: CompiledLiveFaderSource,
+    pub priority: i32,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderPlan {
     pub revision: u64,
@@ -266,6 +295,7 @@ pub struct RenderPlan {
     /// Precomputed cumulative phase LUTs indexed by `[timeline_idx][track_idx][clip_idx]`.
     pub clip_phase_luts: Vec<Vec<Vec<Option<CompiledClipPhaseLut>>>>,
     pub hazer_lanes: Vec<CompiledHazerLane>,
+    pub live_faders: Vec<CompiledLiveFader>,
 }
 
 impl Default for RenderPlan {
@@ -315,6 +345,7 @@ impl RenderPlan {
             timelines: Vec::new(),
             clip_phase_luts: Vec::new(),
             hazer_lanes: Vec::new(),
+            live_faders: Vec::new(),
         }
     }
 

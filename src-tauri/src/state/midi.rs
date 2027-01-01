@@ -201,6 +201,11 @@ impl AppState {
             .iter()
             .map(|(id, h)| (id.clone(), h.output_level))
             .collect();
+        let live_fader_values: HashMap<String, f32> = rt
+            .live_fader_values
+            .iter()
+            .map(|(id, &v)| (id.clone(), v))
+            .collect();
         MidiFeedbackSnapshot {
             active_scene_ids,
             blackout: rt.blackout,
@@ -214,6 +219,7 @@ impl AppState {
             active_bank,
             armed_hazer_ids,
             hazer_levels,
+            live_fader_values,
         }
     }
 
@@ -421,6 +427,19 @@ impl AppState {
                             channel,
                             number,
                             &format!("hazer:{lane_id}"),
+                            cur,
+                        );
+                    }
+                    MidiTarget::LiveFader { fader_id } => {
+                        let cur = rt_now
+                            .live_fader_values
+                            .get(fader_id)
+                            .copied()
+                            .unwrap_or(0.0);
+                        soft_takeover.lock().latch_learned_fader(
+                            channel,
+                            number,
+                            &format!("fader:{fader_id}"),
                             cur,
                         );
                     }
@@ -640,6 +659,40 @@ impl AppState {
                             next.set_hazer_levels(lane_id, Some(v), None);
                         }
                     }
+                    MidiAction::SetLiveFader { fader_id, value } => {
+                        let is_group_dimmer = cur_plan
+                            .live_faders
+                            .iter()
+                            .find(|f| f.id == *fader_id)
+                            .map(|f| {
+                                matches!(
+                                    f.source,
+                                    taktlight_engine::state::plan::CompiledLiveFaderSource::GroupDimmer { .. }
+                                )
+                            })
+                            .unwrap_or(false);
+                        let default_val = if is_group_dimmer { 1.0 } else { 0.0 };
+                        let cur_val = next
+                            .live_fader_values
+                            .get(fader_id)
+                            .copied()
+                            .unwrap_or(default_val);
+                        let apply_val = if let Some((ch, cc)) = cc_origin {
+                            soft_takeover.lock().evaluate_cc(
+                                ch,
+                                cc,
+                                &format!("fader:{fader_id}"),
+                                *value,
+                                cur_val,
+                            )
+                        } else {
+                            Some(*value)
+                        };
+                        if let Some(v) = apply_val {
+                            next.set_live_fader(fader_id.clone(), v, is_group_dimmer, t_now);
+                        }
+                    }
+                    MidiAction::CueGo | MidiAction::CueBack => {}
                     MidiAction::ToggleScene { scene_id } => {
                         let is_active = next
                             .active_scenes

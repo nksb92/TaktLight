@@ -1,5 +1,7 @@
 pub mod calibration_routes;
+pub mod live_console_routes;
 pub mod mcp;
+pub mod mcp_live_console;
 pub mod openapi;
 pub mod routes;
 pub mod schemas;

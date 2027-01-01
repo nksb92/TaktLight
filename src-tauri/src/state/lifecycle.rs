@@ -868,6 +868,7 @@ impl AppState {
             live_fade_override_sec: rt.live_fade_override_sec,
             quick_color_override_hex: rt.quick_color_override_hex.clone(),
             group_dimmer_overrides: rt.group_dimmer_overrides.clone(),
+            live_fader_values: rt.live_fader_values.clone(),
             active_timeline_id: rt.active_timeline_id.clone(),
             timeline_playing: rt.timeline_playing,
             timeline_playhead_sec: if external_sync.source == ExternalSyncSource::ArtTimeCode {

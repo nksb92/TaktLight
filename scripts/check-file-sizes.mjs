@@ -30,7 +30,6 @@ const LEGACY_ALLOWLIST = {
   "src/lib/fixtureCatalogLogic.ts": 1610,
   "src/components/PalettesAndControls.tsx": 1500,
   "crates/taktlight-engine/src/audio/mod.rs": 1490,
-  "crates/taktlight-engine/src/midi/mod.rs": 1910,
   "crates/taktlight-engine/src/show/undo.rs": 1380,
   "src/components/EnergyAutoPilotPanel.tsx": 1350,
   "crates/taktlight-engine/src/protocol/usb_dmx.rs": 1340,

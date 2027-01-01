@@ -552,7 +552,7 @@ pub(super) struct SceneXml {
         skip_serializing_if = "Option::is_none"
     )]
     pub(super) target_group: Option<String>,
-    #[serde(rename = "@priority", default)]
+    #[serde(rename = "@priority", default = "default_scene_priority")]
     pub(super) priority: i32,
     #[serde(rename = "@fade_in_sec", default)]
     pub(super) fade_in_sec: f32,

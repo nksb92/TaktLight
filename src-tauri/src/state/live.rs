@@ -80,9 +80,9 @@ use taktlight_engine::show::patch::{
 use taktlight_engine::show::spatial::GridPos;
 use taktlight_engine::show::undo::{AutosaveManager, ShowCommand, UndoHistory};
 use taktlight_engine::show::xml::{
-    deserialize_show_xml, serialize_show_xml, BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef,
-    DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef,
-    PositionPaletteDef, SceneDef, ShowState, TimelineDef,
+    clamp_priority, deserialize_show_xml, serialize_show_xml, BeamPaletteDef, ColorPaletteDef,
+    DimmerPaletteDef, DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef,
+    LiveFaderDef, LiveFaderSource, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
@@ -482,5 +482,193 @@ impl AppState {
     pub fn set_quick_color_override(&self, hex: Option<String>) -> EngineSnapshotDto {
         self.update_runtime(|rt| rt.set_quick_color_override(hex));
         self.snapshot()
+    }
+
+    pub fn set_live_fader(
+        &self,
+        fader_id: String,
+        value: f32,
+        t_sec: Option<f64>,
+    ) -> Result<EngineSnapshotDto, String> {
+        let key = fader_id.trim().to_string();
+        if key.is_empty() {
+            return Err("Live fader id cannot be empty".to_string());
+        }
+        let is_group_dimmer = self
+            .plan
+            .load()
+            .live_faders
+            .iter()
+            .find(|f| f.id == key)
+            .map(|f| {
+                matches!(
+                    f.source,
+                    taktlight_engine::state::plan::CompiledLiveFaderSource::GroupDimmer { .. }
+                )
+            })
+            .unwrap_or(false);
+        let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
+        self.midi_soft_takeover
+            .lock()
+            .notify_software_value_changed(&format!("fader:{key}"));
+        self.update_runtime(|rt| rt.set_live_fader(key.clone(), value, is_group_dimmer, t_now));
+        self.refresh_midi_feedback();
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("live_fader_changed"));
+        Ok(self.snapshot())
+    }
+
+    pub fn upsert_live_fader(&self, mut fader: LiveFaderDef) -> Result<ShowSnapshotDto, String> {
+        fader.id = fader.id.trim().to_string();
+        fader.name = fader.name.trim().to_string();
+        if fader.id.is_empty() {
+            return Err("Live fader id cannot be empty".to_string());
+        }
+        if fader.name.is_empty() {
+            fader.name = fader.id.clone();
+        }
+        fader.priority = clamp_priority(fader.priority);
+        fader.color = fader
+            .color
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty());
+
+        let missing_universes: Vec<UniverseConfig> = {
+            let show = self.show_state.read();
+            match &mut fader.source {
+                LiveFaderSource::RawDmx { channels, .. } => {
+                    channels.retain(|c| c.universe >= 1 && (1..=512).contains(&c.channel));
+                    if channels.is_empty() {
+                        return Err(
+                            "Raw DMX fader must include at least one valid universe:channel (1..=512)"
+                                .to_string(),
+                        );
+                    }
+                    let mut needed: Vec<u16> = channels
+                        .iter()
+                        .map(|c| c.universe)
+                        .filter(|u| {
+                            !show
+                                .network_outputs
+                                .universes
+                                .iter()
+                                .any(|cfg| cfg.id == *u)
+                        })
+                        .collect();
+                    needed.sort_unstable();
+                    needed.dedup();
+                    let template = show
+                        .network_outputs
+                        .universes
+                        .iter()
+                        .max_by_key(|u| u.id)
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            UniverseConfig::new(
+                                1,
+                                taktlight_engine::state::plan::ProtocolKind::ArtNet {
+                                    mode:
+                                        taktlight_engine::state::plan::ArtNetOutputMode::Broadcast,
+                                    net: 0,
+                                    subnet: 0,
+                                    uni: 0,
+                                },
+                            )
+                        });
+                    needed
+                        .into_iter()
+                        .map(|u| taktlight_engine::show::patch::inherit_next_universe(&template, u))
+                        .collect()
+                }
+                LiveFaderSource::SceneIntensity { scene_id } => {
+                    *scene_id = scene_id.trim().to_string();
+                    if scene_id.is_empty() {
+                        return Err("Scene fader requires a scene_id".to_string());
+                    }
+                    if let Some(sc) = show.scenes.iter().find(|s| s.id == *scene_id) {
+                        fader.priority = clamp_priority(sc.priority);
+                    }
+                    Vec::new()
+                }
+                LiveFaderSource::GroupDimmer { group_id } => {
+                    *group_id = group_id.trim().to_string();
+                    if group_id.is_empty() {
+                        return Err("Group dimmer fader requires a group_id".to_string());
+                    }
+                    Vec::new()
+                }
+            }
+        };
+
+        let before = self
+            .show_state
+            .read()
+            .live_faders
+            .iter()
+            .find(|f| f.id == fader.id)
+            .cloned();
+        let cmd = if missing_universes.is_empty() {
+            ShowCommand::UpsertLiveFader {
+                before,
+                after: fader,
+            }
+        } else {
+            let mut commands: Vec<ShowCommand> = missing_universes
+                .into_iter()
+                .map(|u| ShowCommand::ConfigureUniverse {
+                    before: None,
+                    after: u,
+                })
+                .collect();
+            commands.push(ShowCommand::UpsertLiveFader {
+                before,
+                after: fader,
+            });
+            ShowCommand::Batch {
+                label: "Upsert live fader (auto-create universes)".to_string(),
+                commands,
+            }
+        };
+        self.execute_show_command(cmd, Some("Updated live fader".to_string()), false)
+    }
+
+    pub fn delete_live_fader(&self, fader_id: &str) -> Result<ShowSnapshotDto, String> {
+        let removed = self
+            .show_state
+            .read()
+            .live_faders
+            .iter()
+            .find(|f| f.id == fader_id)
+            .cloned()
+            .ok_or_else(|| format!("Live fader '{fader_id}' not found"))?;
+        self.update_runtime(|rt| rt.clear_live_fader(fader_id));
+        self.execute_show_command(
+            ShowCommand::DeleteLiveFader { removed },
+            Some("Removed live fader".to_string()),
+            false,
+        )
+    }
+
+    pub fn reorder_live_faders(&self, ordered_ids: Vec<String>) -> Result<ShowSnapshotDto, String> {
+        let before = self.show_state.read().live_faders.clone();
+        let mut after = Vec::with_capacity(before.len());
+        for id in &ordered_ids {
+            if let Some(f) = before.iter().find(|item| &item.id == id) {
+                if !after.iter().any(|item: &LiveFaderDef| item.id == f.id) {
+                    after.push(f.clone());
+                }
+            }
+        }
+        for f in &before {
+            if !after.iter().any(|item| item.id == f.id) {
+                after.push(f.clone());
+            }
+        }
+        self.execute_show_command(
+            ShowCommand::ReorderLiveFaders { before, after },
+            Some("Reordered live faders".to_string()),
+            false,
+        )
     }
 }

@@ -466,7 +466,7 @@ fn read_mcp_resource(app: &AppState, uri: &str) -> Result<Value, (i64, String)> 
 }
 
 pub fn mcp_tool_definitions() -> Vec<Value> {
-    vec![
+    let mut tools = vec![
         json!({
             "name": "configure_universe",
             "description": "Create or update an Art-Net v4, sACN, or USB-DMX (ENTTEC Pro / Open DMX) universe configuration in ShowState (undoable).",
@@ -1000,7 +1000,9 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                 }
             }
         }),
-    ]
+    ];
+    tools.extend(super::mcp_live_console::extra_mcp_tool_definitions());
+    tools
 }
 
 fn generate_harmonious_hex_colors(base_hex: &str, harmony: &str) -> Result<Vec<String>, String> {
@@ -2179,7 +2181,15 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                 other => tool_err(format!("Unsupported rdm_manage action '{other}'"), None),
             }
         }
-        other => tool_err(format!("Unknown MCP tool '{other}'"), None),
+        other => {
+            if let Some(res) =
+                super::mcp_live_console::try_dispatch_extra_mcp_tool(app, other, args)
+            {
+                res
+            } else {
+                tool_err(format!("Unknown MCP tool '{other}'"), None)
+            }
+        }
     }
 }
 

@@ -1566,3 +1566,266 @@ fn scene_stack_inline_scale_override_scales_targeted_group_without_blackout() {
     );
     assert!(cells[0].color[0] > 0.9 && cells[1].color[0] > 0.9);
 }
+
+#[test]
+fn drop12_phase1_unified_priority_two_pass_override_and_scene_raw_faders() {
+    use crate::ofl::library::FixtureLibrary;
+    use crate::show::compiler::compile_render_plan;
+    use crate::show::patch::{FixtureCalibration, FixtureInstance};
+    use crate::show::spatial::GridPos;
+    use crate::show::xml::{FixtureGroupDef, ShowState};
+    let lib = FixtureLibrary::load_with_test_fixtures();
+    let mut show = ShowState::default();
+    show.patch.push(FixtureInstance {
+        id: "fx_1".into(),
+        profile: "user/test_tube_8seg.json".into(),
+        mode: "34ch Pixel Mode".into(),
+        name: "Tube 1".into(),
+        universe: 1,
+        address: 1,
+        channel_count: 34,
+        grid_pos: GridPos::default(),
+        calibration: FixtureCalibration::default(),
+        role: None,
+        stage_bounds: Default::default(),
+    });
+    show.groups.push(FixtureGroupDef {
+        id: "grp_all".into(),
+        name: "All".into(),
+        order: OrderRule::Linear,
+        targets: vec!["fx_1".into()],
+    });
+    // Normal Pass-1 scene (priority 5): Red at 100%
+    show.fx_library.push(FxBlockDef {
+        id: "blk_red".into(),
+        name: "Red".into(),
+        target_group: Some("grp_all".into()),
+        duration_beats: 4.0,
+        duration_sec: None,
+        loop_block: true,
+        elements: vec![
+            FxElementDef::StaticTrait {
+                trait_name: "dimmer".into(),
+                op: "htp".into(),
+                target_group: None,
+                palette_ref: None,
+                value_start: Some(1.0),
+                value_end: Some(1.0),
+                hex_start: None,
+                hex_end: None,
+                shutter_mode: None,
+                order: None,
+            },
+            FxElementDef::StaticTrait {
+                trait_name: "color".into(),
+                op: "ltp".into(),
+                target_group: None,
+                palette_ref: None,
+                value_start: None,
+                value_end: None,
+                hex_start: Some("#FF0000".into()),
+                hex_end: Some("#FF0000".into()),
+                shutter_mode: None,
+                order: None,
+            },
+        ],
+    });
+    // Override Pass-2 scene (priority 8): Warm White at 70% + Pan=0.8
+    show.fx_library.push(FxBlockDef {
+        id: "blk_speech".into(),
+        name: "Speech".into(),
+        target_group: Some("grp_all".into()),
+        duration_beats: 4.0,
+        duration_sec: None,
+        loop_block: true,
+        elements: vec![
+            FxElementDef::StaticTrait {
+                trait_name: "dimmer".into(),
+                op: "htp".into(),
+                target_group: None,
+                palette_ref: None,
+                value_start: Some(0.7),
+                value_end: Some(0.7),
+                hex_start: None,
+                hex_end: None,
+                shutter_mode: None,
+                order: None,
+            },
+            FxElementDef::StaticTrait {
+                trait_name: "color".into(),
+                op: "ltp".into(),
+                target_group: None,
+                palette_ref: None,
+                value_start: None,
+                value_end: None,
+                hex_start: Some("#FFFFFF".into()),
+                hex_end: Some("#FFFFFF".into()),
+                shutter_mode: None,
+                order: None,
+            },
+            FxElementDef::StaticTrait {
+                trait_name: "pan".into(),
+                op: "ltp".into(),
+                target_group: None,
+                palette_ref: None,
+                value_start: Some(0.8),
+                value_end: Some(0.8),
+                hex_start: None,
+                hex_end: None,
+                shutter_mode: None,
+                order: None,
+            },
+        ],
+    });
+
+    let sc_normal = SceneDef {
+        id: "sc_normal".into(),
+        name: "Party Red".into(),
+        bank: Some("Main".into()),
+        target_group: Some("grp_all".into()),
+        priority: 5,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec!["blk_red".into()],
+        timeline_ref: None,
+        flash_mode: false,
+    };
+    let sc_override = SceneDef {
+        id: "sc_override".into(),
+        name: "Speech Override".into(),
+        bank: Some("Main".into()),
+        target_group: Some("grp_all".into()),
+        priority: 8,
+        fade_in_sec: 0.0,
+        fade_out_sec: 1.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec!["blk_speech".into()],
+        timeline_ref: None,
+        flash_mode: false,
+    };
+    show.scenes.push(sc_normal.clone());
+    show.scenes.push(sc_override.clone());
+    show.live_faders.push(crate::show::xml::LiveFaderDef {
+        id: "fdr_scene".into(),
+        name: "Speech Fader".into(),
+        source: crate::show::xml::LiveFaderSource::SceneIntensity {
+            scene_id: "sc_override".into(),
+        },
+        priority: 8,
+        color: None,
+    });
+    show.live_faders.push(crate::show::xml::LiveFaderDef {
+        id: "fdr_raw".into(),
+        name: "Raw Motor".into(),
+        source: crate::show::xml::LiveFaderSource::RawDmx {
+            channels: vec![crate::show::xml::DmxChannelRef {
+                universe: 1,
+                channel: 40,
+            }],
+            merge_mode: crate::show::xml::RawDmxMergeMode::Ltp,
+        },
+        priority: 9,
+        color: None,
+    });
+
+    let plan = compile_render_plan(1, &show, &lib).expect("compile");
+    let mut rt = RuntimeControl::new();
+
+    // 1. Trigger normal scene, then Pass-2 override in SAME bank -> normal must NOT be released
+    rt.trigger_scene(&sc_normal, 0.0);
+    rt.trigger_scene(&sc_override, 1.0);
+    assert_eq!(
+        rt.active_scenes
+            .iter()
+            .filter(|s| s.release_t_sec.is_none())
+            .count(),
+        2,
+        "Pass-2 scene must overlay without auto-releasing lower-priority same-bank scene"
+    );
+
+    // 2. Apply Quick Color Blue + Group Dimmer 0% -> Pass-2 override stays immune (White @ 0.7)
+    rt.set_quick_color_override(Some("#0000FF".into()));
+    rt.set_group_dimmer_override("grp_all".into(), Some(0.0));
+    let (_, cells_ov) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 1.5,
+            frame_index: 1,
+        },
+        &rt,
+    );
+    assert!((cells_ov[0].dimmer - 0.7).abs() < 0.02);
+    assert!(cells_ov[0].color[0] > 0.9 && cells_ov[0].color[1] > 0.9 && cells_ov[0].color[2] > 0.9);
+
+    // 3. Releasing Pass-2 override smoothly falls back to underlying Pass-1 scene
+    rt.set_quick_color_override(None);
+    rt.set_group_dimmer_override("grp_all".into(), None);
+    rt.release_scene("sc_override", 2.0);
+    let (_, cells_mid) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 2.5,
+            frame_index: 2,
+        },
+        &rt,
+    );
+    // Mid-fade between White (0.7) and Red (1.0): green/blue around 0.5, dimmer ~0.85
+    assert!((cells_mid[0].dimmer - 0.85).abs() < 0.05);
+    assert!(cells_mid[0].color[1] > 0.35 && cells_mid[0].color[1] < 0.65);
+
+    // 4. Scene Intensity Fader scales ONLY dimmer (0.7 * 0.5 = 0.35) while Pan stays at exact 0.8!
+    rt.active_scenes.clear();
+    rt.set_live_fader("fdr_scene".into(), 0.5, false, 5.0);
+    let (fx_fdr, cells_fdr) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 5.1,
+            frame_index: 3,
+        },
+        &rt,
+    );
+    assert!(
+        (fx_fdr[0].pan - 0.8).abs() < 1e-4,
+        "Scene fader must NOT interpolate Pan, got {}",
+        fx_fdr[0].pan
+    );
+    assert!((cells_fdr[0].dimmer - 0.35).abs() < 0.02);
+
+    // 5. Raw DMX fader: 0% = Released/Inactive; 50% writes ~128; Blackout zeroes it!
+    let mut qs = crate::mixer::quantizer::QuantizerState::default();
+    let frame_zero = crate::engine::evaluator::Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 6.0,
+            frame_index: 4,
+        },
+        &rt,
+        &mut qs,
+    );
+    assert_eq!(frame_zero.universes[0].dmx[39], 0);
+    rt.set_live_fader("fdr_raw".into(), 0.5, false, 6.0);
+    let frame_half = crate::engine::evaluator::Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 6.1,
+            frame_index: 5,
+        },
+        &rt,
+        &mut qs,
+    );
+    assert!((frame_half.universes[0].dmx[39] as i32 - 128).abs() <= 1);
+    rt.set_blackout(true);
+    let frame_bo = crate::engine::evaluator::Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 6.2,
+            frame_index: 6,
+        },
+        &rt,
+        &mut qs,
+    );
+    assert_eq!(frame_bo.universes[0].dmx[39], 0);
+}

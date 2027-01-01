@@ -10,7 +10,7 @@ use crate::ofl::expander::ChannelRole;
 use crate::ofl::library::FixtureLibrary;
 use crate::state::plan::{
     CompiledCell, CompiledChannelSlot, CompiledFixture, CompiledGroup, CompiledHazerLane,
-    RenderPlan,
+    CompiledLiveFader, CompiledLiveFaderSource, CompiledRawDmxChannel, RenderPlan,
 };
 
 use super::spatial::compute_order_u;
@@ -394,6 +394,46 @@ pub fn compile_render_plan(
         })
         .collect();
 
+    let compiled_live_faders: Vec<CompiledLiveFader> = show
+        .live_faders
+        .iter()
+        .map(|f| {
+            let source = match &f.source {
+                crate::show::xml::LiveFaderSource::RawDmx {
+                    channels,
+                    merge_mode,
+                } => CompiledLiveFaderSource::RawDmx {
+                    channels: channels
+                        .iter()
+                        .filter(|c| c.universe >= 1 && (1..=512).contains(&c.channel))
+                        .map(|c| CompiledRawDmxChannel {
+                            universe_id: c.universe,
+                            universe_index: universe_index_map.get(&c.universe).copied(),
+                            channel: c.channel,
+                        })
+                        .collect(),
+                    merge_mode: *merge_mode,
+                },
+                crate::show::xml::LiveFaderSource::SceneIntensity { scene_id } => {
+                    CompiledLiveFaderSource::SceneIntensity {
+                        scene_id: scene_id.clone(),
+                    }
+                }
+                crate::show::xml::LiveFaderSource::GroupDimmer { group_id } => {
+                    CompiledLiveFaderSource::GroupDimmer {
+                        group_id: group_id.clone(),
+                    }
+                }
+            };
+            CompiledLiveFader {
+                id: f.id.clone(),
+                name: f.name.clone(),
+                source,
+                priority: crate::show::xml::clamp_priority(f.priority),
+            }
+        })
+        .collect();
+
     Ok(RenderPlan {
         revision,
         universes,
@@ -414,6 +454,7 @@ pub fn compile_render_plan(
         timelines: show.timelines.clone(),
         clip_phase_luts,
         hazer_lanes: compiled_hazer_lanes,
+        live_faders: compiled_live_faders,
     })
 }
 

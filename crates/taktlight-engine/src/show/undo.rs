@@ -13,7 +13,7 @@ use super::patch::{
 use super::spatial::GridPos;
 use super::xml::{
     serialize_show_xml, BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef,
-    FxBlockDef, HazerLaneDef, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
+    FxBlockDef, HazerLaneDef, LiveFaderDef, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
 use super::ShowError;
 
@@ -175,6 +175,17 @@ pub enum ShowCommand {
     DeleteHazerLane {
         removed: HazerLaneDef,
     },
+    UpsertLiveFader {
+        before: Option<LiveFaderDef>,
+        after: LiveFaderDef,
+    },
+    DeleteLiveFader {
+        removed: LiveFaderDef,
+    },
+    ReorderLiveFaders {
+        before: Vec<LiveFaderDef>,
+        after: Vec<LiveFaderDef>,
+    },
     ReplaceShowState {
         before: Box<ShowState>,
         after: Box<ShowState>,
@@ -186,7 +197,8 @@ pub enum ShowCommand {
 }
 
 pub use super::undo_refs::{
-    unlink_fx_block_references, unlink_palette_references, unlink_scene_references,
+    unlink_fx_block_references, unlink_group_references, unlink_palette_references,
+    unlink_scene_references,
 };
 
 impl ShowCommand {
@@ -472,6 +484,7 @@ impl ShowCommand {
             }
             Self::DeleteGroup { removed } => {
                 state.groups.retain(|g| g.id != removed.id);
+                unlink_group_references(state, &removed.id);
                 Ok(())
             }
             Self::UpsertColorPalette { after, .. } => {
@@ -592,6 +605,22 @@ impl ShowCommand {
             }
             Self::DeleteHazerLane { removed } => {
                 state.hazer_lanes.retain(|h| h.id != removed.id);
+                Ok(())
+            }
+            Self::UpsertLiveFader { after, .. } => {
+                if let Some(existing) = state.live_faders.iter_mut().find(|f| f.id == after.id) {
+                    *existing = after.clone();
+                } else {
+                    state.live_faders.push(after.clone());
+                }
+                Ok(())
+            }
+            Self::DeleteLiveFader { removed } => {
+                state.live_faders.retain(|f| f.id != removed.id);
+                Ok(())
+            }
+            Self::ReorderLiveFaders { after, .. } => {
+                state.live_faders = after.clone();
                 Ok(())
             }
             Self::RenameSceneBank {
@@ -1048,6 +1077,24 @@ impl ShowCommand {
                 state.hazer_lanes.push(removed.clone());
                 Ok(())
             }
+            Self::UpsertLiveFader { before, after } => {
+                if let Some(prev) = before {
+                    if let Some(existing) = state.live_faders.iter_mut().find(|f| f.id == prev.id) {
+                        *existing = prev.clone();
+                    }
+                } else {
+                    state.live_faders.retain(|f| f.id != after.id);
+                }
+                Ok(())
+            }
+            Self::DeleteLiveFader { removed } => {
+                state.live_faders.push(removed.clone());
+                Ok(())
+            }
+            Self::ReorderLiveFaders { before, .. } => {
+                state.live_faders = before.clone();
+                Ok(())
+            }
             Self::ReplaceShowState { before, .. } => {
                 *state = (**before).clone();
                 Ok(())
@@ -1151,6 +1198,7 @@ impl UndoHistory {
                 | ShowCommand::DeleteBeamPalette { .. }
                 | ShowCommand::DeleteFxBlock { .. }
                 | ShowCommand::DeleteScene { .. }
+                | ShowCommand::DeleteGroup { .. }
         ) {
             ShowCommand::ReplaceShowState {
                 before: Box::new(prev_state),

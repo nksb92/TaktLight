@@ -1,4 +1,4 @@
-use super::xml::{FxElementDef, ShowState};
+use super::xml::{FxElementDef, LiveFaderSource, ShowState};
 
 /// Clears dangling `palette_ref`, `palette_override`, and energy-profile palette IDs
 /// referencing `palette_id` so saved `.takt.xml` files never fail deserialization.
@@ -102,4 +102,20 @@ pub fn unlink_scene_references(state: &mut ShowState, scene_id: &str) {
         }
     }
     state.key_bindings.retain(|_, sid| sid != scene_id);
+    state.live_faders.retain(|f| {
+        !matches!(
+            &f.source,
+            LiveFaderSource::SceneIntensity { scene_id: sid } if sid == scene_id
+        )
+    });
+}
+
+/// Clears dangling `group_id` references from Live Faders when a fixture group is deleted.
+pub fn unlink_group_references(state: &mut ShowState, group_id: &str) {
+    state.live_faders.retain(|f| {
+        !matches!(
+            &f.source,
+            LiveFaderSource::GroupDimmer { group_id: gid } if gid == group_id
+        )
+    });
 }

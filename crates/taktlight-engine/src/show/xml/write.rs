@@ -235,7 +235,7 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
             name: s.name.clone(),
             bank: s.bank.clone(),
             target_group: s.target_group.clone(),
-            priority: s.priority,
+            priority: clamp_priority(s.priority),
             fade_in_sec: s.fade_in_sec,
             fade_out_sec: s.fade_out_sec,
             duration_value: s.duration_value,
@@ -565,6 +565,11 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                         MidiTarget::HazerLevel { lane_id } => {
                             ("hazer_level", Some(lane_id.clone()), None)
                         }
+                        MidiTarget::LiveFader { fader_id } => {
+                            ("live_fader", Some(fader_id.clone()), None)
+                        }
+                        MidiTarget::CueGo => ("cue_go", None, None),
+                        MidiTarget::CueBack => ("cue_back", None, None),
                     };
                     MidiBindingXml {
                         id: b.id.clone(),
@@ -644,6 +649,62 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                     max_burst_sec: h.max_burst_sec.clamp(1.0, 60.0),
                     cooldown_sec: h.cooldown_sec.clamp(0.0, 120.0),
                     fixture_id: h.fixture_id.clone(),
+                })
+                .collect(),
+        },
+        live_faders: LiveFadersXml {
+            entries: show
+                .live_faders
+                .iter()
+                .map(|f| {
+                    let (kind, channels, merge_mode, scene_id, group_id) = match &f.source {
+                        LiveFaderSource::RawDmx {
+                            channels,
+                            merge_mode,
+                        } => {
+                            let ch_str = channels
+                                .iter()
+                                .map(|c| format!("{}:{}", c.universe, c.channel))
+                                .collect::<Vec<_>>()
+                                .join(",");
+                            let mm = match merge_mode {
+                                RawDmxMergeMode::Htp => "htp",
+                                RawDmxMergeMode::Ltp => "ltp",
+                            };
+                            (
+                                "raw_dmx".to_string(),
+                                Some(ch_str),
+                                Some(mm.to_string()),
+                                None,
+                                None,
+                            )
+                        }
+                        LiveFaderSource::SceneIntensity { scene_id } => (
+                            "scene_intensity".to_string(),
+                            None,
+                            None,
+                            Some(scene_id.clone()),
+                            None,
+                        ),
+                        LiveFaderSource::GroupDimmer { group_id } => (
+                            "group_dimmer".to_string(),
+                            None,
+                            None,
+                            None,
+                            Some(group_id.clone()),
+                        ),
+                    };
+                    LiveFaderXml {
+                        id: f.id.clone(),
+                        name: f.name.clone(),
+                        kind,
+                        channels,
+                        merge_mode,
+                        scene_id,
+                        group_id,
+                        priority: clamp_priority(f.priority),
+                        color: f.color.clone(),
+                    }
                 })
                 .collect(),
         },

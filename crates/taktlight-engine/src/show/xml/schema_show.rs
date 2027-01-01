@@ -81,6 +81,12 @@ pub(super) struct TaktLightShowXml {
         skip_serializing_if = "HazerLanesXml::is_empty"
     )]
     pub(super) hazer_lanes: HazerLanesXml,
+    #[serde(
+        rename = "LiveFaders",
+        default,
+        skip_serializing_if = "LiveFadersXml::is_empty"
+    )]
+    pub(super) live_faders: LiveFadersXml,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -303,6 +309,44 @@ impl HazerLanesXml {
     fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(super) struct LiveFadersXml {
+    #[serde(rename = "LiveFader", default)]
+    pub(super) entries: Vec<LiveFaderXml>,
+}
+
+impl LiveFadersXml {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct LiveFaderXml {
+    #[serde(rename = "@id")]
+    pub(super) id: String,
+    #[serde(rename = "@name")]
+    pub(super) name: String,
+    #[serde(rename = "@kind")]
+    pub(super) kind: String,
+    #[serde(rename = "@channels", default, skip_serializing_if = "Option::is_none")]
+    pub(super) channels: Option<String>,
+    #[serde(
+        rename = "@merge_mode",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) merge_mode: Option<String>,
+    #[serde(rename = "@scene_id", default, skip_serializing_if = "Option::is_none")]
+    pub(super) scene_id: Option<String>,
+    #[serde(rename = "@group_id", default, skip_serializing_if = "Option::is_none")]
+    pub(super) group_id: Option<String>,
+    #[serde(rename = "@priority", default = "default_scene_priority")]
+    pub(super) priority: i32,
+    #[serde(rename = "@color", default, skip_serializing_if = "Option::is_none")]
+    pub(super) color: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

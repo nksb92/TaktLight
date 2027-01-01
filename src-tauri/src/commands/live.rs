@@ -81,7 +81,7 @@ use taktlight_engine::show::spatial::GridPos;
 use taktlight_engine::show::undo::{AutosaveManager, ShowCommand, UndoHistory};
 use taktlight_engine::show::xml::{
     deserialize_show_xml, serialize_show_xml, BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef,
-    DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef,
+    DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef, LiveFaderDef,
     PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
@@ -313,6 +313,40 @@ pub(crate) fn set_quick_color_override_command(
     hex: Option<String>,
 ) -> EngineSnapshotDto {
     state.set_quick_color_override(hex)
+}
+
+#[tauri::command]
+pub(crate) fn set_live_fader_command(
+    state: State<'_, AppState>,
+    fader_id: String,
+    value: f32,
+    t_sec: Option<f64>,
+) -> Result<EngineSnapshotDto, String> {
+    state.set_live_fader(fader_id, value, t_sec)
+}
+
+#[tauri::command]
+pub(crate) fn upsert_live_fader_command(
+    state: State<'_, AppState>,
+    fader: LiveFaderDef,
+) -> Result<ShowSnapshotDto, String> {
+    state.upsert_live_fader(fader)
+}
+
+#[tauri::command]
+pub(crate) fn delete_live_fader_command(
+    state: State<'_, AppState>,
+    fader_id: String,
+) -> Result<ShowSnapshotDto, String> {
+    state.delete_live_fader(&fader_id)
+}
+
+#[tauri::command]
+pub(crate) fn reorder_live_faders_command(
+    state: State<'_, AppState>,
+    ordered_ids: Vec<String>,
+) -> Result<ShowSnapshotDto, String> {
+    state.reorder_live_faders(ordered_ids)
 }
 
 #[tauri::command]

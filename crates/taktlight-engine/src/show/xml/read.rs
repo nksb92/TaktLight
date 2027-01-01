@@ -24,7 +24,9 @@ use super::super::patch::{
 use super::super::spatial::{GridPos, OrderRule};
 use super::super::ShowError;
 use super::fx_codec::{fx_from_xml, parse_csv_strings};
-use super::migrate::{extract_root_version, migrate_v0_9_to_v1_0, parse_version_tuple};
+use super::migrate::{
+    extract_root_version, migrate_legacy_priority, migrate_v0_9_to_v1_0, parse_version_tuple,
+};
 use super::schema_fx::*;
 use super::schema_show::*;
 use super::types::*;
@@ -310,12 +312,17 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
             Some("seconds") | Some("sec") | Some("s") => DurationUnit::Seconds,
             _ => DurationUnit::Beats,
         };
+        let priority = if ver_tuple < (1, 7) {
+            migrate_legacy_priority(s.priority)
+        } else {
+            clamp_priority(s.priority)
+        };
         scenes.push(SceneDef {
             id: s.id,
             name: s.name,
             bank: s.bank,
             target_group: s.target_group,
-            priority: s.priority,
+            priority,
             fade_in_sec: s.fade_in_sec,
             fade_out_sec: s.fade_out_sec,
             duration_value: s.duration_value.max(0.05),
@@ -675,6 +682,13 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .map(|lane_id| MidiTarget::HazerLevel { lane_id }),
+            "live_fader" => entry
+                .target_ref
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|fader_id| MidiTarget::LiveFader { fader_id }),
+            "cue_go" => Some(MidiTarget::CueGo),
+            "cue_back" => Some(MidiTarget::CueBack),
             _ => None,
         };
         if let Some(target) = target {
@@ -831,6 +845,81 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                     .fixture_id
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty()),
+            })
+            .collect(),
+        live_faders: parsed
+            .live_faders
+            .entries
+            .into_iter()
+            .filter_map(|f| {
+                let id = f.id.trim().to_string();
+                let name = f.name.trim().to_string();
+                if id.is_empty() || name.is_empty() {
+                    return None;
+                }
+                let source = match f.kind.trim().to_ascii_lowercase().as_str() {
+                    "raw_dmx" => {
+                        let channels: Vec<DmxChannelRef> = f
+                            .channels
+                            .unwrap_or_default()
+                            .split(',')
+                            .filter_map(|tok| {
+                                let t = tok.trim().trim_start_matches(['U', 'u']);
+                                let (u_str, c_str) = t.split_once(':')?;
+                                let c_clean = c_str
+                                    .trim()
+                                    .trim_start_matches("CH")
+                                    .trim_start_matches("ch");
+                                let universe = u_str.trim().parse::<u16>().ok()?;
+                                let channel = c_clean.parse::<u16>().ok()?;
+                                (universe >= 1 && (1..=512).contains(&channel))
+                                    .then_some(DmxChannelRef { universe, channel })
+                            })
+                            .collect();
+                        if channels.is_empty() {
+                            return None;
+                        }
+                        let merge_mode = match f
+                            .merge_mode
+                            .as_deref()
+                            .map(str::trim)
+                            .map(str::to_ascii_lowercase)
+                            .as_deref()
+                        {
+                            Some("ltp") => RawDmxMergeMode::Ltp,
+                            _ => RawDmxMergeMode::Htp,
+                        };
+                        LiveFaderSource::RawDmx {
+                            channels,
+                            merge_mode,
+                        }
+                    }
+                    "scene_intensity" => {
+                        let scene_id = f.scene_id?.trim().to_string();
+                        if scene_id.is_empty() {
+                            return None;
+                        }
+                        LiveFaderSource::SceneIntensity { scene_id }
+                    }
+                    "group_dimmer" => {
+                        let group_id = f.group_id?.trim().to_string();
+                        if group_id.is_empty() {
+                            return None;
+                        }
+                        LiveFaderSource::GroupDimmer { group_id }
+                    }
+                    _ => return None,
+                };
+                Some(LiveFaderDef {
+                    id,
+                    name,
+                    source,
+                    priority: clamp_priority(f.priority),
+                    color: f
+                        .color
+                        .map(|c| c.trim().to_string())
+                        .filter(|c| !c.is_empty()),
+                })
             })
             .collect(),
     })

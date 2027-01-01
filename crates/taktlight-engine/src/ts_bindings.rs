@@ -7,9 +7,10 @@ use ts_rs::TS;
 use crate::fx::scene::{ActiveSceneInstance, TapSyncMode};
 use crate::show::xml::{
     AutomationCurveDef, AutomationKeyframeDef, AutomationTarget, BeamPaletteDef, ColorPaletteDef,
-    DimmerPaletteDef, DurationUnit, FixtureGroupDef, FxBlockDef, FxElementDef,
-    KeyframeInterpolation, PositionPaletteDef, SceneDef, SceneSequenceStepDef, SceneStackEntryDef,
-    SequencePlaybackMode, StepPhaserStepDef, TempoPointDef, TimelineMarkerDef, TrackType,
+    DimmerPaletteDef, DmxChannelRef, DurationUnit, FixtureGroupDef, FxBlockDef, FxElementDef,
+    KeyframeInterpolation, LiveFaderDef, LiveFaderSource, PositionPaletteDef, RawDmxMergeMode,
+    SceneDef, SceneSequenceStepDef, SceneStackEntryDef, SequencePlaybackMode, StepPhaserStepDef,
+    TempoPointDef, TimelineMarkerDef, TrackType,
 };
 use crate::state::runtime::{CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride};
 
@@ -37,6 +38,10 @@ fn export_all_pilot_types(dir: &Path) {
     FixtureGroupDef::export_all_to(dir).unwrap();
     FxBlockDef::export_all_to(dir).unwrap();
     SceneDef::export_all_to(dir).unwrap();
+    DmxChannelRef::export_all_to(dir).unwrap();
+    RawDmxMergeMode::export_all_to(dir).unwrap();
+    LiveFaderSource::export_all_to(dir).unwrap();
+    LiveFaderDef::export_all_to(dir).unwrap();
     TempoPointDef::export_all_to(dir).unwrap();
     TrackType::export_all_to(dir).unwrap();
     AutomationTarget::export_all_to(dir).unwrap();

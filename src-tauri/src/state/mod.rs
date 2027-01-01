@@ -137,6 +137,7 @@ pub struct EngineSnapshotDto {
     pub live_fade_override_sec: Option<f32>,
     pub quick_color_override_hex: Option<String>,
     pub group_dimmer_overrides: BTreeMap<String, f32>,
+    pub live_fader_values: BTreeMap<String, f32>,
     pub active_timeline_id: Option<String>,
     pub timeline_playing: bool,
     pub timeline_playhead_sec: f64,
