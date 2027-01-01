@@ -16,12 +16,14 @@ interface LiveFaderModalProps {
   open: boolean;
   editingFader: LiveFaderDef | null;
   onClose: () => void;
+  onSaved?: (fader: LiveFaderDef) => void;
 }
 
 export function LiveFaderModal({
   open,
   editingFader,
   onClose,
+  onSaved,
 }: LiveFaderModalProps) {
   const showState = useTaktStore((s) => s.showState);
   const upsertLiveFader = useTaktStore((s) => s.upsertLiveFader);
@@ -106,13 +108,15 @@ export function LiveFaderModal({
     const id = editingFader?.id ?? `fdr_${Date.now()}_${existing.length + 1}`;
     const finalPriority =
       kind === "scene_intensity" ? inheritedPriority : clampPriority(priority);
-    await upsertLiveFader({
+    const savedFader: LiveFaderDef = {
       id,
       name: name.trim() || fallbackName,
       source,
       priority: finalPriority,
       color: editingFader?.color ?? null,
-    });
+    };
+    await upsertLiveFader(savedFader);
+    onSaved?.(savedFader);
     onClose();
   };
 

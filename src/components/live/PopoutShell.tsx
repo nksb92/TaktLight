@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowDownLeft } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { getEffectiveLivePages } from "../../lib/liveGridLogic";
 import {
   type EngineSnapshotDto,
   isTauriEnvironment,
@@ -11,10 +12,9 @@ import {
 } from "../../store/useTaktStore";
 import { DmxMonitor } from "../DmxMonitor";
 import { LiveStagePreview2D } from "../LiveStagePreview2D";
-import { CustomLiveTabView } from "./CustomLiveTabView";
 import { LiveColorMixPanel } from "./LiveColorMixPanel";
 import { LiveCueListPanel } from "./LiveCueListPanel";
-import { LiveFaderBank } from "./LiveFaderBank";
+import { LiveGridPageView } from "./LiveGridPageView";
 
 interface PopoutShellProps {
   panel: string;
@@ -27,16 +27,16 @@ export function PopoutShell({ panel }: PopoutShellProps) {
   const grandMaster = useTaktStore((s) => s.grandMaster);
   const keyBindings = useTaktStore((s) => s.keyBindings);
   const setBlackout = useTaktStore((s) => s.setBlackout);
+  const upsertLiveTab = useTaktStore((s) => s.upsertLiveTab);
   const initEngineConnection = useTaktStore((s) => s.initEngineConnection);
   const applyShowSnapshot = useTaktStore((s) => s.applyShowSnapshot);
   const applyEngineSnapshot = useTaktStore((s) => s.applyEngineSnapshot);
   const closePopoutWindow = useTaktStore((s) => s.closePopoutWindow);
 
+  const [popoutZoom, setPopoutZoom] = useState(1);
+
   const needs44HzStream = panel === "stage_2d" || panel === "monitor";
 
-  // Hydrate state + subscribe to Rust cross-window updates.
-  // Lean pop-outs (color_mix, cue_list, pads, tab:*) skip 44 Hz binary frame streaming
-  // to avoid WebView2/WebKitGTK IPC saturation (#76).
   useEffect(() => {
     if (needs44HzStream) {
       return initEngineConnection();
@@ -80,7 +80,6 @@ export function PopoutShell({ panel }: PopoutShellProps) {
     applyEngineSnapshot,
   ]);
 
-  // Shared Undo/Redo shortcut inside pop-out windows
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -98,21 +97,30 @@ export function PopoutShell({ panel }: PopoutShellProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const customTab = useMemo(() => {
+  const { pages } = useMemo(
+    () =>
+      getEffectiveLivePages({
+        ...showState,
+        key_bindings: { ...(showState.key_bindings ?? {}), ...keyBindings },
+      }),
+    [showState, keyBindings],
+  );
+
+  const livePage = useMemo(() => {
+    if (panel === "pads") return pages[0] ?? null;
     if (!panel.startsWith("tab:")) return null;
     const tabId = panel.slice("tab:".length);
-    return (showState.live_tabs ?? []).find((t) => t.id === tabId) ?? null;
-  }, [panel, showState.live_tabs]);
+    return pages.find((t) => t.id === tabId) ?? null;
+  }, [panel, pages]);
 
   const title = useMemo(() => {
     if (panel === "color_mix") return "Color Mix";
     if (panel === "cue_list") return "Cue List (GO)";
     if (panel === "stage_2d") return "2D Stage Preview";
     if (panel === "monitor") return "DMX Monitor";
-    if (panel === "pads") return "Faders & Pads";
-    if (customTab) return customTab.name;
+    if (livePage) return livePage.name;
     return panel;
-  }, [panel, customTab]);
+  }, [panel, livePage]);
 
   const handleRedock = async () => {
     if (isTauriEnvironment()) {
@@ -193,14 +201,23 @@ export function PopoutShell({ panel }: PopoutShellProps) {
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             <DmxMonitor />
           </div>
-        ) : panel === "pads" ? (
-          <LiveFaderBank
+        ) : livePage ? (
+          <LiveGridPageView
+            page={livePage}
+            allPages={pages}
+            zoom={popoutZoom}
+            editMode={false}
             fohShowLock={fohShowLock}
-            surfaceMidiLearn={false}
-            onEditFader={() => undefined}
+            keyMappingActive={false}
+            midiMappingActive={false}
+            onChangeZoom={setPopoutZoom}
+            onToggleEditMode={() => undefined}
+            onCommitPage={(next) => void upsertLiveTab(next)}
+            onSendItemToPage={() => undefined}
+            onRequestNewFaderAt={() => undefined}
+            onEditFaderDef={() => undefined}
+            allowEditPalette={false}
           />
-        ) : customTab ? (
-          <CustomLiveTabView tab={customTab} fohShowLock={fohShowLock} />
         ) : (
           <div className="flex-1 flex items-center justify-center font-mono text-xs text-fog">
             Panel "{panel}" not found in current show.
