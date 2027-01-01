@@ -264,7 +264,7 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
         name: cleanName,
         bank: targetBank || "Bank 1",
         target_group: null,
-        priority: 1,
+        priority: 5,
         duration_value: 4,
         duration_unit: "beats",
         fade_in_sec: 0,

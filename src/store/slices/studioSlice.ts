@@ -148,7 +148,7 @@ export function createStudioSlice(
       name: sceneName,
       bank: normBank,
       target_group: defaultTargetGroup,
-      priority: normBank ? 10 : 25,
+      priority: 5,
       fade_in_sec: defaults.fadeInSec,
       fade_out_sec: defaults.fadeOutSec,
       duration_value: 4,
@@ -687,7 +687,7 @@ export function createStudioSlice(
                 : sc.fade_out_sec,
             priority:
               patch.priority !== undefined
-                ? Math.max(0, Math.round(patch.priority))
+                ? Math.max(0, Math.min(10, Math.round(patch.priority)))
                 : sc.priority,
             bank: patch.bank !== undefined ? patch.bank : sc.bank,
           }
@@ -954,7 +954,7 @@ export function createStudioSlice(
       name: sceneName,
       bank: bank && bank.trim() ? bank.trim() : null,
       target_group: null,
-      priority: 20,
+      priority: 5,
       fade_in_sec: 0,
       fade_out_sec: 0,
       duration_value: 4,

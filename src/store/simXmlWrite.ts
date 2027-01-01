@@ -574,6 +574,8 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
               b.target.type === "hazer_level"
             ) {
               attrs.push(`target_ref="${esc(b.target.lane_id)}"`);
+            } else if (b.target.type === "live_fader") {
+              attrs.push(`target_ref="${esc(b.target.fader_id)}"`);
             }
             if (b.bank !== undefined && b.bank !== null) {
               attrs.push(`bank="${Math.max(0, Math.min(7, Math.round(b.bank)))}"`);
@@ -633,6 +635,38 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
           .join("\n")}\n  </HazerLanes>`
       : "";
 
+  const liveFaders = show.live_faders ?? [];
+  const liveFadersBlock =
+    liveFaders.length > 0
+      ? `\n  <LiveFaders>\n${liveFaders
+          .map((f) => {
+            const attrs: string[] = [
+              `id="${esc(f.id)}"`,
+              `name="${esc(f.name)}"`,
+              `kind="${esc(f.source.kind)}"`,
+            ];
+            if (f.source.kind === "raw_dmx") {
+              attrs.push(
+                `channels="${esc(f.source.channels.map((c) => `${c.universe}:${c.channel}`).join(","))}"`,
+              );
+              attrs.push(`merge_mode="${esc(f.source.merge_mode || "htp")}"`);
+            } else if (f.source.kind === "scene_intensity") {
+              attrs.push(`scene_id="${esc(f.source.scene_id)}"`);
+            } else if (f.source.kind === "group_dimmer") {
+              attrs.push(`group_id="${esc(f.source.group_id)}"`);
+            }
+            attrs.push(
+              `priority="${Math.max(0, Math.min(10, Math.round(f.priority ?? 5)))}"`,
+            );
+            if (f.color) {
+              attrs.push(`color="${esc(f.color)}"`);
+            }
+            return `    <LiveFader ${attrs.join(" ")} />`;
+          })
+          .join("\n")}\n  </LiveFaders>`
+      : "";
+
+  const hasV17Features = liveFaders.length > 0;
   const hasV15Features =
     (show.position_palettes?.length ?? 0) > 0 ||
     (show.beam_palettes?.length ?? 0) > 0 ||
@@ -655,18 +689,20 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
           trk.clips.some((c) => Boolean(c.ref_scene) || Boolean(c.palette_override)),
       ),
   );
-  const outVersion = hasV15Features
-    ? "1.5"
-    : hasV14Features
-      ? "1.4"
-      : hasV13Features
-        ? "1.3"
-        : energyProfiles.length > 0 ||
-            bankEnergyEntries.length > 0 ||
-            colorBankEntries.length > 0 ||
-            midiMappings.length > 0
-          ? "1.2"
-          : "1.1";
+  const outVersion = hasV17Features
+    ? "1.7"
+    : hasV15Features
+      ? "1.5"
+      : hasV14Features
+        ? "1.4"
+        : hasV13Features
+          ? "1.3"
+          : energyProfiles.length > 0 ||
+              bankEnergyEntries.length > 0 ||
+              colorBankEntries.length > 0 ||
+              midiMappings.length > 0
+            ? "1.2"
+            : "1.1";
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <TaktLightShow version="${outVersion}" name="${esc(show.name)}" bpm="${show.bpm}">
@@ -690,7 +726,7 @@ ${sceneLines}
   </Scenes>
   <Timelines>
 ${timelineLines}
-  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}${hazerLanesBlock}
+  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}${hazerLanesBlock}${liveFadersBlock}
 </TaktLightShow>
 `;
 }

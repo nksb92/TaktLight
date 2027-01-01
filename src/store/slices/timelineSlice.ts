@@ -299,7 +299,7 @@ export function createTimelineSlice(
       name: tlName,
       bank: normBank,
       target_group: null,
-      priority: normBank ? 10 : 25,
+      priority: 5,
       fade_in_sec: defaults.fadeInSec,
       fade_out_sec: defaults.fadeOutSec,
       duration_value: 32,

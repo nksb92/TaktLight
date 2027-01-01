@@ -1,9 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
-computeSimBeatAt,
-computeSimBeatPhase,
-DEFAULT_AUTOPILOT_BANK,
-syncSimBeatPhase
+  clampPriority,
+  computeSimBeatAt,
+  computeSimBeatPhase,
+  DEFAULT_AUTOPILOT_BANK,
+  type LiveFaderDef,
+  syncSimBeatPhase,
 } from "../../lib/liveControlLogic";
 import {
 type ActiveSceneInstance,
@@ -29,7 +31,7 @@ TaktStoreState
 export function createLiveSlice(
   set: StoreSet,
   get: StoreGet,
-): Pick<TaktStoreState, "setLivePositionOverride" | "clearLivePositionOverride" | "setLiveBeamOverride" | "clearLiveBeamOverride" | "setCalibrationPreview" | "setLiveLayers" | "triggerScene" | "releaseScene" | "releaseAllScenes" | "setLiveBpm" | "tapTempo" | "setTapSyncMode" | "syncTap" | "setSpeedMultiplier" | "setSpeedFrozen" | "setFlashStrobe" | "setGroupDimmerOverride" | "setLiveFadeOverride" | "setQuickColorOverride" | "setFohShowLock" | "setIdentifiedFixture"> {
+): Pick<TaktStoreState, "setLivePositionOverride" | "clearLivePositionOverride" | "setLiveBeamOverride" | "clearLiveBeamOverride" | "setCalibrationPreview" | "setLiveLayers" | "triggerScene" | "releaseScene" | "releaseAllScenes" | "setLiveBpm" | "tapTempo" | "setTapSyncMode" | "syncTap" | "setSpeedMultiplier" | "setSpeedFrozen" | "setFlashStrobe" | "setGroupDimmerOverride" | "setLiveFader" | "upsertLiveFader" | "deleteLiveFader" | "reorderLiveFaders" | "setLiveFadeOverride" | "setQuickColorOverride" | "setFohShowLock" | "setIdentifiedFixture"> {
   return {
   setLivePositionOverride: async (target, pan, tilt) => {
     const t = target.trim() || "all";
@@ -203,6 +205,7 @@ export function createLiveSlice(
       }
     }
     const isStackable = Boolean(normBank && state.stackableBanks[normBank]);
+    const newPrio = clampPriority(scene.priority);
 
     let releasedTimelineRef: string | null = null;
     const remaining = state.activeScenes
@@ -212,13 +215,15 @@ export function createLiveSlice(
       })
       .filter((inst) => inst.scene_id !== sceneId)
       .map((inst) => {
+        const prevScene = state.showState.scenes.find((s) => s.id === inst.scene_id);
+        const instPrio = clampPriority(inst.priority ?? prevScene?.priority);
         if (
           normBank &&
           !isStackable &&
           inst.bank === normBank &&
-          inst.release_t_sec === null
+          inst.release_t_sec === null &&
+          instPrio === newPrio
         ) {
-          const prevScene = state.showState.scenes.find((s) => s.id === inst.scene_id);
           if (prevScene?.timeline_ref) {
             releasedTimelineRef = prevScene.timeline_ref;
           }
@@ -237,6 +242,7 @@ export function createLiveSlice(
     const nextInst: ActiveSceneInstance = {
       scene_id: scene.id,
       bank: normBank,
+      priority: newPrio,
       trigger_t_sec: tNow,
       trigger_beat: triggerBeat,
       trigger_order: seq,
@@ -606,6 +612,143 @@ export function createLiveSlice(
         next[groupId] = Math.max(0, Math.min(1, value));
       }
       return { groupDimmerOverrides: next };
+    });
+  },
+
+
+  setLiveFader: async (faderId, value, tSec) => {
+    const clamped = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_live_fader_command",
+        { faderId, value: clamped, tSec: tSec ?? null },
+        "Failed to update live fader",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const fader = (state.showState.live_faders ?? []).find((f) => f.id === faderId);
+      const isGroup = fader?.source.kind === "group_dimmer";
+      const next = { ...state.liveFaderValues };
+      if (!isGroup && clamped <= 1e-4) {
+        delete next[faderId];
+      } else {
+        next[faderId] = clamped;
+      }
+      return { liveFaderValues: next };
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  upsertLiveFader: async (fader: LiveFaderDef) => {
+    const normalized: LiveFaderDef = {
+      ...fader,
+      id: fader.id.trim(),
+      name: fader.name.trim() || fader.id.trim(),
+      priority: clampPriority(fader.priority),
+      color: fader.color?.trim() ? fader.color.trim() : null,
+    };
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<import("../types").ShowSnapshotDto>(
+        "upsert_live_fader_command",
+        { fader: normalized },
+        "Failed to save live fader",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyShowSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const prevFaders = state.showState.live_faders ?? [];
+      const nextFaders = prevFaders.some((f) => f.id === normalized.id)
+        ? prevFaders.map((f) => (f.id === normalized.id ? normalized : f))
+        : [...prevFaders, normalized];
+      const nextShow = { ...state.showState, live_faders: nextFaders };
+      return {
+        showState: nextShow,
+        _simUndo: [...state._simUndo, { show: state.showState, coalesceKey: null }],
+        _simRedo: [],
+        canUndo: true,
+        canRedo: false,
+        showRevision: state.showRevision + 1,
+        isDirty: true,
+      };
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  deleteLiveFader: async (faderId) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<import("../types").ShowSnapshotDto>(
+        "delete_live_fader_command",
+        { faderId },
+        "Failed to delete live fader",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyShowSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const nextFaders = (state.showState.live_faders ?? []).filter(
+        (f) => f.id !== faderId,
+      );
+      const nextVals = { ...state.liveFaderValues };
+      delete nextVals[faderId];
+      const nextShow = { ...state.showState, live_faders: nextFaders };
+      return {
+        showState: nextShow,
+        liveFaderValues: nextVals,
+        _simUndo: [...state._simUndo, { show: state.showState, coalesceKey: null }],
+        _simRedo: [],
+        canUndo: true,
+        canRedo: false,
+        showRevision: state.showRevision + 1,
+        isDirty: true,
+      };
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  reorderLiveFaders: async (orderedIds) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<import("../types").ShowSnapshotDto>(
+        "reorder_live_faders_command",
+        { orderedIds },
+        "Failed to reorder live faders",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyShowSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const prevFaders = state.showState.live_faders ?? [];
+      const ordered: LiveFaderDef[] = [];
+      for (const id of orderedIds) {
+        const found = prevFaders.find((f) => f.id === id);
+        if (found && !ordered.some((f) => f.id === found.id)) {
+          ordered.push(found);
+        }
+      }
+      for (const f of prevFaders) {
+        if (!ordered.some((item) => item.id === f.id)) {
+          ordered.push(f);
+        }
+      }
+      const nextShow = { ...state.showState, live_faders: ordered };
+      return {
+        showState: nextShow,
+        _simUndo: [...state._simUndo, { show: state.showState, coalesceKey: null }],
+        _simRedo: [],
+        canUndo: true,
+        canRedo: false,
+        showRevision: state.showRevision + 1,
+        isDirty: true,
+      };
     });
   },
 

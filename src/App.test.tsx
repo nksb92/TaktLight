@@ -485,7 +485,7 @@ describe("TaktLight Slice 5 Scenes & FX Engine UI", () => {
         name: "Boost Wash",
         bank: "Bank 1",
         target_group: null,
-        priority: 20,
+        priority: 5,
         fade_in_sec: 0,
         fade_out_sec: 0.5,
         duration_value: 4,

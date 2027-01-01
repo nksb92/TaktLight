@@ -347,6 +347,23 @@ export function useSceneTileRenderer(editor: SceneFxEditorApi) {
                   : (keyBind ?? midiBind)}
               </span>
             )}
+            {(scene.priority ?? 5) !== 5 && (
+              <span
+                data-testid={`studio-tile-prio-badge-${scene.id}`}
+                title={
+                  (scene.priority ?? 5) >= 8
+                    ? `Priority ${scene.priority} (Pass 2 Override)`
+                    : `Priority ${scene.priority}`
+                }
+                className={`px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${
+                  (scene.priority ?? 5) >= 8
+                    ? "bg-ember/20 border-ember text-ember"
+                    : "bg-pitch border-steel text-fog"
+                }`}
+              >
+                P{scene.priority}
+              </span>
+            )}
           </div>
           <div className="flex items-center justify-between gap-1 font-mono text-[9px] text-fog">
             {scene.timeline_ref ? (

@@ -167,19 +167,26 @@ export function ScenePropertiesAndSettings({
 
       <div className="grid grid-cols-2 gap-1.5 items-end">
         <label className="flex flex-col gap-0.5">
-          <span className="text-fog">Priority</span>
+          <span className="text-fog flex items-center justify-between gap-1">
+            <span>Priority (0–10)</span>
+            {(selectedScene.priority ?? 5) >= 8 && (
+              <span className="text-[9px] font-semibold text-ember">
+                OVERRIDE
+              </span>
+            )}
+          </span>
           <input
             aria-label="Scene Priority"
             data-testid="inspector-scene-priority"
             type="number"
             min={0}
-            max={100}
+            max={10}
             step={1}
-            value={selectedScene.priority ?? 1}
+            value={Math.max(0, Math.min(10, selectedScene.priority ?? 5))}
             onChange={(e) => {
               const p = Math.max(
                 0,
-                Math.min(100, Math.round(Number(e.target.value) || 0)),
+                Math.min(10, Math.round(Number(e.target.value) || 0)),
               );
               void upsertScene({ ...selectedScene, priority: p });
             }}

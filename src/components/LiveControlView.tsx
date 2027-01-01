@@ -17,6 +17,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Pause,
+  Plus,
   Radio,
   Sliders,
   Sparkles,
@@ -26,10 +27,14 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  clampPriority,
+  DEFAULT_SCENE_PRIORITY,
   formatMidiBindingSummary,
   formatMidiTargetLabel,
   LIVE_FADE_OVERRIDE_PRESETS,
   LIVE_QUICK_COLORS,
+  type LiveFaderDef,
+  OVERRIDE_PRIORITY_THRESHOLD,
   SPEED_MULTIPLIER_PRESETS,
 } from "../lib/liveControlLogic";
 import { useClampScroll } from "../lib/useClampScroll";
@@ -43,10 +48,11 @@ import { AutoPilotPlayerDock } from "./AutoPilotPlayerDock";
 import { HazerSafetyPanel } from "./HazerSafetyPanel";
 import { HelpLink } from "./HelpLink";
 import { LiveExternalSyncPanel } from "./live/LiveExternalSyncPanel";
+import { LiveFaderBank } from "./live/LiveFaderBank";
+import { LiveFaderModal } from "./live/LiveFaderModal";
 import { LiveMidiPanel } from "./live/LiveMidiPanel";
 import { LiveStagePreview2D } from "./LiveStagePreview2D";
 import { MovingHeadControlPanel } from "./MovingHeadControlPanel";
-import { NumericSlider } from "./NumericSlider";
 import { SaveLookModal } from "./SaveLookModal";
 import { SplitHandle } from "./SplitHandle";
 
@@ -142,7 +148,6 @@ export function LiveControlView() {
   const tapSyncMode = useTaktStore((s) => s.tapSyncMode);
   const speedMultiplier = useTaktStore((s) => s.speedMultiplier);
   const speedFrozen = useTaktStore((s) => s.speedFrozen);
-  const flashStrobeActive = useTaktStore((s) => s.flashStrobeActive);
   const liveFadeOverrideSec = useTaktStore((s) => s.liveFadeOverrideSec);
   const quickColorOverrideHex = useTaktStore((s) => s.quickColorOverrideHex);
   const keyBindings = useTaktStore((s) => s.keyBindings);
@@ -156,7 +161,6 @@ export function LiveControlView() {
   const [surfaceMidiLearn, setSurfaceMidiLearn] = useState(false);
   const flashSceneIds = useTaktStore((s) => s.flashSceneIds);
   const activeScenes = useTaktStore((s) => s.activeScenes);
-  const groupDimmerOverrides = useTaktStore((s) => s.groupDimmerOverrides);
   const midiStatus = useTaktStore((s) => s.midiStatus);
   const midiLearnTarget = useTaktStore((s) => s.midiLearnTarget);
   const liveAudioConfig = useTaktStore((s) => s.liveAudioConfig);
@@ -200,13 +204,13 @@ export function LiveControlView() {
   const setTapSyncMode = useTaktStore((s) => s.setTapSyncMode);
   const setSpeedMultiplier = useTaktStore((s) => s.setSpeedMultiplier);
   const setSpeedFrozen = useTaktStore((s) => s.setSpeedFrozen);
-  const setFlashStrobe = useTaktStore((s) => s.setFlashStrobe);
   const setLiveFadeOverride = useTaktStore((s) => s.setLiveFadeOverride);
   const setQuickColorOverride = useTaktStore((s) => s.setQuickColorOverride);
   const triggerScene = useTaktStore((s) => s.triggerScene);
   const releaseScene = useTaktStore((s) => s.releaseScene);
   const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
-  const setGroupDimmerOverride = useTaktStore((s) => s.setGroupDimmerOverride);
+  const upsertLiveFader = useTaktStore((s) => s.upsertLiveFader);
+  const deleteLiveFader = useTaktStore((s) => s.deleteLiveFader);
   const refreshMidiPorts = useTaktStore((s) => s.refreshMidiPorts);
   const setMidiLearnTarget = useTaktStore((s) => s.setMidiLearnTarget);
   const setMidiBank = useTaktStore((s) => s.setMidiBank);
@@ -220,6 +224,35 @@ export function LiveControlView() {
   );
   const fohShowLock = useTaktStore((s) => s.fohShowLock);
   const [saveLookOpen, setSaveLookOpen] = useState(false);
+  const [faderModalOpen, setFaderModalOpen] = useState(false);
+  const [editingFader, setEditingFader] = useState<LiveFaderDef | null>(null);
+  const [padContextMenu, setPadContextMenu] = useState<{
+    sceneId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!padContextMenu) return;
+    const onClose = () => setPadContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPadContextMenu(null);
+    };
+    window.addEventListener("click", onClose);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", onClose);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [padContextMenu]);
+
+  const faderNames = useMemo(
+    () =>
+      Object.fromEntries(
+        (showState.live_faders ?? []).map((f) => [f.id, f.name]),
+      ),
+    [showState.live_faders],
+  );
 
   const updateLiveLayout = (
     updater: (prev: LiveLayoutPrefs) => LiveLayoutPrefs,
@@ -270,17 +303,6 @@ export function LiveControlView() {
     }
     setBpmEditing(false);
   };
-
-  const flashHeldRef = useRef(false);
-
-  useEffect(() => {
-    return () => {
-      if (flashHeldRef.current) {
-        flashHeldRef.current = false;
-        void setFlashStrobe(false);
-      }
-    };
-  }, [setFlashStrobe]);
 
   useEffect(() => {
     void refreshMidiPorts();
@@ -538,7 +560,7 @@ export function LiveControlView() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-steel/60 pb-2">
             <div className="flex items-center gap-2">
               <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
-                Live Scene Pads
+                Pads &amp; Faders
               </h2>
               <HelpLink topic="liveControl" />
             </div>
@@ -624,6 +646,20 @@ export function LiveControlView() {
               </button>
               <button
                 type="button"
+                data-testid="live-add-fader-btn"
+                disabled={fohShowLock}
+                onClick={() => {
+                  setEditingFader(null);
+                  setFaderModalOpen(true);
+                }}
+                title="Add a Raw DMX, Scene Intensity, or Group Dimmer fader"
+                className="h-7 px-2 rounded border border-steel bg-ink font-mono text-[10px] font-semibold uppercase text-mist hover:border-ember hover:text-frost disabled:opacity-40 inline-flex items-center gap-1 transition-colors"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Fader</span>
+              </button>
+              <button
+                type="button"
                 data-testid="live-save-look-btn"
                 disabled={fohShowLock}
                 onClick={() => setSaveLookOpen(true)}
@@ -685,8 +721,8 @@ export function LiveControlView() {
                     ? `Press a keyboard key to bind "${sceneNames[selectedMappingTarget] ?? selectedMappingTarget}" (Esc to cancel)…`
                     : "KEY MAP ACTIVE: Click any Scene Pad, then press a keyboard key."
                   : midiLearnTarget
-                    ? `Listening for MIDI input → ${formatMidiTargetLabel(midiLearnTarget, sceneNames, groupNames, hazerNames)}`
-                    : "MIDI MAP ACTIVE: Click any Scene Pad, Group Dimmer, Tap Tempo, Speed, or Flash to bind."}
+                    ? `Listening for MIDI input → ${formatMidiTargetLabel(midiLearnTarget, sceneNames, groupNames, hazerNames, faderNames)}`
+                    : "MIDI MAP ACTIVE: Click any Scene Pad, Live Fader, Tap Tempo, or Speed control to bind."}
               </span>
               <button
                 type="button"
@@ -993,6 +1029,16 @@ export function LiveControlView() {
                               ? () => void releaseScene(scene.id)
                               : undefined
                           }
+                          onContextMenu={(e) => {
+                            if (fohShowLock) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setPadContextMenu({
+                              sceneId: scene.id,
+                              x: e.clientX,
+                              y: e.clientY,
+                            });
+                          }}
                           onClick={() => {
                             if (mappingOverlayMode === "key") {
                               setSelectedMappingTarget(scene.id);
@@ -1049,6 +1095,26 @@ export function LiveControlView() {
                               {isActive ? "ACTIVE" : bank}
                             </span>
                             <div className="flex items-center gap-1 shrink-0">
+                              {clampPriority(scene.priority) !==
+                                DEFAULT_SCENE_PRIORITY && (
+                                <span
+                                  data-testid={`live-pad-prio-badge-${scene.id}`}
+                                  title={
+                                    clampPriority(scene.priority) >=
+                                    OVERRIDE_PRIORITY_THRESHOLD
+                                      ? `Priority ${clampPriority(scene.priority)} (Pass 2 Override)`
+                                      : `Priority ${clampPriority(scene.priority)}`
+                                  }
+                                  className={`px-1 py-[1px] rounded border font-semibold ${
+                                    clampPriority(scene.priority) >=
+                                    OVERRIDE_PRIORITY_THRESHOLD
+                                      ? "bg-ember/20 border-ember text-ember"
+                                      : "bg-slate-dark border-steel text-fog"
+                                  }`}
+                                >
+                                  P{clampPriority(scene.priority)}
+                                </span>
+                              )}
                               {isFlash && (
                                 <span
                                   data-testid={`live-pad-flash-badge-${scene.id}`}
@@ -1088,6 +1154,16 @@ export function LiveControlView() {
             )}
             </div>
           </ScrollArea>
+
+          {/* Bottom Zone: Auto-Hidden Live Fader Bank (Raw DMX, Scene Intensity, Group Dimmer) */}
+          <LiveFaderBank
+            fohShowLock={fohShowLock}
+            surfaceMidiLearn={surfaceMidiLearn}
+            onEditFader={(fader) => {
+              setEditingFader(fader);
+              setFaderModalOpen(true);
+            }}
+          />
           </section>
 
           {/* Resizable & Collapsible 2D Live Stage Output Visualizer */}
@@ -1394,146 +1470,7 @@ export function LiveControlView() {
             </div>
           </section>
 
-          {/* Group Dimmers & Live Flash Pad (no duplicate Blackout/Stop All) */}
-          <section
-            aria-label="Busking Overrides and Group Dimmers"
-            className="bg-slate-dark border border-steel rounded-panel p-2.5 flex flex-col gap-1.5 shrink-0"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Sliders className="w-3.5 h-3.5 text-ember" />
-                <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
-                  Group Dimmers &amp; Flash
-                </h2>
-                {showState.groups.length > 0 && (
-                  <span className="font-mono text-[10px] text-fog">
-                    ({showState.groups.length})
-                  </span>
-                )}
-              </div>
-
-              <button
-                type="button"
-                data-testid="live-flash-strobe-btn"
-                aria-pressed={flashStrobeActive}
-                onPointerDown={(e) => {
-                  if (surfaceMidiLearn) {
-                    void setMidiLearnTarget({ type: "flash_strobe" });
-                    return;
-                  }
-                  if (e.pointerType === "mouse" && e.button !== 0) return;
-                  try {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  } catch {
-                    // jsdom / environments without pointer capture
-                  }
-                  flashHeldRef.current = true;
-                  void setFlashStrobe(true);
-                }}
-                onPointerUp={(e) => {
-                  try {
-                    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-                      e.currentTarget.releasePointerCapture(e.pointerId);
-                    }
-                  } catch {
-                    // ignore
-                  }
-                  if (flashHeldRef.current || flashStrobeActive) {
-                    flashHeldRef.current = false;
-                    void setFlashStrobe(false);
-                  }
-                }}
-                onPointerCancel={() => {
-                  if (flashHeldRef.current || flashStrobeActive) {
-                    flashHeldRef.current = false;
-                    void setFlashStrobe(false);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if ((e.key === " " || e.key === "Enter") && !e.repeat) {
-                    e.preventDefault();
-                    flashHeldRef.current = true;
-                    void setFlashStrobe(true);
-                  }
-                }}
-                onKeyUp={(e) => {
-                  if (e.key === " " || e.key === "Enter") {
-                    e.preventDefault();
-                    flashHeldRef.current = false;
-                    void setFlashStrobe(false);
-                  }
-                }}
-                onBlur={() => {
-                  if (flashHeldRef.current || flashStrobeActive) {
-                    flashHeldRef.current = false;
-                    void setFlashStrobe(false);
-                  }
-                }}
-                title="Hold for momentary full-white 12 Hz strobe override across all fixtures"
-                className={`h-7 px-2.5 rounded border font-mono text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                  flashStrobeActive
-                    ? "bg-frost text-void border-ember"
-                    : "bg-ink border-steel text-mist hover:border-ember"
-                }`}
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>FLASH / STROBE</span>
-              </button>
-            </div>
-
-            <ScrollArea className="max-h-28 pr-1">
-              <div className="flex flex-col gap-1">
-              {showState.groups.length === 0 ? (
-                <p className="font-mono text-xs text-fog py-1.5">
-                  No fixture groups defined.
-                </p>
-              ) : (
-                showState.groups.map((grp) => {
-                  const level = groupDimmerOverrides[grp.id] ?? 1.0;
-                  return (
-                    <div
-                      key={grp.id}
-                      onClick={() => {
-                        if (surfaceMidiLearn) {
-                          void setMidiLearnTarget({
-                            type: "group_dimmer",
-                            group_id: grp.id,
-                          });
-                        }
-                      }}
-                      className={`flex items-center justify-between gap-2 bg-pitch border rounded px-2 py-1 ${
-                        surfaceMidiLearn &&
-                        midiLearnTarget?.type === "group_dimmer" &&
-                        midiLearnTarget.group_id === grp.id
-                          ? "border-ember ring-1 ring-ember/60"
-                          : "border-steel/70"
-                      } ${surfaceMidiLearn ? "cursor-pointer hover:border-ember" : ""}`}
-                    >
-                      <span className="font-mono text-xs text-mist truncate max-w-[120px]">
-                        {grp.name}
-                      </span>
-                      <NumericSlider
-                        ariaLabel={`Group Dimmer ${grp.name}`}
-                        value={level}
-                        defaultValue={1}
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        displayMultiplier={100}
-                        unit="%"
-                        precision={0}
-                        onChange={(v) => void setGroupDimmerOverride(grp.id, v)}
-                        className="flex-1"
-                      />
-                    </div>
-                  );
-                })
-              )}
-              </div>
-            </ScrollArea>
-          </section>
-
-          {/* Auto-Pilot Player (with embedded Live FFT Spectrum) directly below Group Dimmers & Flash */}
+          {/* Auto-Pilot Player (with embedded Live FFT Spectrum) */}
           <AutoPilotPlayerDock />
 
           {/* Hardware I/O & Live Performance Tools */}
@@ -1637,6 +1574,7 @@ export function LiveControlView() {
             sceneNames={sceneNames}
             groupNames={groupNames}
             hazerNames={hazerNames}
+            faderNames={faderNames}
           />
         )}
 
@@ -1656,6 +1594,67 @@ export function LiveControlView() {
           </>
         )}
       </div>
+
+      {padContextMenu && (
+        <div
+          data-testid={`live-pad-context-menu-${padContextMenu.sceneId}`}
+          onClick={(e) => e.stopPropagation()}
+          style={{ left: padContextMenu.x, top: padContextMenu.y }}
+          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[180px] font-mono text-xs"
+        >
+          {(() => {
+            const targetScene = showState.scenes.find(
+              (s) => s.id === padContextMenu.sceneId,
+            );
+            const existingFader = (showState.live_faders ?? []).find(
+              (f) =>
+                f.source.kind === "scene_intensity" &&
+                f.source.scene_id === padContextMenu.sceneId,
+            );
+            if (!targetScene) return null;
+            return existingFader ? (
+              <button
+                type="button"
+                data-testid={`live-pad-ctx-remove-fader-${targetScene.id}`}
+                onClick={() => {
+                  void deleteLiveFader(existingFader.id);
+                  setPadContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
+              >
+                Display as Pad (Remove Fader)
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid={`live-pad-ctx-display-fader-${targetScene.id}`}
+                onClick={() => {
+                  void upsertLiveFader({
+                    id: `fdr_sc_${targetScene.id}`,
+                    name: targetScene.name,
+                    source: {
+                      kind: "scene_intensity",
+                      scene_id: targetScene.id,
+                    },
+                    priority: clampPriority(targetScene.priority),
+                    color: null,
+                  });
+                  setPadContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
+              >
+                Display as Fader
+              </button>
+            );
+          })()}
+        </div>
+      )}
+
+      <LiveFaderModal
+        open={faderModalOpen}
+        editingFader={editingFader}
+        onClose={() => setFaderModalOpen(false)}
+      />
 
       <SaveLookModal
         open={saveLookOpen}

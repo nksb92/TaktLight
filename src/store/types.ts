@@ -301,6 +301,7 @@ export interface EngineSnapshotDto {
   live_fade_override_sec?: number | null;
   quick_color_override_hex?: string | null;
   group_dimmer_overrides?: Record<string, number>;
+  live_fader_values?: Record<string, number>;
   active_timeline_id: string | null;
   timeline_playing: boolean;
   timeline_playhead_sec: number;
@@ -442,6 +443,7 @@ export interface TaktStoreState {
   quickColorOverrideHex: string | null;
   fohShowLock: boolean;
   groupDimmerOverrides: Record<string, number>;
+  liveFaderValues: Record<string, number>;
   midiStatus: MidiDeviceStatus;
   midiLearnTarget: MidiTarget | null;
   liveAudioConfig: LiveAudioConfig;
@@ -797,6 +799,12 @@ export interface TaktStoreState {
   setSpeedFrozen: (frozen: boolean, tSec?: number) => Promise<void>;
   setFlashStrobe: (active: boolean) => Promise<void>;
   setGroupDimmerOverride: (groupId: string, value: number | null) => Promise<void>;
+  setLiveFader: (faderId: string, value: number, tSec?: number) => Promise<void>;
+  upsertLiveFader: (
+    fader: import("../lib/liveControlLogic").LiveFaderDef,
+  ) => Promise<void>;
+  deleteLiveFader: (faderId: string) => Promise<void>;
+  reorderLiveFaders: (orderedIds: string[]) => Promise<void>;
   refreshMidiPorts: () => Promise<void>;
   connectMidiInput: (portName: string | null) => Promise<void>;
   connectMidiOutput: (portName: string | null) => Promise<void>;

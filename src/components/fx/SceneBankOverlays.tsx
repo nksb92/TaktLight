@@ -22,6 +22,7 @@ export function SceneBankOverlays({ editor }: { editor: SceneFxEditorApi }) {
     autopilotColorBanks,
     flashSceneIds,
     deleteScene,
+    upsertScene,
     deleteSceneBank,
     toggleBankStackable,
     setBankColor,
@@ -262,6 +263,32 @@ export function SceneBankOverlays({ editor }: { editor: SceneFxEditorApi }) {
               {flashSceneIds[sceneContextMenu.sceneId] ? "ON" : "OFF"}
             </span>
           </button>
+          {(() => {
+            const target = showState.scenes.find(
+              (s) => s.id === sceneContextMenu.sceneId,
+            );
+            if (!target) return null;
+            const isOverride = (target.priority ?? 5) >= 8;
+            return (
+              <button
+                type="button"
+                data-testid={`scene-ctx-override-${target.id}`}
+                onClick={() => {
+                  void upsertScene({
+                    ...target,
+                    priority: isOverride ? 5 : 8,
+                  });
+                  setSceneContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left flex items-center justify-between text-mist hover:bg-ink"
+              >
+                <span>Override Priority (P8)</span>
+                <span className="text-[10px] text-ember">
+                  {isOverride ? `P${target.priority}` : "OFF"}
+                </span>
+              </button>
+            );
+          })()}
           <button
             type="button"
             onClick={() => {

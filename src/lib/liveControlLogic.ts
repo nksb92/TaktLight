@@ -1,4 +1,64 @@
+import type {
+  DmxChannelRef,
+  LiveFaderDef,
+  LiveFaderSource,
+  RawDmxMergeMode,
+} from "../types/generated";
 import type { FixtureRole } from "./patchLogic";
+
+export type {
+  DmxChannelRef,
+  LiveFaderDef,
+  LiveFaderSource,
+  RawDmxMergeMode,
+};
+
+export const MIN_PRIORITY = 0;
+export const MAX_PRIORITY = 10;
+export const DEFAULT_SCENE_PRIORITY = 5;
+export const OVERRIDE_PRIORITY_THRESHOLD = 8;
+
+export function clampPriority(priority: number | null | undefined): number {
+  if (priority === null || priority === undefined || !Number.isFinite(priority)) {
+    return DEFAULT_SCENE_PRIORITY;
+  }
+  return Math.max(MIN_PRIORITY, Math.min(MAX_PRIORITY, Math.round(priority)));
+}
+
+export function parseRawDmxChannelsInput(raw: string): DmxChannelRef[] {
+  const out: DmxChannelRef[] = [];
+  const seen = new Set<string>();
+  for (const token of raw.split(/[,;\s]+/)) {
+    const clean = token.trim().replace(/^u/i, "");
+    if (!clean) continue;
+    const parts = clean.split(":");
+    let universe = 1;
+    let chPart = clean;
+    if (parts.length === 2) {
+      universe = Number.parseInt(parts[0], 10);
+      chPart = parts[1];
+    }
+    const channel = Number.parseInt(chPart.replace(/^ch/i, ""), 10);
+    if (
+      Number.isFinite(universe) &&
+      universe >= 1 &&
+      Number.isFinite(channel) &&
+      channel >= 1 &&
+      channel <= 512
+    ) {
+      const key = `${universe}:${channel}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ universe, channel });
+      }
+    }
+  }
+  return out;
+}
+
+export function formatRawDmxChannels(channels: readonly DmxChannelRef[]): string {
+  return channels.map((c) => `U${c.universe}:CH${c.channel}`).join(", ");
+}
 
 export type TapSyncMode = "tempo_tap" | "sync_tap";
 
@@ -26,7 +86,10 @@ export type MidiTarget =
   | { type: "midi_bank_select"; bank: number }
   | { type: "hazer_arm"; lane_id: string }
   | { type: "hazer_burst"; lane_id: string }
-  | { type: "hazer_level"; lane_id: string };
+  | { type: "hazer_level"; lane_id: string }
+  | { type: "live_fader"; fader_id: string }
+  | { type: "cue_go" }
+  | { type: "cue_back" };
 
 export type MidiControllerPresetId =
   | "akai_apc_mini_mk1"
@@ -614,6 +677,7 @@ export function formatMidiTargetLabel(
   sceneNames?: Record<string, string>,
   groupNames?: Record<string, string>,
   hazerNames?: Record<string, string>,
+  faderNames?: Record<string, string>,
 ): string {
   switch (target.type) {
     case "grand_master":
@@ -652,6 +716,12 @@ export function formatMidiTargetLabel(
       return `Hazer Burst: ${hazerNames?.[target.lane_id] ?? target.lane_id}`;
     case "hazer_level":
       return `Hazer Level: ${hazerNames?.[target.lane_id] ?? target.lane_id}`;
+    case "live_fader":
+      return `Live Fader: ${faderNames?.[target.fader_id] ?? target.fader_id}`;
+    case "cue_go":
+      return "Cue List GO";
+    case "cue_back":
+      return "Cue List BACK";
   }
 }
 

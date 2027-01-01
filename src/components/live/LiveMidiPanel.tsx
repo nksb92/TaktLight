@@ -18,10 +18,12 @@ export function LiveMidiPanel({
   sceneNames,
   groupNames,
   hazerNames,
+  faderNames,
 }: {
   sceneNames: Record<string, string>;
   groupNames: Record<string, string>;
   hazerNames: Record<string, string>;
+  faderNames?: Record<string, string>;
 }) {
   const showState = useTaktStore((s) => s.showState);
   const midiStatus = useTaktStore((s) => s.midiStatus);
@@ -106,6 +108,14 @@ export function LiveMidiPanel({
         const hid = selectedLearnRef || (showState.hazer_lanes ?? [])[0]?.id;
         return hid ? { type: "hazer_level", lane_id: hid } : null;
       }
+      case "live_fader": {
+        const fid = selectedLearnRef || (showState.live_faders ?? [])[0]?.id;
+        return fid ? { type: "live_fader", fader_id: fid } : null;
+      }
+      case "cue_go":
+        return { type: "cue_go" };
+      case "cue_back":
+        return { type: "cue_back" };
     }
   };
 
@@ -139,6 +149,25 @@ export function LiveMidiPanel({
                   </option>
                 ))}
               </select>
+              {selectedLearnType === "live_fader" &&
+                (showState.live_faders ?? []).length > 0 && (
+                  <select
+                    aria-label="MIDI Learn Live Fader"
+                    data-testid="midi-learn-fader-select"
+                    value={
+                      selectedLearnRef || (showState.live_faders ?? [])[0].id
+                    }
+                    onChange={(e) => setSelectedLearnRef(e.target.value)}
+                    className="h-8 bg-pitch border border-steel rounded px-2 font-mono text-xs text-mist"
+                  >
+                    {(showState.live_faders ?? []).map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
               <button
                 type="button"
                 data-testid="midi-preset-apply-btn"
@@ -229,6 +258,25 @@ export function LiveMidiPanel({
                   </option>
                 ))}
               </select>
+              {selectedLearnType === "live_fader" &&
+                (showState.live_faders ?? []).length > 0 && (
+                  <select
+                    aria-label="MIDI Learn Live Fader"
+                    data-testid="midi-learn-fader-select"
+                    value={
+                      selectedLearnRef || (showState.live_faders ?? [])[0].id
+                    }
+                    onChange={(e) => setSelectedLearnRef(e.target.value)}
+                    className="h-8 bg-pitch border border-steel rounded px-2 font-mono text-xs text-mist"
+                  >
+                    {(showState.live_faders ?? []).map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
               <button
                 type="button"
                 aria-label="Refresh MIDI Ports"
@@ -284,6 +332,9 @@ export function LiveMidiPanel({
                 <option value="speed_freeze">Speed Freeze</option>
                 <option value="group_dimmer">Group Dimmer</option>
                 <option value="scene_trigger">Scene Trigger</option>
+                <option value="live_fader">Live Fader</option>
+                <option value="cue_go">Cue List GO</option>
+                <option value="cue_back">Cue List BACK</option>
                 <option value="autopilot_toggle">Auto-Pilot Toggle</option>
                 <option value="autopilot_lock_tier">Auto-Pilot Lock Tier</option>
                 <option value="autopilot_next_scene">Auto-Pilot Next Scene</option>
@@ -348,6 +399,25 @@ export function LiveMidiPanel({
                   </select>
                 )}
 
+              {selectedLearnType === "live_fader" &&
+                (showState.live_faders ?? []).length > 0 && (
+                  <select
+                    aria-label="MIDI Learn Live Fader"
+                    data-testid="midi-learn-fader-select"
+                    value={
+                      selectedLearnRef || (showState.live_faders ?? [])[0].id
+                    }
+                    onChange={(e) => setSelectedLearnRef(e.target.value)}
+                    className="h-8 bg-pitch border border-steel rounded px-2 font-mono text-xs text-mist"
+                  >
+                    {(showState.live_faders ?? []).map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
               <button
                 type="button"
                 data-testid="midi-learn-toggle-btn"
@@ -385,6 +455,7 @@ export function LiveMidiPanel({
                   sceneNames,
                   groupNames,
                   hazerNames,
+                  faderNames,
                 )}
               </strong>
             </span>
@@ -428,6 +499,7 @@ export function LiveMidiPanel({
                         sceneNames,
                         groupNames,
                         hazerNames,
+                        faderNames,
                       )}
                     </td>
                     <td className="px-3 py-1.5">

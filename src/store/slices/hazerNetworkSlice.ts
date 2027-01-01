@@ -153,6 +153,8 @@ export function createHazerNetworkSlice(
             : state.quickColorOverrideHex,
         groupDimmerOverrides:
           snapshot.group_dimmer_overrides ?? state.groupDimmerOverrides,
+        liveFaderValues:
+          snapshot.live_fader_values ?? state.liveFaderValues,
         ...(learnedCompleted ? { midiLearnTarget: null } : {}),
         midiStatus: snapshot.midi_status
           ? {

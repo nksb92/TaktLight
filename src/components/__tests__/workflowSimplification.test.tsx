@@ -528,7 +528,14 @@ describe("Workflow Simplification & Control Deduplication", () => {
     ]);
     unmountStudio();
 
-    // 4. LiveControlView surface MIDI Learn across pad, speed, freeze, flash, group dimmer + Moving tab
+    // 4. LiveControlView surface MIDI Learn across pad, speed, freeze, live fader + Moving tab
+    await useTaktStore.getState().upsertLiveFader({
+      id: "fdr_rig",
+      name: "Rig Fader",
+      source: { kind: "group_dimmer", group_id: "grp_rig" },
+      priority: 5,
+      color: null,
+    });
     const sceneId = useTaktStore.getState().showState.scenes[0].id;
     const { unmount: unmountLive } = render(<LiveControlView />);
     fireEvent.click(screen.getByTestId("live-toggle-midi-learn-btn"));
@@ -546,16 +553,10 @@ describe("Workflow Simplification & Control Deduplication", () => {
     expect(useTaktStore.getState().midiLearnTarget).toEqual({
       type: "speed_freeze",
     });
-    fireEvent.pointerDown(screen.getByTestId("live-flash-strobe-btn"), {
-      button: 0,
-    });
+    fireEvent.click(screen.getByTestId("live-fader-strip-fdr_rig"));
     expect(useTaktStore.getState().midiLearnTarget).toEqual({
-      type: "flash_strobe",
-    });
-    fireEvent.click(screen.getByText("Rig Group"));
-    expect(useTaktStore.getState().midiLearnTarget).toEqual({
-      type: "group_dimmer",
-      group_id: "grp_rig",
+      type: "live_fader",
+      fader_id: "fdr_rig",
     });
     fireEvent.keyDown(window, { key: "Escape" });
 

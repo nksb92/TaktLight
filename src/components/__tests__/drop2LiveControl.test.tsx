@@ -259,20 +259,10 @@ describe("Drop 2 Live Control UI", () => {
     expect(reverted?.duration_beats).toBe(4);
   });
 
-  it("FLASH / STROBE acts strictly momentary and never latches ON after pointer release + click", async () => {
+  it("removes legacy Flash All button and supports momentary flash scenes on pads", async () => {
     render(<App />);
-    const flashBtn = screen.getByTestId("live-flash-strobe-btn");
-
-    await act(async () => {
-      fireEvent.pointerDown(flashBtn, { button: 0, pointerId: 1, pointerType: "mouse" });
-    });
-    expect(useTaktStore.getState().flashStrobeActive).toBe(true);
-
-    await act(async () => {
-      fireEvent.pointerUp(flashBtn, { button: 0, pointerId: 1, pointerType: "mouse" });
-      fireEvent.click(flashBtn);
-    });
-    expect(useTaktStore.getState().flashStrobeActive).toBe(false);
+    expect(screen.queryByTestId("live-flash-strobe-btn")).toBeNull();
+    expect(screen.getByTestId("live-add-fader-btn")).toBeInTheDocument();
   });
 
   it("Audio device selector in Settings distinguishes System Default Output [Loopback] from System Default Input", async () => {

@@ -446,6 +446,7 @@ export interface BeatClockAnchor {
 export interface ActiveSceneInstance {
   scene_id: string;
   bank: string | null;
+  priority?: number;
   trigger_t_sec: number;
   trigger_beat: number;
   trigger_order: number;
