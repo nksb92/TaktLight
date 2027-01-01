@@ -71,6 +71,7 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `GET` / `POST` | `/api/v1/runtime/usb-dmx` | List discovered USB-DMX adapters & bindings (`GET`), or trigger a scan / set preferred Auto device (`POST`: `{ "scan": true, "preferred_serial": "EN123456" }`). |
 | `POST` / `DELETE` | `/api/v1/runtime/position` | Set (`{ "target": "all", "pan": 0.5, "tilt": 0.5 }`) or release (`{ "target": "all" }`) live 16-bit Pan/Tilt override. |
 | `POST` / `DELETE` | `/api/v1/runtime/beam` | Set (`{ "target": "all", "zoom": 0.2, "gobo_slot": 2, "prism": 1.0 }`) or release live Beam & Optics override. |
+| `PUT` / `DELETE` | `/api/v1/runtime/calibration-preview` | Drive temporary open white + raw physical Pan/Tilt jog (`{ "fixture_ids": ["fx_1"], "pan": 0.25, "tilt": 0.6, "mirrored_pan_fixture_ids": [] }`) bypassing `StageBounds` for live Moving Head limit calibration (`DELETE` exits and restores normal output). |
 | `POST` / `GET` | `/api/v1/runtime/rdm/discover` & `/devices` | Trigger Art-Net `ArtTodRequest` RDM discovery or list discovered RDM responders (`RdmDeviceInfo[]`). |
 | `POST` | `/api/v1/runtime/rdm/devices/:uid/{address,personality,identify}` | Remotely set RDM DMX start address (`1..512`), operating personality (`1..255`), or Identify mode (`true`/`false`). |
 

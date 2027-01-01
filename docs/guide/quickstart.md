@@ -11,6 +11,8 @@ This walkthrough takes you from a fresh TaktLight launch to live Art-Net or sACN
 
 On startup, TaktLight initializes the **44.0 Hz Rust DMX engine** and opens in **Offline Fallback** or **Auto** network mode depending on your connected adapters.
 
+> **Interactive Getting Started Walkthrough:** On a fresh launch with `0` fixtures patched, TaktLight opens a non-blocking 5-step **Getting Started** checklist drawer (`Browse / Add Fixture` → `Patch & Network Output` → `Arrange 2D Stage & Groups` → `Build a Scene / FX in Studio` → `Perform in Live & Monitor DMX`) with clickable **Go there** workspace jumps, glowing spotlight highlights, and a 1-click **Load Starter Show** shortcut. You can dismiss it (with optional *"Don't show again"*) or reopen it anytime via **Help → Getting Started**.
+
 > **Tip — Explore Without Hardware:** Open any curated demo project from `examples/` via **File → Open Project...** (`Ctrl+O`) — start with `examples/starter_wash_rig.takt.xml` or `examples/pixel_bar_fx_showcase.takt.xml`. See [Starter Show Examples](starter-shows.md).
 
 ---
@@ -70,7 +72,7 @@ TaktLight evaluates 1D ordering rules and 2D spatial shaders directly from each 
    * **`DIMMER WAVE`** (`[2D Stage | 1D Order]` — 2D value maps or 1D dimmer curves),
    * **`STEP CHASER`** (pixel/fixture runners with Trait-Space **Chase Color** + optional **Background Color**), or
    * **`DIMMER STEP`** (stepped dimmer chasers).
-4. Note: Dedicated color-only scenes leave dimmer channels untouched so they layer cleanly over separate dimmer banks. If a playing Studio scene evaluates dark because Color or Dimmer is unset, Studio shows a quick-fix inline banner (`[+ Set White]` or `[+ Set Dimmer 100%]`) instead of faking preview output. Toggle **`BLIND`** in Studio to preview scenes locally without touching live DMX when `TX ON`.
+4. Note: Dedicated color-only scenes leave dimmer channels untouched so they layer cleanly over separate dimmer banks. While a scene is playing (or when Studio **`BLIND`** preview is active), every major FX inspector (**Step Chaser**, **Step Phaser**, **AudioMeter**, **Strobe**, **Curve 1D**, and **Motion 2D**) displays a **live animated preview** synced directly to the Rust engine clock. If a playing Studio scene evaluates dark because Color or Dimmer is unset, Studio shows a quick-fix inline banner (`[+ Set White]` or `[+ Set Dimmer 100%]`) instead of faking preview output. Toggle **`BLIND`** in Studio to preview scenes locally without touching live DMX when `TX ON`.
 
 ![Studio Workspace — 2D Spatial Shader Gizmo and Scene Banks](../assets/screenshots/studio-workspace.png)
 
