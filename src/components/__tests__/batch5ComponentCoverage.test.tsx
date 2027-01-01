@@ -418,13 +418,11 @@ describe("Batch 5 Component Coverage", () => {
       path: "C:/shows/club.takt.xml",
     });
 
-    // Toggle Autosave, Export Bundle, Import Bundle
+    // Export Bundle & Import Bundle (Autosave toggle lives canonically in Settings -> Project & Safety)
     fireEvent.click(screen.getByTestId("menu-file-btn"));
-    fireEvent.click(screen.getByTestId("menu-file-autosave-toggle"));
-    expect(autoSpy).toHaveBeenCalled();
-
     fireEvent.click(screen.getByTestId("menu-file-export-bundle"));
     expect(expSpy).toHaveBeenCalled();
+    void autoSpy;
 
     fireEvent.click(screen.getByTestId("menu-file-btn"));
     fireEvent.click(screen.getByTestId("menu-file-import-bundle"));

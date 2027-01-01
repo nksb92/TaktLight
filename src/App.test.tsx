@@ -321,10 +321,13 @@ describe("TaktLight Slice 4 Palettes & Smart Controls UI", () => {
       });
     });
 
-    fireEvent.click(screen.getByTestId("trait-tab-fader"));
-    expect(screen.getByText("Studio Pure White")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("trait-tab-color"));
+    expect(
+      screen.getByTestId("link-palette-pal_studio_pure_white"),
+    ).toBeInTheDocument();
 
-    // Create Dimmer Palette (0.5 .. 0.5) and verify Undo / Redo
+    // Create Dimmer Palette (0.5 .. 0.5) on canonical DIMMER tab and verify Undo / Redo
+    fireEvent.click(screen.getByTestId("trait-tab-dimmer"));
     fireEvent.change(screen.getByLabelText("Dimmer Palette Name"), {
       target: { value: "Half Intensity" },
     });
@@ -344,6 +347,8 @@ describe("TaktLight Slice 4 Palettes & Smart Controls UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Redo$/i }));
     expect(screen.getByText("Half Intensity")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("trait-tab-fader"));
 
     const createdColorPal = useTaktStore
       .getState()
@@ -914,11 +919,12 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
       "fx_002",
     ]);
 
-    fireEvent.change(screen.getByLabelText("Quick Selection Group Name"), {
+    fireEvent.click(screen.getByTestId("groups-add-popover-trigger"));
+    fireEvent.change(screen.getByLabelText("Group Name"), {
       target: { value: "Both Tubes" },
     });
     await act(async () => {
-      fireEvent.click(screen.getByTestId("create-group-from-fixtures-btn"));
+      fireEvent.click(screen.getByRole("button", { name: /Save Group/i }));
       await Promise.resolve();
     });
     const createdGrp = useTaktStore
@@ -949,17 +955,15 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     fireEvent.click(screen.getByTestId("trait-tab-color"));
     expect(screen.getByTestId("color-hs-square")).toBeInTheDocument();
 
-    // 4. Key Mapping via Settings -> Appearance & Layout
-    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
-    fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
-    fireEvent.click(screen.getByTestId("settings-modal-close"));
+    // 4. Key Mapping via Scene Properties -> Learn Key
+    fireEvent.click(screen.getByTitle("Scene Properties"));
+    fireEvent.click(screen.getByTestId("inspector-learn-key-btn"));
     expect(screen.getByTestId("mapping-overlay-banner")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_new_1"));
     fireEvent.keyDown(window, { key: "k" });
     expect(useTaktStore.getState().keyBindings["sc_new_1"]).toBe("K");
-    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
-    fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
-    fireEvent.click(screen.getByTestId("settings-modal-close"));
+    fireEvent.click(screen.getByTestId("exit-mapping-overlay-btn"));
+    fireEvent.click(screen.getByTitle("FX Rack"));
 
     // 5. Timeline Super-Scene Dock & Layering Color Scene + Effect Scene onto Tracks
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));
@@ -1300,21 +1304,23 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
       "false",
     );
 
-    // Duplicate group name rejection (case-insensitive)
+    // Duplicate group name rejection (case-insensitive) via canonical GROUPS + popover
     fireEvent.click(screen.getByTestId("select-all-fixtures-btn"));
-    fireEvent.change(screen.getByLabelText("Quick Selection Group Name"), {
+    fireEvent.click(screen.getByTestId("groups-add-popover-trigger"));
+    fireEvent.change(screen.getByLabelText("Group Name"), {
       target: { value: "Front Wash" },
     });
     await act(async () => {
-      fireEvent.click(screen.getByTestId("create-group-from-fixtures-btn"));
+      fireEvent.click(screen.getByRole("button", { name: /Save Group/i }));
       await Promise.resolve();
     });
     const countAfterFirst = useTaktStore.getState().showState.groups.length;
-    fireEvent.change(screen.getByLabelText("Quick Selection Group Name"), {
+    fireEvent.click(screen.getByTestId("groups-add-popover-trigger"));
+    fireEvent.change(screen.getByLabelText("Group Name"), {
       target: { value: "front wash" },
     });
     await act(async () => {
-      fireEvent.click(screen.getByTestId("create-group-from-fixtures-btn"));
+      fireEvent.click(screen.getByRole("button", { name: /Save Group/i }));
       await Promise.resolve();
     });
     expect(useTaktStore.getState().showState.groups.length).toBe(countAfterFirst);

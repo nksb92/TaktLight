@@ -20,10 +20,8 @@ import {
 } from "../../lib/timelineLogic";
 import { seedTestFixturesInStore, TEST_TUBE_8SEG_ID } from "../../test/testFixtures";
 import { useTaktStore } from "../../store/useTaktStore";
-import {
-  AutomationSettingsContent,
-  AutomationSettingsModal,
-} from "../AutomationSettingsModal";
+import { AutomationSettingsContent } from "../AutomationSettingsModal";
+import { SettingsModal } from "../SettingsModal";
 import { FixtureBuilder } from "../FixtureBuilder";
 import { LiveControlView } from "../LiveControlView";
 import { MovingHeadControlPanel } from "../MovingHeadControlPanel";
@@ -313,6 +311,7 @@ describe("Drop 11 — Stabilization, Linux/MIDI Bugfixes & UX Polish", () => {
       window.dispatchEvent(new CustomEvent("taktlight:reset-layout"));
     });
 
+    fireEvent.click(screen.getByTestId("fixtures-ai-popover-btn"));
     fireEvent.click(screen.getByTestId("fixtures-copy-ai-prompt-btn"));
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Open Fixture Library (OFL)"));
     unmount();
@@ -360,12 +359,12 @@ describe("Drop 11 — Stabilization, Linux/MIDI Bugfixes & UX Polish", () => {
     });
     expect(writeText).toHaveBeenCalledTimes(4);
 
-    // Also render standalone AutomationSettingsModal open/close wrapper
-    useTaktStore.setState({ automationModalOpen: true });
-    render(<AutomationSettingsModal />);
-    expect(screen.getByTestId("automation-settings-modal")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("automation-modal-close"));
-    expect(useTaktStore.getState().automationModalOpen).toBe(false);
+    // Also verify canonical SettingsModal -> Automation & API tab
+    useTaktStore.getState().openSettingsModal("automation");
+    render(<SettingsModal />);
+    expect(screen.getByTestId("settings-panel-automation")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("settings-modal-close"));
+    expect(useTaktStore.getState().settingsModalOpen).toBe(false);
   });
 
   it("#74 TimelineEditor shows accurate notice when WebKitGTK redacts external drop payload", async () => {

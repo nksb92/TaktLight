@@ -579,6 +579,7 @@ describe("Batch 1 Component Coverage (>= 95%)", () => {
     });
 
     render(<MissingAudioModal />);
+    fireEvent.click(screen.getByTestId("missing-audio-toggle-manual-paths"));
 
     // Bad folder path -> error message
     const folderPathInput = screen.getByLabelText("Audio Folder Path");

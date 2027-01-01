@@ -141,10 +141,10 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
     headerBrand.dispatchEvent(nonInputEvt);
     expect(nonInputEvt.defaultPrevented).toBe(true);
 
-    // Switch to Studio and open 2D selection panel so text input (Group Name) is mounted
+    // Switch to Studio and open GROUPS + popover so text input (Group Name) is mounted
     fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
-    fireEvent.click(screen.getByTestId("grid-toggle-selection-panels"));
-    const groupInput = screen.getByLabelText("Quick Selection Group Name");
+    fireEvent.click(screen.getByTestId("groups-add-popover-trigger"));
+    const groupInput = screen.getByLabelText("Group Name");
     const inputEvt = new MouseEvent("contextmenu", {
       bubbles: true,
       cancelable: true,
@@ -397,12 +397,13 @@ describe("Usage Notes V2 — Full Feature & UX Verification", () => {
       useTaktStore.getState().setSelectedCellIndices([0, 1, 2]);
     });
 
-    expect(screen.getByTestId("selected-cells-group-badge")).toHaveTextContent("3c");
-    fireEvent.change(screen.getByLabelText("Quick Selection Group Name"), {
+    expect(screen.getByTestId("groups-add-selection-count")).toHaveTextContent("(3)");
+    fireEvent.click(screen.getByTestId("groups-add-popover-trigger"));
+    fireEvent.change(screen.getByLabelText("Group Name"), {
       target: { value: "Left Tip" },
     });
     await act(async () => {
-      fireEvent.click(screen.getByTestId("create-group-from-fixtures-btn"));
+      fireEvent.click(screen.getByRole("button", { name: /Save Group/i }));
       await Promise.resolve();
     });
 

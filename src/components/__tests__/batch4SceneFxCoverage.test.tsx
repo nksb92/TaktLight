@@ -327,11 +327,11 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
       fireEvent.change(traitSel, { target: { value: "dimmer" } });
     });
 
-    // Move FX Up / Down & Remove Active FX Layer
+    // Move FX Up / Down & Remove Active FX Layer via canonical top × button
     await act(async () => {
       fireEvent.click(screen.getByTitle("Move FX Up"));
       fireEvent.click(screen.getByTitle("Move FX Down"));
-      fireEvent.click(screen.getByTitle("Remove Active FX Layer"));
+      fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
     });
 
     // Remove remaining FX via X button -> back to picker -> click TIMELINE tile
@@ -383,8 +383,7 @@ describe("Batch 4 Coverage — SceneAndFxManager", () => {
       expect(screen.getByTestId("timeline-dynamic-duration-readout")).toBeInTheDocument();
     });
 
-    // 4. Switch to Inspector Rail: Scene Settings & Triggers tab
-    fireEvent.click(screen.getByTitle("Scene Settings & Triggers"));
+    // 4. Triggers & Duplicate/Delete live directly inside Scene Properties (2-tab rail)
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
       fireEvent.click(screen.getByRole("button", { name: "Delete" }));

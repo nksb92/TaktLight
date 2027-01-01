@@ -5,14 +5,14 @@ import {
   GITHUB_RELEASES_PAGE_URL,
 } from "../../lib/releaseCheckLogic";
 import { useTaktStore } from "../../store/useTaktStore";
-import { ReleaseCheckModal } from "../ReleaseCheckModal";
+import { SettingsModal } from "../SettingsModal";
 import { TopStatusBar } from "../TopStatusBar";
 
 describe("Read-Only Release Check UI & Offline Safety", () => {
   beforeEach(() => {
     window.localStorage.clear();
     useTaktStore.setState({
-      releaseCheckModalOpen: false,
+      settingsModalOpen: false,
       autoCheckReleasesOnStartup: true,
       releaseCheckStatus: createInitialReleaseCheckState("2026.12.13"),
     });
@@ -31,7 +31,7 @@ describe("Read-Only Release Check UI & Offline Safety", () => {
     render(
       <>
         <TopStatusBar />
-        <ReleaseCheckModal />
+        <SettingsModal />
       </>,
     );
 
@@ -43,11 +43,13 @@ describe("Read-Only Release Check UI & Offline Safety", () => {
       .checkForNewRelease({ silent: true });
     expect(silentRes.status).toBe("idle");
 
-    // Open modal from TopStatusBar Help menu
+    // Open Settings -> Updates from TopStatusBar Help menu
     fireEvent.click(screen.getByTestId("menu-help-btn"));
     fireEvent.click(screen.getByTestId("menu-help-check-releases"));
 
-    expect(await screen.findByTestId("release-check-modal")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("settings-panel-updates"),
+    ).toBeInTheDocument();
     expect(screen.getByTestId("release-check-current-version")).toHaveTextContent(
       "v2026.12.13",
     );
@@ -83,7 +85,7 @@ describe("Read-Only Release Check UI & Offline Safety", () => {
     // Escape closes modal
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => {
-      expect(screen.queryByTestId("release-check-modal")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("settings-modal")).not.toBeInTheDocument();
     });
   });
 
@@ -117,12 +119,12 @@ describe("Read-Only Release Check UI & Offline Safety", () => {
     render(
       <>
         <TopStatusBar />
-        <ReleaseCheckModal />
+        <SettingsModal />
       </>,
     );
 
     act(() => {
-      useTaktStore.setState({ releaseCheckModalOpen: true });
+      useTaktStore.getState().openSettingsModal("updates");
     });
 
     // First check -> up to date
@@ -152,12 +154,14 @@ describe("Read-Only Release Check UI & Offline Safety", () => {
     );
 
     // Close modal via close button and verify TopStatusBar pill reopens it
-    fireEvent.click(screen.getByTestId("release-check-close"));
-    expect(screen.queryByTestId("release-check-modal")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("settings-modal-close"));
+    expect(screen.queryByTestId("settings-modal")).not.toBeInTheDocument();
 
     const pill = screen.getByTestId("topbar-release-available-pill");
     expect(pill).toHaveTextContent("v2026.12.20");
     fireEvent.click(pill);
-    expect(await screen.findByTestId("release-check-modal")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("settings-panel-updates"),
+    ).toBeInTheDocument();
   });
 });
