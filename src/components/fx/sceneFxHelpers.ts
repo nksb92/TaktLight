@@ -24,7 +24,7 @@ export const BANK_ENERGY_BADGE: Record<EnergyTier, string> = {
   high: "bg-ember/25 border-ember text-frost",
 };
 export const BANK_COLOR_ROLE_BADGE =
-  "bg-pink-500/20 border-pink-400 text-frost";
+  "bg-plum/20 border-plum text-frost";
 
 export const BANK_COLOR_PRESETS = [
   "#FBBF24", // Amber

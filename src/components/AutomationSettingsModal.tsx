@@ -167,7 +167,7 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
                 data-testid="local-api-port-input"
                 value={portDraft}
                 onChange={(e) => setPortDraft(e.target.value)}
-                className="h-8 px-2.5 rounded bg-pitch border border-steel text-frost focus:outline-none focus:border-ember"
+                className="h-8 px-2.5 rounded bg-pitch border border-steel text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               />
               {portError && (
                 <span className="text-[11px] text-signal">{portError}</span>
@@ -190,7 +190,7 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
                   }
                   value={tokenDraft}
                   onChange={(e) => setTokenDraft(e.target.value)}
-                  className="flex-1 min-w-0 h-8 px-2.5 rounded bg-pitch border border-steel text-frost focus:outline-none focus:border-ember"
+                  className="flex-1 min-w-0 h-8 px-2.5 rounded bg-pitch border border-steel text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 />
                 <button
                   type="button"

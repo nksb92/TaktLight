@@ -26,6 +26,7 @@ import { useTaktStore } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
+import { Switch } from "./Switch";
 
 const ALL_TIERS: EnergyTier[] = ["silence", "low", "medium", "high"];
 const TIER_LABELS: Record<EnergyTier, string> = {
@@ -170,18 +171,20 @@ export function AutoTimelinePanel({
     patchSettings({ excluded_tiers: next });
   };
 
+  const BodyContainer = embedded ? "div" : ScrollArea;
+
   return (
     <aside
       data-testid="auto-timeline-panel"
       className={
         embedded
-          ? "w-full flex-1 min-h-0 bg-pitch flex flex-col overflow-hidden"
-          : "w-80 shrink-0 h-full bg-pitch border-l border-steel flex flex-col overflow-hidden"
+          ? "w-full bg-pitch rounded border border-steel/60 flex flex-col"
+          : "w-80 shrink-0 h-full min-h-0 bg-pitch border-l border-steel flex flex-col overflow-hidden"
       }
     >
       {/* Header */}
       {!embedded && (
-        <div className="px-3 py-2 border-b border-steel bg-slate-dark flex items-center justify-between gap-2">
+        <div className="shrink-0 px-3 py-2 border-b border-steel bg-slate-dark flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <Sparkles className="w-3.5 h-3.5 text-ember shrink-0" />
             <span className="font-sans text-xs font-semibold text-frost truncate">
@@ -207,7 +210,7 @@ export function AutoTimelinePanel({
         <div
           role="alert"
           title={errorMsg}
-          className="mx-2 mt-2 px-2 py-1.5 rounded border border-signal/70 bg-signal/15 font-mono text-[10px] text-frost flex items-center justify-between gap-1"
+          className="shrink-0 mx-2 mt-2 px-2 py-1.5 rounded border border-signal/70 bg-signal/15 font-mono text-[10px] text-frost flex items-center justify-between gap-1"
         >
           <span className="truncate">{errorMsg}</span>
           <button
@@ -220,7 +223,14 @@ export function AutoTimelinePanel({
         </div>
       )}
 
-      <ScrollArea className="flex-1 divide-y divide-steel/60 text-xs">
+      <BodyContainer
+        data-testid={embedded ? "auto-timeline-body" : "auto-timeline-scroll"}
+        className={
+          embedded
+            ? "divide-y divide-steel/60 text-xs"
+            : "flex-1 min-h-0 divide-y divide-steel/60 text-xs"
+        }
+      >
         {/* Compact Track Analysis Status (Beat Grid editing lives in Timeline Inspector) */}
         <section className="p-2.5 flex flex-col gap-1.5 font-mono text-[10px]">
           <div className="flex items-center justify-between gap-2">
@@ -532,17 +542,17 @@ export function AutoTimelinePanel({
                     ["drop_hits", "Drop hits"],
                   ] as const
                 ).map(([key, label]) => (
-                  <label
+                  <div
                     key={key}
-                    className="flex items-center gap-1.5 text-mist cursor-pointer"
+                    className="flex items-center gap-1.5 text-mist"
                   >
-                    <input
-                      type="checkbox"
+                    <Switch
                       checked={Boolean(settings[key])}
-                      onChange={(e) => patchSettings({ [key]: e.target.checked })}
+                      onChange={(checked) => patchSettings({ [key]: checked })}
+                      ariaLabel={label}
+                      label={label}
                     />
-                    <span>{label}</span>
-                  </label>
+                  </div>
                 ))}
               </div>
 
@@ -594,7 +604,7 @@ export function AutoTimelinePanel({
                     track(s)
                   </div>
                   {autoTimelineReport.warnings.map((w, i) => (
-                    <div key={i} className="text-amber-300 break-words">
+                    <div key={i} className="text-ember break-words">
                       {w}
                     </div>
                   ))}
@@ -603,7 +613,7 @@ export function AutoTimelinePanel({
             </div>
           )}
         </section>
-      </ScrollArea>
+      </BodyContainer>
       {confirmOverwriteZones && (
         <div
           role="dialog"

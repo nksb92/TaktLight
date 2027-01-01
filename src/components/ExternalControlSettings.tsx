@@ -10,6 +10,7 @@ import type {
   StreamDeckConfig,
 } from "../types/generated";
 import { HelpTooltip } from "./HelpTooltip";
+import { NumericSlider } from "./NumericSlider";
 import { Switch } from "./Switch";
 import { ScrollArea } from "./ui";
 
@@ -157,20 +158,19 @@ export function ExternalControlSettingsContent({ active }: { active: boolean }) 
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3 font-mono text-[11px] text-fog">
-              <label className="inline-flex items-center gap-1.5 text-mist cursor-pointer">
-                <input
-                  type="checkbox"
-                  data-testid="osc-feedback-toggle"
-                  checked={oscDraft.feedback_enabled}
-                  onChange={(e) =>
-                    setOscDraft({
-                      ...oscDraft,
-                      feedback_enabled: e.target.checked,
-                    })
-                  }
-                />
-                <span>Send Feedback</span>
-              </label>
+              <Switch
+                checked={oscDraft.feedback_enabled}
+                testId="osc-feedback-toggle"
+                ariaLabel="Send OSC Feedback"
+                label="Send Feedback"
+                onChange={(checked) =>
+                  setOscDraft({
+                    ...oscDraft,
+                    feedback_enabled: checked,
+                  })
+                }
+                className="text-mist"
+              />
               <span>
                 RX: <strong className="text-mist">{status.osc.rx_packets}</strong>
                 {" · "}TX:{" "}
@@ -219,16 +219,16 @@ export function ExternalControlSettingsContent({ active }: { active: boolean }) 
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs items-end">
-            <label className="inline-flex items-center gap-1.5 h-8 text-mist cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="inline-flex items-center h-8 text-mist">
+              <Switch
                 checked={dmxDraft.listen_artnet}
-                onChange={(e) =>
-                  setDmxDraft({ ...dmxDraft, listen_artnet: e.target.checked })
+                ariaLabel="Art-Net In"
+                label="Art-Net In"
+                onChange={(checked) =>
+                  setDmxDraft({ ...dmxDraft, listen_artnet: checked })
                 }
               />
-              <span>Art-Net In</span>
-            </label>
+            </div>
             <input
               type="number"
               min={1024}
@@ -243,16 +243,16 @@ export function ExternalControlSettingsContent({ active }: { active: boolean }) 
               }
               className="h-8 px-2 rounded bg-pitch border border-steel text-frost"
             />
-            <label className="inline-flex items-center gap-1.5 h-8 text-mist cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="inline-flex items-center h-8 text-mist">
+              <Switch
                 checked={dmxDraft.listen_sacn}
-                onChange={(e) =>
-                  setDmxDraft({ ...dmxDraft, listen_sacn: e.target.checked })
+                ariaLabel="sACN In"
+                label="sACN In"
+                onChange={(checked) =>
+                  setDmxDraft({ ...dmxDraft, listen_sacn: checked })
                 }
               />
-              <span>sACN In</span>
-            </label>
+            </div>
             <input
               type="number"
               min={1024}
@@ -496,26 +496,25 @@ export function ExternalControlSettingsContent({ active }: { active: boolean }) 
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3 font-mono text-xs">
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] text-fog">
-                Brightness ({sdDraft.brightness}%)
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                data-testid="streamdeck-brightness-slider"
-                value={sdDraft.brightness}
-                onChange={(e) =>
-                  setSdDraft({
-                    ...sdDraft,
-                    brightness: Number.parseInt(e.target.value, 10) || 0,
-                  })
-                }
-                className="h-8 accent-ember"
-              />
-            </label>
+          <div className="grid grid-cols-2 gap-3 font-mono text-xs items-end">
+            <NumericSlider
+              layout="stacked"
+              label="Brightness"
+              ariaLabel="Stream Deck Brightness"
+              sliderTestId="streamdeck-brightness-slider"
+              value={sdDraft.brightness}
+              defaultValue={80}
+              min={0}
+              max={100}
+              step={1}
+              unit="%"
+              onChange={(brightness) =>
+                setSdDraft({
+                  ...sdDraft,
+                  brightness: Math.round(brightness),
+                })
+              }
+            />
             <label className="flex flex-col gap-1">
               <span className="text-[11px] text-fog">Active Page</span>
               <input

@@ -1,4 +1,4 @@
-import { Palette, Pencil, Plus, X } from "lucide-react";
+import { Keyboard, Palette, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   DEFAULT_CLUB_COLOR_LIST,
@@ -7,7 +7,12 @@ import {
   type LiveColorListDef,
 } from "../../lib/liveControlLogic";
 import { useTaktStore } from "../../store/useTaktStore";
-import { ScrollArea } from "../ui/ScrollArea";
+import {
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ScrollArea,
+} from "../ui";
 import { LiveColorListModal } from "./LiveColorListModal";
 
 interface LiveColorMixPanelProps {
@@ -35,6 +40,7 @@ export function LiveColorMixPanel({
   const upsertColorList = useTaktStore((s) => s.upsertColorList);
   const deleteColorList = useTaktStore((s) => s.deleteColorList);
   const setActiveColorList = useTaktStore((s) => s.setActiveColorList);
+  const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
 
   const [editModalState, setEditModalState] = useState<{
     open: boolean;
@@ -47,6 +53,14 @@ export function LiveColorMixPanel({
     isNew: false,
     canDelete: false,
   });
+
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    rowId?: string;
+    rowName?: string;
+    mapTarget?: string;
+  } | null>(null);
 
   const lists = useMemo(
     () => getEffectiveColorLists(showState.color_lists),
@@ -91,21 +105,58 @@ export function LiveColorMixPanel({
     (l) => l.id === activeList.id,
   );
 
+  const openEditColorsModal = () => {
+    setEditModalState({
+      open: true,
+      list: activeList,
+      isNew: false,
+      canDelete: hasUserList,
+    });
+  };
+
+  const openNewListModal = () => {
+    setEditModalState({
+      open: true,
+      list: {
+        id: "",
+        name: `Custom List ${lists.length + 1}`,
+        swatches: DEFAULT_CLUB_COLOR_LIST.swatches.map((s) => ({
+          ...s,
+        })),
+      },
+      isNew: true,
+      canDelete: false,
+    });
+  };
+
   return (
     <div
       data-testid="live-color-mix-panel"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setCtxMenu({ x: e.clientX, y: e.clientY });
+      }}
       className="flex flex-col gap-3 min-h-0 flex-1 overflow-hidden"
     >
-      {/* Header Row: Color List Picker + Edit / New / Clear All */}
+      {/* Header Row: Color List Picker + Clear All (list edit/new live in right-click menu) */}
       <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2">
+        <div
+          className="flex items-center gap-2"
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setCtxMenu({ x: e.clientX, y: e.clientY });
+          }}
+        >
           <Palette className="w-3.5 h-3.5 text-fog shrink-0" />
           <select
             aria-label="Active Color List"
             data-testid="color-mix-list-select"
+            title="Right-click to Edit Colors or create a New List"
             value={activeList.id}
             onChange={(e) => void setActiveColorList(e.target.value)}
-            className="h-7 rounded border border-steel bg-pitch px-2 font-mono text-[11px] text-frost outline-none focus:border-ember"
+            className="h-7 rounded border border-steel bg-pitch px-2 font-mono text-[11px] text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
           >
             {lists.map((l) => (
               <option key={l.id} value={l.id}>
@@ -113,48 +164,6 @@ export function LiveColorMixPanel({
               </option>
             ))}
           </select>
-          {!fohShowLock && (
-            <>
-              <button
-                type="button"
-                data-testid="color-mix-edit-list-btn"
-                onClick={() =>
-                  setEditModalState({
-                    open: true,
-                    list: activeList,
-                    isNew: false,
-                    canDelete: hasUserList,
-                  })
-                }
-                className="h-7 inline-flex items-center justify-center gap-1 rounded border border-steel bg-ink px-2 font-mono text-[10px] text-mist hover:border-ember hover:text-frost"
-              >
-                <Pencil className="w-3 h-3" />
-                Edit Colors
-              </button>
-              <button
-                type="button"
-                data-testid="color-mix-new-list-btn"
-                onClick={() =>
-                  setEditModalState({
-                    open: true,
-                    list: {
-                      id: "",
-                      name: `Custom List ${lists.length + 1}`,
-                      swatches: DEFAULT_CLUB_COLOR_LIST.swatches.map((s) => ({
-                        ...s,
-                      })),
-                    },
-                    isNew: true,
-                    canDelete: false,
-                  })
-                }
-                className="h-7 inline-flex items-center justify-center gap-1 rounded border border-steel bg-ink px-2 font-mono text-[10px] text-mist hover:border-ember hover:text-frost"
-              >
-                <Plus className="w-3 h-3" />
-                New List
-              </button>
-            </>
-          )}
         </div>
 
         <button
@@ -221,6 +230,15 @@ export function LiveColorMixPanel({
                       }
                       void setLiveColorVar(slot, hex);
                     }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setCtxMenu({
+                        x: e.clientX,
+                        y: e.clientY,
+                        mapTarget,
+                      });
+                    }}
                     className={`relative h-7 min-w-[44px] px-2 rounded border font-mono text-[9px] font-semibold transition-all flex items-center justify-center ${
                       isKeySelected
                         ? "ring-2 ring-ember border-ember"
@@ -253,9 +271,6 @@ export function LiveColorMixPanel({
             <div className="w-28 shrink-0 font-mono text-[9px] uppercase tracking-wider text-fog px-1">
               Group × Color
             </div>
-            <div className="w-12 shrink-0 text-center font-mono text-[9px] uppercase tracking-wider text-fog">
-              Rel
-            </div>
             {activeList.swatches.map((sw) => (
               <div
                 key={`hdr-${sw.hex}`}
@@ -273,31 +288,32 @@ export function LiveColorMixPanel({
               <div
                 key={row.id}
                 data-testid={`colormix-row-${row.id}`}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setCtxMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    rowId: row.id,
+                    rowName: row.name,
+                  });
+                }}
                 className="flex items-center gap-1.5 py-0.5"
               >
                 <div
-                  className="w-28 shrink-0 font-sans text-xs font-medium text-frost truncate px-1"
-                  title={row.name}
-                >
-                  {row.name}
-                </div>
-                <button
-                  type="button"
-                  data-testid={`colormix-release-${row.id}`}
-                  aria-label={`Release ${row.name} color override`}
-                  disabled={!activeHex}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    void releaseColorMixOverride(row.id);
-                  }}
-                  className={`w-12 h-7 shrink-0 rounded border font-mono text-[10px] inline-flex items-center justify-center transition-colors ${
-                    activeHex
-                      ? "border-ember/70 bg-ember/15 text-frost hover:bg-ember/25"
-                      : "border-steel/50 bg-ink text-fog opacity-40"
+                  className={`w-28 shrink-0 font-sans text-xs font-medium truncate px-1 flex items-center gap-1.5 ${
+                    activeHex ? "text-frost" : "text-mist"
                   }`}
+                  title={`${row.name} · Click active swatch or right-click row to release`}
                 >
-                  ×
-                </button>
+                  {activeHex && (
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0 border border-frost/60"
+                      style={{ backgroundColor: activeHex }}
+                    />
+                  )}
+                  <span className="truncate">{row.name}</span>
+                </div>
                 {activeList.swatches.map((sw) => {
                   const hex = sw.hex.toUpperCase();
                   const isActive = activeHex === hex;
@@ -324,6 +340,17 @@ export function LiveColorMixPanel({
                           void setColorMixOverride(row.id, hex);
                         }
                       }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setCtxMenu({
+                          x: e.clientX,
+                          y: e.clientY,
+                          rowId: row.id,
+                          rowName: row.name,
+                          mapTarget,
+                        });
+                      }}
                       className={`w-10 h-7 shrink-0 rounded border transition-all flex items-center justify-center ${
                         isKeySelected
                           ? "ring-2 ring-ember border-ember"
@@ -349,21 +376,112 @@ export function LiveColorMixPanel({
         </div>
       </ScrollArea>
 
+      {ctxMenu && (
+        <ContextMenu
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          testId="color-mix-context-menu"
+          onClose={() => setCtxMenu(null)}
+        >
+          {ctxMenu.rowId && (
+            <>
+              <ContextMenuItem
+                testId={`colormix-release-${ctxMenu.rowId}`}
+                ariaLabel={`Release ${ctxMenu.rowName ?? ctxMenu.rowId} color override`}
+                icon={<X className="w-3.5 h-3.5" />}
+                disabled={!activeOverrideByGroup.has(ctxMenu.rowId)}
+                onClick={() => {
+                  if (ctxMenu.rowId) {
+                    void releaseColorMixOverride(ctxMenu.rowId);
+                  }
+                  setCtxMenu(null);
+                }}
+              >
+                Release {ctxMenu.rowName ?? ctxMenu.rowId} Override
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+            </>
+          )}
+          {ctxMenu.mapTarget && !fohShowLock && (
+            <>
+              <ContextMenuItem
+                testId="color-mix-bind-key-btn"
+                icon={<Keyboard className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  const t = ctxMenu.mapTarget;
+                  setCtxMenu(null);
+                  setMappingOverlayMode("key");
+                  if (t) onSelectKeyTarget(t);
+                }}
+              >
+                Bind Key Shortcut…
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+            </>
+          )}
+          {!fohShowLock && (
+            <>
+              <ContextMenuItem
+                testId="color-mix-edit-list-btn"
+                icon={<Pencil className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  setCtxMenu(null);
+                  openEditColorsModal();
+                }}
+              >
+                Edit Colors…
+              </ContextMenuItem>
+              <ContextMenuItem
+                testId="color-mix-new-list-btn"
+                icon={<Plus className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  setCtxMenu(null);
+                  openNewListModal();
+                }}
+              >
+                New List…
+              </ContextMenuItem>
+              {hasUserList && (
+                <>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem
+                    testId="color-mix-delete-list-btn"
+                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                    danger
+                    onClick={() => {
+                      setCtxMenu(null);
+                      void deleteColorList(activeList.id);
+                    }}
+                  >
+                    Delete "{activeList.name}"
+                  </ContextMenuItem>
+                </>
+              )}
+            </>
+          )}
+        </ContextMenu>
+      )}
+
       <LiveColorListModal
         open={editModalState.open}
-        onClose={() =>
-          setEditModalState((prev) => ({ ...prev, open: false }))
-        }
         initialList={editModalState.list}
         isNew={editModalState.isNew}
         canDelete={editModalState.canDelete}
-        onSave={async (list) => {
-          await upsertColorList(list);
-          await setActiveColorList(list.id);
+        onClose={() =>
+          setEditModalState((prev) => ({ ...prev, open: false }))
+        }
+        onSave={(next) => {
+          void upsertColorList(next).then(() => setActiveColorList(next.id));
+          setEditModalState((prev) => ({ ...prev, open: false }));
         }}
-        onDelete={async (id) => {
-          await deleteColorList(id);
-        }}
+        onDelete={
+          editModalState.canDelete
+            ? () => {
+                void deleteColorList(editModalState.list.id);
+                setEditModalState((prev) => ({ ...prev, open: false }));
+              }
+            : undefined
+        }
       />
     </div>
   );

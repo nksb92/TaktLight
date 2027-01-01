@@ -97,8 +97,8 @@ export function TimelineTrackLanes({ editor }: { editor: TimelineEditorApi }) {
                             }}
                             className={`pointer-events-none absolute top-0 bottom-0 border-l ${
                               m.band === "kick"
-                                ? "border-amber-400/55"
-                                : "border-cyan-400/35"
+                                ? "border-ember/55"
+                                : "border-cobalt/50"
                             }`}
                           />
                         ))}
@@ -303,7 +303,7 @@ export function TimelineTrackLanes({ editor }: { editor: TimelineEditorApi }) {
                           className={`group absolute top-6 bottom-1 -translate-x-1/2 rounded-sm border bg-pitch/90 backdrop-blur-[1px] flex items-center justify-center overflow-hidden z-[25] cursor-col-resize transition-colors ${
                             isTransSelected
                               ? "border-ember ring-1 ring-ember shadow-[0_0_8px_rgba(255,85,0,0.4)]"
-                              : "border-amber-400/80 hover:border-ember"
+                              : "border-ember/70 hover:border-ember"
                           }`}
                         >
                           {/* Crossfade X-ramps SVG */}
@@ -356,7 +356,7 @@ export function TimelineTrackLanes({ editor }: { editor: TimelineEditorApi }) {
                           {/* Center Cut-Point Roll Highlight */}
                           <div
                             data-testid={`transition-cut-handle-${track.id}-${idx}`}
-                            className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-transparent group-hover:bg-amber-400/90 transition-colors z-[4]"
+                            className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-transparent group-hover:bg-ember/90 transition-colors z-[4]"
                           />
 
                           {/* Left Symmetric Resize Handle */}
@@ -477,8 +477,8 @@ export function TimelineTrackLanes({ editor }: { editor: TimelineEditorApi }) {
                         }}
                         className="group absolute top-6 bottom-1 w-3 -translate-x-1/2 z-[24] flex items-center justify-center cursor-col-resize"
                       >
-                        <div className="w-0.5 h-full bg-transparent group-hover:bg-amber-400 transition-colors" />
-                        <span className="pointer-events-none opacity-0 group-hover:opacity-100 absolute px-1 py-0.5 rounded bg-pitch border border-amber-400 text-[8px] font-mono text-amber-300 shadow transition-opacity">
+                        <div className="w-0.5 h-full bg-transparent group-hover:bg-ember transition-colors" />
+                        <span className="pointer-events-none opacity-0 group-hover:opacity-100 absolute px-1 py-0.5 rounded bg-pitch border border-ember text-[8px] font-mono text-ember shadow transition-opacity">
                           ×
                         </span>
                       </div>
@@ -519,7 +519,7 @@ export function TimelineTrackLanes({ editor }: { editor: TimelineEditorApi }) {
                           width: `${widthPct}%`,
                           minWidth: "4px",
                         }}
-                        className="pointer-events-none absolute top-1 bottom-1 rounded border-2 border-frost ring-2 ring-cyan-400 bg-slate/90 shadow-[0_0_12px_rgba(34,211,238,0.45)] px-1.5 py-0.5 flex items-center z-20"
+                        className="pointer-events-none absolute top-1 bottom-1 rounded border border-frost ring-1 ring-cobalt/80 bg-slate/90 shadow-[0_0_10px_rgba(34,85,170,0.45)] px-1.5 py-0.5 flex items-center z-20"
                       >
                         <span className="truncate text-[10px] font-mono text-frost">
                           {ov.isDuplicate ? "+ Copy: " : ""}

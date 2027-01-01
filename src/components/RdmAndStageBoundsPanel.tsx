@@ -421,7 +421,7 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
                               commitRdmAddress(dev.uid, draftVal);
                             }
                           }}
-                          className="h-7 w-16 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                          className="h-7 w-16 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                         />
                         <button
                           type="button"
@@ -443,7 +443,7 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
                             Number.parseInt(e.target.value, 10) || 1,
                           )
                         }
-                        className="h-7 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                        className="h-7 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                       >
                         {persOptions.map((p) => (
                           <option key={p.index} value={p.index}>

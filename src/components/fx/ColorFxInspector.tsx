@@ -77,7 +77,7 @@ export function ColorFxInspector({ editor }: { editor: SceneFxEditorApi }) {
                                   true,
                                 )
                               }
-                              className="h-6 min-w-0 max-w-full truncate bg-ink border border-steel hover:border-ember rounded px-1 font-mono text-[10px] font-semibold tracking-wide text-amber-400 focus:outline-none focus:border-ember cursor-pointer"
+                              className="h-6 min-w-0 max-w-full truncate bg-ink border border-steel hover:border-ember rounded px-1 font-mono text-[10px] font-semibold tracking-wide text-ember focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember cursor-pointer"
                             >
                               <option value="color_mappings">
                                 2D COLOR MAP
@@ -583,9 +583,9 @@ export function ColorFxInspector({ editor }: { editor: SceneFxEditorApi }) {
                                       rateCycles: nextRate,
                                     });
                                   }}
-                                  className={`px-1.5 py-0.5 rounded border text-[9px] font-mono shrink-0 ${
+                                  className={`h-5 inline-flex items-center justify-center px-1.5 rounded border text-[9px] font-mono shrink-0 ${
                                     fxRateCycles === 0
-                                      ? "bg-amber/20 border-amber text-amber"
+                                      ? "bg-ember/20 border-ember text-ember"
                                       : "bg-ink border-steel text-fog hover:text-frost"
                                   }`}
                                 >

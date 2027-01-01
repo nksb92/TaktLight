@@ -18,6 +18,13 @@ import {
 getEffectiveTransitionSec,
 isAbuttingClipPair
 } from "../../lib/timelineLogic";
+import {
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  Popover,
+} from "../ui";
 import { ConfirmModal } from "../ConfirmModal";
 
 import type { TimelineEditorApi } from "./useTimelineEditor";
@@ -60,77 +67,56 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
   return (
     <>
       {clipContextMenu && (
-        <div
-          data-testid={`clip-context-menu-${clipContextMenu.trackId}-${clipContextMenu.clipIndex}`}
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            left: Math.max(
-              8,
-              Math.min(
-                clipContextMenu.x,
-                (typeof window !== "undefined" ? window.innerWidth : 1280) - 200,
-              ),
-            ),
-            top: Math.max(
-              8,
-              Math.min(
-                clipContextMenu.y,
-                (typeof window !== "undefined" ? window.innerHeight : 720) - 210,
-              ),
-            ),
-          }}
-          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[180px] font-mono text-xs"
+        <ContextMenu
+          x={clipContextMenu.x}
+          y={clipContextMenu.y}
+          onClose={() => setClipContextMenu(null)}
+          testId={`clip-context-menu-${clipContextMenu.trackId}-${clipContextMenu.clipIndex}`}
+          minWidthClassName="min-w-[180px]"
         >
           {!clipContextMenu.isMusic && (
             <>
-              <button
-                type="button"
-                data-testid="clip-ctx-speed-curve"
+              <ContextMenuItem
+                testId="clip-ctx-speed-curve"
                 onClick={() => {
                   setAutomationTarget("speed");
                   setAutomationDrawerOpen(true);
                   setClipContextMenu(null);
                 }}
-                className="w-full px-3 py-1.5 text-left text-amber-300 hover:bg-ink"
               >
-                Edit Speed Curve
-              </button>
-              <button
-                type="button"
-                data-testid="clip-ctx-dimmer-curve"
+                <span className="text-ember">Edit Speed Curve</span>
+              </ContextMenuItem>
+              <ContextMenuItem
+                testId="clip-ctx-dimmer-curve"
                 onClick={() => {
                   setAutomationTarget("dimmer");
                   setAutomationDrawerOpen(true);
                   setClipContextMenu(null);
                 }}
-                className="w-full px-3 py-1.5 text-left text-sky-300 hover:bg-ink border-b border-steel/50"
               >
-                Edit Dimmer Curve
-              </button>
+                <span className="text-cobalt">Edit Dimmer Curve</span>
+              </ContextMenuItem>
+              <ContextMenuSeparator />
             </>
           )}
-          <button
-            type="button"
-            data-testid="clip-ctx-duplicate"
+          <ContextMenuItem
+            testId="clip-ctx-duplicate"
             onClick={() => {
               void handleDuplicateSelectedClip();
               setClipContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
           >
             Duplicate Clip
-          </button>
-          <button
-            type="button"
-            data-testid="clip-ctx-split"
+          </ContextMenuItem>
+          <ContextMenuItem
+            testId="clip-ctx-split"
             onClick={() => {
               void handleSplitClipAtPlayhead();
               setClipContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
           >
             Split at Playhead
-          </button>
+          </ContextMenuItem>
           {!clipContextMenu.isMusic &&
             (() => {
               const trk = currentTimeline.tracks.find(
@@ -151,9 +137,8 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
               const defaultSec =
                 timeUnit === "beats" ? 60 / Math.max(20, effectiveBpm) : 0.5;
               return (
-                <button
-                  type="button"
-                  data-testid="clip-ctx-toggle-crossfade"
+                <ContextMenuItem
+                  testId="clip-ctx-toggle-crossfade"
                   onClick={() => {
                     setClipTransitionIn(
                       clipContextMenu.trackId,
@@ -162,51 +147,37 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
                     );
                     setClipContextMenu(null);
                   }}
-                  className="w-full px-3 py-1.5 text-left text-amber-300 hover:bg-ink"
                 >
-                  {curT > 1e-4 ? "Remove Crossfade" : "Add Crossfade"}
-                </button>
+                  <span className="text-ember">
+                    {curT > 1e-4 ? "Remove Crossfade" : "Add Crossfade"}
+                  </span>
+                </ContextMenuItem>
               );
             })()}
-          <button
-            type="button"
-            data-testid="clip-ctx-delete"
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            testId="clip-ctx-delete"
+            danger
+            icon={<Trash2 className="w-3.5 h-3.5" />}
             onClick={() => {
               void handleDeleteSelectedClip();
               setClipContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-rose-400 hover:bg-ink border-t border-steel/50"
           >
             Delete Clip
-          </button>
-        </div>
+          </ContextMenuItem>
+        </ContextMenu>
       )}
 
       {transitionContextMenu && currentTimeline && (
-        <div
-          data-testid={`transition-context-menu-${transitionContextMenu.trackId}-${transitionContextMenu.clipIndex}`}
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            left: Math.max(
-              8,
-              Math.min(
-                transitionContextMenu.x,
-                (typeof window !== "undefined" ? window.innerWidth : 1280) - 200,
-              ),
-            ),
-            top: Math.max(
-              8,
-              Math.min(
-                transitionContextMenu.y,
-                (typeof window !== "undefined" ? window.innerHeight : 720) - 220,
-              ),
-            ),
-          }}
-          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[175px] font-mono text-xs"
+        <ContextMenu
+          x={transitionContextMenu.x}
+          y={transitionContextMenu.y}
+          onClose={() => setTransitionContextMenu(null)}
+          testId={`transition-context-menu-${transitionContextMenu.trackId}-${transitionContextMenu.clipIndex}`}
+          minWidthClassName="min-w-[175px]"
         >
-          <div className="px-3 py-1 text-[10px] text-fog border-b border-steel/50">
-            Crossfade Transition
-          </div>
+          <ContextMenuLabel>Crossfade Transition</ContextMenuLabel>
           {[
             { label: "1 Beat", sec: 60 / Math.max(20, effectiveBpm) },
             { label: "2 Beats", sec: (2 * 60) / Math.max(20, effectiveBpm) },
@@ -214,9 +185,8 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
             { label: "1.0s", sec: 1.0 },
             { label: "2.0s", sec: 2.0 },
           ].map((preset) => (
-            <button
+            <ContextMenuItem
               key={preset.label}
-              type="button"
               onClick={() => {
                 setClipTransitionIn(
                   transitionContextMenu.trackId,
@@ -225,56 +195,41 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
                 );
                 setTransitionContextMenu(null);
               }}
-              className="w-full px-3 py-1 text-left text-mist hover:bg-ink"
             >
               Crossfade {preset.label}
-            </button>
+            </ContextMenuItem>
           ))}
           {transitionContextMenu.hasTransition && (
-            <button
-              type="button"
-              data-testid="transition-ctx-remove"
-              onClick={() => {
-                setClipTransitionIn(
-                  transitionContextMenu.trackId,
-                  transitionContextMenu.clipIndex,
-                  0,
-                );
-                setTransitionContextMenu(null);
-              }}
-              className="w-full px-3 py-1.5 text-left text-rose-400 hover:bg-ink border-t border-steel/50"
-            >
-              Remove Transition
-            </button>
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                testId="transition-ctx-remove"
+                danger
+                onClick={() => {
+                  setClipTransitionIn(
+                    transitionContextMenu.trackId,
+                    transitionContextMenu.clipIndex,
+                    0,
+                  );
+                  setTransitionContextMenu(null);
+                }}
+              >
+                Remove Transition
+              </ContextMenuItem>
+            </>
           )}
-        </div>
+        </ContextMenu>
       )}
 
       {zoneContextMenu && currentTimeline && (
-        <div
-          data-testid={`zone-context-menu-${zoneContextMenu.zoneId}`}
-          onClick={(e) => e.stopPropagation()}
-          onMouseLeave={() => setZoneContextMenu(null)}
-          style={{
-            left: Math.max(
-              8,
-              Math.min(
-                zoneContextMenu.x,
-                (typeof window !== "undefined" ? window.innerWidth : 1280) - 220,
-              ),
-            ),
-            top: Math.max(
-              8,
-              Math.min(
-                zoneContextMenu.y,
-                (typeof window !== "undefined" ? window.innerHeight : 720) - 260,
-              ),
-            ),
-          }}
-          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[180px] font-mono text-[10px]"
+        <ContextMenu
+          x={zoneContextMenu.x}
+          y={zoneContextMenu.y}
+          onClose={() => setZoneContextMenu(null)}
+          testId={`zone-context-menu-${zoneContextMenu.zoneId}`}
+          minWidthClassName="min-w-[200px]"
         >
-          <button
-            type="button"
+          <ContextMenuItem
             onClick={() => {
               const grid = buildBeatGrid(currentTimeline, showState.bpm || 120);
               void updateAutoZones(
@@ -288,12 +243,10 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
               );
               setZoneContextMenu(null);
             }}
-            className="w-full px-3 py-1 text-left text-mist hover:bg-ink"
           >
             Split here
-          </button>
-          <button
-            type="button"
+          </ContextMenuItem>
+          <ContextMenuItem
             onClick={() => {
               void updateAutoZones(
                 currentTimeline.id,
@@ -304,28 +257,12 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
               );
               setZoneContextMenu(null);
             }}
-            className="w-full px-3 py-1 text-left text-mist hover:bg-ink"
           >
             Merge with next
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void updateAutoZones(
-                currentTimeline.id,
-                deleteZone(
-                  currentTimeline.auto_zones ?? [],
-                  zoneContextMenu.zoneId,
-                ),
-              );
-              setZoneContextMenu(null);
-            }}
-            className="w-full px-3 py-1 text-left text-signal hover:bg-ink border-b border-steel/60"
-          >
-            Delete
-          </button>
-          <div className="px-2 py-1 text-[9px] text-fog">Section</div>
-          <div className="px-2 pb-1 flex flex-wrap gap-1 max-w-[240px]">
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuLabel>Section</ContextMenuLabel>
+          <div className="px-2 pb-1 flex flex-wrap gap-1 max-w-[240px] text-[10px]">
             {ALL_SECTION_KINDS.map((sec) => (
               <button
                 key={sec}
@@ -339,7 +276,7 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
                   void updateAutoZones(currentTimeline.id, next);
                   setZoneContextMenu(null);
                 }}
-                className="px-1.5 py-0.5 rounded border border-steel bg-ink text-frost hover:bg-slate flex items-center gap-1"
+                className="h-6 px-1.5 rounded border border-steel bg-ink text-frost hover:bg-slate inline-flex items-center gap-1"
               >
                 <span
                   className="w-1.5 h-1.5 rounded-full shrink-0"
@@ -349,10 +286,9 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
               </button>
             ))}
           </div>
-          <div className="px-2 py-1 text-[9px] text-fog border-t border-steel/60">
-            Tier
-          </div>
-          <div className="px-2 pb-1 flex flex-wrap gap-1">
+          <ContextMenuSeparator />
+          <ContextMenuLabel>Tier</ContextMenuLabel>
+          <div className="px-2 pb-1 flex flex-wrap gap-1 text-[10px]">
             <button
               type="button"
               onClick={() => {
@@ -364,7 +300,7 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
                 void updateAutoZones(currentTimeline.id, next);
                 setZoneContextMenu(null);
               }}
-              className="px-1.5 py-0.5 rounded border border-steel bg-ink text-frost hover:bg-slate"
+              className="h-6 px-1.5 rounded border border-steel bg-ink text-frost hover:bg-slate inline-flex items-center justify-center"
             >
               Auto
             </button>
@@ -382,40 +318,41 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
                     void updateAutoZones(currentTimeline.id, next);
                     setZoneContextMenu(null);
                   }}
-                  className="px-1.5 py-0.5 rounded border border-steel bg-ink text-frost hover:bg-slate capitalize"
+                  className="h-6 px-1.5 rounded border border-steel bg-ink text-frost hover:bg-slate capitalize inline-flex items-center justify-center"
                 >
                   {tier}
                 </button>
               ),
             )}
           </div>
-        </div>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            danger
+            icon={<Trash2 className="w-3.5 h-3.5" />}
+            onClick={() => {
+              void updateAutoZones(
+                currentTimeline.id,
+                deleteZone(
+                  currentTimeline.auto_zones ?? [],
+                  zoneContextMenu.zoneId,
+                ),
+              );
+              setZoneContextMenu(null);
+            }}
+          >
+            Delete
+          </ContextMenuItem>
+        </ContextMenu>
       )}
 
       {pendingNewZone && currentTimeline && (
-        <div
-          data-testid="zone-quick-picker-popover"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            left: Math.max(
-              8,
-              Math.min(
-                pendingNewZone.x,
-                (typeof window !== "undefined" ? window.innerWidth : 1280) -
-                  270,
-              ),
-            ),
-            top: Math.max(
-              8,
-              Math.min(
-                pendingNewZone.y,
-                (typeof window !== "undefined" ? window.innerHeight : 720) -
-                  220,
-              ),
-            ),
-          }}
-          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl p-2 w-[260px] font-mono text-[10px] flex flex-col gap-1.5"
+        <Popover
+          open
+          x={pendingNewZone.x}
+          y={pendingNewZone.y}
+          onClose={() => setPendingNewZone(null)}
+          testId="zone-quick-picker-popover"
+          className="w-[260px] font-mono text-[10px] flex flex-col gap-1.5"
         >
           <div className="flex items-center justify-between gap-1">
             <span className="text-[9px] text-frost uppercase tracking-wider font-semibold">
@@ -518,7 +455,7 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
               ),
             )}
           </div>
-        </div>
+        </Popover>
       )}
 
       {zoneQuickPicker &&
@@ -529,29 +466,13 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
           );
           if (!activeZone) return null;
           return (
-            <div
-              data-testid="zone-quick-picker-popover"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                left: Math.max(
-                  8,
-                  Math.min(
-                    zoneQuickPicker.x,
-                    (typeof window !== "undefined" ? window.innerWidth : 1280) -
-                      270,
-                  ),
-                ),
-                top: Math.max(
-                  8,
-                  Math.min(
-                    zoneQuickPicker.y,
-                    (typeof window !== "undefined" ? window.innerHeight : 720) -
-                      220,
-                  ),
-                ),
-              }}
-              className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl p-2 w-[260px] font-mono text-[10px] flex flex-col gap-1.5"
+            <Popover
+              open
+              x={zoneQuickPicker.x}
+              y={zoneQuickPicker.y}
+              onClose={() => setZoneQuickPicker(null)}
+              testId="zone-quick-picker-popover"
+              className="w-[260px] font-mono text-[10px] flex flex-col gap-1.5"
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[9px] text-fog uppercase tracking-wider">
@@ -664,72 +585,51 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
                   ),
                 )}
               </div>
-            </div>
+            </Popover>
           );
         })()}
 
       {trackContextMenu && (
-        <div
-          data-testid={`track-context-menu-${trackContextMenu.trackId}`}
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            left: Math.max(
-              8,
-              Math.min(
-                trackContextMenu.x,
-                (typeof window !== "undefined" ? window.innerWidth : 1280) - 200,
-              ),
-            ),
-            top: Math.max(
-              8,
-              Math.min(
-                trackContextMenu.y,
-                (typeof window !== "undefined" ? window.innerHeight : 720) - 180,
-              ),
-            ),
-          }}
-          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[180px] font-mono text-xs"
+        <ContextMenu
+          x={trackContextMenu.x}
+          y={trackContextMenu.y}
+          onClose={() => setTrackContextMenu(null)}
+          testId={`track-context-menu-${trackContextMenu.trackId}`}
+          minWidthClassName="min-w-[180px]"
         >
-          <button
-            type="button"
+          <ContextMenuItem
             onClick={() => {
               void switchTrackType(trackContextMenu.trackId, "effect");
               setTrackContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
           >
             Set Type: Effect Track
-          </button>
-          <button
-            type="button"
+          </ContextMenuItem>
+          <ContextMenuItem
             onClick={() => {
               void switchTrackType(trackContextMenu.trackId, "color");
               setTrackContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
           >
             Set Type: Color Track
-          </button>
-          <button
-            type="button"
+          </ContextMenuItem>
+          <ContextMenuItem
             onClick={() => {
               void switchTrackType(trackContextMenu.trackId, "music");
               setTrackContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
           >
             Set Type: Music Track
-          </button>
-          <button
-            type="button"
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
             onClick={() => {
               void switchTrackType(trackContextMenu.trackId, "untyped");
               setTrackContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-fog hover:bg-ink border-t border-steel/50"
           >
             Set Type: Untyped
-          </button>
+          </ContextMenuItem>
           {(() => {
             const targetTrack = currentTimeline?.tracks.find(
               (t) => t.id === trackContextMenu.trackId,
@@ -739,34 +639,49 @@ export function TimelineContextMenus({ editor }: { editor: TimelineEditorApi }) 
             );
             return (
               <>
-                <button
-                  type="button"
-                  data-testid="track-ctx-reset-height"
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  testId="track-ctx-reset-height"
                   disabled={!targetTrack || targetTrack.height_px == null}
                   onClick={() => {
                     void handleSetTrackHeight(trackContextMenu.trackId, null);
                     setTrackContextMenu(null);
                   }}
-                  className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink disabled:opacity-40 disabled:cursor-not-allowed border-t border-steel/50"
                 >
                   Reset Track Height
-                </button>
-                <button
-                  type="button"
-                  data-testid="track-ctx-reset-all-heights"
+                </ContextMenuItem>
+                <ContextMenuItem
+                  testId="track-ctx-reset-all-heights"
                   disabled={!hasAnyCustomHeight}
                   onClick={() => {
                     void handleResetAllTrackHeights();
                     setTrackContextMenu(null);
                   }}
-                  className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   Reset All Track Heights
-                </button>
+                </ContextMenuItem>
+                {targetTrack && (
+                  <>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem
+                      testId="track-ctx-delete"
+                      ariaLabel={`Delete Track ${targetTrack.name}`}
+                      danger
+                      icon={<Trash2 className="w-3.5 h-3.5" />}
+                      onClick={() => {
+                        const id = targetTrack.id;
+                        setTrackContextMenu(null);
+                        void handleDeleteTrack(id);
+                      }}
+                    >
+                      Delete Track
+                    </ContextMenuItem>
+                  </>
+                )}
               </>
             );
           })()}
-        </div>
+        </ContextMenu>
       )}
 
       <ConfirmModal

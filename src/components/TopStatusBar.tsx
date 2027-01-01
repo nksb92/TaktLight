@@ -38,6 +38,7 @@ import {
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
 import { TaktLightLogo } from "./TaktLightLogo";
+import { Popover } from "./ui";
 
 function selectionToKey(sel: AdapterSelection): string {
   if (sel.mode === "auto") return "auto";
@@ -162,8 +163,9 @@ export function TopStatusBar() {
   const setFohShowLock = useTaktStore((s) => s.setFohShowLock);
 
   const openFileInputRef = useRef<HTMLInputElement | null>(null);
-  const menuContainerRef = useRef<HTMLDivElement | null>(null);
-  const usbContainerRef = useRef<HTMLDivElement | null>(null);
+  const fileBtnRef = useRef<HTMLButtonElement | null>(null);
+  const helpBtnRef = useRef<HTMLButtonElement | null>(null);
+  const usbBtnRef = useRef<HTMLButtonElement | null>(null);
   const [openMenu, setOpenMenu] = useState<"file" | "help" | null>(null);
   const [recentSubmenuOpen, setRecentSubmenuOpen] = useState(false);
 
@@ -206,48 +208,9 @@ export function TopStatusBar() {
   }, []);
 
   useEffect(() => {
-    if (!usbMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (
-        usbContainerRef.current &&
-        !usbContainerRef.current.contains(e.target as Node)
-      ) {
-        setUsbMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setUsbMenuOpen(false);
-    };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [usbMenuOpen]);
-
-  useEffect(() => {
     if (!openMenu) {
       setRecentSubmenuOpen(false);
-      return;
     }
-    const onPointerDown = (e: MouseEvent) => {
-      if (
-        menuContainerRef.current &&
-        !menuContainerRef.current.contains(e.target as Node)
-      ) {
-        setOpenMenu(null);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenMenu(null);
-    };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
-    };
   }, [openMenu]);
 
   useEffect(() => {
@@ -397,9 +360,10 @@ export function TopStatusBar() {
         </div>
 
         {/* File / View Application Menus */}
-        <div ref={menuContainerRef} className="relative flex items-center gap-1">
+        <div className="relative flex items-center gap-1">
           <div className="relative">
             <button
+              ref={fileBtnRef}
               type="button"
               data-testid="menu-file-btn"
               disabled={fohShowLock}
@@ -417,12 +381,16 @@ export function TopStatusBar() {
               <ChevronDown className="w-3 h-3 text-fog" />
             </button>
 
-            {openMenu === "file" && (
-              <div
-                role="menu"
-                data-testid="menu-file-dropdown"
-                className="absolute left-0 top-full mt-1 z-50 min-w-[230px] rounded-md border border-steel bg-slate-dark py-1 shadow-2xl font-mono text-xs flex flex-col"
-              >
+            <Popover
+              open={openMenu === "file"}
+              onClose={() => setOpenMenu(null)}
+              anchorRef={fileBtnRef}
+              placement="bottom-start"
+              paddingClassName="py-1"
+              role="menu"
+              testId="menu-file-dropdown"
+              className="min-w-[230px] font-mono text-xs flex flex-col"
+            >
                 <button
                   type="button"
                   role="menuitem"
@@ -600,12 +568,12 @@ export function TopStatusBar() {
                     </button>
                   </>
                 )}
-              </div>
-            )}
+            </Popover>
           </div>
 
           <div className="relative">
             <button
+              ref={helpBtnRef}
               type="button"
               data-testid="menu-help-btn"
               aria-expanded={openMenu === "help"}
@@ -622,12 +590,16 @@ export function TopStatusBar() {
               <ChevronDown className="w-3 h-3 text-fog" />
             </button>
 
-            {openMenu === "help" && (
-              <div
-                role="menu"
-                data-testid="menu-help-dropdown"
-                className="absolute left-0 top-full mt-1 z-50 min-w-[235px] rounded-md border border-steel bg-slate-dark py-1 shadow-2xl font-mono text-xs flex flex-col"
-              >
+            <Popover
+              open={openMenu === "help"}
+              onClose={() => setOpenMenu(null)}
+              anchorRef={helpBtnRef}
+              placement="bottom-start"
+              paddingClassName="py-1"
+              role="menu"
+              testId="menu-help-dropdown"
+              className="min-w-[235px] font-mono text-xs flex flex-col"
+            >
                 <button
                   type="button"
                   role="menuitem"
@@ -771,8 +743,7 @@ export function TopStatusBar() {
                     </span>
                   )}
                 </button>
-              </div>
-            )}
+            </Popover>
           </div>
         </div>
 
@@ -954,7 +925,7 @@ export function TopStatusBar() {
             onChange={(e) => {
               void setNetworkAdapter(keyToSelection(e.target.value));
             }}
-            className="bg-transparent text-mist font-mono text-xs focus:outline-none cursor-pointer"
+            className="bg-transparent text-mist font-mono text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember rounded cursor-pointer"
           >
             <option value="auto" className="bg-slate-dark text-mist">
               Auto Interface
@@ -1052,11 +1023,13 @@ export function TopStatusBar() {
                 </HelpTooltip>
 
                 {showUsbCluster && (
-                  <div ref={usbContainerRef} className="relative inline-flex items-center">
+                  <div className="relative inline-flex items-center">
                     <HelpTooltip text={usbTooltip}>
                       <button
+                        ref={usbBtnRef}
                         type="button"
                         data-testid="usb-dmx-status-badge"
+                        aria-expanded={usbMenuOpen}
                         onClick={() => setUsbMenuOpen((open) => !open)}
                         className={`h-5 inline-flex items-center justify-center gap-1 font-mono text-[10px] font-semibold uppercase px-1.5 rounded border transition-colors ${
                           usbHasError
@@ -1085,11 +1058,14 @@ export function TopStatusBar() {
                       </button>
                     </HelpTooltip>
 
-                    {usbMenuOpen && (
-                      <div
-                        data-testid="usb-dmx-status-popover"
-                        className="absolute right-0 top-full mt-2 w-72 bg-slate-dark border border-steel rounded-panel p-3 shadow-2xl z-50 flex flex-col gap-2 font-mono text-[11px]"
-                      >
+                    <Popover
+                      open={usbMenuOpen}
+                      onClose={() => setUsbMenuOpen(false)}
+                      anchorRef={usbBtnRef}
+                      placement="bottom-end"
+                      testId="usb-dmx-status-popover"
+                      className="w-72 flex flex-col gap-2 font-mono text-[11px]"
+                    >
                         <div className="flex items-center justify-between">
                           <span className="font-sans text-xs font-semibold text-frost">
                             USB-DMX Output
@@ -1211,8 +1187,7 @@ export function TopStatusBar() {
                             {lastUsbDmxError}
                           </p>
                         )}
-                      </div>
-                    )}
+                    </Popover>
                   </div>
                 )}
               </>

@@ -18,6 +18,7 @@ import {
 import { STARTER_SHOWS } from "../lib/starterShows";
 import { useTaktStore } from "../store/useTaktStore";
 import type { WorkspaceTab } from "../store/types";
+import { Switch } from "./Switch";
 import { ScrollArea } from "./ui";
 
 interface SpotlightRect {
@@ -340,16 +341,14 @@ export function GettingStartedTour() {
             </ScrollArea>
 
             <div className="px-3 py-2 border-t border-steel bg-ink flex items-center justify-between gap-2 shrink-0">
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-mono text-fog cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  data-testid="getting-started-dont-show-checkbox"
-                  checked={dontShowAgain}
-                  onChange={(e) => setDontShowAgain(e.target.checked)}
-                  className="rounded border-steel bg-pitch accent-ember"
-                />
-                <span>Don&apos;t show again</span>
-              </label>
+              <Switch
+                checked={dontShowAgain}
+                testId="getting-started-dont-show-checkbox"
+                ariaLabel="Don't show again"
+                label="Don't show again"
+                onChange={(checked) => setDontShowAgain(checked)}
+                className="text-[11px] font-mono text-fog"
+              />
               <button
                 type="button"
                 data-testid="getting-started-dismiss-btn"

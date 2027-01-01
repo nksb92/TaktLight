@@ -7,9 +7,11 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { DurationUnit } from "../../lib/mixerLogic";
 import { useTaktStore } from "../../store/useTaktStore";
 import { NumericSlider } from "../NumericSlider";
+import { NumberInput } from "../ui";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
 
 export function ScenePropertiesAndSettings({
@@ -43,12 +45,46 @@ export function ScenePropertiesAndSettings({
   const midiLearnTarget = useTaktStore((s) => s.midiLearnTarget);
   const setMidiLearnTarget = useTaktStore((s) => s.setMidiLearnTarget);
 
+  const [nameDraft, setNameDraft] = useState(selectedScene?.name ?? "");
+  const nameCancelRef = useRef(false);
+  const [fadeInDraft, setFadeInDraft] = useState(
+    selectedScene?.fade_in_sec ?? 0,
+  );
+  const [fadeOutDraft, setFadeOutDraft] = useState(
+    selectedScene?.fade_out_sec ?? 0,
+  );
+
+  useEffect(() => {
+    setNameDraft(selectedScene?.name ?? "");
+    setFadeInDraft(selectedScene?.fade_in_sec ?? 0);
+    setFadeOutDraft(selectedScene?.fade_out_sec ?? 0);
+  }, [
+    selectedScene?.id,
+    selectedScene?.name,
+    selectedScene?.fade_in_sec,
+    selectedScene?.fade_out_sec,
+  ]);
+
   if (
     !selectedScene ||
     (inspectorRailTab !== "properties" && inspectorRailTab !== "settings")
   ) {
     return null;
   }
+
+  const commitSceneName = () => {
+    const trimmed = nameDraft.trim();
+    if (!trimmed) {
+      setNameDraft(selectedScene.name);
+      return;
+    }
+    if (trimmed !== selectedScene.name) {
+      void upsertScene({
+        ...selectedScene,
+        name: trimmed,
+      });
+    }
+  };
 
   const isKeyLearning =
     mappingOverlayMode === "key" && selectedMappingTarget === selectedScene.id;
@@ -70,14 +106,29 @@ export function ScenePropertiesAndSettings({
         <input
           aria-label="Inspector Scene Name"
           type="text"
-          value={selectedScene.name}
-          onChange={(e) =>
-            void upsertScene({
-              ...selectedScene,
-              name: e.target.value,
-            })
-          }
-          className="h-7 bg-ink border border-steel rounded px-2 text-xs font-sans text-frost"
+          value={nameDraft}
+          onFocus={() => {
+            nameCancelRef.current = false;
+          }}
+          onChange={(e) => setNameDraft(e.target.value)}
+          onBlur={() => {
+            if (nameCancelRef.current) {
+              nameCancelRef.current = false;
+              setNameDraft(selectedScene.name);
+              return;
+            }
+            commitSceneName();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.currentTarget.blur();
+            } else if (e.key === "Escape") {
+              nameCancelRef.current = true;
+              setNameDraft(selectedScene.name);
+              e.currentTarget.blur();
+            }
+          }}
+          className="h-7 bg-ink border border-steel rounded px-2 text-xs font-sans text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
         />
       </label>
 
@@ -135,32 +186,40 @@ export function ScenePropertiesAndSettings({
           <span className="text-fog">Fade In</span>
           <NumericSlider
             ariaLabel="Scene Fade In"
-            value={selectedScene.fade_in_sec}
+            value={fadeInDraft}
             defaultValue={0}
             min={0}
             max={10}
             step={0.1}
             precision={1}
             unit="s"
-            onChange={(fade_in_sec) =>
-              void upsertScene({ ...selectedScene, fade_in_sec })
-            }
+            onChange={(fade_in_sec) => setFadeInDraft(fade_in_sec)}
+            onCommit={(fade_in_sec) => {
+              setFadeInDraft(fade_in_sec);
+              if (Math.abs(fade_in_sec - selectedScene.fade_in_sec) > 1e-6) {
+                void upsertScene({ ...selectedScene, fade_in_sec });
+              }
+            }}
           />
         </div>
         <div className="flex flex-col gap-0.5">
           <span className="text-fog">Fade Out</span>
           <NumericSlider
             ariaLabel="Scene Fade Out"
-            value={selectedScene.fade_out_sec}
+            value={fadeOutDraft}
             defaultValue={0}
             min={0}
             max={10}
             step={0.1}
             precision={1}
             unit="s"
-            onChange={(fade_out_sec) =>
-              void upsertScene({ ...selectedScene, fade_out_sec })
-            }
+            onChange={(fade_out_sec) => setFadeOutDraft(fade_out_sec)}
+            onCommit={(fade_out_sec) => {
+              setFadeOutDraft(fade_out_sec);
+              if (Math.abs(fade_out_sec - selectedScene.fade_out_sec) > 1e-6) {
+                void upsertScene({ ...selectedScene, fade_out_sec });
+              }
+            }}
           />
         </div>
       </div>
@@ -175,22 +234,19 @@ export function ScenePropertiesAndSettings({
               </span>
             )}
           </span>
-          <input
-            aria-label="Scene Priority"
-            data-testid="inspector-scene-priority"
-            type="number"
+          <NumberInput
+            ariaLabel="Scene Priority"
+            testId="inspector-scene-priority"
+            size="sm"
+            integer
             min={0}
             max={10}
             step={1}
             value={Math.max(0, Math.min(10, selectedScene.priority ?? 5))}
-            onChange={(e) => {
-              const p = Math.max(
-                0,
-                Math.min(10, Math.round(Number(e.target.value) || 0)),
-              );
+            onChange={(p) => {
               void upsertScene({ ...selectedScene, priority: p });
             }}
-            className="h-7 bg-ink border border-steel rounded px-2 text-xs text-frost"
+            className="text-xs"
           />
         </label>
 
@@ -201,7 +257,7 @@ export function ScenePropertiesAndSettings({
           onClick={() => toggleSceneFlashMode(selectedScene.id)}
           className={`h-7 px-2 rounded border text-xs font-semibold inline-flex items-center justify-center gap-1 ${
             flashSceneIds[selectedScene.id]
-              ? "bg-amber-500/25 border-amber-500 text-amber-300"
+              ? "bg-ember/20 border-ember text-ember"
               : "bg-ink border-steel text-fog hover:text-mist"
           }`}
         >
@@ -278,10 +334,11 @@ export function ScenePropertiesAndSettings({
           <div className="flex flex-col gap-1">
             <span className="text-fog">Duration</span>
             <div className="flex items-center gap-1">
-              <input
-                aria-label="Scene Duration Value"
-                data-testid="scene-duration-input"
-                type="number"
+              <NumberInput
+                ariaLabel="Scene Duration Value"
+                testId="scene-duration-input"
+                size="sm"
+                integer={curDurUnit === "beats"}
                 min={curDurUnit === "beats" ? 1 : 0.1}
                 step={curDurUnit === "beats" ? 1 : 0.1}
                 value={
@@ -289,13 +346,12 @@ export function ScenePropertiesAndSettings({
                     ? Math.max(1, Math.round(curDurVal))
                     : curDurVal
                 }
-                onChange={(e) => {
-                  const parsed = Number(e.target.value);
-                  if (!Number.isNaN(parsed) && parsed > 0) {
+                onChange={(parsed) => {
+                  if (parsed > 0) {
                     applyDuration(parsed, undefined);
                   }
                 }}
-                className="h-7 w-16 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
+                className="w-16 px-1.5 text-xs"
               />
               <button
                 type="button"
@@ -329,7 +385,7 @@ export function ScenePropertiesAndSettings({
                 aria-label="Reset Scene Duration"
                 title="Reset to 4 Beats"
                 onClick={() => applyDuration(4, "beats")}
-                className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-amber-400"
+                className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-ember"
               >
                 <RotateCcw className="w-3 h-3" />
               </button>

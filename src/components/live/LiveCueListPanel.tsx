@@ -144,7 +144,7 @@ export function LiveCueListPanel({
               e.currentTarget.blur();
               void cueListLoad(e.target.value || null);
             }}
-            className="h-8 max-w-[240px] rounded border border-steel bg-ink px-2 font-sans text-xs text-frost outline-none focus:border-ember"
+            className="h-8 max-w-[240px] rounded border border-steel bg-ink px-2 font-sans text-xs text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
           >
             <option value="">Select Cue List…</option>
             {cueListCandidates.map((c) => (

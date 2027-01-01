@@ -180,7 +180,10 @@ export function ColorPaletteBuilderModal({
                 <Plus className="w-3 h-3" /> New
               </button>
             </div>
-            <ScrollArea className="flex-1 max-h-64 flex flex-col gap-1 pr-0.5">
+            <ScrollArea
+              className="flex-1 min-h-0 max-h-64 pr-0.5"
+              contentClassName="flex flex-col gap-1"
+            >
               {showState.color_palettes.map((pal) => {
                 const palStops = getPaletteColors(pal);
                 const isSelected = editingId === pal.id;
@@ -241,7 +244,7 @@ export function ColorPaletteBuilderModal({
                   setName(e.target.value);
                   setErrorMsg(null);
                 }}
-                className="h-8 bg-ink border border-steel rounded px-2.5 font-sans text-xs text-frost focus:border-ember focus:outline-none"
+                className="h-8 bg-ink border border-steel rounded px-2.5 font-sans text-xs text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               />
             </label>
 
@@ -286,7 +289,10 @@ export function ColorPaletteBuilderModal({
                   <Plus className="w-3 h-3" /> Add Stop
                 </button>
               </div>
-              <ScrollArea className="max-h-40 flex flex-col gap-1.5 pr-1">
+              <ScrollArea
+                className="max-h-40 pr-1"
+                contentClassName="flex flex-col gap-1.5"
+              >
                 {stops.map((hex, idx) => (
                   <div
                     key={idx}

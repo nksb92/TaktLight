@@ -325,10 +325,10 @@ export function TimelineRightInspector({
   return (
     <div
       data-testid="timeline-right-inspector"
-      className="flex-1 min-h-0 flex flex-col gap-2"
+      className="flex flex-col gap-2"
     >
       {/* Unified 3-Tab Switcher: Clip | Timeline | Auto */}
-      <div className="h-7 flex items-center gap-0.5 bg-pitch border border-steel rounded px-0.5 font-mono text-[10px]">
+      <div className="h-7 shrink-0 flex items-center gap-0.5 bg-pitch border border-steel rounded px-0.5 font-mono text-[10px]">
         <button
           type="button"
           data-testid="timeline-inspector-tab-clip"
@@ -374,12 +374,12 @@ export function TimelineRightInspector({
       </div>
 
       {notice && (
-        <div className="flex items-center justify-between gap-1 bg-amber-950/50 border border-amber-500/60 rounded px-2 py-1 font-mono text-[10px] text-amber-200">
+        <div className="flex items-center justify-between gap-1 bg-ember/15 border border-ember/60 rounded px-2 py-1 font-mono text-[10px] text-frost">
           <span>{notice}</span>
           <button
             type="button"
             onClick={() => setNotice(null)}
-            className="text-amber-300 hover:text-frost"
+            className="text-ember hover:text-frost"
           >
             ×
           </button>
@@ -419,7 +419,7 @@ export function TimelineRightInspector({
                 className="flex flex-col gap-2 font-mono text-[10px]"
               >
                 <div className="flex flex-col gap-0.5">
-                  <div className="text-amber-400 font-semibold truncate">
+                  <div className="text-ember font-semibold truncate">
                     {track.name} • Crossfade
                   </div>
                   <div
@@ -451,7 +451,7 @@ export function TimelineRightInspector({
                         const nextSec = inBeats ? durBeatsToSec(raw) : raw;
                         updateSelectedTransitionDuration(nextSec);
                       }}
-                      className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                      className="h-7 w-full min-w-0 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
                     />
                   </label>
 
@@ -474,7 +474,7 @@ export function TimelineRightInspector({
                         const nextCut = inBeats ? posBeatsToSec(raw) : raw;
                         rollSelectedTransitionCut(nextCut);
                       }}
-                      className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                      className="h-7 w-full min-w-0 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
                     />
                   </label>
 
@@ -497,7 +497,7 @@ export function TimelineRightInspector({
                         const nextStart = inBeats ? posBeatsToSec(raw) : raw;
                         rollSelectedTransitionCut(nextStart + halfSec);
                       }}
-                      className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                      className="h-7 w-full min-w-0 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
                     />
                   </label>
 
@@ -520,7 +520,7 @@ export function TimelineRightInspector({
                         const nextEnd = inBeats ? posBeatsToSec(raw) : raw;
                         rollSelectedTransitionCut(nextEnd - halfSec);
                       }}
-                      className="w-full min-w-0 bg-ink border border-steel rounded px-1.5 py-1 text-xs text-frost"
+                      className="h-7 w-full min-w-0 bg-ink border border-steel rounded px-1.5 text-xs text-frost"
                     />
                   </label>
                 </div>
@@ -541,7 +541,7 @@ export function TimelineRightInspector({
                         onClick={() => updateSelectedTransitionDuration(p.sec)}
                         className={`h-7 inline-flex items-center justify-center rounded border transition-colors ${
                           active
-                            ? "border-amber-400 bg-amber-500/20 text-frost font-semibold"
+                            ? "border-ember bg-ember/20 text-frost font-semibold"
                             : "border-steel bg-ink text-mist hover:bg-slate"
                         }`}
                       >
@@ -896,7 +896,7 @@ export function TimelineRightInspector({
                           source_duration_sec: null,
                         }))
                       }
-                      className="px-1.5 py-0.5 rounded bg-ink border border-amber-400/70 text-amber-200 hover:bg-amber-500/20"
+                      className="h-6 inline-flex items-center justify-center px-1.5 rounded bg-ink border border-ember/70 text-ember hover:bg-ember/20"
                     >
                       Reset 1.0×
                     </button>
@@ -912,9 +912,9 @@ export function TimelineRightInspector({
                       new CustomEvent("taktlight:toggle-clip-curves"),
                     )
                   }
-                  className="h-7 w-full inline-flex items-center justify-center gap-1.5 px-2 rounded border border-steel bg-ink hover:border-amber-400 text-mist hover:text-frost"
+                  className="h-7 w-full inline-flex items-center justify-center gap-1.5 px-2 rounded border border-steel bg-ink hover:border-ember text-mist hover:text-frost"
                 >
-                  <Activity className="w-3 h-3 text-amber-400" />
+                  <Activity className="w-3 h-3 text-ember" />
                   <span>
                     Automation Curves
                     {(resolvedClip.clip.automation_curves?.length ?? 0) > 0
@@ -1091,7 +1091,7 @@ export function TimelineRightInspector({
           </button>
 
           {trackEnergy && trackEnergy.downbeat_confidence < 0.3 && (
-            <div className="text-amber-400 text-[10px]">
+            <div className="text-ember text-[10px]">
               Low downbeat confidence ({Math.round(trackEnergy.downbeat_confidence * 100)}%). Verify offset.
             </div>
           )}

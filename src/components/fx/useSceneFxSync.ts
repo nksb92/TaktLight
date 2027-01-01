@@ -794,7 +794,7 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     setFxAppendMode(false);
   };
 
-  const removeActiveFxElement = async () => {
+  const removeActiveFxElement = async (targetIdx?: number) => {
     if (!selectedScene || !selectedScenePrimaryBlock) return;
     const prevStatic = selectedScenePrimaryBlock.elements.filter(
       isStaticDockElement,
@@ -803,7 +803,8 @@ export function useSceneFxSync(state: SceneFxStateApi) {
       (el) => !isStaticDockElement(el),
     );
     if (prevProc.length === 0) return;
-    const safeIdx = Math.max(0, Math.min(activeElementIdx, prevProc.length - 1));
+    const baseIdx = targetIdx ?? activeElementIdx;
+    const safeIdx = Math.max(0, Math.min(baseIdx, prevProc.length - 1));
     const nextProc = prevProc.filter((_, i) => i !== safeIdx);
     const updatedBlk: FxBlockDef = {
       ...selectedScenePrimaryBlock,
@@ -822,7 +823,7 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     }
   };
 
-  const moveActiveFxElement = async (delta: -1 | 1) => {
+  const moveActiveFxElement = async (delta: -1 | 1, fromIdx?: number) => {
     if (!selectedScenePrimaryBlock) return;
     const prevStatic = selectedScenePrimaryBlock.elements.filter(
       isStaticDockElement,
@@ -830,9 +831,10 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     const prevProc = selectedScenePrimaryBlock.elements.filter(
       (el) => !isStaticDockElement(el),
     );
-    const target = activeElementIdx + delta;
+    const srcIdx = fromIdx ?? activeElementIdx;
+    const target = srcIdx + delta;
     if (target < 0 || target >= prevProc.length) return;
-    const [item] = prevProc.splice(activeElementIdx, 1);
+    const [item] = prevProc.splice(srcIdx, 1);
     prevProc.splice(target, 0, item);
     const updatedBlk: FxBlockDef = {
       ...selectedScenePrimaryBlock,
@@ -840,6 +842,7 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     };
     await upsertFxBlock(updatedBlk);
     setActiveElementIdx(target);
+    loadElementIntoEditor(updatedBlk, target);
   };
 
 

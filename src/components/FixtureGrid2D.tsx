@@ -1,12 +1,9 @@
 import { ScrollArea } from "./ui";
 import {
   Crosshair,
-  LayoutGrid,
   Magnet,
   Maximize2,
   Redo2,
-  RotateCcw,
-  RotateCw,
   Sun,
   Undo2,
   ZoomIn,
@@ -35,6 +32,7 @@ import {
 import { registerCanvasGeometry } from "../lib/testBridge";
 import { type CellSelectionPattern, useTaktStore } from "../store/useTaktStore";
 import { HelpTooltip } from "./HelpTooltip";
+import { Grid2DContextMenu } from "./patch/Grid2DContextMenu";
 
 const CANVAS_WIDTH = 840;
 const CANVAS_HEIGHT = 480;
@@ -175,10 +173,12 @@ export function FixtureGrid2D({
     "fixtures",
   );
   const [showSelectionPanels, setShowSelectionPanels] = useState<boolean>(!_compact);
-  const [arrangeMenuOpen, setArrangeMenuOpen] = useState(false);
+  const [gridCtxMenu, setGridCtxMenu] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
 
   const handleQuickArrange = (preset: QuickArrangePreset) => {
-    setArrangeMenuOpen(false);
     const pool =
       selectedFixtureIds.length >= 2
         ? showState.patch.filter((f) => selectedFixtureIds.includes(f.id))
@@ -1408,6 +1408,7 @@ export function FixtureGrid2D({
   ]);
 
   const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (e.button === 2) return;
     if (
       e.button === 1 ||
       (e.button === 0 && (e.altKey || spacePressedRef.current))
@@ -1846,7 +1847,7 @@ export function FixtureGrid2D({
 
   return (
     <div className="h-full min-h-0 flex flex-col">
-      <section className="h-full min-h-0 bg-slate-dark border border-steel rounded p-1.5 flex flex-col gap-1.5">
+      <section className="h-full min-h-0 bg-slate-dark border border-steel rounded-panel p-1.5 flex flex-col gap-1.5">
         {/* Slim Daslight 2D View Top Toolbar — wraps cleanly without clipping 2D View or popovers */}
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-1 bg-slate border border-steel/70 rounded px-1.5 py-1">
           <div className="flex items-center gap-1 shrink-0">
@@ -1968,28 +1969,6 @@ export function FixtureGrid2D({
               </div>
             </HelpTooltip>
 
-            <HelpTooltip text="Clear all selected fixtures, cells, group filters, and pattern selections on the 2D grid.">
-              <button
-                type="button"
-                data-testid="grid-toolbar-clear-selection-btn"
-                disabled={
-                  selectedFixtureIds.length === 0 &&
-                  selectedFixtureInstanceId === null &&
-                  selectedCellIndices.length === 0 &&
-                  activeGroupFilterId === "all"
-                }
-                onClick={() => {
-                  clearSelections();
-                  if (activeGroupFilterId !== "all") {
-                    setActiveGroupFilterId("all");
-                  }
-                }}
-                className="h-6 inline-flex items-center justify-center px-2 rounded border border-steel bg-ink font-mono text-[10px] text-mist hover:border-ember hover:text-frost disabled:opacity-40 transition-colors"
-              >
-                Clear
-              </button>
-            </HelpTooltip>
-
             <div className="flex items-center gap-0.5">
               <HelpTooltip
                 text={`Snap fixtures to ${Math.round(snapStep * 1000) / 10}% grid when dragging`}
@@ -2042,53 +2021,6 @@ export function FixtureGrid2D({
               </button>
             </HelpTooltip>
 
-            {showState.patch.length > 0 && (
-              <div className="relative">
-                <HelpTooltip text="Quick-Arrange selected (or all) fixtures in one atomic Undo step">
-                  <button
-                    type="button"
-                    data-testid="grid-quick-arrange-btn"
-                    aria-expanded={arrangeMenuOpen}
-                    onClick={() => setArrangeMenuOpen((v) => !v)}
-                    className={`h-6 inline-flex items-center justify-center gap-1 px-1.5 rounded border font-mono text-[10px] transition-colors ${
-                      arrangeMenuOpen
-                        ? "bg-slate border-ember text-frost"
-                        : "bg-ink border-steel text-mist hover:border-fog"
-                    }`}
-                  >
-                    <LayoutGrid className="w-3 h-3" />
-                    <span>Arrange</span>
-                  </button>
-                </HelpTooltip>
-                {arrangeMenuOpen && (
-                  <div
-                    data-testid="grid-quick-arrange-menu"
-                    className="absolute right-0 top-7 z-30 bg-slate-dark border border-steel rounded shadow-xl p-1 flex flex-col gap-0.5 min-w-[130px] font-mono text-[10px]"
-                  >
-                    {(
-                      [
-                        { id: "line_h", label: "Line H" },
-                        { id: "line_v", label: "Line V" },
-                        { id: "arc", label: "Arc / Circle" },
-                        { id: "grid", label: "Grid" },
-                        { id: "distribute", label: "Distribute Evenly" },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        data-testid={`grid-arrange-${opt.id}`}
-                        onClick={() => handleQuickArrange(opt.id)}
-                        className="h-6 px-2 rounded text-left text-mist hover:bg-ink hover:text-frost inline-flex items-center"
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
             {!hideUndoRedo && (
               <div className="flex items-center gap-1">
                 <button
@@ -2118,7 +2050,10 @@ export function FixtureGrid2D({
         <div className="flex-1 min-h-0 flex gap-1.5 items-stretch">
           {/* Left Vertical Pixel Sub-Selection Rail */}
           {showSelectionPanels && (
-            <ScrollArea className="w-9 shrink-0 bg-pitch border border-steel rounded py-1 px-0.5 flex flex-col items-center gap-1 font-mono text-[9px]">
+            <ScrollArea
+              className="w-9 shrink-0 min-h-0 bg-pitch border border-steel rounded py-1 px-0.5 font-mono text-[9px]"
+              contentClassName="flex flex-col items-center gap-1 min-h-full"
+            >
               {PATTERN_FILTERS.map((f) => (
                 <button
                   key={f.pattern}
@@ -2171,6 +2106,47 @@ export function FixtureGrid2D({
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const rect = getCanvasContentRect(e.currentTarget);
+                if (rect.width > 0 && rect.height > 0) {
+                  const unit = Math.min(rect.width, rect.height) * zoom * VIEW_FIT;
+                  const nx =
+                    (e.clientX - (rect.left + rect.width * 0.5)) / unit +
+                    0.5 +
+                    pan.x;
+                  const ny =
+                    (e.clientY - (rect.top + rect.height * 0.5)) / unit +
+                    0.5 +
+                    pan.y;
+                  let hitId: string | null = null;
+                  let best = 0.09;
+                  for (const fx of showState.patch) {
+                    const d = Math.hypot(fx.grid_pos.x - nx, fx.grid_pos.y - ny);
+                    if (d < best) {
+                      best = d;
+                      hitId = fx.id;
+                    }
+                  }
+                  if (!hitId) {
+                    for (const cell of compiledCells) {
+                      const d = Math.hypot(
+                        cell.canvas_xy[0] - nx,
+                        cell.canvas_xy[1] - ny,
+                      );
+                      if (d < best) {
+                        best = d;
+                        hitId = cell.fixture_id;
+                      }
+                    }
+                  }
+                  if (hitId && !selectedFixtureSet.has(hitId)) {
+                    toggleSelectFixtureInstance(hitId, false);
+                  }
+                }
+                setGridCtxMenu({ x: e.clientX, y: e.clientY });
+              }}
               className="w-full h-full object-contain cursor-crosshair"
             />
           </div>
@@ -2209,7 +2185,10 @@ export function FixtureGrid2D({
                 </div>
               </div>
 
-              <ScrollArea className="flex-1 min-h-0 flex flex-col gap-1">
+              <ScrollArea
+                className="flex-1 min-h-0"
+                contentClassName="flex flex-col gap-1"
+              >
                 {showState.patch.length === 0 ? (
                   <span className="font-mono text-[10px] text-fog py-4 text-center">
                     No fixtures patched
@@ -2337,32 +2316,6 @@ export function FixtureGrid2D({
                     className="w-11 bg-pitch border border-steel rounded px-1 py-0.2 text-[10px] text-frost"
                   />
                 </label>
-                <button
-                  type="button"
-                  aria-label="Rotate 90 Degrees"
-                  title="Rotate +90°"
-                  onClick={() =>
-                    updateGridField({
-                      rotation:
-                        (((selectedFixture.grid_pos.rotation + 90) % 360) +
-                          360) %
-                        360,
-                    })
-                  }
-                  className="h-5 w-5 inline-flex items-center justify-center rounded bg-pitch border border-steel text-mist hover:border-ember"
-                >
-                  <RotateCw className="w-3 h-3 text-ember" />
-                </button>
-                <button
-                  type="button"
-                  data-testid="reset-rotation-scale-btn"
-                  aria-label="Reset Rotation and Scale"
-                  title="Reset Rotation & Scale"
-                  onClick={resetRotationAndScale}
-                  className="h-5 w-5 inline-flex items-center justify-center rounded bg-pitch border border-steel text-mist hover:border-ember"
-                >
-                  <RotateCcw className="w-3 h-3 text-ember" />
-                </button>
               </div>
             ) : (
               <span className="text-fog truncate">
@@ -2465,6 +2418,56 @@ export function FixtureGrid2D({
           )}
         </div>
       </section>
+
+      {gridCtxMenu && (
+        <Grid2DContextMenu
+          x={gridCtxMenu.x}
+          y={gridCtxMenu.y}
+          onClose={() => setGridCtxMenu(null)}
+          hasFixtures={showState.patch.length > 0}
+          hasSelection={
+            selectedFixtureIds.length > 0 ||
+            selectedFixtureInstanceId !== null ||
+            selectedCellIndices.length > 0 ||
+            activeGroupFilterId !== "all"
+          }
+          selectedFixtureName={selectedFixture?.name ?? null}
+          isLocatingSelected={Boolean(
+            selectedFixture && identifiedFixtureId === selectedFixture.id,
+          )}
+          onToggleLocate={() => {
+            if (!selectedFixture) return;
+            void setIdentifiedFixture(
+              identifiedFixtureId === selectedFixture.id
+                ? null
+                : selectedFixture.id,
+            );
+          }}
+          onRotate90={() => {
+            if (!selectedFixture) return;
+            updateGridField({
+              rotation:
+                (((selectedFixture.grid_pos.rotation + 90) % 360) + 360) % 360,
+            });
+          }}
+          onResetRotationAndScale={resetRotationAndScale}
+          onQuickArrange={handleQuickArrange}
+          onSelectAll={() =>
+            setSelectedFixtureIds(showState.patch.map((f) => f.id))
+          }
+          onClearSelection={() => {
+            clearSelections();
+            if (activeGroupFilterId !== "all") {
+              setActiveGroupFilterId("all");
+            }
+          }}
+          onFitAll={() => fitAllFixtures()}
+          onResetZoom={() => {
+            setZoom(1.0);
+            setPan({ x: 0, y: 0 });
+          }}
+        />
+      )}
 
       {/* Backward-Compatible Legacy Transform / 1D OrderRule Test Bridge */}
       <div className="sr-only">

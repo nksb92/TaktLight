@@ -55,7 +55,7 @@ export function TimelineEditor({
   }
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-slate-dark border border-steel rounded overflow-hidden">
+    <div className="h-full flex-1 min-h-0 flex flex-col bg-slate-dark border border-steel rounded overflow-hidden">
       <TimelineToolbar editor={editor} />
 
       {/* Multi-Track Infinite-Canvas NLE Area + Collapsible Fullscreen Inspector */}
@@ -76,12 +76,12 @@ export function TimelineEditor({
         }`}
       >
         {timelineNotice && (
-          <div className="shrink-0 flex items-center justify-between gap-2 bg-amber-950/60 border-b border-amber-500/60 px-2.5 py-1 font-mono text-[10px] text-amber-200">
+          <div className="shrink-0 flex items-center justify-between gap-2 bg-ember/15 border-b border-ember/60 px-2.5 py-1 font-mono text-[10px] text-frost">
             <span>{timelineNotice}</span>
             <button
               type="button"
               onClick={() => setTimelineNotice(null)}
-              className="text-amber-300 hover:text-frost"
+              className="text-ember hover:text-frost"
             >
               ×
             </button>

@@ -187,7 +187,7 @@ export function StrobeInspector({ editor }: { editor: SceneFxEditorApi }) {
                               {!fxStrobeHardware && fxStrobeRateHz > 11 && (
                                 <div
                                   data-testid="strobe-snapped-hz-hint"
-                                  className="text-[9px] text-amber-300"
+                                  className="text-[9px] text-ember"
                                 >
                                   44 Hz divisor:{" "}
                                   {snapSoftwareStrobeHz(fxStrobeRateHz).toFixed(

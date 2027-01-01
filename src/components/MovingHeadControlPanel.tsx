@@ -1,13 +1,8 @@
 import {
-  ChevronDown,
-  ChevronRight,
   Crosshair,
   Orbit,
-  Plus,
   RotateCcw,
-  Settings2,
   Sliders,
-  Trash2,
 } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -30,6 +25,11 @@ import {
   upsertBeamElementInBlock,
   upsertPositionElementInBlock,
 } from "./fx/movingHeadSceneHelpers";
+import {
+  MovingHeadPaletteMenu,
+  type MovingHeadPaletteMenuState,
+  MovingHeadPresetAuthoringDrawer,
+} from "./fx/MovingHeadPaletteMenu";
 import { HelpLink } from "./HelpLink";
 import { MovingHeadCalibrationBar } from "./MovingHeadCalibrationBar";
 import { NumericSlider } from "./NumericSlider";
@@ -90,6 +90,8 @@ export function MovingHeadControlPanel({
   const [calMirroredIds, setCalMirroredIds] = useState<string[]>([]);
   const [posName, setPosName] = useState<string>("Center Stage");
   const [beamName, setBeamName] = useState<string>("Sharp Prism");
+  const [paletteCtxMenu, setPaletteCtxMenu] =
+    useState<MovingHeadPaletteMenuState | null>(null);
   const [dragCenterPos, setDragCenterPos] = useState<{
     pan: number;
     tilt: number;
@@ -424,6 +426,7 @@ export function MovingHeadControlPanel({
   };
 
   const handlePadPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button === 2) return;
     draggingRef.current = true;
     if (typeof e.currentTarget.setPointerCapture === "function") {
       try {
@@ -572,7 +575,7 @@ export function MovingHeadControlPanel({
               aria-label="Moving Head Target"
               value={target}
               onChange={(e) => setTarget(e.target.value)}
-              className="h-7 max-w-[165px] min-w-0 bg-ink border border-steel rounded px-2 font-mono text-xs text-frost focus:outline-none focus:border-ember truncate"
+              className="h-7 max-w-[165px] min-w-0 bg-ink border border-steel rounded px-2 font-mono text-xs text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember truncate"
             >
               <option value="all">All Fixtures</option>
               {showState.groups.map((g) => (
@@ -662,7 +665,7 @@ export function MovingHeadControlPanel({
             onPointerMove={handlePadPointerMove}
             onPointerUp={handlePadPointerUp}
             onKeyDown={handlePadKeyDown}
-            className={`relative aspect-square w-full max-w-[280px] mx-auto bg-pitch border rounded cursor-crosshair select-none touch-none focus:outline-none focus:border-ember overflow-hidden ${
+            className={`relative aspect-square w-full max-w-[280px] mx-auto bg-pitch border rounded cursor-crosshair select-none touch-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember overflow-hidden ${
               calibrating ? "border-ember" : "border-steel"
             }`}
           >
@@ -746,7 +749,7 @@ export function MovingHeadControlPanel({
             </div>
           </div>
 
-          {/* Quick Position Palette Recall */}
+          {/* Quick Position Palette Recall (Right-click to Update or Delete) */}
           {positionPalettes.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1 border-t border-steel/50">
               {positionPalettes.map((pp) => (
@@ -754,7 +757,18 @@ export function MovingHeadControlPanel({
                   key={pp.id}
                   type="button"
                   data-testid={`pos-palette-${pp.id}`}
+                  title={`Recall ${pp.name} · Right-click to Update or Delete`}
                   onClick={() => applyPosition(pp.pan, pp.tilt, true, pp.id)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setPaletteCtxMenu({
+                      kind: "position",
+                      palette: pp,
+                      x: e.clientX,
+                      y: e.clientY,
+                    });
+                  }}
                   className="h-6 inline-flex items-center justify-center px-2 rounded bg-slate border border-steel text-[11px] font-mono text-mist hover:text-frost hover:border-ember"
                 >
                   {pp.name}
@@ -904,7 +918,7 @@ export function MovingHeadControlPanel({
             </div>
           </div>
 
-          {/* Quick Beam Palette Recall */}
+          {/* Quick Beam Palette Recall (Right-click to Update or Delete) */}
           {beamPalettes.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1.5 border-t border-steel/50">
               {beamPalettes.map((bp) => (
@@ -912,7 +926,18 @@ export function MovingHeadControlPanel({
                   key={bp.id}
                   type="button"
                   data-testid={`beam-palette-${bp.id}`}
+                  title={`Recall ${bp.name} · Right-click to Update or Delete`}
                   onClick={() => handleRecallBeamPalette(bp)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setPaletteCtxMenu({
+                      kind: "beam",
+                      palette: bp,
+                      x: e.clientX,
+                      y: e.clientY,
+                    });
+                  }}
                   className="h-6 inline-flex items-center justify-center px-2 rounded bg-slate border border-steel text-[11px] font-mono text-mist hover:text-frost hover:border-ember"
                 >
                   {bp.name}
@@ -922,127 +947,46 @@ export function MovingHeadControlPanel({
           )}
         </div>
 
-        {/* Collapsible Preset Authoring Drawer */}
-        <div className="bg-ink/50 border border-steel/70 rounded-panel overflow-hidden">
-          <button
-            type="button"
-            data-testid="mh-setup-toggle-btn"
-            aria-expanded={setupOpen}
-            onClick={() => setSetupOpen((v) => !v)}
-            className="w-full h-8 flex items-center justify-between px-3 font-mono text-[11px] uppercase tracking-wider text-fog hover:text-frost hover:bg-slate/40 transition-colors"
-          >
-            <span className="flex items-center gap-1.5">
-              <Settings2 className="w-3.5 h-3.5" />
-              Preset Authoring
-            </span>
-            {setupOpen ? (
-              <ChevronDown className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronRight className="w-3.5 h-3.5" />
-            )}
-          </button>
-
-          {setupOpen && (
-            <div className="p-3 pt-1 flex flex-col gap-3 border-t border-steel/50">
-              {/* Save / Manage Position Palettes */}
-              <div className="flex flex-col gap-1.5">
-                <span className="font-mono text-[10px] uppercase text-fog">
-                  Save Current Position Palette
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    aria-label="Position Palette Name"
-                    value={posName}
-                    onChange={(e) => setPosName(e.target.value)}
-                    placeholder="Position name"
-                    className="flex-1 min-w-0 h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost focus:outline-none focus:border-ember"
-                  />
-                  <button
-                    type="button"
-                    data-testid="mh-save-pos-palette-btn"
-                    onClick={handleSavePositionPalette}
-                    className="h-7 px-2.5 rounded bg-ember hover:bg-burnt text-frost font-mono text-[11px] inline-flex items-center justify-center gap-1"
-                  >
-                    <Plus className="w-3 h-3" />
-                    Save
-                  </button>
-                </div>
-                {positionPalettes.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {positionPalettes.map((pp) => (
-                      <div
-                        key={pp.id}
-                        className="flex items-center rounded bg-slate border border-steel overflow-hidden"
-                      >
-                        <span className="px-2 py-0.5 text-[10px] font-mono text-mist">
-                          {pp.name}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`Delete position palette ${pp.name}`}
-                          onClick={() => void deletePositionPalette(pp.id)}
-                          className="px-1 py-0.5 text-fog hover:text-signal border-l border-steel/60"
-                        >
-                          <Trash2 className="w-2.5 h-2.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Save / Manage Beam Palettes */}
-              <div className="flex flex-col gap-1.5 pt-2 border-t border-steel/50">
-                <span className="font-mono text-[10px] uppercase text-fog">
-                  Save Current Beam Palette
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    aria-label="Beam Palette Name"
-                    value={beamName}
-                    onChange={(e) => setBeamName(e.target.value)}
-                    placeholder="Beam preset name"
-                    className="flex-1 min-w-0 h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost focus:outline-none focus:border-ember"
-                  />
-                  <button
-                    type="button"
-                    data-testid="mh-save-beam-palette-btn"
-                    onClick={handleSaveBeamPalette}
-                    className="h-7 px-2.5 rounded bg-ink border border-steel hover:border-ember text-frost font-mono text-[11px] inline-flex items-center justify-center gap-1"
-                  >
-                    <Plus className="w-3 h-3" />
-                    Save
-                  </button>
-                </div>
-                {beamPalettes.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {beamPalettes.map((bp) => (
-                      <div
-                        key={bp.id}
-                        className="flex items-center rounded bg-slate border border-steel overflow-hidden"
-                      >
-                        <span className="px-2 py-0.5 text-[10px] font-mono text-mist">
-                          {bp.name}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`Delete beam palette ${bp.name}`}
-                          onClick={() => void deleteBeamPalette(bp.id)}
-                          className="px-1 py-0.5 text-fog hover:text-signal border-l border-steel/60"
-                        >
-                          <Trash2 className="w-2.5 h-2.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+        <MovingHeadPresetAuthoringDrawer
+          setupOpen={setupOpen}
+          onToggleSetup={() => setSetupOpen((v) => !v)}
+          posName={posName}
+          onPosNameChange={setPosName}
+          onSavePositionPalette={handleSavePositionPalette}
+          beamName={beamName}
+          onBeamNameChange={setBeamName}
+          onSaveBeamPalette={handleSaveBeamPalette}
+        />
       </div>
+
+      <MovingHeadPaletteMenu
+        menu={paletteCtxMenu}
+        onClose={() => setPaletteCtxMenu(null)}
+        onApplyPosition={(pp) => applyPosition(pp.pan, pp.tilt, true, pp.id)}
+        onUpdatePositionFromCurrent={(pp) =>
+          void upsertPositionPalette({
+            ...pp,
+            pan: activePos.pan,
+            tilt: activePos.tilt,
+          })
+        }
+        onDeletePosition={(id) => void deletePositionPalette(id)}
+        onApplyBeam={(bp) => handleRecallBeamPalette(bp)}
+        onUpdateBeamFromCurrent={(bp) =>
+          void upsertBeamPalette({
+            ...bp,
+            gobo_slot: activeBeam.gobo_slot ?? null,
+            gobo_rotation: activeBeam.gobo_rotation ?? null,
+            zoom: activeBeam.zoom ?? null,
+            focus: activeBeam.focus ?? null,
+            iris: activeBeam.iris ?? null,
+            prism: activeBeam.prism ?? null,
+            prism_rotation: activeBeam.prism_rotation ?? null,
+            frost: activeBeam.frost ?? null,
+          })
+        }
+        onDeleteBeam={(id) => void deleteBeamPalette(id)}
+      />
     </div>
   );
 }

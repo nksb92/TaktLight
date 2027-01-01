@@ -1,7 +1,4 @@
 import {
-Trash2
-} from "lucide-react";
-import {
 resolveTrackHeightPx
 } from "../../lib/timelineLogic";
 
@@ -19,7 +16,6 @@ export function TimelineTrackHeaders({ editor }: { editor: TimelineEditorApi }) 
     viewportDurationSec,
     handleSetTrackHeight,
     secToBeats,
-    handleDeleteTrack,
   } = editor;
   if (!currentTimeline) return null;
 
@@ -86,10 +82,10 @@ export function TimelineTrackHeaders({ editor }: { editor: TimelineEditorApi }) 
                       y: e.clientY,
                     });
                   }}
-                  title="Right-click to switch track type or reset track height"
+                  title="Right-click to switch track type, reset track height, or delete track"
                   className="relative shrink-0 border-b border-steel/70 px-2 py-1 flex items-center justify-between gap-1 cursor-context-menu"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1">
                       {tType === "color" && (
                         <span
@@ -118,14 +114,6 @@ export function TimelineTrackHeaders({ editor }: { editor: TimelineEditorApi }) 
                       {track.clips.length === 1 ? "clip" : "clips"}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    aria-label={`Delete Track ${track.name}`}
-                    onClick={() => void handleDeleteTrack(track.id)}
-                    className="p-1 rounded border border-steel bg-ink text-signal hover:bg-slate-dark shrink-0"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
                   <div
                     data-testid={`track-resize-handle-${track.id}`}
                     title="Drag to adjust track height (double-click to reset)"

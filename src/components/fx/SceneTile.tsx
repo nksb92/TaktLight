@@ -79,10 +79,10 @@ export function useSceneTileRenderer(editor: SceneFxEditorApi) {
 
     const borderClass = isActive
       ? isSelected
-        ? "border-signal bg-signal/40 ring-2 ring-ember"
-        : "border-signal bg-signal/35 hover:bg-signal/45"
+        ? "border-ember bg-ember/25 ring-2 ring-frost"
+        : "border-ember bg-ember/20 hover:bg-ember/30"
       : isSelected
-        ? "border-ember/90 bg-slate ring-1 ring-ember/70"
+        ? "border-frost bg-slate ring-1 ring-frost/60"
         : "border-steel bg-ink hover:border-fog";
 
     const tileThemeStyle =
@@ -95,7 +95,7 @@ export function useSceneTileRenderer(editor: SceneFxEditorApi) {
 
     const mappingActiveRing =
       mappingOverlayMode === "key"
-        ? "ring-2 ring-signal/80"
+        ? "ring-2 ring-cobalt/80"
         : mappingOverlayMode === "midi"
           ? "ring-2 ring-plum/80"
           : "";
@@ -107,7 +107,7 @@ export function useSceneTileRenderer(editor: SceneFxEditorApi) {
         : isActive
           ? "#FF5500"
           : isSelected
-            ? "#EAB308"
+            ? "#F2F6FB"
             : "#4A5A6A";
 
     return (
@@ -158,8 +158,8 @@ export function useSceneTileRenderer(editor: SceneFxEditorApi) {
             aria-label={`Flash ${scene.name}`}
             className={`w-2.5 shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
               isActive
-                ? "bg-amber-400 text-void"
-                : "bg-amber-500/75 hover:bg-amber-400 text-void"
+                ? "bg-ember text-void"
+                : "bg-ember/75 hover:bg-ember text-void"
             }`}
           >
             <Zap className="w-2 h-2" />
@@ -189,7 +189,7 @@ export function useSceneTileRenderer(editor: SceneFxEditorApi) {
             }
             className={`w-2.5 shrink-0 transition-opacity cursor-pointer ${
               isActive
-                ? "bg-signal hover:bg-signal/85"
+                ? "bg-ember hover:bg-ember/85"
                 : "opacity-75 hover:opacity-100"
             }`}
           />
@@ -266,7 +266,7 @@ export function useSceneTileRenderer(editor: SceneFxEditorApi) {
                     setRenamingSceneId(null);
                   }
                 }}
-                className="w-full px-1 py-0.5 rounded bg-pitch border border-ember font-sans text-xs font-semibold text-frost outline-none"
+                className="h-6 w-full px-1.5 rounded bg-pitch border border-ember font-sans text-xs font-semibold text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               />
             ) : (
               (() => {

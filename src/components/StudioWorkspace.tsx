@@ -1,5 +1,6 @@
 import {
   CheckSquare,
+  Crosshair,
   Plus,
   Trash2,
   Users,
@@ -13,6 +14,13 @@ import { PalettesAndControls } from "./PalettesAndControls";
 import { SceneAndFxManager } from "./SceneAndFxManager";
 import { SplitHandle } from "./SplitHandle";
 import { TimelineEditor } from "./TimelineEditor";
+import {
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  Popover,
+} from "./ui";
 
 function compressSelectedCellsToTargets(
   cells: ReadonlyArray<{ fixture_id: string; cell_index: number }>,
@@ -230,31 +238,6 @@ export function StudioWorkspace() {
     setCreateGroupOpen(false);
   };
 
-  useEffect(() => {
-    if (!createGroupOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node | null;
-      if (
-        createGroupPopoverRef.current &&
-        target &&
-        !createGroupPopoverRef.current.contains(target)
-      ) {
-        setCreateGroupOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setCreateGroupOpen(false);
-      }
-    };
-    window.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [createGroupOpen]);
-
   const activeScene =
     showState.scenes.find((s) => s.id === selectedSceneId) ??
     showState.scenes[0] ??
@@ -467,11 +450,14 @@ export function StudioWorkspace() {
                       </span>
                     )}
                   </button>
-                  {createGroupOpen && (
-                    <div
-                      data-testid="groups-add-popover"
-                      className="absolute left-0 bottom-8 z-30 flex flex-wrap items-center gap-1.5 bg-slate-dark border border-steel rounded p-2 shadow-xl min-w-[360px]"
-                    >
+                  <Popover
+                    open={createGroupOpen}
+                    onClose={() => setCreateGroupOpen(false)}
+                    anchorRef={createGroupPopoverRef}
+                    placement="top-start"
+                    testId="groups-add-popover"
+                    className="flex flex-wrap items-center gap-1.5 min-w-[360px]"
+                  >
                       <input
                         aria-label="Group Name"
                         type="text"
@@ -520,8 +506,7 @@ export function StudioWorkspace() {
                         <Plus className="w-3 h-3 text-plum" />
                         <span>Save Group</span>
                       </button>
-                    </div>
-                  )}
+                  </Popover>
                 </>
               );
             })()}
@@ -539,7 +524,7 @@ export function StudioWorkspace() {
             style={{
               height: `${Math.min(72, Math.max(32, studioLayout.bottomDockPct + 5))}%`,
             }}
-            className="min-h-[240px] shrink-0 overflow-hidden"
+            className="min-h-[240px] shrink-0 flex flex-col overflow-hidden"
           >
             <TimelineEditor
               hideUndoRedo
@@ -589,7 +574,7 @@ export function StudioWorkspace() {
               }`}
             >
               {isTimelineScene ? (
-                <div data-testid="daslight-timeline-dock" className="h-full min-h-0">
+                <div data-testid="daslight-timeline-dock" className="h-full min-h-0 flex flex-col">
                   <TimelineEditor
                     hideUndoRedo
                     timelineId={activeScene?.timeline_ref ?? undefined}
@@ -610,51 +595,114 @@ export function StudioWorkspace() {
           </div>
         ))}
 
-      {groupContextMenu && (
-        <div
-          data-testid="group-context-menu"
-          style={{ left: groupContextMenu.x, top: groupContextMenu.y }}
-          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[165px] font-mono text-xs flex flex-col"
-        >
-          <button
-            type="button"
-            data-testid="group-menu-select-members"
-            onClick={() => {
-              const grp = showState.groups.find(
-                (g) => g.id === groupContextMenu.groupId,
-              );
-              if (grp) {
-                const fxIds = Array.from(
-                  new Set(
-                    grp.targets.map((t) => t.split(":")[0]).filter(Boolean),
-                  ),
-                );
-                setSelectedFixtureIds(fxIds);
-              }
-              setGroupContextMenu(null);
-            }}
-            className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+      {groupContextMenu && (() => {
+        const targetGrp = showState.groups.find(
+          (g) => g.id === groupContextMenu.groupId,
+        );
+        const hasSelection =
+          selectedCellIndices.length > 0 || selectedFixtureIds.length > 0;
+        return (
+          <ContextMenu
+            x={groupContextMenu.x}
+            y={groupContextMenu.y}
+            testId="group-context-menu"
+            onClose={() => setGroupContextMenu(null)}
           >
-            <CheckSquare className="w-3.5 h-3.5 text-plum" />
-            <span>Select Members</span>
-          </button>
-          <button
-            type="button"
-            aria-label={`Delete group ${groupContextMenu.groupName}`}
-            onClick={() => {
-              void deleteGroup(groupContextMenu.groupId);
-              if (activeGroupFilterId === groupContextMenu.groupId) {
-                setActiveGroupFilterId("all");
-              }
-              setGroupContextMenu(null);
-            }}
-            className="px-3 py-1.5 text-left text-signal hover:bg-ink flex items-center gap-2"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Delete Group</span>
-          </button>
-        </div>
-      )}
+            <ContextMenuItem
+              testId="group-menu-select-members"
+              icon={<CheckSquare className="w-3.5 h-3.5 text-plum" />}
+              onClick={() => {
+                if (targetGrp) {
+                  const fxIds = Array.from(
+                    new Set(
+                      targetGrp.targets
+                        .map((t) => t.split(":")[0])
+                        .filter(Boolean),
+                    ),
+                  );
+                  setSelectedFixtureIds(fxIds);
+                }
+                setGroupContextMenu(null);
+              }}
+            >
+              Select Members
+            </ContextMenuItem>
+            {targetGrp && (
+              <ContextMenuItem
+                testId="group-menu-update-targets"
+                icon={<Crosshair className="w-3.5 h-3.5" />}
+                disabled={!hasSelection}
+                onClick={() => {
+                  const nextTargets =
+                    selectedCellIndices.length > 0
+                      ? compressSelectedCellsToTargets(
+                          selectedCellIndices
+                            .map((idx) => compiledCells[idx])
+                            .filter(
+                              (c): c is NonNullable<typeof c> => Boolean(c),
+                            ),
+                        )
+                      : Array.from(new Set(selectedFixtureIds));
+                  if (nextTargets.length > 0) {
+                    void upsertGroup({
+                      ...targetGrp,
+                      targets: nextTargets,
+                    });
+                  }
+                  setGroupContextMenu(null);
+                }}
+              >
+                Update Targets from Selection
+              </ContextMenuItem>
+            )}
+            {targetGrp && (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuLabel>Order Rule</ContextMenuLabel>
+                {(
+                  [
+                    { id: "linear", label: "Linear" },
+                    { id: "reverse", label: "Reverse" },
+                    { id: "center_out", label: "Center Out" },
+                    { id: "mirror", label: "Mirror" },
+                    { id: "odd_even", label: "Odd Even" },
+                  ] as const
+                ).map((ord) => (
+                  <ContextMenuItem
+                    key={ord.id}
+                    testId={`group-menu-order-${ord.id}`}
+                    shortcut={targetGrp.order === ord.id ? "✓" : undefined}
+                    onClick={() => {
+                      void upsertGroup({
+                        ...targetGrp,
+                        order: ord.id,
+                      });
+                      setGroupContextMenu(null);
+                    }}
+                  >
+                    {ord.label}
+                  </ContextMenuItem>
+                ))}
+              </>
+            )}
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              ariaLabel={`Delete group ${groupContextMenu.groupName}`}
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+              danger
+              onClick={() => {
+                void deleteGroup(groupContextMenu.groupId);
+                if (activeGroupFilterId === groupContextMenu.groupId) {
+                  setActiveGroupFilterId("all");
+                }
+                setGroupContextMenu(null);
+              }}
+            >
+              Delete Group
+            </ContextMenuItem>
+          </ContextMenu>
+        );
+      })()}
     </div>
   );
 }

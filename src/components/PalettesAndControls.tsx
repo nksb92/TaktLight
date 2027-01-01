@@ -1,6 +1,12 @@
-import { ScrollArea } from "./ui";
+import {
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ScrollArea,
+} from "./ui";
 import {
   AlertTriangle,
+  Pencil,
   Power,
   Trash2,
 } from "lucide-react";
@@ -109,6 +115,16 @@ export function PalettesAndControls({
   const hsSquareRef = useRef<HTMLDivElement | null>(null);
   const [pickingHs, setPickingHs] = useState(false);
   const [paletteBuilderOpen, setPaletteBuilderOpen] = useState(false);
+  const [editingColorPaletteId, setEditingColorPaletteId] = useState<
+    string | undefined
+  >(undefined);
+  const [colorPalCtxMenu, setColorPalCtxMenu] = useState<{
+    paletteId: string;
+    paletteName: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const deleteColorPalette = useTaktStore((s) => s.deleteColorPalette);
 
   // Selected scene & its backing FX block for direct Scene-bound Dimmer/Color editing
   const selectedScene = useMemo(
@@ -603,12 +619,12 @@ export function PalettesAndControls({
         ).toUpperCase();
 
   return (
-    <div className="h-full min-h-0 bg-slate-dark border border-steel rounded flex flex-col overflow-hidden">
+    <div className="h-full min-h-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden">
       {/* Slim Dock Header: Active Scene Scope & Strobe Warning */}
-      <div className="shrink-0 bg-slate border-b border-steel px-2.5 py-1 flex flex-wrap items-center justify-between gap-2">
+      <div className="h-8 shrink-0 bg-slate border-b border-steel px-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 font-mono text-[10px]">
           <span className="text-fog uppercase">SCENE CONTROLS:</span>
-          <span className="text-amber-400 font-semibold truncate max-w-[180px]">
+          <span className="text-frost font-semibold truncate max-w-[180px]">
             {selectedScene ? selectedScene.name : "No Scene Selected"}
           </span>
           {softwareStrobeWarning && (
@@ -682,7 +698,7 @@ export function PalettesAndControls({
                               )
                         }
                         title="Toggle whether this scene controls Master Dimmer"
-                        className="flex items-center gap-1 font-mono text-[10px] text-frost hover:text-amber-300"
+                        className="flex items-center gap-1 font-mono text-[10px] text-frost hover:text-ember"
                       >
                         <span
                           className={`w-2.5 h-2.5 rounded-full border ${
@@ -785,7 +801,7 @@ export function PalettesAndControls({
                         }
                       }}
                       title="Toggle whether this scene controls Segment Dimmer"
-                      className="flex items-center gap-1 font-mono text-[10px] text-frost hover:text-amber-300"
+                      className="flex items-center gap-1 font-mono text-[10px] text-frost hover:text-ember"
                     >
                       <span
                         className={`w-2.5 h-2.5 rounded-full border ${
@@ -869,7 +885,7 @@ export function PalettesAndControls({
                             : setSceneShutterValue("open")
                         }
                         title="Toggle whether this scene controls Hardware Shutter"
-                        className="flex items-center gap-1 font-mono text-[10px] text-frost hover:text-amber-300"
+                        className="flex items-center gap-1 font-mono text-[10px] text-frost hover:text-ember"
                       >
                         <span
                           className={`w-2.5 h-2.5 rounded-full border ${
@@ -955,7 +971,7 @@ export function PalettesAndControls({
                         void toggleSceneColorTrait(currentColorHex);
                       }}
                       title="Toggle whether this scene controls Color"
-                      className="flex items-center gap-1.5 font-semibold text-frost hover:text-amber-300"
+                      className="flex items-center gap-1.5 font-semibold text-frost hover:text-ember"
                     >
                       <span
                         className={`w-2.5 h-2.5 rounded-full border ${
@@ -1049,7 +1065,17 @@ export function PalettesAndControls({
                             type="button"
                             data-testid={`link-palette-${pal.id}`}
                             onClick={() => setSceneColorPalette(pal.id)}
-                            title={`Use palette ${pal.name}`}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setColorPalCtxMenu({
+                                paletteId: pal.id,
+                                paletteName: pal.name,
+                                x: e.clientX,
+                                y: e.clientY,
+                              });
+                            }}
+                            title={`Use palette ${pal.name} · Right-click to Edit or Delete`}
                             className="h-5 px-2 rounded-sm border border-steel font-mono text-[9px] font-semibold text-frost [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]"
                             style={{
                               background: `linear-gradient(90deg, ${stops})`,
@@ -1064,7 +1090,10 @@ export function PalettesAndControls({
                       <button
                         type="button"
                         data-testid="open-palette-builder-dock-btn"
-                        onClick={() => setPaletteBuilderOpen(true)}
+                        onClick={() => {
+                          setEditingColorPaletteId(undefined);
+                          setPaletteBuilderOpen(true);
+                        }}
                         title="Open Color Palette Builder"
                         className="h-5 px-2 rounded-sm border border-steel bg-ink hover:border-ember font-mono text-[9px] text-mist hover:text-frost"
                       >
@@ -1145,7 +1174,7 @@ export function PalettesAndControls({
 
             {/* CATEGORY 3: POSITION & MOVING HEADS (16-Bit XY Pad, Position/Beam Palettes & Motion FX) */}
             {traitCategory === "position" && (
-              <ScrollArea className="flex-1 min-w-0 min-h-[300px]">
+              <ScrollArea className="flex-1 min-w-0 min-h-0">
                 <MovingHeadControlPanel
                   mode="scene"
                   syncedTarget={
@@ -1389,8 +1418,50 @@ export function PalettesAndControls({
           </div>
         </div>
 
+      {colorPalCtxMenu && (
+        <ContextMenu
+          x={colorPalCtxMenu.x}
+          y={colorPalCtxMenu.y}
+          testId={`color-palette-context-menu-${colorPalCtxMenu.paletteId}`}
+          onClose={() => setColorPalCtxMenu(null)}
+        >
+          <ContextMenuItem
+            onClick={() => {
+              setSceneColorPalette(colorPalCtxMenu.paletteId);
+              setColorPalCtxMenu(null);
+            }}
+          >
+            Apply "{colorPalCtxMenu.paletteName}"
+          </ContextMenuItem>
+          <ContextMenuItem
+            icon={<Pencil className="w-3.5 h-3.5" />}
+            onClick={() => {
+              setEditingColorPaletteId(colorPalCtxMenu.paletteId);
+              setPaletteBuilderOpen(true);
+              setColorPalCtxMenu(null);
+            }}
+          >
+            Edit in Palette Builder…
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            ariaLabel={`Delete color palette ${colorPalCtxMenu.paletteName}`}
+            icon={<Trash2 className="w-3.5 h-3.5" />}
+            danger
+            onClick={() => {
+              const id = colorPalCtxMenu.paletteId;
+              setColorPalCtxMenu(null);
+              void deleteColorPalette(id);
+            }}
+          >
+            Delete Palette
+          </ContextMenuItem>
+        </ContextMenu>
+      )}
+
       <ColorPaletteBuilderModal
         open={paletteBuilderOpen}
+        initialPaletteId={editingColorPaletteId}
         onClose={() => setPaletteBuilderOpen(false)}
         onSaved={(pal) => setSceneColorPalette(pal.id)}
       />

@@ -468,7 +468,7 @@ export function Motion2DInspector({ editor }: { editor: SceneFxEditorApi }) {
                                     order: ord,
                                   });
                                 }}
-                                className="h-7 bg-ink border border-steel rounded px-1.5 text-xs text-frost focus:outline-none focus:border-ember"
+                                className="h-7 bg-ink border border-steel rounded px-1.5 text-xs text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                               >
                                 <option value="linear">Linear</option>
                                 <option value="reverse">Reverse</option>

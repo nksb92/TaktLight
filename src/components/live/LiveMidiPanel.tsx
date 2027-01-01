@@ -470,7 +470,7 @@ export function LiveMidiPanel({
         )}
 
         {/* Bindings Table */}
-        <ScrollArea className="border border-steel rounded overflow-hidden max-h-40">
+        <ScrollArea className="border border-steel rounded max-h-40 overflow-x-auto">
           <table className="w-full text-left font-mono text-xs">
             <thead className="bg-ink text-fog text-[10px] uppercase border-b border-steel">
               <tr>

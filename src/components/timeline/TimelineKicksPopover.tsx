@@ -4,6 +4,8 @@ Sparkles
 import {
 type AutoFillCadence
 } from "../../lib/timelineLogic";
+import { Switch } from "../Switch";
+import { Popover } from "../ui";
 
 import type { TimelineEditorApi } from "./useTimelineEditor";
 
@@ -13,8 +15,6 @@ export function TimelineKicksPopover({ editor }: { editor: TimelineEditorApi }) 
     kicksPopoverOpen,
     setKicksPopoverOpen,
     setToolsPopoverOpen,
-    kicksPopoverPos,
-    setKicksPopoverPos,
     kicksBtnRef,
     setKicksSelectedBlockId,
     kicksTriggerBand,
@@ -60,15 +60,6 @@ export function TimelineKicksPopover({ editor }: { editor: TimelineEditorApi }) 
                     if (resolvedSelectedClip?.clip.ref_block) {
                       setKicksSelectedBlockId(resolvedSelectedClip.clip.ref_block);
                     }
-                    const rect = kicksBtnRef.current?.getBoundingClientRect();
-                    if (rect) {
-                      const vw =
-                        typeof window !== "undefined" ? window.innerWidth : 1280;
-                      setKicksPopoverPos({
-                        left: Math.max(8, Math.min(rect.left, vw - 296)),
-                        top: Math.max(8, rect.bottom + 4),
-                      });
-                    }
                     setToolsPopoverOpen(false);
                   }
                   setKicksPopoverOpen((v) => !v);
@@ -84,19 +75,14 @@ export function TimelineKicksPopover({ editor }: { editor: TimelineEditorApi }) 
                 <span>Kicks ▾</span>
               </button>
 
-              {kicksPopoverOpen && (
-                <div
-                  data-testid="timeline-kicks-popover"
-                  style={
-                    kicksPopoverPos
-                      ? {
-                          left: kicksPopoverPos.left,
-                          top: kicksPopoverPos.top,
-                        }
-                      : undefined
-                  }
-                  className="fixed z-50 w-72 max-h-[80vh] overflow-y-auto rounded-md border border-steel bg-slate-dark p-2.5 shadow-2xl font-mono text-[10px] flex flex-col gap-2"
-                >
+              <Popover
+                open={kicksPopoverOpen}
+                onClose={() => setKicksPopoverOpen(false)}
+                anchorRef={kicksBtnRef}
+                placement="bottom-start"
+                testId="timeline-kicks-popover"
+                className="w-72 max-h-[80vh] overflow-y-auto font-mono text-[10px] flex flex-col gap-2"
+              >
                   <div className="flex items-center justify-between text-frost font-semibold border-b border-steel/60 pb-1">
                     <span>Auto-Fill Hits</span>
                     <span className="text-[9px] text-fog">
@@ -271,17 +257,13 @@ export function TimelineKicksPopover({ editor }: { editor: TimelineEditorApi }) 
                   )}
 
                   <div className="flex items-center justify-between gap-2">
-                    <label className="flex items-center gap-1 text-mist cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={kicksAutoDuration}
-                        onChange={(e) =>
-                          setKicksAutoDuration(e.target.checked)
-                        }
-                        className="accent-plum"
-                      />
-                      <span>Auto Dur</span>
-                    </label>
+                    <Switch
+                      checked={kicksAutoDuration}
+                      onChange={(checked) => setKicksAutoDuration(checked)}
+                      ariaLabel="Auto Dur"
+                      label="Auto Dur"
+                      className="text-mist"
+                    />
                     <input
                       aria-label="Auto-Fill Duration"
                       type="number"
@@ -295,7 +277,7 @@ export function TimelineKicksPopover({ editor }: { editor: TimelineEditorApi }) 
                           Math.max(0.05, Number(e.target.value) || 0.2),
                         )
                       }
-                      className="w-20 bg-ink border border-steel rounded px-1.5 py-0.5 text-xs text-frost disabled:opacity-40"
+                      className="h-7 w-20 bg-ink border border-steel rounded px-1.5 text-xs text-frost disabled:opacity-40"
                     />
                   </div>
 
@@ -306,13 +288,12 @@ export function TimelineKicksPopover({ editor }: { editor: TimelineEditorApi }) 
                       !resolvedKicksBlockId || kicksFillTimes.length === 0
                     }
                     onClick={() => void handleAutoPlaceOnKicks()}
-                    className="w-full py-1.5 rounded bg-plum hover:bg-plum/90 text-frost font-semibold disabled:opacity-40 transition-colors"
+                    className="h-8 w-full inline-flex items-center justify-center rounded bg-plum hover:bg-plum/90 text-frost font-semibold disabled:opacity-40 transition-colors"
                   >
                     Fill {kicksFillTimes.length}{" "}
                     {kicksFillTimes.length === 1 ? "Hit" : "Hits"}
                   </button>
-                </div>
-              )}
+              </Popover>
             </div>
 
             <input

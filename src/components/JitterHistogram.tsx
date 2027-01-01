@@ -156,7 +156,7 @@ export function JitterHistogram() {
   }, [jitterSamplesUs, resizeTick]);
 
   return (
-    <section className="bg-slate border-[1.5px] border-steel rounded-panel p-4">
+    <section className="bg-slate-dark border border-steel rounded-panel p-4">
       <div className="flex flex-wrap items-center justify-between gap-4 mb-3">
         <h2 className="font-sans text-base font-semibold text-mist">
           44 Hz Frame Timing &amp; Jitter Histogram

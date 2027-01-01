@@ -22,6 +22,17 @@
   input[type="number"] {
     color-scheme: dark;
   }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [role="button"]:focus-visible,
+  [role="switch"]:focus-visible,
+  [role="menuitem"]:focus-visible {
+    outline: 1px solid #ff5500;
+    outline-offset: 1px;
+  }
 }
 
 .no-spinner::-webkit-outer-spin-button,

@@ -1,18 +1,15 @@
-import { ScrollArea } from "./ui";
+import { Popover, ScrollArea } from "./ui";
 import {
   ArrowRight,
   Check,
   Copy,
   Database,
-  Download,
   FolderUp,
   Layers,
-  Pencil,
   Plus,
   Search,
   Sparkles,
   Star,
-  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -34,6 +31,10 @@ import type { FixtureDetail } from "../lib/oflBuilder";
 import { useTaktStore } from "../store/useTaktStore";
 import { ConfirmModal } from "./ConfirmModal";
 import { FixtureCreatorView } from "./FixtureCreatorView";
+import {
+  FixtureCatalogMenu,
+  type FixtureCatalogMenuState,
+} from "./fixtures/FixtureCatalogMenu";
 import { HelpLink } from "./HelpLink";
 import { SplitHandle } from "./SplitHandle";
 
@@ -152,6 +153,8 @@ export function FixtureBuilder() {
     name: string;
     patchedCount: number;
   } | null>(null);
+  const [catalogCtxMenu, setCatalogCtxMenu] =
+    useState<FixtureCatalogMenuState | null>(null);
 
   // Rust-Backed Creator Mode
   const [creatorSession, setCreatorSession] = useState<{
@@ -239,27 +242,6 @@ export function FixtureBuilder() {
     searchFixtureDatabase,
     searchQuery,
   ]);
-
-  useEffect(() => {
-    if (!aiPopoverOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (
-        aiPopoverRef.current &&
-        !aiPopoverRef.current.contains(e.target as Node)
-      ) {
-        setAiPopoverOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setAiPopoverOpen(false);
-    };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [aiPopoverOpen]);
 
   // Load full Rust-expanded detail for inspected fixture
   useEffect(() => {
@@ -441,11 +423,14 @@ export function FixtureBuilder() {
               <span>AI Convert</span>
             </button>
 
-            {aiPopoverOpen && (
-              <div
-                data-testid="fixtures-ai-popover"
-                className="absolute right-0 top-full mt-1.5 z-40 w-80 rounded-panel border border-steel bg-slate-dark p-3 shadow-2xl flex flex-col gap-2.5 text-xs"
-              >
+            <Popover
+              open={aiPopoverOpen}
+              onClose={() => setAiPopoverOpen(false)}
+              anchorRef={aiPopoverRef}
+              placement="bottom-end"
+              testId="fixtures-ai-popover"
+              className="w-80 flex flex-col gap-2.5 text-xs"
+            >
                 <p className="text-mist leading-relaxed">
                   Convert any PDF manual or{" "}
                   <code className="font-mono text-frost">.ssl2</code> /{" "}
@@ -485,8 +470,7 @@ export function FixtureBuilder() {
                     <ArrowRight className="w-3 h-3" />
                   </button>
                 </div>
-              </div>
-            )}
+            </Popover>
           </div>
 
           <input
@@ -539,7 +523,7 @@ export function FixtureBuilder() {
                   setSearchQuery(e.target.value);
                   setResultLimit(60);
                 }}
-                className="h-8 w-full pl-8 pr-8 rounded border border-steel bg-pitch text-xs text-frost placeholder:text-fog focus:outline-none focus:border-ember"
+                className="h-8 w-full pl-8 pr-8 rounded border border-steel bg-pitch text-xs text-frost placeholder:text-fog focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               />
               {searchQuery && (
                 <button
@@ -670,6 +654,7 @@ export function FixtureBuilder() {
                     <div
                       key={item.id}
                       data-testid={`catalog-item-${item.id}`}
+                      title="Click to inspect · Right-click to Patch, Edit, Export, or Delete"
                       onClick={() => {
                         setInspectedId(item.id);
                         if (
@@ -678,6 +663,29 @@ export function FixtureBuilder() {
                         ) {
                           void selectFixture(item.id);
                         }
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setInspectedId(item.id);
+                        if (
+                          item.source === "standard" ||
+                          item.source === "user_local"
+                        ) {
+                          void selectFixture(item.id);
+                        }
+                        setCatalogCtxMenu({
+                          profileId: item.id,
+                          name: item.name,
+                          modeName:
+                            inspectedId === item.id
+                              ? (activeMode?.name ?? null)
+                              : null,
+                          isCustom: item.id.startsWith("user/"),
+                          isFavorite: isFav,
+                          x: e.clientX,
+                          y: e.clientY,
+                        });
                       }}
                       className={`rounded border px-2.5 py-2 cursor-pointer flex items-center justify-between gap-2 transition-colors ${
                         isSelected
@@ -782,6 +790,20 @@ export function FixtureBuilder() {
           aria-label="Profile Inspector"
           data-testid="fixture-details-column"
           style={{ width: `${fixturesLayout.rightPx}px` }}
+          onContextMenu={(e) => {
+            if (!inspectedId || !inspectedDetail) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setCatalogCtxMenu({
+              profileId: inspectedId,
+              name: inspectedDetail.summary.name,
+              modeName: activeMode?.name ?? null,
+              isCustom: isCustomProfile,
+              isFavorite: favoriteFixtureIds.includes(inspectedId),
+              x: e.clientX,
+              y: e.clientY,
+            });
+          }}
           className="w-full lg:w-auto lg:shrink-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
         >
           {inspectedDetail ? (
@@ -904,84 +926,23 @@ export function FixtureBuilder() {
                 )}
               </ScrollArea>
 
-              {/* Profile Authoring, Patch Handoff & Export Actions */}
-              <div className="p-3 border-t border-steel bg-ink flex flex-col gap-2 shrink-0">
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="fixture-detail-patch-handoff-btn"
-                    onClick={() =>
-                      inspectedId &&
-                      handoffFixtureToPatch({
-                        profileId: inspectedId,
-                        modeName: activeMode?.name ?? null,
-                      })
-                    }
-                    className="h-8 w-full inline-flex items-center justify-center gap-1.5 px-2.5 rounded bg-ember hover:bg-burnt text-xs font-medium text-frost"
-                  >
-                    <span>Patch in Show</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid="fixture-detail-edit-template-btn"
-                    onClick={() =>
-                      inspectedId &&
-                      void handleOpenEditOrTemplate(
-                        inspectedId,
-                        !isCustomProfile,
-                      )
-                    }
-                    className="h-8 w-full inline-flex items-center justify-center gap-1.5 px-2.5 rounded border border-steel bg-slate-dark hover:border-ember text-xs font-medium text-frost"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>
-                      {isCustomProfile ? "Edit Fixture" : "Edit as Template"}
-                    </span>
-                  </button>
-                </div>
-
-                <div
-                  className={
-                    isCustomProfile
-                      ? "grid grid-cols-2 gap-1.5"
-                      : "flex flex-col"
+              {/* Primary Patch Handoff Action (Edit / Export / Delete live on Right-Click) */}
+              <div className="p-3 border-t border-steel bg-ink flex flex-col shrink-0">
+                <button
+                  type="button"
+                  data-testid="fixture-detail-patch-handoff-btn"
+                  onClick={() =>
+                    inspectedId &&
+                    handoffFixtureToPatch({
+                      profileId: inspectedId,
+                      modeName: activeMode?.name ?? null,
+                    })
                   }
+                  className="h-8 w-full inline-flex items-center justify-center gap-1.5 px-2.5 rounded bg-ember hover:bg-burnt text-xs font-medium text-frost"
                 >
-                  <button
-                    type="button"
-                    data-testid="fixture-detail-export-btn"
-                    onClick={() =>
-                      inspectedId && void handleExportProfileJson(inspectedId)
-                    }
-                    className="h-8 w-full inline-flex items-center justify-center gap-1 px-2 rounded border border-steel bg-slate-dark text-xs text-mist hover:border-ember hover:text-frost"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Export JSON</span>
-                  </button>
-
-                  {isCustomProfile && (
-                    <button
-                      type="button"
-                      data-testid="fixture-detail-delete-btn"
-                      aria-label={`Delete ${inspectedDetail.summary.name}`}
-                      onClick={() =>
-                        inspectedId &&
-                        setPendingDelete({
-                          id: inspectedId,
-                          name: inspectedDetail.summary.name,
-                          patchedCount:
-                            patchedCountsByProfile.get(inspectedId) ?? 0,
-                        })
-                      }
-                      className="h-8 w-full inline-flex items-center justify-center gap-1 px-2 rounded border border-signal/70 bg-signal/15 text-xs text-frost hover:bg-signal/30"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 text-signal" />
-                      <span>Delete</span>
-                    </button>
-                  )}
-                </div>
+                  <span>Patch in Show</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
               </div>
             </>
           ) : (
@@ -991,6 +952,29 @@ export function FixtureBuilder() {
           )}
         </aside>
       </div>
+
+      <FixtureCatalogMenu
+        menu={catalogCtxMenu}
+        onClose={() => setCatalogCtxMenu(null)}
+        onPatchInShow={(profileId, modeName) =>
+          handoffFixtureToPatch({
+            profileId,
+            modeName: modeName ?? undefined,
+          })
+        }
+        onToggleFavorite={(profileId) => toggleFavoriteFixture(profileId)}
+        onEditOrTemplate={(profileId, copyOnEdit) =>
+          void handleOpenEditOrTemplate(profileId, copyOnEdit)
+        }
+        onExportJson={(profileId) => void handleExportProfileJson(profileId)}
+        onRequestDeleteCustom={(profileId, name) =>
+          setPendingDelete({
+            id: profileId,
+            name,
+            patchedCount: patchedCountsByProfile.get(profileId) ?? 0,
+          })
+        }
+      />
 
       <ConfirmModal
         open={pendingDelete !== null}

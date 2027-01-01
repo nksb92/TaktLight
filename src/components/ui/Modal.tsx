@@ -63,7 +63,7 @@ export function Modal({
               type="button"
               aria-label={closeAriaLabel ?? `Close ${title}`}
               onClick={onClose}
-              className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost"
+              className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
             >
               <X className="w-3.5 h-3.5" />
             </button>

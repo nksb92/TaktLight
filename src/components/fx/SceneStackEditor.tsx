@@ -7,11 +7,17 @@ Trash2,
 Volume2,
 VolumeX
 } from "lucide-react";
+import { useState } from "react";
 import {
 type SceneStackEntryDef
 } from "../../lib/mixerLogic";
 import { useTaktStore } from "../../store/useTaktStore";
 import { NumericSlider } from "../NumericSlider";
+import {
+ContextMenu,
+ContextMenuItem,
+ContextMenuSeparator,
+} from "../ui";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
 
 
@@ -28,6 +34,12 @@ export function SceneStackEditor({ editor }: { editor: SceneFxEditorApi }) {
     activeSubmenu,
     syncSelectedSceneBlock,
   } = editor;
+
+  const [stackCtxMenu, setStackCtxMenu] = useState<{
+    idx: number;
+    x: number;
+    y: number;
+  } | null>(null);
 
   return (
     <>
@@ -167,6 +179,16 @@ export function SceneStackEditor({ editor }: { editor: SceneFxEditorApi }) {
                                           <div
                                             key={`${entry.scene_id}-${idx}`}
                                             data-testid={`scene-stack-entry-${idx}`}
+                                            title="Right-click to Jump to Scene, Reorder, or Remove"
+                                            onContextMenu={(e) => {
+                                              e.preventDefault();
+                                              e.stopPropagation();
+                                              setStackCtxMenu({
+                                                idx,
+                                                x: e.clientX,
+                                                y: e.clientY,
+                                              });
+                                            }}
                                             className={`rounded border p-1.5 flex flex-col gap-1 ${
                                               entry.muted
                                                 ? "border-steel/40 bg-ink/40 opacity-60"
@@ -182,99 +204,31 @@ export function SceneStackEditor({ editor }: { editor: SceneFxEditorApi }) {
                                                   {childSc?.name ?? entry.scene_id}
                                                 </span>
                                               </div>
-                                              <div className="flex items-center gap-0.5 shrink-0">
-                                                <button
-                                                  type="button"
-                                                  data-testid={`scene-stack-mute-${idx}`}
-                                                  title={entry.muted ? "Unmute entry" : "Mute entry"}
-                                                  onClick={() =>
-                                                    commitEntries(
-                                                      fxStackEntries.map((e, i) =>
-                                                        i === idx
-                                                          ? { ...e, muted: !e.muted }
-                                                          : e,
-                                                      ),
-                                                    )
-                                                  }
-                                                  className={`h-5 w-5 rounded border inline-flex items-center justify-center ${
-                                                    entry.muted
-                                                      ? "border-signal text-signal"
-                                                      : "border-steel text-fog hover:text-frost"
-                                                  }`}
-                                                >
-                                                  {entry.muted ? (
-                                                    <VolumeX className="w-3 h-3" />
-                                                  ) : (
-                                                    <Volume2 className="w-3 h-3" />
-                                                  )}
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  data-testid={`scene-stack-up-${idx}`}
-                                                  disabled={idx === 0}
-                                                  title="Move up (lower LTP priority)"
-                                                  onClick={() => {
-                                                    const next = [...fxStackEntries];
-                                                    [next[idx - 1], next[idx]] = [
-                                                      next[idx],
-                                                      next[idx - 1],
-                                                    ];
-                                                    commitEntries(next);
-                                                  }}
-                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-frost disabled:opacity-30 inline-flex items-center justify-center"
-                                                >
-                                                  <ArrowUp className="w-3 h-3" />
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  data-testid={`scene-stack-down-${idx}`}
-                                                  disabled={
-                                                    idx === fxStackEntries.length - 1
-                                                  }
-                                                  title="Move down (higher LTP priority)"
-                                                  onClick={() => {
-                                                    const next = [...fxStackEntries];
-                                                    [next[idx], next[idx + 1]] = [
-                                                      next[idx + 1],
-                                                      next[idx],
-                                                    ];
-                                                    commitEntries(next);
-                                                  }}
-                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-frost disabled:opacity-30 inline-flex items-center justify-center"
-                                                >
-                                                  <ArrowDown className="w-3 h-3" />
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  data-testid={`scene-stack-edit-${idx}`}
-                                                  title="Jump to edit child scene"
-                                                  onClick={() => {
-                                                    if (childSc) {
-                                                      useTaktStore.setState({
-                                                        selectedSceneId: childSc.id,
-                                                      });
-                                                    }
-                                                  }}
-                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-ember inline-flex items-center justify-center"
-                                                >
-                                                  <Pencil className="w-2.5 h-2.5" />
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  data-testid={`scene-stack-remove-${idx}`}
-                                                  title="Remove from stack"
-                                                  onClick={() =>
-                                                    commitEntries(
-                                                      fxStackEntries.filter(
-                                                        (_, i) => i !== idx,
-                                                      ),
-                                                    )
-                                                  }
-                                                  className="h-5 w-5 rounded border border-steel text-fog hover:text-signal inline-flex items-center justify-center"
-                                                >
-                                                  <Trash2 className="w-2.5 h-2.5" />
-                                                </button>
-                                              </div>
+                                              <button
+                                                type="button"
+                                                data-testid={`scene-stack-mute-${idx}`}
+                                                title={entry.muted ? "Unmute entry" : "Mute entry"}
+                                                onClick={() =>
+                                                  commitEntries(
+                                                    fxStackEntries.map((e, i) =>
+                                                      i === idx
+                                                        ? { ...e, muted: !e.muted }
+                                                        : e,
+                                                    ),
+                                                  )
+                                                }
+                                                className={`h-5 w-5 rounded border inline-flex items-center justify-center shrink-0 ${
+                                                  entry.muted
+                                                    ? "border-signal text-signal"
+                                                    : "border-steel text-fog hover:text-frost"
+                                                }`}
+                                              >
+                                                {entry.muted ? (
+                                                  <VolumeX className="w-3 h-3" />
+                                                ) : (
+                                                  <Volume2 className="w-3 h-3" />
+                                                )}
+                                              </button>
                                             </div>
 
                                             <div className="flex items-center justify-between gap-1 text-[9px]">
@@ -340,6 +294,77 @@ export function SceneStackEditor({ editor }: { editor: SceneFxEditorApi }) {
                                         Clear
                                       </button>
                                     </div>
+                                  )}
+                                  {stackCtxMenu && fxStackEntries[stackCtxMenu.idx] && (
+                                    <ContextMenu
+                                      x={stackCtxMenu.x}
+                                      y={stackCtxMenu.y}
+                                      testId={`scene-stack-context-menu-${stackCtxMenu.idx}`}
+                                      onClose={() => setStackCtxMenu(null)}
+                                    >
+                                      <ContextMenuItem
+                                        testId={`scene-stack-edit-${stackCtxMenu.idx}`}
+                                        icon={<Pencil className="w-3.5 h-3.5" />}
+                                        onClick={() => {
+                                          const entry = fxStackEntries[stackCtxMenu.idx];
+                                          setStackCtxMenu(null);
+                                          if (entry) {
+                                            useTaktStore.setState({
+                                              selectedSceneId: entry.scene_id,
+                                            });
+                                          }
+                                        }}
+                                      >
+                                        Jump to Child Scene
+                                      </ContextMenuItem>
+                                      <ContextMenuItem
+                                        testId={`scene-stack-up-${stackCtxMenu.idx}`}
+                                        icon={<ArrowUp className="w-3.5 h-3.5" />}
+                                        disabled={stackCtxMenu.idx <= 0}
+                                        onClick={() => {
+                                          const i = stackCtxMenu.idx;
+                                          setStackCtxMenu(null);
+                                          if (i <= 0) return;
+                                          const next = [...fxStackEntries];
+                                          [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                                          commitEntries(next);
+                                        }}
+                                      >
+                                        Move Up (Lower LTP)
+                                      </ContextMenuItem>
+                                      <ContextMenuItem
+                                        testId={`scene-stack-down-${stackCtxMenu.idx}`}
+                                        icon={<ArrowDown className="w-3.5 h-3.5" />}
+                                        disabled={
+                                          stackCtxMenu.idx >= fxStackEntries.length - 1
+                                        }
+                                        onClick={() => {
+                                          const i = stackCtxMenu.idx;
+                                          setStackCtxMenu(null);
+                                          if (i >= fxStackEntries.length - 1) return;
+                                          const next = [...fxStackEntries];
+                                          [next[i], next[i + 1]] = [next[i + 1], next[i]];
+                                          commitEntries(next);
+                                        }}
+                                      >
+                                        Move Down (Higher LTP)
+                                      </ContextMenuItem>
+                                      <ContextMenuSeparator />
+                                      <ContextMenuItem
+                                        testId={`scene-stack-remove-${stackCtxMenu.idx}`}
+                                        icon={<Trash2 className="w-3.5 h-3.5" />}
+                                        danger
+                                        onClick={() => {
+                                          const i = stackCtxMenu.idx;
+                                          setStackCtxMenu(null);
+                                          commitEntries(
+                                            fxStackEntries.filter((_, idx) => idx !== i),
+                                          );
+                                        }}
+                                      >
+                                        Remove from Stack
+                                      </ContextMenuItem>
+                                    </ContextMenu>
                                   )}
                                 </>
                               );

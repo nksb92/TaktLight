@@ -264,7 +264,7 @@ export function MissingAudioModal() {
                     void handleScanFolderPath();
                   }
                 }}
-                className="flex-1 h-7 bg-ink border border-steel rounded px-2 font-mono text-xs text-mist focus:outline-none focus:border-ember"
+                className="flex-1 h-7 bg-ink border border-steel rounded px-2 font-mono text-xs text-mist focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               />
               <button
                 type="button"
@@ -282,7 +282,10 @@ export function MissingAudioModal() {
         </div>
 
         {/* Individual Missing Files List */}
-        <ScrollArea className="flex-1 min-h-0 flex flex-col gap-2 pr-1">
+        <ScrollArea
+          className="flex-1 min-h-0 pr-1"
+          contentClassName="flex flex-col gap-2"
+        >
           {missingAudioFiles.map((entry) => (
             <div
               key={entry.originalKey}
@@ -365,7 +368,7 @@ export function MissingAudioModal() {
                         void handleIndividualPathApply(entry.originalKey);
                       }
                     }}
-                    className="flex-1 h-7 bg-ink border border-steel rounded px-2 font-mono text-[11px] text-mist focus:outline-none focus:border-ember"
+                    className="flex-1 h-7 bg-ink border border-steel rounded px-2 font-mono text-[11px] text-mist focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                   />
                   <button
                     type="button"

@@ -42,11 +42,7 @@ export function useTimelineEditor(props: TimelineEditorProps) {
     magneticSnap,
     timelineZoom,
     setTimelineZoom,
-    kicksPopoverOpen,
     setKicksPopoverOpen,
-    toolsPopoverOpen,
-    setToolsPopoverOpen,
-    toolsPopoverRef,
     kicksSelectedBlockId,
     kicksTriggerBand,
     kicksAutoDuration,
@@ -56,7 +52,6 @@ export function useTimelineEditor(props: TimelineEditorProps) {
     kicksCadenceOffset,
     kicksCountMode,
     kicksCustomCount,
-    kicksPopoverRef,
     setTimelineNotice,
     displayPlayheadSec,
     setDisplayPlayheadSec,
@@ -243,48 +238,6 @@ export function useTimelineEditor(props: TimelineEditorProps) {
     timelinePlaying,
     undoShow,
   ]);
-
-  useEffect(() => {
-    if (!kicksPopoverOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (
-        kicksPopoverRef.current &&
-        !kicksPopoverRef.current.contains(e.target as Node)
-      ) {
-        setKicksPopoverOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setKicksPopoverOpen(false);
-    };
-    window.addEventListener("mousedown", onPointerDown, true);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown, true);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [kicksPopoverOpen]);
-
-  useEffect(() => {
-    if (!toolsPopoverOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (
-        toolsPopoverRef.current &&
-        !toolsPopoverRef.current.contains(e.target as Node)
-      ) {
-        setToolsPopoverOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setToolsPopoverOpen(false);
-    };
-    window.addEventListener("mousedown", onPointerDown, true);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown, true);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [toolsPopoverOpen]);
 
   const autoFillSceneOptions = useMemo(() => {
     const opts: Array<{ blockId: string; label: string }> = [];

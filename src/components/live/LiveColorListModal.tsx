@@ -121,7 +121,7 @@ export function LiveColorListModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Club Standard"
-              className="h-8 rounded border border-steel bg-pitch px-2.5 font-sans text-xs text-frost outline-none focus:border-ember"
+              className="h-8 rounded border border-steel bg-pitch px-2.5 font-sans text-xs text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
             />
           </div>
           <button
@@ -193,7 +193,7 @@ export function LiveColorListModal({
                       ),
                     );
                   }}
-                  className="h-7 flex-1 min-w-0 rounded border border-steel bg-ink px-2 font-sans text-xs text-frost outline-none focus:border-ember"
+                  className="h-7 flex-1 min-w-0 rounded border border-steel bg-ink px-2 font-sans text-xs text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 />
                 <input
                   type="text"
@@ -207,7 +207,7 @@ export function LiveColorListModal({
                       ),
                     );
                   }}
-                  className="h-7 w-20 rounded border border-steel bg-ink px-2 font-mono text-[11px] text-mist outline-none focus:border-ember"
+                  className="h-7 w-20 rounded border border-steel bg-ink px-2 font-mono text-[11px] text-mist focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 />
                 <button
                   type="button"

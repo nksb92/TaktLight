@@ -489,10 +489,10 @@ export function ClipAutomationDrawer({
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-steel/70 bg-console/80">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <Activity size={13} className="text-amber-400 shrink-0" />
+          <Activity size={13} className="text-ember shrink-0" />
           <span
             title={clip ? clipLabel : "No Effect Clip Selected"}
-            className="font-mono text-[11px] font-semibold text-gray-200 truncate max-w-[200px]"
+            className="font-mono text-[11px] font-semibold text-frost truncate max-w-[200px]"
           >
             {clip ? clipLabel : "No Clip Selected"}
           </span>
@@ -507,7 +507,7 @@ export function ClipAutomationDrawer({
               }}
               className={`h-5 inline-flex items-center justify-center px-2 rounded transition-colors ${
                 target === "speed"
-                  ? "bg-amber-500/20 text-amber-300 border border-amber-400/50"
+                  ? "bg-ember/20 text-ember border border-ember"
                   : "text-fog hover:text-mist"
               }`}
             >
@@ -523,7 +523,7 @@ export function ClipAutomationDrawer({
               }}
               className={`h-5 inline-flex items-center justify-center px-2 rounded transition-colors ${
                 target === "dimmer"
-                  ? "bg-sky-500/20 text-sky-300 border border-sky-400/50"
+                  ? "bg-cobalt/25 text-frost border border-cobalt"
                   : "text-fog hover:text-mist"
               }`}
             >
@@ -768,6 +768,7 @@ export function ClipAutomationDrawer({
                     className="cursor-grab"
                     onDoubleClick={(e) => e.stopPropagation()}
                     onPointerDown={(e) => {
+                      if (e.button === 2) return;
                       e.stopPropagation();
                       setSelectedIdx(i);
                       setDrag({ kind: "out_handle", index: i });
@@ -792,6 +793,7 @@ export function ClipAutomationDrawer({
                     className="cursor-grab"
                     onDoubleClick={(e) => e.stopPropagation()}
                     onPointerDown={(e) => {
+                      if (e.button === 2) return;
                       e.stopPropagation();
                       setSelectedIdx(i + 1);
                       setDrag({ kind: "in_handle", index: i + 1 });
@@ -823,6 +825,7 @@ export function ClipAutomationDrawer({
                     setSelectedIdx(idx);
                   }}
                   onPointerDown={(e) => {
+                    if (e.button === 2) return;
                     e.stopPropagation();
                     setSelectedIdx(idx);
                     setDrag({ kind: "keyframe", index: idx });

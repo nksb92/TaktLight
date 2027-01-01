@@ -11,7 +11,12 @@ import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
 import { JitterHistogram } from "./JitterHistogram";
 import { NumericSlider } from "./NumericSlider";
-import { ScrollArea } from "./ui";
+import {
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ScrollArea,
+} from "./ui";
 
 const CHANNEL_INDICES = Array.from({ length: 512 }, (_, idx) => idx + 1);
 const QUICK_PRESETS = [0, 64, 128, 192, 255];
@@ -31,6 +36,7 @@ interface DmxCellProps {
   ownerTooltip: string | undefined;
   isPatched: boolean;
   onSelect: (ch: number) => void;
+  onContextMenu: (ch: number, x: number, y: number) => void;
 }
 
 const DmxCell = memo(function DmxCell({
@@ -42,6 +48,7 @@ const DmxCell = memo(function DmxCell({
   ownerTooltip,
   isPatched,
   onSelect,
+  onContextMenu,
 }: DmxCellProps) {
   const fillPct = (val / 255) * 100;
 
@@ -50,8 +57,17 @@ const DmxCell = memo(function DmxCell({
       type="button"
       data-testid={`dmx-cell-${ch}`}
       aria-label={`Channel ${String(ch).padStart(3, "0")}`}
-      title={ownerTooltip}
+      title={
+        ownerTooltip
+          ? `${ownerTooltip} · Right-click to Park or Inspect`
+          : "Right-click to Park Channel"
+      }
       onClick={() => onSelect(ch)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onContextMenu(ch, e.clientX, e.clientY);
+      }}
       className={`relative flex flex-col justify-between bg-pitch rounded-[4px] px-1 pt-1 pb-1.5 min-h-[40px] border text-left transition-colors overflow-hidden ${
         isParked
           ? "border-signal"
@@ -150,6 +166,15 @@ export function DmxMonitor() {
   const selectFixtureInstance = useTaktStore((s) => s.selectFixtureInstance);
   const setActiveTab = useTaktStore((s) => s.setActiveTab);
   const [parkDraftValue, setParkDraftValue] = useState<number>(0);
+  const [cellCtxMenu, setCellCtxMenu] = useState<{
+    ch: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const handleCellContextMenu = useMemo(
+    () => (ch: number, x: number, y: number) => setCellCtxMenu({ ch, x, y }),
+    [],
+  );
 
   const channelOwnership = useMemo(() => {
     const map = new Map<number, ChannelOwnerInfo>();
@@ -225,7 +250,7 @@ export function DmxMonitor() {
   }, [selectedUniverseId, selectedChannel, selectedParkedValue]);
 
   return (
-    <section className="flex-1 min-h-0 bg-slate border-[1.5px] border-steel rounded-panel p-3.5 flex flex-col gap-3 overflow-hidden">
+    <section className="flex-1 min-h-0 bg-slate-dark border border-steel rounded-panel p-3.5 flex flex-col gap-3 overflow-hidden">
       {/* Header & Controls (stays stationary when Jitter Histogram toggles) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
@@ -438,24 +463,23 @@ export function DmxMonitor() {
                   ownerTooltip={ownerTooltip}
                   isPatched={Boolean(owner)}
                   onSelect={selectChannel}
+                  onContextMenu={handleCellContextMenu}
                 />
               );
             })}
           </div>
         </div>
 
-        {/* Channel Park Inspector */}
-        <aside
-          data-testid="park-inspector"
-          className="w-full xl:w-72 shrink-0 bg-ink border-[1.5px] border-steel rounded-panel p-3.5"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="font-sans text-sm font-semibold text-mist">
-              {selectedChannel !== null
-                ? `U${selectedUniverseId}.${String(selectedChannel).padStart(3, "0")}`
-                : "Select Any Channel"}
-            </h3>
-            {selectedChannel !== null && (
+        {/* Channel Park Inspector (auto-hidden when no channel is selected so 512-ch grid spans full width) */}
+        {selectedChannel !== null && (
+          <aside
+            data-testid="park-inspector"
+            className="w-full xl:w-72 shrink-0 bg-ink border border-steel rounded-panel p-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-sans text-sm font-semibold text-mist">
+                {`U${selectedUniverseId}.${String(selectedChannel).padStart(3, "0")}`}
+              </h3>
               <button
                 type="button"
                 aria-label="Close channel inspector selection"
@@ -464,8 +488,7 @@ export function DmxMonitor() {
               >
                 <X className="w-4 h-4" />
               </button>
-            )}
-          </div>
+            </div>
 
           {selectedChannel !== null && (
             <div className="flex flex-col gap-3 mt-3">
@@ -625,9 +648,86 @@ export function DmxMonitor() {
               </div>
             </div>
           )}
-        </aside>
+          </aside>
+        )}
       </div>
       </ScrollArea>
+
+      {cellCtxMenu && (() => {
+        const ch = cellCtxMenu.ch;
+        const val = dmx[ch - 1] ?? 0;
+        const isParked =
+          parkedChannels[parkKey(selectedUniverseId, ch)] !== undefined;
+        const owner = channelOwnership.get(ch);
+        const ownerInPatch = Boolean(
+          owner && patch.some((f) => f.id === owner.fixtureId),
+        );
+        return (
+          <ContextMenu
+            x={cellCtxMenu.x}
+            y={cellCtxMenu.y}
+            testId={`dmx-cell-context-menu-${ch}`}
+            onClose={() => setCellCtxMenu(null)}
+          >
+            <ContextMenuItem
+              testId="dmx-ctx-park-current"
+              icon={<Lock className="w-3.5 h-3.5 text-ember" />}
+              onClick={() => {
+                void setChannelPark(selectedUniverseId, ch, val);
+                setCellCtxMenu(null);
+              }}
+            >
+              Park U{selectedUniverseId}.{String(ch).padStart(3, "0")} at {val}
+            </ContextMenuItem>
+            <ContextMenuItem
+              testId="dmx-ctx-park-255"
+              icon={<Lock className="w-3.5 h-3.5" />}
+              onClick={() => {
+                void setChannelPark(selectedUniverseId, ch, 255);
+                setCellCtxMenu(null);
+              }}
+            >
+              Park at Full (255)
+            </ContextMenuItem>
+            <ContextMenuItem
+              testId="dmx-ctx-park-0"
+              icon={<Lock className="w-3.5 h-3.5" />}
+              onClick={() => {
+                void setChannelPark(selectedUniverseId, ch, 0);
+                setCellCtxMenu(null);
+              }}
+            >
+              Park at Zero (0)
+            </ContextMenuItem>
+            <ContextMenuItem
+              testId="dmx-ctx-unpark"
+              icon={<Unlock className="w-3.5 h-3.5" />}
+              disabled={!isParked}
+              onClick={() => {
+                void setChannelPark(selectedUniverseId, ch, null);
+                setCellCtxMenu(null);
+              }}
+            >
+              Unpark Channel
+            </ContextMenuItem>
+            {owner && ownerInPatch && (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  testId="dmx-ctx-inspect-fixture"
+                  onClick={() => {
+                    selectFixtureInstance(owner.fixtureId);
+                    setActiveTab("patch");
+                    setCellCtxMenu(null);
+                  }}
+                >
+                  Inspect "{owner.fixtureName}" in Patch
+                </ContextMenuItem>
+              </>
+            )}
+          </ContextMenu>
+        );
+      })()}
     </section>
   );
 }

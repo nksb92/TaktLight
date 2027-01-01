@@ -1,8 +1,6 @@
 import {
-ChevronDown,
 Keyboard,
 Layers,
-Pause,
 Plus,
 Radio
 } from "lucide-react";
@@ -87,7 +85,6 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
     draggingSceneId,
     studioBlindMode,
     setStudioBlindMode,
-    releaseBankScenes,
     createQuickSceneInBank,
     createSceneBank,
     reorderSceneBanks,
@@ -148,7 +145,7 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
               void handleStudioAudioFileDrop(null, droppedPaths[0]);
             }
           }}
-          className={`flex-1 min-w-0 bg-slate-dark border rounded flex flex-col min-h-0 overflow-hidden transition-colors ${
+          className={`flex-1 min-w-0 bg-slate-dark border rounded-panel flex flex-col min-h-0 overflow-hidden transition-colors ${
             studioAudioDragOver ? "border-cobalt ring-2 ring-inset ring-cobalt/60" : "border-steel"
           }`}
         >
@@ -161,7 +158,7 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
                 onClick={() => setSelectedBankFilter("all")}
                 className={`h-6 inline-flex items-center justify-center px-2 rounded border transition-colors ${
                   selectedBankFilter === "all"
-                    ? "bg-ink text-frost border-amber-400/80 font-semibold"
+                    ? "bg-slate text-frost border-frost font-semibold"
                     : "bg-slate-dark text-fog border-steel hover:text-mist"
                 }`}
               >
@@ -247,7 +244,7 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
                   }
                   className={`h-6 px-2.5 rounded border transition-colors inline-flex items-center justify-center gap-1.5 cursor-grab active:cursor-grabbing ${
                     selectedBankFilter === b
-                      ? "bg-ink text-frost border-amber-400 font-semibold"
+                      ? "bg-slate text-frost border-frost font-semibold"
                       : "bg-slate-dark text-mist border-steel hover:border-fog"
                   } ${
                     (dragOverBank === b && draggingBank !== b) ||
@@ -572,42 +569,13 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
                       )}
                       <button
                         type="button"
-                        data-testid={`bank-menu-btn-${bName}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          setBankContextMenu({
-                            bank: bName,
-                            x: rect.left,
-                            y: rect.bottom + 4,
-                          });
-                        }}
-                        title="Bank Options (Recolor, Stackable, Rename, Delete)"
-                        className="h-5 w-5 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink shrink-0"
-                      >
-                        <ChevronDown className="w-3 h-3" />
-                      </button>
-                    </div>
-
-                    {/* Mini Bank Transport Strip: Pause/Stop All + Quick Add Scene */}
-                    <div className="flex items-center justify-between gap-1 pt-0.5 border-t border-steel/40">
-                      <button
-                        type="button"
-                        onClick={() => void releaseBankScenes(bName)}
-                        title={`Stop active scenes in ${bName}`}
-                        className="h-5 w-5 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink"
-                      >
-                        <Pause className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
                         data-testid={`quick-add-scene-${bName}`}
                         onClick={() => {
                           setInspectorRailTab("fx");
                           void createQuickSceneInBank(bName);
                         }}
                         title={`Add Scene to ${bName}`}
-                        className="h-5 w-5 inline-flex items-center justify-center rounded text-fog hover:text-ember hover:bg-ink"
+                        className="h-5 w-5 inline-flex items-center justify-center rounded text-fog hover:text-ember hover:bg-ink shrink-0"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>

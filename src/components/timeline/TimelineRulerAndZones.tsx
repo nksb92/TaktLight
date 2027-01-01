@@ -75,9 +75,9 @@ export function TimelineRulerAndZones({ editor }: { editor: TimelineEditorApi })
                   }}
                   className={`pointer-events-none absolute top-0 bottom-0 w-0.5 z-30 ${
                     activeSnapGuideRef.current.kind === "snare"
-                      ? "bg-cyan-400"
+                      ? "bg-cobalt"
                       : activeSnapGuideRef.current.kind === "kick"
-                        ? "bg-amber-400"
+                        ? "bg-ember"
                         : activeSnapGuideRef.current.kind === "beat"
                           ? "bg-frost/80"
                           : "bg-plum"
@@ -89,6 +89,7 @@ export function TimelineRulerAndZones({ editor }: { editor: TimelineEditorApi })
               <div
                 data-testid="timeline-ruler"
                 onPointerDown={(e) => {
+                  if (e.button === 2) return;
                   scrubFromClientX(e.clientX);
                   setClipDragState({
                     mode: "scrub",
@@ -132,13 +133,14 @@ export function TimelineRulerAndZones({ editor }: { editor: TimelineEditorApi })
                       }}
                       className={`absolute top-0 bottom-0 z-[12] border-y-2 ${
                         currentTimeline.loop_region_enabled
-                          ? "bg-amber-400/20 border-amber-400"
-                          : "bg-gray-500/15 border-gray-500/60"
+                          ? "bg-ember/20 border-ember"
+                          : "bg-steel/20 border-steel"
                       }`}
                     >
                       <div
                         data-testid="timeline-loop-handle-in"
                         onPointerDown={(e) => {
+                          if (e.button === 2) return;
                           e.stopPropagation();
                           setClipDragState({
                             mode: "loop_in",
@@ -150,11 +152,12 @@ export function TimelineRulerAndZones({ editor }: { editor: TimelineEditorApi })
                           });
                         }}
                         title={`Loop In: ${currentTimeline.loop_in_sec.toFixed(2)}s (drag to adjust)`}
-                        className="absolute left-0 top-0 bottom-0 w-2 -translate-x-1/2 cursor-ew-resize bg-amber-400/90 hover:bg-amber-300"
+                        className="absolute left-0 top-0 bottom-0 w-2 -translate-x-1/2 cursor-ew-resize bg-ember/90 hover:bg-ember"
                       />
                       <div
                         data-testid="timeline-loop-handle-out"
                         onPointerDown={(e) => {
+                          if (e.button === 2) return;
                           e.stopPropagation();
                           setClipDragState({
                             mode: "loop_out",
@@ -166,7 +169,7 @@ export function TimelineRulerAndZones({ editor }: { editor: TimelineEditorApi })
                           });
                         }}
                         title={`Loop Out: ${currentTimeline.loop_out_sec.toFixed(2)}s (drag to adjust)`}
-                        className="absolute right-0 top-0 bottom-0 w-2 translate-x-1/2 cursor-ew-resize bg-amber-400/90 hover:bg-amber-300"
+                        className="absolute right-0 top-0 bottom-0 w-2 translate-x-1/2 cursor-ew-resize bg-ember/90 hover:bg-ember"
                       />
                     </div>
                   )}

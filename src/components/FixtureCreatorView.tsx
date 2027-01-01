@@ -621,9 +621,12 @@ export function FixtureCreatorView({
       )}
 
       {/* Main Split: Authoring Left + Rust Live DMX Map Right */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-3 flex-1 min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-3 flex-1 min-h-0 overflow-hidden">
         {/* Left Authoring Column */}
-        <ScrollArea className="bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-3">
+        <ScrollArea
+          className="min-h-0 bg-slate-dark border border-steel rounded-panel p-3"
+          contentClassName="flex flex-col gap-3"
+        >
           {isNewFixture && templates.length > 0 && editorMode === "visual" && (
             <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1.5">
               <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-fog">
@@ -674,7 +677,7 @@ export function FixtureCreatorView({
                   setDirty(true);
                 }}
                 spellCheck={false}
-                className="w-full min-h-[420px] flex-1 p-3 rounded border border-steel bg-pitch font-mono text-xs text-mist focus:outline-none focus:border-ember"
+                className="w-full min-h-[420px] flex-1 p-3 rounded border border-steel bg-pitch font-mono text-xs text-mist focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               />
             </div>
           ) : (
@@ -1516,7 +1519,7 @@ export function FixtureCreatorView({
         </ScrollArea>
 
         {/* Right Live Rust DMX Channel Map */}
-        <aside className="bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2.5 overflow-hidden">
+        <aside className="min-h-0 bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2.5 overflow-hidden">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-frost">
               Live DMX Channel Map
@@ -1541,7 +1544,10 @@ export function FixtureCreatorView({
           </div>
 
           {compiled && !compiled.valid && (
-            <ScrollArea className="bg-pitch border border-signal/70 rounded p-2 flex flex-col gap-1 max-h-36">
+            <ScrollArea
+              className="shrink-0 bg-pitch border border-signal/70 rounded p-2 max-h-36"
+              contentClassName="flex flex-col gap-1"
+            >
               {compiled.issues.map((iss, i) => (
                 <div key={i} className="font-mono text-[10px] text-frost">
                   <span className="text-signal">{iss.instance_path}:</span>{" "}
