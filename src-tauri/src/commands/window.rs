@@ -192,9 +192,9 @@ pub(crate) fn open_docs_url(url: String) -> Result<(), String> {
 #[allow(dead_code)]
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct NativeFileDropPayload {
-    paths: Vec<String>,
-    x: f64,
-    y: f64,
+    pub(crate) paths: Vec<String>,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
 }
 
 /// Converts a `file://` URI (e.g. from GTK `SelectionData::uris()`) into a local path string.
