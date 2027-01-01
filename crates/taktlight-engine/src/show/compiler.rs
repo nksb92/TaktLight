@@ -217,12 +217,26 @@ pub fn compile_render_plan(
         .map(CompiledBeamPalette::from_def)
         .collect();
 
+    let is_container_only_elements = |elements: &[crate::show::xml::FxElementDef]| -> bool {
+        !elements.is_empty()
+            && elements.iter().all(|el| {
+                matches!(
+                    el,
+                    crate::show::xml::FxElementDef::SceneStack { .. }
+                        | crate::show::xml::FxElementDef::SceneSequence { .. }
+                )
+            })
+    };
+
     // Validate target precedence across referenced scene FX blocks
     for scene in &show.scenes {
         for block_id in &scene.block_refs {
             let Some(block) = show.fx_library.iter().find(|b| &b.id == block_id) else {
                 continue;
             };
+            if is_container_only_elements(&block.elements) {
+                continue;
+            }
             let has_target = scene
                 .target_group
                 .as_deref()
@@ -266,6 +280,9 @@ pub fn compile_render_plan(
                         let Some(block) = show.fx_library.iter().find(|b| &b.id == block_id) else {
                             continue;
                         };
+                        if is_container_only_elements(&block.elements) {
+                            continue;
+                        }
                         let block_has_target = block
                             .target_group
                             .as_deref()
@@ -280,6 +297,9 @@ pub fn compile_render_plan(
                     let Some(block) = show.fx_library.iter().find(|b| &b.id == block_id) else {
                         continue;
                     };
+                    if is_container_only_elements(&block.elements) {
+                        continue;
+                    }
                     let block_has_target = block
                         .target_group
                         .as_deref()
@@ -289,7 +309,10 @@ pub fn compile_render_plan(
                     if !track_has_target && !block_has_target {
                         return Err(ShowError::MissingTargetGroup(block.id.clone()));
                     }
-                } else if !clip.inline_fx.is_empty() && !track_has_target {
+                } else if !clip.inline_fx.is_empty()
+                    && !track_has_target
+                    && !is_container_only_elements(&clip.inline_fx)
+                {
                     return Err(ShowError::MissingTargetGroup(track.id.clone()));
                 }
             }
@@ -509,5 +532,131 @@ mod tests {
 
         let err = compile_render_plan(1, &show, &lib).unwrap_err();
         assert!(matches!(err, ShowError::MissingTargetGroup(ref id) if id == "blk_no_target"));
+    }
+
+    #[test]
+    fn compile_allows_targetless_scene_stack_and_sequence_containers_in_scenes_and_timelines() {
+        use crate::show::xml::{
+            ClipDef, DurationUnit, FxBlockDef, FxElementDef, SceneDef, SceneSequenceStepDef,
+            SceneStackEntryDef, SequencePlaybackMode, TimelineDef, TrackDef, TrackType,
+        };
+
+        let lib = FixtureLibrary::load_with_test_fixtures();
+        let mut show = ShowState::default();
+        show.fx_library.push(FxBlockDef {
+            id: "blk_leaf".into(),
+            name: "Leaf".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![],
+        });
+        show.scenes.push(SceneDef {
+            id: "sc_leaf".into(),
+            name: "Leaf".into(),
+            bank: Some("Bank 1".into()),
+            target_group: Some("all".into()),
+            priority: 10,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: vec!["blk_leaf".into()],
+            timeline_ref: None,
+            flash_mode: false,
+        });
+        show.fx_library.push(FxBlockDef {
+            id: "blk_stack".into(),
+            name: "Targetless Stack".into(),
+            target_group: None,
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![FxElementDef::SceneStack {
+                entries: vec![SceneStackEntryDef {
+                    scene_id: "sc_leaf".into(),
+                    muted: false,
+                    weight: 1.0,
+                }],
+                inline_overrides: vec![],
+            }],
+        });
+        show.scenes.push(SceneDef {
+            id: "sc_stack".into(),
+            name: "Targetless Stack Scene".into(),
+            bank: Some("Bank 1".into()),
+            target_group: None,
+            priority: 10,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: vec!["blk_stack".into()],
+            timeline_ref: None,
+            flash_mode: false,
+        });
+        show.fx_library.push(FxBlockDef {
+            id: "blk_seq".into(),
+            name: "Targetless Seq".into(),
+            target_group: None,
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![FxElementDef::SceneSequence {
+                steps: vec![SceneSequenceStepDef {
+                    scene_id: "sc_leaf".into(),
+                    duration_value: 4.0,
+                    duration_unit: DurationUnit::Beats,
+                    fade_sec: 0.0,
+                }],
+                playback_mode: SequencePlaybackMode::Loop,
+                random_next_scene: false,
+            }],
+        });
+        show.scenes.push(SceneDef {
+            id: "sc_seq".into(),
+            name: "Targetless Seq Scene".into(),
+            bank: Some("Bank 1".into()),
+            target_group: None,
+            priority: 10,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: vec!["blk_seq".into()],
+            timeline_ref: None,
+            flash_mode: false,
+        });
+        show.timelines.push(TimelineDef {
+            id: "tl_1".into(),
+            name: "Timeline".into(),
+            duration_sec: 16.0,
+            tracks: vec![TrackDef {
+                id: "tr_1".into(),
+                name: "FX".into(),
+                track_type: TrackType::Effect,
+                target_group: None,
+                height_px: None,
+                clips: vec![
+                    ClipDef {
+                        ref_scene: Some("sc_stack".into()),
+                        start_sec: 0.0,
+                        duration_sec: 4.0,
+                        ..ClipDef::default()
+                    },
+                    ClipDef {
+                        ref_block: Some("blk_seq".into()),
+                        start_sec: 4.0,
+                        duration_sec: 4.0,
+                        ..ClipDef::default()
+                    },
+                ],
+            }],
+            ..TimelineDef::default()
+        });
+
+        compile_render_plan(1, &show, &lib)
+            .expect("targetless SceneStack and SceneSequence containers must compile cleanly");
     }
 }

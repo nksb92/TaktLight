@@ -608,6 +608,7 @@ pub fn build_procedural_autopilot_assets_for_roles(
         FxElementDef::StaticTrait {
             trait_name: "color".into(),
             op: "ltp".into(),
+            target_group: None,
             palette_ref: None,
             value_start: Some(0.0),
             value_end: Some(1.0),
@@ -888,6 +889,7 @@ pub fn build_procedural_autopilot_assets_for_roles(
                         FxElementDef::StaticTrait {
                             trait_name: "dimmer".into(),
                             op: "htp".into(),
+                            target_group: None,
                             palette_ref: None,
                             value_start: Some(1.0),
                             value_end: Some(1.0),

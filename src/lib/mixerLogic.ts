@@ -77,6 +77,7 @@ export type FxElementDef =
       kind: "static_trait";
       trait: string;
       op: MergeOp;
+      target_group?: string | null;
       palette_ref: string | null;
       value_start: number | null;
       value_end: number | null;
@@ -2747,8 +2748,12 @@ export function evaluateSimulationLayersToDmx(args: {
       }
 
       const orderOverride = "order" in elem ? elem.order : null;
+      const elemTargetGroup =
+        elem.kind === "static_trait" && elem.target_group?.trim()
+          ? elem.target_group.trim()
+          : targetGroup;
       const { cells, fixtures } = resolveTarget(
-        targetGroup,
+        elemTargetGroup,
         orderOverride,
         show,
         fixtureCellStarts,
@@ -3638,29 +3643,65 @@ export function evaluateSimulationLayersToDmx(args: {
           mergeLtp(fxStates, cellStates, stackFx, stackCells, entry.weight ?? 1);
         }
         if (elem.inline_overrides && elem.inline_overrides.length > 0) {
-          const ovFx = makeBlankFx();
-          const ovCells = makeBlankCells();
-          for (let i = 0; i < fxStates.length; i++) fxStates[i] = ovFx[i];
-          for (let i = 0; i < cellStates.length; i++) cellStates[i] = ovCells[i];
-          foldFxBlock(
-            {
-              id: `${block.id}__inline_overrides`,
-              name: "Inline Overrides",
-              target_group: targetGroup,
-              duration_beats: 4,
-              duration_sec: null,
-              loop_block: true,
-              elements: elem.inline_overrides,
-            },
-            targetGroup,
-            1,
-            tLocal,
-            bLocal,
-            undefined,
-            depth + 1,
-            paletteOverrideId,
-          );
-          mergeLtp(fxStates, cellStates, stackFx, stackCells, 1);
+          for (let i = 0; i < fxStates.length; i++) fxStates[i] = stackFx[i];
+          for (let i = 0; i < cellStates.length; i++) cellStates[i] = stackCells[i];
+          for (const ovElem of elem.inline_overrides) {
+            if (
+              ovElem.kind === "static_trait" &&
+              ovElem.op === "scale" &&
+              (ovElem.trait === "dimmer" || ovElem.trait === "master_dimmer")
+            ) {
+              const ovTarget = ovElem.target_group?.trim() || targetGroup;
+              const { cells: ovCells, fixtures: ovFixtures } = resolveTarget(
+                ovTarget,
+                ovElem.order ?? null,
+                show,
+                fixtureCellStarts,
+                fixtureCellCounts,
+                cellToFixture,
+                totalCells,
+              );
+              const v0 = ovElem.value_start ?? 1;
+              const v1 = ovElem.value_end ?? v0;
+              const fxScale = clamp01(v0);
+              for (const fxIdx of ovFixtures) {
+                if (fxStates[fxIdx]?.masterTouched) {
+                  fxStates[fxIdx].masterDimmer = clamp01(
+                    fxStates[fxIdx].masterDimmer * fxScale,
+                  );
+                }
+              }
+              if (ovElem.trait === "dimmer") {
+                for (const [cellIdx, u] of ovCells) {
+                  if (cellStates[cellIdx]?.dimmerTouched) {
+                    const cellScale = clamp01(v0 + u * (v1 - v0));
+                    cellStates[cellIdx].dimmer = clamp01(
+                      cellStates[cellIdx].dimmer * cellScale,
+                    );
+                  }
+                }
+              }
+              continue;
+            }
+            foldFxBlock(
+              {
+                id: `${block.id}__inline_overrides`,
+                name: "Inline Overrides",
+                target_group: targetGroup,
+                duration_beats: 4,
+                duration_sec: null,
+                loop_block: true,
+                elements: [ovElem],
+              },
+              targetGroup,
+              1,
+              tLocal,
+              bLocal,
+              undefined,
+              depth + 1,
+              paletteOverrideId,
+            );
+          }
         }
         for (let i = 0; i < fxStates.length; i++) fxStates[i] = outerFx[i];
         for (let i = 0; i < cellStates.length; i++) cellStates[i] = outerCells[i];

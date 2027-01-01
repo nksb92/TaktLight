@@ -11013,11 +11013,37 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
     const sceneId = `sc_scene_${seq}`;
     const sceneName = normBank ? `Scene ${seq}` : `Overlay ${seq}`;
 
+    // #98: Default newly created scenes to the active 2D selection (cells -> fixtures -> active group -> null/All)
+    let defaultTargetGroup: string | null = null;
+    if (state.selectedCellIndices.length > 0) {
+      const cellRefs = Array.from(
+        new Set(
+          state.selectedCellIndices
+            .map((idx) => state.compiledCells[idx])
+            .filter((c): c is NonNullable<typeof c> => Boolean(c))
+            .map((c) => `${c.fixture_id}:${c.cell_index}`),
+        ),
+      );
+      if (cellRefs.length > 0) {
+        defaultTargetGroup = cellRefs.join(",");
+      }
+    } else if (state.selectedFixtureIds.length > 0) {
+      const fxRefs = Array.from(new Set(state.selectedFixtureIds));
+      if (fxRefs.length > 0) {
+        defaultTargetGroup = fxRefs.join(",");
+      }
+    } else if (
+      state.activeGroupFilterId &&
+      state.showState.groups.some((g) => g.id === state.activeGroupFilterId)
+    ) {
+      defaultTargetGroup = state.activeGroupFilterId;
+    }
+
     const newScene: SceneDef = {
       id: sceneId,
       name: sceneName,
       bank: normBank,
-      target_group: null,
+      target_group: defaultTargetGroup,
       priority: normBank ? 10 : 25,
       fade_in_sec: defaults.fadeInSec,
       fade_out_sec: defaults.fadeOutSec,

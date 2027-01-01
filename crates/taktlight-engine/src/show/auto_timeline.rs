@@ -1170,6 +1170,7 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
             hex_start: None,
             hex_end: None,
             shutter_mode: None,
+            target_group: None,
             palette_ref: None,
             order: None,
         }],
@@ -1741,6 +1742,7 @@ mod tests {
                             hex_start: None,
                             hex_end: None,
                             shutter_mode: None,
+                            target_group: None,
                             palette_ref: Some("pal_warm".into()),
                             order: None,
                         }]
@@ -1753,6 +1755,7 @@ mod tests {
                             hex_start: None,
                             hex_end: None,
                             shutter_mode: None,
+                            target_group: None,
                             palette_ref: None,
                             order: None,
                         }]

@@ -173,6 +173,8 @@ pub enum FxElementDef {
         #[serde(rename = "trait")]
         trait_name: String,
         op: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_group: Option<String>,
         #[serde(default)]
         palette_ref: Option<String>,
         #[serde(default)]
@@ -1606,6 +1608,12 @@ enum FxElementXml {
         #[serde(rename = "@op")]
         op: String,
         #[serde(
+            rename = "@target_group",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        target_group: Option<String>,
+        #[serde(
             rename = "@palette_ref",
             default,
             skip_serializing_if = "Option::is_none"
@@ -2509,6 +2517,7 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
         FxElementXml::StaticTrait {
             trait_name,
             op,
+            target_group,
             palette_ref,
             value_start,
             value_end,
@@ -2519,6 +2528,7 @@ fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
         } => Ok(FxElementDef::StaticTrait {
             trait_name,
             op,
+            target_group,
             palette_ref,
             value_start,
             value_end,
@@ -2840,6 +2850,7 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
         FxElementDef::StaticTrait {
             trait_name,
             op,
+            target_group,
             palette_ref,
             value_start,
             value_end,
@@ -2850,6 +2861,7 @@ fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
         } => FxElementXml::StaticTrait {
             trait_name: trait_name.clone(),
             op: op.clone(),
+            target_group: target_group.clone(),
             palette_ref: palette_ref.clone(),
             value_start: *value_start,
             value_end: *value_end,
@@ -4965,6 +4977,7 @@ mod tests {
             elements: vec![FxElementDef::StaticTrait {
                 trait_name: "dimmer".into(),
                 op: "ltp".into(),
+                target_group: None,
                 palette_ref: None,
                 value_start: Some(1.0),
                 value_end: Some(1.0),
@@ -5718,6 +5731,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "shutter".into(),
                     op: "ltp".into(),
+                    target_group: None,
                     palette_ref: None,
                     value_start: Some(10.0),
                     value_end: None,
@@ -5950,17 +5964,32 @@ mod tests {
                         weight: 0.6,
                     },
                 ],
-                inline_overrides: vec![FxElementDef::StaticTrait {
-                    trait_name: "color".into(),
-                    op: "ltp".into(),
-                    palette_ref: None,
-                    value_start: None,
-                    value_end: None,
-                    hex_start: Some("#00FFCC".into()),
-                    hex_end: Some("#00FFCC".into()),
-                    shutter_mode: None,
-                    order: None,
-                }],
+                inline_overrides: vec![
+                    FxElementDef::StaticTrait {
+                        trait_name: "color".into(),
+                        op: "ltp".into(),
+                        target_group: None,
+                        palette_ref: None,
+                        value_start: None,
+                        value_end: None,
+                        hex_start: Some("#00FFCC".into()),
+                        hex_end: Some("#00FFCC".into()),
+                        shutter_mode: None,
+                        order: None,
+                    },
+                    FxElementDef::StaticTrait {
+                        trait_name: "dimmer".into(),
+                        op: "scale".into(),
+                        target_group: Some("grp_wash".into()),
+                        palette_ref: None,
+                        value_start: Some(0.5),
+                        value_end: Some(0.5),
+                        hex_start: None,
+                        hex_end: None,
+                        shutter_mode: None,
+                        order: None,
+                    },
+                ],
             }],
         });
 
@@ -5969,6 +5998,7 @@ mod tests {
         assert!(xml.contains("scene_id=\"sc_wash\""));
         assert!(xml.contains("muted=\"true\""));
         assert!(xml.contains("<InlineOverrides>"));
+        assert!(xml.contains("target_group=\"grp_wash\""));
 
         let parsed = deserialize_show_xml(&xml).expect("deserialize stack");
         let blk = parsed
@@ -5986,7 +6016,13 @@ mod tests {
                 assert!(!entries[0].muted);
                 assert!(entries[1].muted);
                 assert!((entries[1].weight - 0.6).abs() < 1e-5);
-                assert_eq!(inline_overrides.len(), 1);
+                assert_eq!(inline_overrides.len(), 2);
+                match &inline_overrides[1] {
+                    FxElementDef::StaticTrait { target_group, .. } => {
+                        assert_eq!(target_group.as_deref(), Some("grp_wash"));
+                    }
+                    other => panic!("expected StaticTrait, got {other:?}"),
+                }
             }
             other => panic!("expected SceneStack, got {other:?}"),
         }

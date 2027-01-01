@@ -1,5 +1,5 @@
 import { Camera, Layers, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FxBlockDef, FxElementDef, SceneStackEntryDef } from "../lib/mixerLogic";
 import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
@@ -116,6 +116,22 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
   const [includePosBeam, setIncludePosBeam] = useState(true);
   const [includeLiveLayers, setIncludeLiveLayers] = useState(true);
 
+  const prevOpenRef = useRef(false);
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      setMode("create");
+      setStackName(`Live Look ${showState.scenes.length + 1}`);
+      setTargetBank(sceneBanks[0] ?? "Bank 1");
+      setSaveAndSwitch(true);
+      setExcludedScenes({});
+      setIncludeQuickColor(true);
+      setIncludeGroupDimmers(true);
+      setIncludePosBeam(true);
+      setIncludeLiveLayers(true);
+    }
+    prevOpenRef.current = open;
+  }, [open, sceneBanks, showState.scenes.length]);
+
   if (!open) return null;
 
   const selectedSceneIds = flattenedSceneIds.filter((id) => !excludedScenes[id]);
@@ -148,6 +164,7 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
           kind: "static_trait",
           trait: "dimmer",
           op: "scale",
+          target_group: gid,
           palette_ref: null,
           value_start: val,
           value_end: val,
@@ -163,6 +180,7 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
           kind: "static_trait",
           trait: "position",
           op: "ltp",
+          target_group: target,
           palette_ref: null,
           value_start: ov.pan,
           value_end: ov.tilt,
@@ -177,6 +195,7 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
             kind: "static_trait",
             trait: "zoom",
             op: "ltp",
+            target_group: target,
             palette_ref: null,
             value_start: bv.zoom,
             value_end: bv.zoom,
@@ -188,6 +207,7 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
             kind: "static_trait",
             trait: "focus",
             op: "ltp",
+            target_group: target,
             palette_ref: null,
             value_start: bv.focus,
             value_end: bv.focus,
@@ -203,6 +223,7 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
             kind: "static_trait",
             trait: "dimmer",
             op: "htp",
+            target_group: layer.target || null,
             palette_ref: null,
             value_start: layer.trait_spec.value_start,
             value_end: layer.trait_spec.value_end,
@@ -213,6 +234,7 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
             kind: "static_trait",
             trait: "color",
             op: "ltp",
+            target_group: layer.target || null,
             palette_ref: null,
             value_start: 0,
             value_end: 1,
@@ -237,7 +259,7 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
       const updatedBlk: FxBlockDef = {
         id: blkId,
         name: existingBlk?.name ?? `${activeStackScene.name} Stack`,
-        target_group: null,
+        target_group: existingBlk?.target_group ?? null,
         duration_beats: existingBlk?.duration_beats ?? 4,
         duration_sec: existingBlk?.duration_sec ?? null,
         loop_block: true,
@@ -540,6 +562,11 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
               selectedSceneIds.length === 0 &&
               !(includeQuickColor && quickColorOverrideHex) &&
               !(includeGroupDimmers && activeGroupOverrideIds.length > 0) &&
+              !(
+                includePosBeam &&
+                (activePosOverrideIds.length > 0 ||
+                  activeBeamOverrideIds.length > 0)
+              ) &&
               !(includeLiveLayers && enabledLiveLayers.length > 0)
             }
             onClick={() => void handleConfirm()}

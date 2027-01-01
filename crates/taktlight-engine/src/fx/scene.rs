@@ -1179,8 +1179,60 @@ fn fold_scene_stack_into_states(
         );
     }
 
-    // Evaluate inline_overrides last (highest priority on top of child scenes in the stack)
-    if !inline_overrides.is_empty() {
+    // Evaluate inline_overrides last directly onto the accumulated stack buffer so `scale`
+    // overrides (such as Group Dimmer overrides) scale the stack in-place rather than multiplying
+    // a zero-initialized scratch buffer to 0.0 and LTP-blacking out the look (#96).
+    for ov_elem in inline_overrides {
+        if let FxElementDef::StaticTrait {
+            trait_name,
+            op,
+            target_group,
+            value_start,
+            value_end,
+            order,
+            ..
+        } = ov_elem
+        {
+            if op.eq_ignore_ascii_case("scale")
+                && (trait_name == "dimmer" || trait_name == "master_dimmer")
+            {
+                let ov_target = target_group
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(effective_target_group);
+                let (cells, fixtures) = resolve_target_cells_and_fixtures(
+                    ov_target,
+                    *order,
+                    &plan.fixtures,
+                    fixture_index_by_id,
+                    cell_to_fixture,
+                    &plan.groups,
+                    cell_count,
+                );
+                let v0 = value_start.unwrap_or(1.0);
+                let v1 = value_end.unwrap_or(v0);
+                let fx_scale = v0.clamp(0.0, 1.0);
+                for fx_idx in fixtures {
+                    if let Some(fs) = stack_fx.get_mut(fx_idx) {
+                        if fs.master_dimmer_touched {
+                            fs.master_dimmer = (fs.master_dimmer * fx_scale).clamp(0.0, 1.0);
+                        }
+                    }
+                }
+                if trait_name == "dimmer" {
+                    for (cell_idx, u) in cells {
+                        if let Some(cs) = stack_cells.get_mut(cell_idx) {
+                            if cs.dimmer_touched {
+                                let cell_scale = (v0 + u * (v1 - v0)).clamp(0.0, 1.0);
+                                cs.dimmer = (cs.dimmer * cell_scale).clamp(0.0, 1.0);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+        }
         let ov_block = FxBlockDef {
             id: format!("{parent_block_id}__inline_overrides"),
             name: "Inline Overrides".to_string(),
@@ -1188,10 +1240,8 @@ fn fold_scene_stack_into_states(
             duration_beats: 4.0,
             duration_sec: None,
             loop_block: true,
-            elements: inline_overrides.to_vec(),
+            elements: vec![ov_elem.clone()],
         };
-        let mut ov_fx = vec![FixtureTraitState::default(); fx_count];
-        let mut ov_cells = vec![CellTraitState::default(); cell_count];
         fold_fx_block_into_states(
             plan,
             runtime,
@@ -1210,11 +1260,10 @@ fn fold_scene_stack_into_states(
             position_map,
             beam_map,
             palette_override,
-            &mut ov_fx,
-            &mut ov_cells,
+            &mut stack_fx,
+            &mut stack_cells,
             depth + 1,
         );
-        merge_scratch_ltp_into_states(&ov_fx, &ov_cells, &mut stack_fx, &mut stack_cells, 1.0);
     }
 
     // Blend finished stack buffer ONCE onto outer state using stack_alpha (scene_alpha)
@@ -1290,6 +1339,7 @@ fn fold_fx_block_into_states(
             FxElementDef::StaticTrait {
                 trait_name,
                 op,
+                target_group,
                 palette_ref,
                 value_start,
                 value_end,
@@ -1299,8 +1349,13 @@ fn fold_fx_block_into_states(
                 order,
             } => {
                 let parsed_op = MergeOp::from_str(op).unwrap_or(MergeOp::Htp);
+                let elem_target = target_group
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(effective_target_group);
                 let (target_cells, target_fixtures) = resolve_target_cells_and_fixtures(
-                    effective_target_group,
+                    elem_target,
                     *order,
                     &plan.fixtures,
                     fixture_index_by_id,
@@ -3069,13 +3124,24 @@ pub fn evaluate_scenes_and_live_layers_with_state(
                             let Some(block) = block_map.get(block_ref.as_str()).copied() else {
                                 continue;
                             };
-                            let Some(target_group) = track_target.or(scene_target).or_else(|| {
-                                block
-                                    .target_group
-                                    .as_deref()
-                                    .map(str::trim)
-                                    .filter(|s| !s.is_empty())
-                            }) else {
+                            let is_composite = block.elements.iter().any(|e| {
+                                matches!(
+                                    e,
+                                    FxElementDef::SceneStack { .. }
+                                        | FxElementDef::SceneSequence { .. }
+                                )
+                            });
+                            let Some(target_group) = track_target
+                                .or(scene_target)
+                                .or_else(|| {
+                                    block
+                                        .target_group
+                                        .as_deref()
+                                        .map(str::trim)
+                                        .filter(|s| !s.is_empty())
+                                })
+                                .or(if is_composite { Some("all") } else { None })
+                            else {
                                 continue;
                             };
                             fold_fx_block_into_states(
@@ -3106,13 +3172,23 @@ pub fn evaluate_scenes_and_live_layers_with_state(
                         let Some(block) = block_map.get(block_ref).copied() else {
                             return;
                         };
-                        let Some(target_group) = track_target.or_else(|| {
-                            block
-                                .target_group
-                                .as_deref()
-                                .map(str::trim)
-                                .filter(|s| !s.is_empty())
-                        }) else {
+                        let is_composite = block.elements.iter().any(|e| {
+                            matches!(
+                                e,
+                                FxElementDef::SceneStack { .. }
+                                    | FxElementDef::SceneSequence { .. }
+                            )
+                        });
+                        let Some(target_group) = track_target
+                            .or_else(|| {
+                                block
+                                    .target_group
+                                    .as_deref()
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                            })
+                            .or(if is_composite { Some("all") } else { None })
+                        else {
                             return;
                         };
                         let phase_scale = if clip.time_stretch && clip.duration_sec > 1e-6 {
@@ -4105,6 +4181,7 @@ mod tests {
             elements: vec![FxElementDef::StaticTrait {
                 trait_name: "dimmer".into(),
                 op: "ltp".into(),
+                target_group: None,
                 palette_ref: None,
                 value_start: Some(dim),
                 value_end: Some(dim),
@@ -4514,6 +4591,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "dimmer".into(),
                     op: "htp".into(),
+                    target_group: None,
                     palette_ref: None,
                     value_start: Some(1.0),
                     value_end: Some(1.0),
@@ -4525,6 +4603,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "color".into(),
                     op: "ltp".into(),
+                    target_group: None,
                     palette_ref: Some("pal_red".into()),
                     value_start: Some(0.0),
                     value_end: Some(1.0),
@@ -4661,6 +4740,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "dimmer".into(),
                     op: "htp".into(),
+                    target_group: None,
                     palette_ref: None,
                     value_start: Some(1.0),
                     value_end: Some(1.0),
@@ -4672,6 +4752,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "color".into(),
                     op: "ltp".into(),
+                    target_group: None,
                     palette_ref: Some("pal_red".into()),
                     value_start: Some(0.0),
                     value_end: Some(1.0),
@@ -4693,6 +4774,7 @@ mod tests {
             elements: vec![FxElementDef::StaticTrait {
                 trait_name: "dimmer".into(),
                 op: "htp".into(),
+                target_group: None,
                 palette_ref: None,
                 value_start: Some(0.20),
                 value_end: Some(0.20),
@@ -4952,6 +5034,7 @@ mod tests {
                     hex_start: None,
                     hex_end: None,
                     shutter_mode: None,
+                    target_group: None,
                     palette_ref: None,
                     order: None,
                 },
@@ -4963,6 +5046,7 @@ mod tests {
                     hex_start: Some("#FF0000".into()),
                     hex_end: Some("#FF0000".into()),
                     shutter_mode: None,
+                    target_group: None,
                     palette_ref: None,
                     order: None,
                 },
@@ -4984,6 +5068,7 @@ mod tests {
                     hex_start: None,
                     hex_end: None,
                     shutter_mode: None,
+                    target_group: None,
                     palette_ref: None,
                     order: None,
                 },
@@ -4995,6 +5080,7 @@ mod tests {
                     hex_start: Some("#0000FF".into()),
                     hex_end: Some("#0000FF".into()),
                     shutter_mode: None,
+                    target_group: None,
                     palette_ref: None,
                     order: None,
                 },
@@ -5223,5 +5309,161 @@ mod tests {
         clock.set_autopilot_speed_multiplier_phase_continuous(1.0, 3.0);
         assert!((clock.speed_multiplier - 2.0).abs() < 1e-6);
         assert!((clock.effective_bpm() - 256.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scene_stack_inline_scale_override_scales_targeted_group_without_blackout() {
+        let mut plan = RenderPlan::default();
+        plan.cell_count = 2;
+        for i in 0..2 {
+            let fid = format!("fx_{}", i + 1);
+            plan.cells.push(crate::state::plan::CompiledCell {
+                fixture_index: i,
+                fixture_id: fid.clone(),
+                cell_index: 0,
+                pixel_key: "1".into(),
+                canvas_xy: [0.25 + 0.5 * i as f32, 0.5],
+            });
+            plan.fixtures.push(crate::state::plan::CompiledFixture {
+                id: fid,
+                name: format!("Wash {}", i + 1),
+                profile: "test".into(),
+                mode: "test".into(),
+                calibration: crate::show::patch::FixtureCalibration::default(),
+                role: None,
+                cell_start: i,
+                cell_count: 1,
+                channels: Vec::new(),
+                has_hardware_shutter: false,
+                fixture_has_master_intensity: true,
+                has_fixture_white: false,
+                has_pan_tilt: false,
+                has_cmy_mixing: false,
+                has_optical_traits: false,
+                stage_bounds: Default::default(),
+                cell_has_dedicated_intensity: vec![true],
+                cell_has_white: vec![false],
+            });
+        }
+        plan.groups.push(crate::state::plan::CompiledGroup {
+            id: "grp_a".into(),
+            name: "Group A".into(),
+            order: OrderRule::Linear,
+            cells: vec![(0, 0.0)],
+        });
+        plan.fx_blocks.push(FxBlockDef {
+            id: "blk_base".into(),
+            name: "Base Wash".into(),
+            target_group: Some("all".into()),
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![
+                FxElementDef::StaticTrait {
+                    trait_name: "dimmer".into(),
+                    op: "htp".into(),
+                    target_group: None,
+                    palette_ref: None,
+                    value_start: Some(1.0),
+                    value_end: Some(1.0),
+                    hex_start: None,
+                    hex_end: None,
+                    shutter_mode: None,
+                    order: None,
+                },
+                FxElementDef::StaticTrait {
+                    trait_name: "color".into(),
+                    op: "ltp".into(),
+                    target_group: None,
+                    palette_ref: None,
+                    value_start: Some(0.0),
+                    value_end: Some(1.0),
+                    hex_start: Some("#FF0000".into()),
+                    hex_end: Some("#FF0000".into()),
+                    shutter_mode: None,
+                    order: None,
+                },
+            ],
+        });
+        let base_scene = SceneDef {
+            id: "sc_base".into(),
+            name: "Base".into(),
+            bank: Some("Bank 1".into()),
+            target_group: Some("all".into()),
+            priority: 10,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: vec!["blk_base".into()],
+            timeline_ref: None,
+            flash_mode: false,
+        };
+        plan.scenes.push(base_scene);
+
+        plan.fx_blocks.push(FxBlockDef {
+            id: "blk_stack".into(),
+            name: "Saved Look".into(),
+            target_group: None,
+            duration_beats: 4.0,
+            duration_sec: None,
+            loop_block: true,
+            elements: vec![FxElementDef::SceneStack {
+                entries: vec![SceneStackEntryDef {
+                    scene_id: "sc_base".into(),
+                    muted: false,
+                    weight: 1.0,
+                }],
+                inline_overrides: vec![FxElementDef::StaticTrait {
+                    trait_name: "dimmer".into(),
+                    op: "scale".into(),
+                    target_group: Some("grp_a".into()),
+                    palette_ref: None,
+                    value_start: Some(0.4),
+                    value_end: Some(0.4),
+                    hex_start: None,
+                    hex_end: None,
+                    shutter_mode: None,
+                    order: None,
+                }],
+            }],
+        });
+        let stack_scene = SceneDef {
+            id: "sc_stack".into(),
+            name: "Saved Stack".into(),
+            bank: Some("Bank 1".into()),
+            target_group: None,
+            priority: 10,
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            block_refs: vec!["blk_stack".into()],
+            timeline_ref: None,
+            flash_mode: false,
+        };
+        plan.scenes.push(stack_scene.clone());
+
+        let mut rt = RuntimeControl::new();
+        rt.trigger_scene(&stack_scene, 0.0);
+        let (_, cells) = evaluate_scenes_and_live_layers(
+            &plan,
+            &ClockInput {
+                t_sec: 0.0,
+                frame_index: 0,
+            },
+            &rt,
+        );
+        assert!(
+            (cells[0].dimmer - 0.4).abs() < 1e-4,
+            "grp_a cell must scale to 0.4 instead of blacking out, got {}",
+            cells[0].dimmer
+        );
+        assert!(
+            (cells[1].dimmer - 1.0).abs() < 1e-4,
+            "non-grp_a cell must stay at 1.0, got {}",
+            cells[1].dimmer
+        );
+        assert!(cells[0].color[0] > 0.9 && cells[1].color[0] > 0.9);
     }
 }

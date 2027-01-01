@@ -324,7 +324,9 @@ export function PalettesAndControls({
       id: targetBlockId,
       name: blockName,
       target_group:
-        freshBlock?.target_group ?? (storeState.activeGroupFilterId || "all"),
+        freshBlock?.target_group ??
+        freshScene.target_group ??
+        (storeState.activeGroupFilterId || "all"),
       duration_beats:
         freshBlock?.duration_beats ??
         (sceneDurUnit === "beats" ? sceneDurVal : 4),

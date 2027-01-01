@@ -8128,6 +8128,7 @@ mod tests {
                             inline_fx: vec![FxElementDef::StaticTrait {
                                 trait_name: "dimmer".into(),
                                 op: "htp".into(),
+                                target_group: None,
                                 palette_ref: None,
                                 value_start: Some(1.0),
                                 value_end: Some(1.0),

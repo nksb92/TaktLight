@@ -6,7 +6,6 @@ import {
   BarChart3,
   ChevronDown,
   Copy,
-  Crosshair,
   Layers,
   Lightbulb,
   Link2,
@@ -1035,9 +1034,12 @@ export function SceneAndFxManager({
       currentSelectionTarget &&
       !opts.some((o) => o.value === currentSelectionTarget.value)
     ) {
+      const differs = currentSelectionTarget.value !== effectiveSceneTarget;
       opts.push({
         value: currentSelectionTarget.value,
-        label: currentSelectionTarget.label,
+        label: differs
+          ? `Apply ${currentSelectionTarget.label}`
+          : currentSelectionTarget.label,
       });
     }
     for (const grp of showState.groups) {
@@ -1340,6 +1342,11 @@ export function SceneAndFxManager({
       (el) => !isStaticDockElement(el),
     );
     if (procEls.length === 0) {
+      setFxTargetGroup(
+        selectedScene?.target_group?.trim() ||
+          selectedScenePrimaryBlock?.target_group?.trim() ||
+          "all",
+      );
       setActiveShaderGizmoBlockId(null);
       setActiveElementIdx(0);
       setFxPickerMode(true);
@@ -2080,15 +2087,17 @@ export function SceneAndFxManager({
       const created = await createQuickSceneInBank(allBanks[0] ?? "Bank 1");
       const targetBlockId = created.block_refs[0] ?? `blk_scene_${created.id}`;
       const durFields = getSceneBlockDurationFields(created, fxDurationBeats);
+      const createdTargetGroup = created.target_group?.trim() || fxTargetGroup || "all";
       const updatedBlk: FxBlockDef = {
         id: targetBlockId,
         name: `${created.name} Look`,
-        target_group: fxTargetGroup,
+        target_group: createdTargetGroup,
         duration_beats: durFields.duration_beats,
         duration_sec: durFields.duration_sec,
         loop_block: fxLoop,
         elements: [elem],
       };
+      setFxTargetGroup(createdTargetGroup);
       await upsertFxBlock(updatedBlk);
       if (!created.block_refs.includes(targetBlockId)) {
         await upsertScene({
@@ -3476,24 +3485,6 @@ export function SceneAndFxManager({
                           </option>
                         ))}
                       </select>
-                      {currentSelectionTarget && (
-                        <button
-                          type="button"
-                          data-testid="scene-target-use-selection-btn"
-                          onClick={() =>
-                            applySceneTarget(currentSelectionTarget.value)
-                          }
-                          title={`Apply ${currentSelectionTarget.label} to this scene's Target`}
-                          className={`h-6 px-1.5 rounded border font-mono text-[9px] inline-flex items-center gap-1 shrink-0 transition-colors ${
-                            selectionDiffers
-                              ? "border-ember bg-ember/25 text-frost font-semibold animate-pulse"
-                              : "border-steel bg-ink text-mist hover:border-ember"
-                          }`}
-                        >
-                          <Crosshair className="w-2.5 h-2.5 text-ember" />
-                          <span>Use Selection</span>
-                        </button>
-                      )}
                       <span
                         data-testid="scene-target-beam-count"
                         className="text-fog shrink-0"

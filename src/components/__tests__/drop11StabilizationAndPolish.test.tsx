@@ -151,13 +151,14 @@ describe("Drop 11 — Stabilization, Linux/MIDI Bugfixes & UX Polish", () => {
       `(${fxIds.length})`,
     );
 
-    // Scene Target bar highlights diff and applies comma-separated selection on Use Selection
+    // Scene Target bar highlights diff, omits separate Use Selection button (#98), and applies comma-separated selection via dropdown
     const targetBar = screen.getByTestId("scene-target-bar");
     expect(targetBar.getAttribute("data-selection-differs")).toBe("true");
+    expect(screen.queryByTestId("scene-target-use-selection-btn")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("scene-target-use-selection-btn"));
+    const sel = screen.getByTestId("scene-target-select") as HTMLSelectElement;
+    fireEvent.change(sel, { target: { value: fxIds.join(",") } });
     await waitFor(() => {
-      const sel = screen.getByTestId("scene-target-select") as HTMLSelectElement;
       expect(sel.value).toBe(fxIds.join(","));
     });
 
@@ -266,7 +267,9 @@ describe("Drop 11 — Stabilization, Linux/MIDI Bugfixes & UX Polish", () => {
         activeGroupFilterId: grpId,
       });
     });
-    fireEvent.click(screen.getByTestId("scene-target-use-selection-btn"));
+    fireEvent.change(screen.getByTestId("scene-target-select"), {
+      target: { value: grpId },
+    });
     await waitFor(() => {
       expect((screen.getByTestId("scene-target-select") as HTMLSelectElement).value).toBe(grpId);
     });
