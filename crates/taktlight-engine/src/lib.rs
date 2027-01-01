@@ -12,6 +12,9 @@ pub mod sync;
 pub mod telemetry;
 
 #[cfg(test)]
+mod ts_bindings;
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn workspace_compiles() {

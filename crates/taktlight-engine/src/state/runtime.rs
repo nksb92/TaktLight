@@ -123,13 +123,13 @@ impl HazerLaneRuntime {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct LivePositionOverride {
     pub pan: f32,
     pub tilt: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
 pub struct LiveBeamOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom: Option<f32>,
