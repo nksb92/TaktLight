@@ -35,6 +35,7 @@ type HazerLaneRuntimeDto,
 type LiveAudioConfig,
 type LiveAudioMetrics,
 type LiveColorListDef,
+type LiveTabDef,
 type MidiBindingDef,
 type MidiControllerPresetId,
 type MidiDeviceStatus,
@@ -455,6 +456,7 @@ export interface TaktStoreState {
   liveAccentColor: string;
   colorMixOverrides: ColorMixOverride[];
   cueList: CueListRuntime;
+  openPopoutPanels: string[];
   midiStatus: MidiDeviceStatus;
   midiLearnTarget: MidiTarget | null;
   liveAudioConfig: LiveAudioConfig;
@@ -835,6 +837,17 @@ export interface TaktStoreState {
   cueListBack: (fadeSec?: number | null) => Promise<void>;
   cueListJump: (stepIndex: number, fadeSec?: number | null) => Promise<void>;
   cueListStop: (fadeSec?: number | null) => Promise<void>;
+  upsertLiveTab: (tab: LiveTabDef) => Promise<void>;
+  deleteLiveTab: (tabId: string) => Promise<void>;
+  reorderLiveTabs: (orderedIds: string[]) => Promise<void>;
+  openPopoutWindow: (
+    panel: string,
+    title?: string,
+    width?: number,
+    height?: number,
+  ) => Promise<void>;
+  closePopoutWindow: (panel: string) => Promise<void>;
+  setOpenPopoutPanels: (labels: string[]) => void;
   refreshMidiPorts: () => Promise<void>;
   connectMidiInput: (portName: string | null) => Promise<void>;
   connectMidiOutput: (portName: string | null) => Promise<void>;

@@ -5,6 +5,7 @@ import type {
   HazerLaneDef,
   LiveColorListDef,
   LiveFaderDef,
+  LiveTabDef,
   MidiBindingDef,
 } from "./liveControlLogic";
 import type {
@@ -206,6 +207,7 @@ export interface ShowStateDto {
   live_main_color?: string;
   live_accent_color?: string;
   active_color_list_id?: string | null;
+  live_tabs?: LiveTabDef[];
 }
 
 export interface UniverseSegment {

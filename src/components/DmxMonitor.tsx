@@ -1,4 +1,4 @@
-import { Activity, ChevronLeft, ChevronRight, Lock, Unlock, X } from "lucide-react";
+import { Activity, ArrowUpRight, ChevronLeft, ChevronRight, Lock, Unlock, X } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
 import { resolveUniverseDisplayConfig } from "../lib/patchLogic";
 import {
@@ -143,6 +143,10 @@ export function DmxMonitor() {
   const setChannelPark = useTaktStore((s) => s.setChannelPark);
   const clearAllParked = useTaktStore((s) => s.clearAllParked);
   const toggleHistogram = useTaktStore((s) => s.toggleHistogram);
+  const openPopoutWindow = useTaktStore((s) => s.openPopoutWindow);
+  const isAlreadyPopout =
+    typeof window !== "undefined" &&
+    Boolean(new URLSearchParams(window.location.search).get("popout"));
   const selectFixtureInstance = useTaktStore((s) => s.selectFixtureInstance);
   const setActiveTab = useTaktStore((s) => s.setActiveTab);
   const [parkDraftValue, setParkDraftValue] = useState<number>(0);
@@ -230,6 +234,19 @@ export function DmxMonitor() {
           </h2>
           <HelpLink topic="monitor" />
           <HelpLink topic="troubleshooting" label="DMX FAQ" />
+          {!isAlreadyPopout && (
+            <button
+              type="button"
+              data-testid="monitor-popout-btn"
+              title="Detach DMX Monitor into a separate Pop-Out window (↗)"
+              onClick={() =>
+                void openPopoutWindow("monitor", "DMX Monitor", 1180, 760)
+              }
+              className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost"
+            >
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          )}
           {isPreviewUniverse && (
             <span
               data-testid="monitor-preview-universe-badge"

@@ -3,6 +3,10 @@ import type {
   LiveColorListDef,
   LiveColorSwatchDef,
   LiveFaderDef,
+  LiveTabDef,
+  LiveTabItemDef,
+  LiveTabSectionDef,
+  LiveTabTriggerMode,
   MidiBindingDef,
   MidiTarget,
 } from "../lib/liveControlLogic";
@@ -15,6 +19,7 @@ export function parseLiveConsoleXml(doc: Document): {
   live_main_color?: string;
   live_accent_color?: string;
   active_color_list_id?: string | null;
+  live_tabs: LiveTabDef[];
 } {
   const midi_mappings: MidiBindingDef[] = [];
   doc
@@ -304,6 +309,50 @@ export function parseLiveConsoleXml(doc: Document): {
     });
   }
 
+  const live_tabs: LiveTabDef[] = [];
+  doc.querySelectorAll("LiveTabs > LiveTab").forEach((tabEl) => {
+    const id = (tabEl.getAttribute("id") || "").trim();
+    const name = (tabEl.getAttribute("name") || "").trim();
+    if (!id || !name) return;
+    const color = tabEl.getAttribute("color")?.trim() || null;
+    const sections: LiveTabSectionDef[] = [];
+    tabEl.querySelectorAll(":scope > Section").forEach((secEl) => {
+      const sid = (secEl.getAttribute("id") || "").trim();
+      const sname = (secEl.getAttribute("name") || "").trim();
+      if (!sid || !sname) return;
+      sections.push({
+        id: sid,
+        name: sname,
+        color: secEl.getAttribute("color")?.trim() || null,
+      });
+    });
+    const items: LiveTabItemDef[] = [];
+    tabEl.querySelectorAll(":scope > Item").forEach((itEl) => {
+      const iid = (itEl.getAttribute("id") || "").trim();
+      const scene_id = (itEl.getAttribute("scene_id") || "").trim();
+      if (!iid || !scene_id) return;
+      const tmRaw = (itEl.getAttribute("trigger_mode") || "inherit")
+        .trim()
+        .toLowerCase();
+      const trigger_mode: LiveTabTriggerMode =
+        tmRaw === "latch"
+          ? "latch"
+          : tmRaw === "flash"
+            ? "flash"
+            : "inherit";
+      items.push({
+        id: iid,
+        scene_id,
+        label: itEl.getAttribute("label")?.trim() || null,
+        color: itEl.getAttribute("color")?.trim() || null,
+        trigger_mode,
+        hotkey: itEl.getAttribute("hotkey")?.trim() || null,
+        section_id: itEl.getAttribute("section_id")?.trim() || null,
+      });
+    });
+    live_tabs.push({ id, name, color, sections, items });
+  });
+
   return {
     midi_mappings,
     hazer_lanes,
@@ -312,5 +361,6 @@ export function parseLiveConsoleXml(doc: Document): {
     live_main_color,
     live_accent_color,
     active_color_list_id,
+    live_tabs,
   };
 }

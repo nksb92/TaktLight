@@ -7,6 +7,10 @@ import type {
   LiveColorSwatchDef,
   LiveFaderDef,
   LiveFaderSource,
+  LiveTabDef,
+  LiveTabItemDef,
+  LiveTabSectionDef,
+  LiveTabTriggerMode,
   RawDmxMergeMode,
 } from "../types/generated";
 import type { FixtureRole } from "./patchLogic";
@@ -20,8 +24,21 @@ export type {
   LiveColorSwatchDef,
   LiveFaderDef,
   LiveFaderSource,
+  LiveTabDef,
+  LiveTabItemDef,
+  LiveTabSectionDef,
+  LiveTabTriggerMode,
   RawDmxMergeMode,
 };
+
+export function popoutLabelForPanel(panel: string): string {
+  const clean = panel
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `popout-${clean}`;
+}
 
 export const DEFAULT_LIVE_MAIN_COLOR = "#FF5500";
 export const DEFAULT_LIVE_ACCENT_COLOR = "#00CCFF";

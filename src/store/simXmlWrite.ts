@@ -707,9 +707,46 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
       })()
     : "";
 
+  const liveTabs = show.live_tabs ?? [];
+  const liveTabsBlock =
+    liveTabs.length > 0
+      ? `\n  <LiveTabs>\n${liveTabs
+          .map((t) => {
+            const tColor = t.color ? ` color="${esc(t.color)}"` : "";
+            const children: string[] = [];
+            for (const sec of t.sections ?? []) {
+              const sColor = sec.color ? ` color="${esc(sec.color)}"` : "";
+              children.push(
+                `      <Section id="${esc(sec.id)}" name="${esc(sec.name)}"${sColor} />`,
+              );
+            }
+            for (const it of t.items ?? []) {
+              const attrs = [
+                `id="${esc(it.id)}"`,
+                `scene_id="${esc(it.scene_id)}"`,
+              ];
+              if (it.label) attrs.push(`label="${esc(it.label)}"`);
+              if (it.color) attrs.push(`color="${esc(it.color)}"`);
+              if (it.trigger_mode && it.trigger_mode !== "inherit") {
+                attrs.push(`trigger_mode="${esc(it.trigger_mode)}"`);
+              }
+              if (it.hotkey) attrs.push(`hotkey="${esc(it.hotkey)}"`);
+              if (it.section_id) {
+                attrs.push(`section_id="${esc(it.section_id)}"`);
+              }
+              children.push(`      <Item ${attrs.join(" ")} />`);
+            }
+            return children.length > 0
+              ? `    <LiveTab id="${esc(t.id)}" name="${esc(t.name)}"${tColor}>\n${children.join("\n")}\n    </LiveTab>`
+              : `    <LiveTab id="${esc(t.id)}" name="${esc(t.name)}"${tColor} />`;
+          })
+          .join("\n")}\n  </LiveTabs>`
+      : "";
+
   const hasV17Features =
     liveFaders.length > 0 ||
     hasCustomColorMix ||
+    liveTabs.length > 0 ||
     show.fx_library.some((b) =>
       b.elements.some(
         (el) =>
@@ -778,7 +815,7 @@ ${sceneLines}
   </Scenes>
   <Timelines>
 ${timelineLines}
-  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}${hazerLanesBlock}${liveFadersBlock}${liveColorMixBlock}
+  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}${hazerLanesBlock}${liveFadersBlock}${liveColorMixBlock}${liveTabsBlock}
 </TaktLightShow>
 `;
 }

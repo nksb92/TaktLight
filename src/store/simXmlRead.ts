@@ -1082,6 +1082,7 @@ export function parseShowXmlLocally(
     live_main_color,
     live_accent_color,
     active_color_list_id,
+    live_tabs,
   } = parseLiveConsoleXml(doc);
 
   return {
@@ -1119,5 +1120,6 @@ export function parseShowXmlLocally(
     ...(live_main_color ? { live_main_color } : {}),
     ...(live_accent_color ? { live_accent_color } : {}),
     ...(active_color_list_id ? { active_color_list_id } : {}),
+    live_tabs,
   };
 }

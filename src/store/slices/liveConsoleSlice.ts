@@ -1,7 +1,9 @@
 import {
+  popoutLabelForPanel,
   type ColorMixOverride,
   type CueListRuntime,
   type LiveColorListDef,
+  type LiveTabDef,
 } from "../../lib/liveControlLogic";
 import { synthesizeSimulationBuffer } from "../simRuntime";
 import { invokeSafe, isTauriEnvironment } from "../storage";
@@ -49,6 +51,12 @@ export function createLiveConsoleSlice(
   | "cueListBack"
   | "cueListJump"
   | "cueListStop"
+  | "upsertLiveTab"
+  | "deleteLiveTab"
+  | "reorderLiveTabs"
+  | "openPopoutWindow"
+  | "closePopoutWindow"
+  | "setOpenPopoutPanels"
 > {
   return {
     setLiveColorVar: async (slot, hex) => {
@@ -402,5 +410,148 @@ export function createLiveConsoleSlice(
       }));
       get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
     },
+
+    upsertLiveTab: async (tab) => {
+      const normalized: LiveTabDef = {
+        ...tab,
+        id: tab.id.trim(),
+        name: tab.name.trim(),
+      };
+      if (!normalized.id || !normalized.name) return;
+      if (isTauriEnvironment()) {
+        const snap = await invokeSafe<ShowSnapshotDto>(
+          "upsert_live_tab_command",
+          { tab: normalized },
+          "Failed to save Custom Live Tab",
+          (msg) => set({ patchToast: msg }),
+        );
+        if (snap) get().applyShowSnapshot(snap);
+        return;
+      }
+      set((state) => {
+        const prev = state.showState.live_tabs ?? [];
+        const next = prev.some((t) => t.id === normalized.id)
+          ? prev.map((t) => (t.id === normalized.id ? normalized : t))
+          : [...prev, normalized];
+        return {
+          showState: { ...state.showState, live_tabs: next },
+          _simUndo: [
+            ...state._simUndo,
+            { show: state.showState, coalesceKey: null },
+          ],
+          _simRedo: [],
+          canUndo: true,
+          canRedo: false,
+          showRevision: state.showRevision + 1,
+          isDirty: true,
+          patchToast: "Updated Custom Live Tab",
+        };
+      });
+    },
+
+    deleteLiveTab: async (tabId) => {
+      if (isTauriEnvironment()) {
+        const snap = await invokeSafe<ShowSnapshotDto>(
+          "delete_live_tab_command",
+          { tabId },
+          "Failed to delete Custom Live Tab",
+          (msg) => set({ patchToast: msg }),
+        );
+        if (snap) get().applyShowSnapshot(snap);
+        return;
+      }
+      set((state) => ({
+        showState: {
+          ...state.showState,
+          live_tabs: (state.showState.live_tabs ?? []).filter(
+            (t) => t.id !== tabId,
+          ),
+        },
+        _simUndo: [
+          ...state._simUndo,
+          { show: state.showState, coalesceKey: null },
+        ],
+        _simRedo: [],
+        canUndo: true,
+        canRedo: false,
+        showRevision: state.showRevision + 1,
+        isDirty: true,
+        patchToast: "Deleted Custom Live Tab",
+      }));
+    },
+
+    reorderLiveTabs: async (orderedIds) => {
+      if (isTauriEnvironment()) {
+        const snap = await invokeSafe<ShowSnapshotDto>(
+          "reorder_live_tabs_command",
+          { orderedIds },
+          "Failed to reorder Custom Live Tabs",
+          (msg) => set({ patchToast: msg }),
+        );
+        if (snap) get().applyShowSnapshot(snap);
+        return;
+      }
+      set((state) => {
+        const prev = state.showState.live_tabs ?? [];
+        const ordered: LiveTabDef[] = [];
+        for (const id of orderedIds) {
+          const found = prev.find((t) => t.id === id);
+          if (found && !ordered.some((t) => t.id === found.id)) {
+            ordered.push(found);
+          }
+        }
+        for (const t of prev) {
+          if (!ordered.some((x) => x.id === t.id)) ordered.push(t);
+        }
+        return {
+          showState: { ...state.showState, live_tabs: ordered },
+          showRevision: state.showRevision + 1,
+          isDirty: true,
+        };
+      });
+    },
+
+    openPopoutWindow: async (panel, title, width, height) => {
+      const label = popoutLabelForPanel(panel);
+      if (isTauriEnvironment()) {
+        const open = await invokeSafe<string[]>(
+          "open_popout_window_command",
+          {
+            panel,
+            title: title ?? null,
+            width: width ?? null,
+            height: height ?? null,
+          },
+          "Failed to open pop-out window",
+          (msg) => set({ patchToast: msg }),
+        );
+        if (open) set({ openPopoutPanels: open });
+        return;
+      }
+      set((state) => ({
+        openPopoutPanels: state.openPopoutPanels.includes(label)
+          ? state.openPopoutPanels
+          : [...state.openPopoutPanels, label],
+      }));
+    },
+
+    closePopoutWindow: async (panel) => {
+      const label = popoutLabelForPanel(panel);
+      if (isTauriEnvironment()) {
+        const open = await invokeSafe<string[]>(
+          "close_popout_window_command",
+          { panel },
+          "Failed to close pop-out window",
+          (msg) => set({ patchToast: msg }),
+        );
+        if (open) set({ openPopoutPanels: open });
+        return;
+      }
+      set((state) => ({
+        openPopoutPanels: state.openPopoutPanels.filter((l) => l !== label),
+      }));
+    },
+
+    setOpenPopoutPanels: (labels) => set({ openPopoutPanels: labels }),
   };
 }

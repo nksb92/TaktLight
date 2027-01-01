@@ -591,6 +591,7 @@ export function createInitialState() {
       active_steps: [],
       next_trigger_order: 0n,
     } as CueListRuntime,
+    openPopoutPanels: [] as string[],
     midiStatus: { ...DEFAULT_MIDI_STATUS } as MidiDeviceStatus,
     midiLearnTarget: null as MidiTarget | null,
     liveAudioConfig: { ...DEFAULT_LIVE_AUDIO_CONFIG } as LiveAudioConfig,

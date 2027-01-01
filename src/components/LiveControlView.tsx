@@ -2,6 +2,7 @@ import { ScrollArea } from "./ui";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Activity,
+  ArrowUpRight,
   AudioWaveform,
   BarChart3,
   Camera,
@@ -46,6 +47,7 @@ import {
 import { AutoPilotPlayerDock } from "./AutoPilotPlayerDock";
 import { HazerSafetyPanel } from "./HazerSafetyPanel";
 import { HelpLink } from "./HelpLink";
+import { CustomLiveTabView } from "./live/CustomLiveTabView";
 import { LiveColorMixPanel } from "./live/LiveColorMixPanel";
 import { LiveCueListPanel } from "./live/LiveCueListPanel";
 import { LiveExternalSyncPanel } from "./live/LiveExternalSyncPanel";
@@ -210,6 +212,9 @@ export function LiveControlView() {
   const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
   const upsertLiveFader = useTaktStore((s) => s.upsertLiveFader);
   const deleteLiveFader = useTaktStore((s) => s.deleteLiveFader);
+  const upsertLiveTab = useTaktStore((s) => s.upsertLiveTab);
+  const openPopoutWindow = useTaktStore((s) => s.openPopoutWindow);
+  const openPopoutPanels = useTaktStore((s) => s.openPopoutPanels);
   const refreshMidiPorts = useTaktStore((s) => s.refreshMidiPorts);
   const setMidiLearnTarget = useTaktStore((s) => s.setMidiLearnTarget);
   const setMidiBank = useTaktStore((s) => s.setMidiBank);
@@ -217,9 +222,7 @@ export function LiveControlView() {
 
   const { barBeat, beatPhase, effectiveBpm } = useLiveBeatPhase();
 
-  const [liveMainTab, setLiveMainTab] = useState<
-    "scenes" | "color_mix" | "cue_list"
-  >("scenes");
+  const [liveMainTab, setLiveMainTab] = useState<string>("scenes");
   const [padBankFilter, setPadBankFilter] = useState<string>("__all__");
   const [liveLayout, setLiveLayout] = useState<LiveLayoutPrefs>(
     loadLiveLayoutPrefs,
@@ -349,6 +352,8 @@ export function LiveControlView() {
         return;
       }
       if (document.querySelector('[role="dialog"]')) return;
+      // Strict per-tab hotkey isolation (#43.2): Custom Live Tabs handle their own hotkeys exclusively
+      if (liveMainTab.startsWith("tab:")) return;
 
       const st = useTaktStore.getState();
       const pressed = e.key.length === 1 ? e.key.toUpperCase() : e.key;
@@ -398,6 +403,7 @@ export function LiveControlView() {
   }, [
     bindKeyToTarget,
     ioTab,
+    liveMainTab,
     mappingOverlayMode,
     selectedMappingTarget,
     setMappingOverlayMode,
@@ -587,7 +593,7 @@ export function LiveControlView() {
             className="flex-1 bg-slate-dark border border-steel rounded-panel p-2.5 flex flex-col gap-2 min-h-0 overflow-hidden"
           >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-steel/60 pb-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <div
                 role="tablist"
                 aria-label="Live Console Views"
@@ -595,9 +601,9 @@ export function LiveControlView() {
               >
                 {(
                   [
-                    { id: "scenes" as const, label: "Scenes" },
-                    { id: "color_mix" as const, label: "Color Mix" },
-                    { id: "cue_list" as const, label: "Cue List" },
+                    { id: "scenes", label: "Scenes" },
+                    { id: "color_mix", label: "Color Mix" },
+                    { id: "cue_list", label: "Cue List" },
                   ] as const
                 ).map((t) => (
                   <button
@@ -619,7 +625,77 @@ export function LiveControlView() {
                     {t.label}
                   </button>
                 ))}
+                {(showState.live_tabs ?? []).map((ct) => {
+                  const tabKey = `tab:${ct.id}`;
+                  const selected = liveMainTab === tabKey;
+                  return (
+                    <button
+                      key={ct.id}
+                      type="button"
+                      role="tab"
+                      data-testid={`live-view-tab-custom-${ct.id}`}
+                      aria-selected={selected}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        setLiveMainTab(tabKey);
+                      }}
+                      className={`h-6 inline-flex items-center justify-center px-2.5 rounded font-semibold uppercase tracking-wider transition-colors ${
+                        selected
+                          ? "bg-ember text-void"
+                          : "text-mist hover:text-frost"
+                      }`}
+                    >
+                      {ct.name}
+                    </button>
+                  );
+                })}
               </div>
+              {!fohShowLock && (
+                <button
+                  type="button"
+                  data-testid="live-new-custom-tab-btn"
+                  title="Create a Custom Live Tab"
+                  onClick={() => {
+                    const count = (showState.live_tabs ?? []).length + 1;
+                    const id = `tab_${Date.now()}_${count}`;
+                    void upsertLiveTab({
+                      id,
+                      name: `Tab ${count}`,
+                      color: null,
+                      sections: [],
+                      items: [],
+                    });
+                    setLiveMainTab(`tab:${id}`);
+                  }}
+                  className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="live-popout-active-tab-btn"
+                title="Detach current panel into a separate Pop-Out window (↗)"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  const panelId =
+                    liveMainTab === "scenes" ? "pads" : liveMainTab;
+                  const title =
+                    liveMainTab === "color_mix"
+                      ? "Color Mix"
+                      : liveMainTab === "cue_list"
+                        ? "Cue List (GO)"
+                        : liveMainTab === "scenes"
+                          ? "Live Faders"
+                          : (showState.live_tabs ?? []).find(
+                              (t) => `tab:${t.id}` === liveMainTab,
+                            )?.name ?? "Custom Tab";
+                  void openPopoutWindow(panelId, title);
+                }}
+                className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:border-ember hover:text-frost"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
               <HelpLink topic="liveControl" />
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -855,6 +931,23 @@ export function LiveControlView() {
               keyBindings={keyBindings}
               spaceGoActive={liveMainTab === "cue_list"}
             />
+          ) : liveMainTab.startsWith("tab:") ? (
+            (() => {
+              const ct = (showState.live_tabs ?? []).find(
+                (t) => `tab:${t.id}` === liveMainTab,
+              );
+              return ct ? (
+                <CustomLiveTabView
+                  tab={ct}
+                  fohShowLock={fohShowLock}
+                  onDeletedTab={() => setLiveMainTab("scenes")}
+                />
+              ) : (
+                <div className="flex-1 flex items-center justify-center font-mono text-xs text-fog">
+                  Tab not found.
+                </div>
+              );
+            })()
           ) : (
             <>
           {/* Quick Bank Filter Pills when 2+ banks exist */}
@@ -1230,9 +1323,26 @@ export function LiveControlView() {
                   {showState.patch.length} fixtures
                 </span>
               </div>
-              <button
-                type="button"
-                data-testid="live-toggle-stage-preview-btn"
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="live-popout-stage-preview-btn"
+                  title="Detach Live 2D Stage Preview into a Pop-Out window (↗)"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    void openPopoutWindow("stage_2d", "2D Stage Preview", 1040, 680);
+                  }}
+                  className={`h-6 w-6 inline-flex items-center justify-center rounded border transition-colors ${
+                    openPopoutPanels.includes("popout-stage_2d")
+                      ? "border-ember bg-ember/20 text-frost"
+                      : "border-steel bg-ink text-mist hover:border-ember hover:text-frost"
+                  }`}
+                >
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="live-toggle-stage-preview-btn"
                 aria-pressed={liveLayout.stagePreviewCollapsed}
                 onClick={() =>
                   updateLiveLayout((prev) => ({
@@ -1258,7 +1368,8 @@ export function LiveControlView() {
                     <span>Hide</span>
                   </>
                 )}
-              </button>
+                </button>
+              </div>
             </div>
             {!liveLayout.stagePreviewCollapsed && (
               <div className="flex-1 min-h-0">
@@ -1635,39 +1746,79 @@ export function LiveControlView() {
                 f.source.scene_id === padContextMenu.sceneId,
             );
             if (!targetScene) return null;
-            return existingFader ? (
-              <button
-                type="button"
-                data-testid={`live-pad-ctx-remove-fader-${targetScene.id}`}
-                onClick={() => {
-                  void deleteLiveFader(existingFader.id);
-                  setPadContextMenu(null);
-                }}
-                className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
-              >
-                Display as Pad (Remove Fader)
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid={`live-pad-ctx-display-fader-${targetScene.id}`}
-                onClick={() => {
-                  void upsertLiveFader({
-                    id: `fdr_sc_${targetScene.id}`,
-                    name: targetScene.name,
-                    source: {
-                      kind: "scene_intensity",
-                      scene_id: targetScene.id,
-                    },
-                    priority: clampPriority(targetScene.priority),
-                    color: null,
-                  });
-                  setPadContextMenu(null);
-                }}
-                className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
-              >
-                Display as Fader
-              </button>
+            const customTabs = showState.live_tabs ?? [];
+            return (
+              <>
+                {existingFader ? (
+                  <button
+                    type="button"
+                    data-testid={`live-pad-ctx-remove-fader-${targetScene.id}`}
+                    onClick={() => {
+                      void deleteLiveFader(existingFader.id);
+                      setPadContextMenu(null);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
+                  >
+                    Display as Pad (Remove Fader)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid={`live-pad-ctx-display-fader-${targetScene.id}`}
+                    onClick={() => {
+                      void upsertLiveFader({
+                        id: `fdr_sc_${targetScene.id}`,
+                        name: targetScene.name,
+                        source: {
+                          kind: "scene_intensity",
+                          scene_id: targetScene.id,
+                        },
+                        priority: clampPriority(targetScene.priority),
+                        color: null,
+                      });
+                      setPadContextMenu(null);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
+                  >
+                    Display as Fader
+                  </button>
+                )}
+                {customTabs.length > 0 && (
+                  <div className="mt-1 pt-1 border-t border-steel/60">
+                    <div className="px-3 py-0.5 text-[9px] uppercase text-fog">
+                      Send to Tab
+                    </div>
+                    {customTabs.map((ct) => (
+                      <button
+                        key={ct.id}
+                        type="button"
+                        data-testid={`live-pad-ctx-send-tab-${ct.id}`}
+                        onClick={() => {
+                          void upsertLiveTab({
+                            ...ct,
+                            items: [
+                              ...ct.items,
+                              {
+                                id: `ti_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                                scene_id: targetScene.id,
+                                label: null,
+                                color: null,
+                                trigger_mode: "inherit",
+                                hotkey: null,
+                                section_id: null,
+                              },
+                            ],
+                          });
+                          setPadContextMenu(null);
+                        }}
+                        className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
+                      >
+                        → {ct.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             );
           })()}
         </div>
