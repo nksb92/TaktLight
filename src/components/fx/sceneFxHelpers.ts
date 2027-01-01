@@ -281,6 +281,7 @@ export function buildElementFromForm(params: {
   sequencePlaybackMode?: SequencePlaybackMode;
   sequenceSteps?: SceneSequenceStepDef[];
   sequenceRandomNextScene?: boolean;
+  sequenceClearColorMixOnGo?: boolean;
   motionShape?: MotionShape2D;
   motionCenterPan?: number;
   motionCenterTilt?: number;
@@ -413,6 +414,9 @@ export function buildElementFromForm(params: {
         playback_mode: params.sequencePlaybackMode ?? "loop",
         steps: params.sequenceSteps ?? [],
         ...(params.sequenceRandomNextScene ? { random_next_scene: true } : {}),
+        ...(params.sequenceClearColorMixOnGo
+          ? { clear_color_mix_on_go: true }
+          : {}),
       };
     case "motion_2d":
       return {

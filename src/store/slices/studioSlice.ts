@@ -999,21 +999,30 @@ export function createStudioSlice(
 
 
   bindKeyToTarget: (targetId, key) => {
-    set((state) => ({
-      keyBindings: { ...state.keyBindings, [targetId]: key },
-      showState: {
-        ...state.showState,
-        key_bindings: {
-          ...(state.showState.key_bindings ?? {}),
-          [targetId]: key,
+    const clean = key.trim();
+    set((state) => {
+      const nextKb = { ...state.keyBindings };
+      const nextShowKb = { ...(state.showState.key_bindings ?? {}) };
+      if (!clean) {
+        delete nextKb[targetId];
+        delete nextShowKb[targetId];
+      } else {
+        nextKb[targetId] = clean;
+        nextShowKb[targetId] = clean;
+      }
+      return {
+        keyBindings: nextKb,
+        showState: {
+          ...state.showState,
+          key_bindings: nextShowKb,
         },
-      },
-      selectedMappingTarget: null,
-    }));
+        selectedMappingTarget: null,
+      };
+    });
     if (isTauriEnvironment()) {
       void invoke("set_key_binding_command", {
         targetId,
-        key,
+        key: clean || null,
       }).catch(() => undefined);
     }
   },

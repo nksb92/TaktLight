@@ -22,6 +22,8 @@ import {
 type AudioInputDeviceInfo,
 type AutoPilotNextKind,
 type BankAutoPilotRole,
+type ColorMixOverride,
+type CueListRuntime,
 type EnergyAutoPilotConfig,
 type EnergyAutoPilotStatus,
 type EnergyProfileDef,
@@ -32,6 +34,7 @@ type HazerLaneDef,
 type HazerLaneRuntimeDto,
 type LiveAudioConfig,
 type LiveAudioMetrics,
+type LiveColorListDef,
 type MidiBindingDef,
 type MidiControllerPresetId,
 type MidiDeviceStatus,
@@ -302,6 +305,10 @@ export interface EngineSnapshotDto {
   quick_color_override_hex?: string | null;
   group_dimmer_overrides?: Record<string, number>;
   live_fader_values?: Record<string, number>;
+  live_main_color?: string;
+  live_accent_color?: string;
+  color_mix_overrides?: ColorMixOverride[];
+  cue_list?: CueListRuntime;
   active_timeline_id: string | null;
   timeline_playing: boolean;
   timeline_playhead_sec: number;
@@ -444,6 +451,10 @@ export interface TaktStoreState {
   fohShowLock: boolean;
   groupDimmerOverrides: Record<string, number>;
   liveFaderValues: Record<string, number>;
+  liveMainColor: string;
+  liveAccentColor: string;
+  colorMixOverrides: ColorMixOverride[];
+  cueList: CueListRuntime;
   midiStatus: MidiDeviceStatus;
   midiLearnTarget: MidiTarget | null;
   liveAudioConfig: LiveAudioConfig;
@@ -805,6 +816,25 @@ export interface TaktStoreState {
   ) => Promise<void>;
   deleteLiveFader: (faderId: string) => Promise<void>;
   reorderLiveFaders: (orderedIds: string[]) => Promise<void>;
+  setLiveColorVar: (slot: "main" | "accent", hex: string) => Promise<void>;
+  setColorMixOverride: (
+    targetGroup: string,
+    hex: string,
+    fadeSec?: number | null,
+  ) => Promise<void>;
+  releaseColorMixOverride: (
+    targetGroup: string,
+    fadeSec?: number | null,
+  ) => Promise<void>;
+  clearColorMixOverrides: (fadeSec?: number | null) => Promise<void>;
+  upsertColorList: (list: LiveColorListDef) => Promise<void>;
+  deleteColorList: (listId: string) => Promise<void>;
+  setActiveColorList: (listId: string | null) => Promise<void>;
+  cueListLoad: (sceneId: string | null) => Promise<void>;
+  cueListGo: (fadeSec?: number | null) => Promise<void>;
+  cueListBack: (fadeSec?: number | null) => Promise<void>;
+  cueListJump: (stepIndex: number, fadeSec?: number | null) => Promise<void>;
+  cueListStop: (fadeSec?: number | null) => Promise<void>;
   refreshMidiPorts: () => Promise<void>;
   connectMidiInput: (portName: string | null) => Promise<void>;
   connectMidiOutput: (portName: string | null) => Promise<void>;

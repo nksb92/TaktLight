@@ -179,7 +179,7 @@ describe("Drop 12 Phase 1: Live Faders, Right Sidebar Cleanup & Priority 0-10", 
     expect(xml).toContain("<LiveFaders>");
     expect(xml).toContain('channels="1:10"');
 
-    const parsed = parseShowXmlLocally(xml);
+    const parsed = parseShowXmlLocally(xml, {});
     expect(parsed.live_faders).toHaveLength(1);
     expect(parsed.live_faders?.[0].priority).toBe(9);
   });

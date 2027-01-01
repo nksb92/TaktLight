@@ -316,6 +316,12 @@ export function synthesizeSimulationBuffer(state: {
   liveBeamOverrides?: Record<string, LiveBeamOverride>;
   calibrationPreview?: import("../lib/movingHeadLogic").CalibrationPreviewRuntime | null;
   quickColorOverrideHex?: string | null;
+  colorMixOverrides?: Array<{
+    target_group: string;
+    hex: string;
+    trigger_order: bigint;
+    release_t_sec: number | null;
+  }>;
   liveFaderValues?: Record<string, number>;
 }): ArrayBuffer {
   const hasBase =
@@ -437,6 +443,17 @@ export function synthesizeSimulationBuffer(state: {
       ? scenesWithPreview
       : state.activeScenes;
 
+  const sortedColorMixAll = [...(state.colorMixOverrides ?? [])]
+    .filter((ov) => ov.release_t_sec === null && ov.target_group === "all")
+    .sort((a, b) =>
+      a.trigger_order < b.trigger_order ? -1 : a.trigger_order > b.trigger_order ? 1 : 0,
+    );
+  const activeColorMixAll =
+    sortedColorMixAll.length > 0
+      ? sortedColorMixAll[sortedColorMixAll.length - 1].hex
+      : undefined;
+  const effQuickColorHex = activeColorMixAll ?? state.quickColorOverrideHex ?? null;
+
   const simOut = evaluateSimulationLayersToDmx({
     show: state.showState,
     fixtureDetailsCache: state.fixtureDetailsCache,
@@ -453,7 +470,7 @@ export function synthesizeSimulationBuffer(state: {
     universes: state.universes,
     grandMaster: state.grandMaster,
     blackout: state.blackout,
-    quickColorOverrideHex: state.quickColorOverrideHex,
+    quickColorOverrideHex: effQuickColorHex,
     tSec: state.telemetry.tSec,
     livePositionOverrides: state.livePositionOverrides,
     liveBeamOverrides: state.liveBeamOverrides,

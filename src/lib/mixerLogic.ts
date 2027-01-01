@@ -49,13 +49,19 @@ export type Shader2DKind =
   | "plasma";
 export type DurationUnit = "beats" | "seconds";
 export type FxKindTag = "color_fx" | "value_fx" | "curve_fx";
-export type SequencePlaybackMode = "loop" | "one_shot" | "bounce" | "random";
+export type SequencePlaybackMode =
+  | "loop"
+  | "one_shot"
+  | "bounce"
+  | "random"
+  | "manual_go";
 
 export interface SceneSequenceStepDef {
   scene_id: string;
   duration_value: number;
   duration_unit: DurationUnit;
   fade_sec: number;
+  note?: string;
 }
 
 export interface SceneStackEntryDef {
@@ -165,6 +171,7 @@ export type FxElementDef =
       playback_mode: SequencePlaybackMode;
       steps: SceneSequenceStepDef[];
       random_next_scene?: boolean;
+      clear_color_mix_on_go?: boolean;
     }
   | {
       kind: "motion_2d";
@@ -297,6 +304,15 @@ export function getActiveSequenceStepAt(
   let prevIndex: number | null = null;
   let stepLocalSec = 0;
 
+  if (playbackMode === "manual_go") {
+    return {
+      activeIndex: 0,
+      prevIndex: null,
+      stepLocalSec: tClamped,
+      stepDurationSec: stepDurs[0],
+      fadeAlpha: 1,
+    };
+  }
   if (playbackMode === "loop") {
     const tMod = remEuclid(tClamped, totalLinearDur);
     let acc = 0;

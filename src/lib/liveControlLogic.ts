@@ -1,5 +1,10 @@
 import type {
+  ActiveCueStep,
+  ColorMixOverride,
+  CueListRuntime,
   DmxChannelRef,
+  LiveColorListDef,
+  LiveColorSwatchDef,
   LiveFaderDef,
   LiveFaderSource,
   RawDmxMergeMode,
@@ -7,11 +12,57 @@ import type {
 import type { FixtureRole } from "./patchLogic";
 
 export type {
+  ActiveCueStep,
+  ColorMixOverride,
+  CueListRuntime,
   DmxChannelRef,
+  LiveColorListDef,
+  LiveColorSwatchDef,
   LiveFaderDef,
   LiveFaderSource,
   RawDmxMergeMode,
 };
+
+export const DEFAULT_LIVE_MAIN_COLOR = "#FF5500";
+export const DEFAULT_LIVE_ACCENT_COLOR = "#00CCFF";
+
+export const DEFAULT_CLUB_COLOR_LIST: LiveColorListDef = {
+  id: "club_standard",
+  name: "Club Standard",
+  swatches: [
+    { name: "White", hex: "#FFFFFF" },
+    { name: "Warm White", hex: "#FFE4B5" },
+    { name: "Red", hex: "#FF0000" },
+    { name: "Orange", hex: "#FF5500" },
+    { name: "Amber", hex: "#FFB000" },
+    { name: "Yellow", hex: "#FFD000" },
+    { name: "Green", hex: "#00FF00" },
+    { name: "Cyan", hex: "#00CCFF" },
+    { name: "Blue", hex: "#0044FF" },
+    { name: "Magenta", hex: "#FF00FF" },
+  ],
+};
+
+export function getEffectiveColorLists(
+  userLists: readonly LiveColorListDef[] | undefined,
+): LiveColorListDef[] {
+  if (!userLists || userLists.length === 0) {
+    return [DEFAULT_CLUB_COLOR_LIST];
+  }
+  return [...userLists];
+}
+
+export function getActiveColorList(
+  userLists: readonly LiveColorListDef[] | undefined,
+  activeListId: string | null | undefined,
+): LiveColorListDef {
+  const lists = getEffectiveColorLists(userLists);
+  if (activeListId) {
+    const found = lists.find((l) => l.id === activeListId);
+    if (found) return found;
+  }
+  return lists[0] ?? DEFAULT_CLUB_COLOR_LIST;
+}
 
 export const MIN_PRIORITY = 0;
 export const MAX_PRIORITY = 10;

@@ -14,6 +14,7 @@ import {
 type SceneDef
 } from "../../lib/mixerLogic";
 import { startScenePointerDrag } from "../../lib/sceneDrag";
+import { useTaktStore } from "../../store/useTaktStore";
 import { describeElementShort, isStaticDockElement } from "./sceneFxHelpers";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
 
@@ -207,8 +208,13 @@ export function useSceneTileRenderer(editor: SceneFxEditorApi) {
               return;
             }
             const isMultiModifier = e.ctrlKey || e.metaKey;
-            if (mappingOverlayMode !== "off") {
+            if (mappingOverlayMode === "key") {
               setSelectedMappingTarget(scene.id);
+            } else if (mappingOverlayMode === "midi") {
+              setSelectedMappingTarget(scene.id);
+              void useTaktStore
+                .getState()
+                .setMidiLearnTarget({ type: "scene_trigger", scene_id: scene.id });
             }
             selectSceneForEdit(scene.id, isMultiModifier);
             if (blk) {

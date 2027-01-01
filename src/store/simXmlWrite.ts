@@ -164,16 +164,21 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
         if (el.kind === "scene_sequence") {
           const pm = el.playback_mode ? ` playback_mode="${escFn(el.playback_mode)}"` : "";
           const rn = el.random_next_scene ? ` random_next_scene="true"` : "";
+          const cm = el.clear_color_mix_on_go
+            ? ` clear_color_mix_on_go="true"`
+            : "";
           if (el.steps.length === 0) {
-            return `${indent}<SceneSequence${pm}${rn} />`;
+            return `${indent}<SceneSequence${pm}${rn}${cm} />`;
           }
           const stepLines = el.steps
-            .map(
-              (st) =>
-                `${indent}  <Step scene_id="${escFn(st.scene_id)}" duration_value="${st.duration_value}" duration_unit="${escFn(st.duration_unit)}" fade_sec="${st.fade_sec}" />`,
-            )
+            .map((st) => {
+              const noteAttr = st.note?.trim()
+                ? ` note="${escFn(st.note.trim())}"`
+                : "";
+              return `${indent}  <Step scene_id="${escFn(st.scene_id)}" duration_value="${st.duration_value}" duration_unit="${escFn(st.duration_unit)}" fade_sec="${st.fade_sec}"${noteAttr} />`;
+            })
             .join("\n");
-          return `${indent}<SceneSequence${pm}${rn}>\n${stepLines}\n${indent}</SceneSequence>`;
+          return `${indent}<SceneSequence${pm}${rn}${cm}>\n${stepLines}\n${indent}</SceneSequence>`;
         }
         if (el.kind === "motion_2d") {
           const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
@@ -666,7 +671,54 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
           .join("\n")}\n  </LiveFaders>`
       : "";
 
-  const hasV17Features = liveFaders.length > 0;
+  const colorLists = show.color_lists ?? [];
+  const hasCustomColorMix =
+    colorLists.length > 0 ||
+    Boolean(show.active_color_list_id) ||
+    (show.live_main_color && show.live_main_color.toUpperCase() !== "#FF5500") ||
+    (show.live_accent_color &&
+      show.live_accent_color.toUpperCase() !== "#00CCFF");
+  const liveColorMixBlock = hasCustomColorMix
+    ? (() => {
+        const attrs = [
+          `main_color="${esc(show.live_main_color ?? "#FF5500")}"`,
+          `accent_color="${esc(show.live_accent_color ?? "#00CCFF")}"`,
+        ];
+        if (show.active_color_list_id) {
+          attrs.push(`active_list_id="${esc(show.active_color_list_id)}"`);
+        }
+        if (colorLists.length === 0) {
+          return `\n  <LiveColorMix ${attrs.join(" ")} />`;
+        }
+        const listLines = colorLists
+          .map((list) => {
+            const swLines = list.swatches
+              .map(
+                (sw) =>
+                  `      <Swatch name="${esc(sw.name)}" hex="${esc(sw.hex)}" />`,
+              )
+              .join("\n");
+            return swLines
+              ? `    <ColorList id="${esc(list.id)}" name="${esc(list.name)}">\n${swLines}\n    </ColorList>`
+              : `    <ColorList id="${esc(list.id)}" name="${esc(list.name)}" />`;
+          })
+          .join("\n");
+        return `\n  <LiveColorMix ${attrs.join(" ")}>\n${listLines}\n  </LiveColorMix>`;
+      })()
+    : "";
+
+  const hasV17Features =
+    liveFaders.length > 0 ||
+    hasCustomColorMix ||
+    show.fx_library.some((b) =>
+      b.elements.some(
+        (el) =>
+          el.kind === "scene_sequence" &&
+          (el.playback_mode === "manual_go" ||
+            Boolean(el.clear_color_mix_on_go) ||
+            el.steps.some((st) => Boolean(st.note?.trim()))),
+      ),
+    );
   const hasV15Features =
     (show.position_palettes?.length ?? 0) > 0 ||
     (show.beam_palettes?.length ?? 0) > 0 ||
@@ -726,7 +778,7 @@ ${sceneLines}
   </Scenes>
   <Timelines>
 ${timelineLines}
-  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}${hazerLanesBlock}${liveFadersBlock}
+  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}${hazerLanesBlock}${liveFadersBlock}${liveColorMixBlock}
 </TaktLightShow>
 `;
 }

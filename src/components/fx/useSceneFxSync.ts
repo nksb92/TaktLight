@@ -158,6 +158,8 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     setFxSeqPlaybackMode,
     fxSeqRandomNextScene,
     setFxSeqRandomNextScene,
+    fxSeqClearColorMixOnGo,
+    setFxSeqClearColorMixOnGo,
     fxSeqSteps,
     setFxSeqSteps,
     setSeqDropNotice,
@@ -196,6 +198,7 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     if (el.kind === "scene_sequence") {
       setFxSeqPlaybackMode(el.playback_mode ?? "loop");
       setFxSeqRandomNextScene(Boolean(el.random_next_scene));
+      setFxSeqClearColorMixOnGo(Boolean(el.clear_color_mix_on_go));
       setFxSeqSteps(el.steps ?? []);
       setSeqDropNotice(null);
       return;
@@ -506,6 +509,7 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     sequencePlaybackMode: SequencePlaybackMode;
     sequenceSteps: SceneSequenceStepDef[];
     sequenceRandomNextScene: boolean;
+    sequenceClearColorMixOnGo: boolean;
     motionShape: MotionShape2D;
     motionCenterPan: number;
     motionCenterTilt: number;
@@ -656,6 +660,8 @@ export function useSceneFxSync(state: SceneFxStateApi) {
       sequenceSteps: overrides.sequenceSteps ?? fxSeqSteps,
       sequenceRandomNextScene:
         overrides.sequenceRandomNextScene ?? fxSeqRandomNextScene,
+      sequenceClearColorMixOnGo:
+        overrides.sequenceClearColorMixOnGo ?? fxSeqClearColorMixOnGo,
       motionShape: overrides.motionShape ?? fxMotionShape,
       motionCenterPan: overrides.motionCenterPan ?? fxMotionCenterPan,
       motionCenterTilt: overrides.motionCenterTilt ?? fxMotionCenterTilt,

@@ -3,6 +3,7 @@ import { timelineAudioPlayer } from "../lib/audioEngine";
 import { createAudioMidiSlice } from "./slices/audioMidiSlice";
 import { createFixturesSlice } from "./slices/fixturesSlice";
 import { createHazerNetworkSlice } from "./slices/hazerNetworkSlice";
+import { createLiveConsoleSlice } from "./slices/liveConsoleSlice";
 import { createLiveSlice } from "./slices/liveSlice";
 import { createPalettesSlice } from "./slices/palettesSlice";
 import { createPatchSlice } from "./slices/patchSlice";
@@ -39,6 +40,7 @@ export const useTaktStore = create<TaktStoreState>((set, get) => ({
   ...createPatchSlice(set, get),
   ...createHazerNetworkSlice(set, get),
   ...createLiveSlice(set, get),
+  ...createLiveConsoleSlice(set, get),
   ...createAudioMidiSlice(set, get),
   ...createTimelineSlice(set, get),
   ...createPalettesSlice(set, get),

@@ -32,7 +32,6 @@ import {
   formatMidiBindingSummary,
   formatMidiTargetLabel,
   LIVE_FADE_OVERRIDE_PRESETS,
-  LIVE_QUICK_COLORS,
   type LiveFaderDef,
   OVERRIDE_PRIORITY_THRESHOLD,
   SPEED_MULTIPLIER_PRESETS,
@@ -47,6 +46,8 @@ import {
 import { AutoPilotPlayerDock } from "./AutoPilotPlayerDock";
 import { HazerSafetyPanel } from "./HazerSafetyPanel";
 import { HelpLink } from "./HelpLink";
+import { LiveColorMixPanel } from "./live/LiveColorMixPanel";
+import { LiveCueListPanel } from "./live/LiveCueListPanel";
 import { LiveExternalSyncPanel } from "./live/LiveExternalSyncPanel";
 import { LiveFaderBank } from "./live/LiveFaderBank";
 import { LiveFaderModal } from "./live/LiveFaderModal";
@@ -149,7 +150,6 @@ export function LiveControlView() {
   const speedMultiplier = useTaktStore((s) => s.speedMultiplier);
   const speedFrozen = useTaktStore((s) => s.speedFrozen);
   const liveFadeOverrideSec = useTaktStore((s) => s.liveFadeOverrideSec);
-  const quickColorOverrideHex = useTaktStore((s) => s.quickColorOverrideHex);
   const keyBindings = useTaktStore((s) => s.keyBindings);
   const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
   const selectedMappingTarget = useTaktStore((s) => s.selectedMappingTarget);
@@ -205,7 +205,6 @@ export function LiveControlView() {
   const setSpeedMultiplier = useTaktStore((s) => s.setSpeedMultiplier);
   const setSpeedFrozen = useTaktStore((s) => s.setSpeedFrozen);
   const setLiveFadeOverride = useTaktStore((s) => s.setLiveFadeOverride);
-  const setQuickColorOverride = useTaktStore((s) => s.setQuickColorOverride);
   const triggerScene = useTaktStore((s) => s.triggerScene);
   const releaseScene = useTaktStore((s) => s.releaseScene);
   const releaseAllScenes = useTaktStore((s) => s.releaseAllScenes);
@@ -218,6 +217,9 @@ export function LiveControlView() {
 
   const { barBeat, beatPhase, effectiveBpm } = useLiveBeatPhase();
 
+  const [liveMainTab, setLiveMainTab] = useState<
+    "scenes" | "color_mix" | "cue_list"
+  >("scenes");
   const [padBankFilter, setPadBankFilter] = useState<string>("__all__");
   const [liveLayout, setLiveLayout] = useState<LiveLayoutPrefs>(
     loadLiveLayoutPrefs,
@@ -331,6 +333,10 @@ export function LiveControlView() {
         }
         if (selectedMappingTarget) {
           e.preventDefault();
+          if (e.key === "Delete" || e.key === "Backspace") {
+            bindKeyToTarget(selectedMappingTarget, "");
+            return;
+          }
           const keyLabel = e.key.length === 1 ? e.key.toUpperCase() : e.key;
           bindKeyToTarget(selectedMappingTarget, keyLabel);
         }
@@ -351,11 +357,34 @@ export function LiveControlView() {
       );
       if (match) {
         e.preventDefault();
-        const running = st.activeScenes.some(
-          (s) => s.scene_id === match[0] && s.release_t_sec === null,
-        );
-        if (running) void st.releaseScene(match[0]);
-        else void st.triggerScene(match[0]);
+        const targetId = match[0];
+        if (targetId === "cue:go") {
+          void st.cueListGo();
+        } else if (targetId === "cue:back") {
+          void st.cueListBack();
+        } else if (targetId === "sys:blackout") {
+          void st.setBlackout(!st.blackout);
+        } else if (targetId === "sys:autopilot") {
+          void st.configureEnergyAutoPilot({
+            enabled: !st.autopilotStatus.enabled,
+          });
+        } else if (targetId.startsWith("colormix:main:")) {
+          void st.setLiveColorVar("main", targetId.slice("colormix:main:".length));
+        } else if (targetId.startsWith("colormix:accent:")) {
+          void st.setLiveColorVar("accent", targetId.slice("colormix:accent:".length));
+        } else if (targetId.startsWith("colormix:matrix:")) {
+          const rest = targetId.slice("colormix:matrix:".length);
+          const idx = rest.lastIndexOf(":");
+          if (idx > 0) {
+            void st.setColorMixOverride(rest.slice(0, idx), rest.slice(idx + 1));
+          }
+        } else {
+          const running = st.activeScenes.some(
+            (s) => s.scene_id === targetId && s.release_t_sec === null,
+          );
+          if (running) void st.releaseScene(targetId);
+          else void st.triggerScene(targetId);
+        }
       } else if (e.key === "t" || e.key === "T") {
         e.preventDefault();
         void tapTempo();
@@ -559,9 +588,38 @@ export function LiveControlView() {
           >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-steel/60 pb-2">
             <div className="flex items-center gap-2">
-              <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-frost">
-                Pads &amp; Faders
-              </h2>
+              <div
+                role="tablist"
+                aria-label="Live Console Views"
+                className="h-7 inline-flex items-center rounded border border-steel bg-ink p-0.5 font-mono text-[10px]"
+              >
+                {(
+                  [
+                    { id: "scenes" as const, label: "Scenes" },
+                    { id: "color_mix" as const, label: "Color Mix" },
+                    { id: "cue_list" as const, label: "Cue List" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    data-testid={`live-view-tab-${t.id}`}
+                    aria-selected={liveMainTab === t.id}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setLiveMainTab(t.id);
+                    }}
+                    className={`h-6 inline-flex items-center justify-center px-2.5 rounded font-semibold uppercase tracking-wider transition-colors ${
+                      liveMainTab === t.id
+                        ? "bg-ember text-void"
+                        : "text-fog hover:text-frost"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
               <HelpLink topic="liveControl" />
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -739,7 +797,7 @@ export function LiveControlView() {
             </div>
           )}
 
-          {/* Busking Performance Strip: Global Fade-Time Override + 8-Swatch Quick-Color Bar */}
+          {/* Busking Performance Strip: Global Fade-Time Override */}
           <div className="flex flex-wrap items-center justify-between gap-2 bg-pitch border border-steel/60 rounded px-2 py-1.5 shrink-0 font-mono text-[10px]">
             <div
               data-testid="live-fade-override-bar"
@@ -762,7 +820,10 @@ export function LiveControlView() {
                     type="button"
                     data-testid={`live-fade-override-${keySlug}`}
                     aria-pressed={isSelected}
-                    onClick={() => void setLiveFadeOverride(preset.value)}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      void setLiveFadeOverride(preset.value);
+                    }}
                     className={`h-6 inline-flex items-center justify-center px-2 rounded border transition-colors ${
                       isSelected
                         ? "bg-ember/25 border-ember text-frost font-semibold"
@@ -774,68 +835,28 @@ export function LiveControlView() {
                 );
               })}
             </div>
-
-            <div
-              data-testid="live-quick-color-bar"
-              className="flex items-center gap-1 flex-wrap"
-            >
-              <span className="text-fog uppercase mr-1">Color</span>
-              <button
-                type="button"
-                data-testid="live-quick-color-clear"
-                aria-label="No Quick Color Override"
-                aria-pressed={quickColorOverrideHex === null}
-                title="No Color Override (use scene color)"
-                onClick={() => void setQuickColorOverride(null)}
-                className={`relative w-5 h-5 rounded-sm border bg-ink overflow-hidden transition-transform ${
-                  quickColorOverrideHex === null
-                    ? "border-frost scale-110 ring-1 ring-ember"
-                    : "border-steel/80 hover:scale-105"
-                }`}
-              >
-                <svg
-                  viewBox="0 0 20 20"
-                  className="w-full h-full block"
-                  aria-hidden="true"
-                >
-                  <line
-                    x1="2"
-                    y1="18"
-                    x2="18"
-                    y2="2"
-                    stroke="#FF5500"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-              {LIVE_QUICK_COLORS.map((swatch) => {
-                const active =
-                  quickColorOverrideHex?.toUpperCase() ===
-                  swatch.hex.toUpperCase();
-                return (
-                  <button
-                    key={swatch.hex}
-                    type="button"
-                    data-testid={`live-quick-color-${swatch.label.toLowerCase()}`}
-                    aria-label={`Quick Color ${swatch.label}`}
-                    aria-pressed={active}
-                    title={`Live Color Override: ${swatch.label}`}
-                    onClick={() =>
-                      void setQuickColorOverride(active ? null : swatch.hex)
-                    }
-                    className={`w-5 h-5 rounded-sm border transition-transform ${
-                      active
-                        ? "border-frost scale-110 ring-1 ring-ember"
-                        : "border-steel/80 hover:scale-105"
-                    }`}
-                    style={{ backgroundColor: swatch.hex }}
-                  />
-                );
-              })}
-            </div>
           </div>
 
+          {liveMainTab === "color_mix" ? (
+            <LiveColorMixPanel
+              keyMappingActive={mappingOverlayMode === "key"}
+              selectedMappingTarget={selectedMappingTarget}
+              onSelectKeyTarget={(target) => setSelectedMappingTarget(target)}
+              keyBindings={keyBindings}
+            />
+          ) : liveMainTab === "cue_list" ? (
+            <LiveCueListPanel
+              keyMappingActive={mappingOverlayMode === "key"}
+              midiMappingActive={surfaceMidiLearn}
+              selectedMappingTarget={selectedMappingTarget}
+              midiLearnTarget={midiLearnTarget}
+              onSelectKeyTarget={(target) => setSelectedMappingTarget(target)}
+              onSelectMidiTarget={(target) => void setMidiLearnTarget(target)}
+              keyBindings={keyBindings}
+              spaceGoActive={liveMainTab === "cue_list"}
+            />
+          ) : (
+            <>
           {/* Quick Bank Filter Pills when 2+ banks exist */}
           {scenesByBank.length > 1 && (
             <div
@@ -1164,6 +1185,8 @@ export function LiveControlView() {
               setFaderModalOpen(true);
             }}
           />
+            </>
+          )}
           </section>
 
           {/* Resizable & Collapsible 2D Live Stage Output Visualizer */}

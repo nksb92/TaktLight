@@ -1,5 +1,7 @@
 import type {
   HazerLaneDef,
+  LiveColorListDef,
+  LiveColorSwatchDef,
   LiveFaderDef,
   MidiBindingDef,
   MidiTarget,
@@ -9,6 +11,10 @@ export function parseLiveConsoleXml(doc: Document): {
   midi_mappings: MidiBindingDef[];
   hazer_lanes: HazerLaneDef[];
   live_faders: LiveFaderDef[];
+  color_lists: LiveColorListDef[];
+  live_main_color?: string;
+  live_accent_color?: string;
+  active_color_list_id?: string | null;
 } {
   const midi_mappings: MidiBindingDef[] = [];
   doc
@@ -274,5 +280,37 @@ export function parseLiveConsoleXml(doc: Document): {
     }
   });
 
-  return { midi_mappings, hazer_lanes, live_faders };
+  const color_lists: LiveColorListDef[] = [];
+  const colorMixEl = doc.querySelector("LiveColorMix");
+  const live_main_color =
+    colorMixEl?.getAttribute("main_color")?.trim().toUpperCase() || undefined;
+  const live_accent_color =
+    colorMixEl?.getAttribute("accent_color")?.trim().toUpperCase() || undefined;
+  const active_color_list_id =
+    colorMixEl?.getAttribute("active_list_id")?.trim() || null;
+  if (colorMixEl) {
+    colorMixEl.querySelectorAll("ColorList").forEach((listEl) => {
+      const id = (listEl.getAttribute("id") || "").trim();
+      const name = (listEl.getAttribute("name") || "").trim();
+      if (!id || !name) return;
+      const swatches: LiveColorSwatchDef[] = [];
+      listEl.querySelectorAll("Swatch").forEach((swEl) => {
+        const hex = (swEl.getAttribute("hex") || "").trim().toUpperCase();
+        if (!hex) return;
+        const sName = (swEl.getAttribute("name") || "").trim() || hex;
+        swatches.push({ name: sName, hex });
+      });
+      color_lists.push({ id, name, swatches });
+    });
+  }
+
+  return {
+    midi_mappings,
+    hazer_lanes,
+    live_faders,
+    color_lists,
+    live_main_color,
+    live_accent_color,
+    active_color_list_id,
+  };
 }

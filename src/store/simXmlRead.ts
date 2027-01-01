@@ -449,14 +449,19 @@ export function parseShowXmlLocally(
               ? "bounce"
               : pmRaw === "random"
                 ? "random"
-                : "loop";
+                : pmRaw === "manual_go" || pmRaw === "manual" || pmRaw === "go"
+                  ? "manual_go"
+                  : "loop";
         const random_next_scene =
           child.getAttribute("random_next_scene") === "true";
+        const clear_color_mix_on_go =
+          child.getAttribute("clear_color_mix_on_go") === "true";
         const steps: Array<{
           scene_id: string;
           duration_value: number;
           duration_unit: "beats" | "seconds";
           fade_sec: number;
+          note?: string;
         }> = [];
         Array.from(child.children).forEach((stepEl) => {
           if (stepEl.tagName !== "Step") return;
@@ -469,6 +474,7 @@ export function parseShowXmlLocally(
             unitRaw === "seconds" || unitRaw === "sec" || unitRaw === "s"
               ? "seconds"
               : "beats";
+          const note = stepEl.getAttribute("note")?.trim() || undefined;
           steps.push({
             scene_id,
             duration_value: Math.max(
@@ -477,6 +483,7 @@ export function parseShowXmlLocally(
             ),
             duration_unit,
             fade_sec: Math.max(0, Number(stepEl.getAttribute("fade_sec") ?? 0)),
+            ...(note ? { note } : {}),
           });
         });
         elements.push({
@@ -484,6 +491,7 @@ export function parseShowXmlLocally(
           playback_mode,
           steps,
           ...(random_next_scene ? { random_next_scene: true } : {}),
+          ...(clear_color_mix_on_go ? { clear_color_mix_on_go: true } : {}),
         });
       } else if (tag === "Motion2D") {
         const shapeRaw = (child.getAttribute("shape") ?? "circle")
@@ -1066,7 +1074,15 @@ export function parseShowXmlLocally(
     energy_profiles.push(prof);
   });
 
-  const { midi_mappings, hazer_lanes, live_faders } = parseLiveConsoleXml(doc);
+  const {
+    midi_mappings,
+    hazer_lanes,
+    live_faders,
+    color_lists,
+    live_main_color,
+    live_accent_color,
+    active_color_list_id,
+  } = parseLiveConsoleXml(doc);
 
   return {
     version,
@@ -1099,5 +1115,9 @@ export function parseShowXmlLocally(
     energy_profiles,
     hazer_lanes,
     live_faders,
+    color_lists,
+    ...(live_main_color ? { live_main_color } : {}),
+    ...(live_accent_color ? { live_accent_color } : {}),
+    ...(active_color_list_id ? { active_color_list_id } : {}),
   };
 }

@@ -24,6 +24,7 @@ export function SceneSequenceEditor({ editor }: { editor: SceneFxEditorApi }) {
     setSeqDefaultFadeSec,
     fxSeqPlaybackMode,
     fxSeqRandomNextScene,
+    fxSeqClearColorMixOnGo,
     fxSeqSteps,
     seqDropNotice,
     seqAddSceneId,
@@ -61,6 +62,7 @@ export function SceneSequenceEditor({ editor }: { editor: SceneFxEditorApi }) {
                                   <option value="one_shot">One-Shot</option>
                                   <option value="bounce">Bounce</option>
                                   <option value="random">Random (Seeded)</option>
+                                  <option value="manual_go">Manual Cue List (GO)</option>
                                 </select>
                               </label>
                               <span
@@ -74,6 +76,27 @@ export function SceneSequenceEditor({ editor }: { editor: SceneFxEditorApi }) {
                                 s
                               </span>
                             </div>
+
+                            {fxSeqPlaybackMode === "manual_go" && (
+                              <label className="flex items-center justify-between gap-2 text-[9px] text-mist px-1">
+                                <span>Clear Color Mix overrides on GO</span>
+                                <input
+                                  type="checkbox"
+                                  data-testid="seq-clear-color-mix-on-go-toggle"
+                                  checked={fxSeqClearColorMixOnGo}
+                                  onChange={(e) =>
+                                    void commitSequenceSteps(
+                                      fxSeqSteps,
+                                      fxSeqPlaybackMode,
+                                      undefined,
+                                      fxSeqRandomNextScene,
+                                      e.target.checked,
+                                    )
+                                  }
+                                  className="accent-ember"
+                                />
+                              </label>
+                            )}
 
                             {fxSeqPlaybackMode === "one_shot" && (
                               <label className="flex items-center justify-between gap-2 text-[9px] text-mist px-1">
@@ -484,6 +507,26 @@ export function SceneSequenceEditor({ editor }: { editor: SceneFxEditorApi }) {
                                           <span className="text-fog">s</span>
                                         </label>
                                       </div>
+                                      {fxSeqPlaybackMode === "manual_go" && (
+                                        <input
+                                          type="text"
+                                          aria-label={`Step ${stepIdx + 1} cue note`}
+                                          data-testid={`seq-step-note-${stepIdx}`}
+                                          value={step.note ?? ""}
+                                          placeholder="Cue note…"
+                                          onChange={(e) => {
+                                            const val = e.target.value;
+                                            const next = fxSeqSteps.map(
+                                              (st, i) =>
+                                                i === stepIdx
+                                                  ? { ...st, note: val }
+                                                  : st,
+                                            );
+                                            void commitSequenceSteps(next);
+                                          }}
+                                          className="w-full mt-1 bg-pitch border border-steel/70 rounded px-1.5 py-0.5 text-[10px] font-sans text-frost placeholder:text-fog/60 outline-none focus:border-ember"
+                                        />
+                                      )}
                                     </div>
                                   );
                                 })

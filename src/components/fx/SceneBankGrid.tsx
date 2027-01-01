@@ -1,9 +1,12 @@
 import {
 ChevronDown,
+Keyboard,
 Layers,
 Pause,
-Plus
+Plus,
+Radio
 } from "lucide-react";
+import { useTaktStore } from "../../store/useTaktStore";
 import {
 ENERGY_TIERS,
 type EnergyTier,
@@ -16,6 +19,63 @@ BANK_ENERGY_BADGE
 } from "./sceneFxHelpers";
 import { useSceneTileRenderer } from "./SceneTile";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
+
+function StudioQuickMapButtons() {
+  const fohShowLock = useTaktStore((s) => s.fohShowLock);
+  const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
+  const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
+  const setSelectedMappingTarget = useTaktStore(
+    (s) => s.setSelectedMappingTarget,
+  );
+  const setMidiLearnTarget = useTaktStore((s) => s.setMidiLearnTarget);
+
+  return (
+    <div className="ml-auto inline-flex items-center gap-1">
+      <button
+        type="button"
+        data-testid="studio-key-map-btn"
+        disabled={fohShowLock}
+        aria-pressed={mappingOverlayMode === "key"}
+        onClick={() => {
+          const next = mappingOverlayMode === "key" ? "off" : "key";
+          setMappingOverlayMode(next);
+          setSelectedMappingTarget(null);
+          if (next === "key") void setMidiLearnTarget(null);
+        }}
+        title="1-click Key Quick-Mapping (click any Scene, press a key; Delete/Backspace clears; Esc exits)"
+        className={`h-6 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] font-semibold transition-colors disabled:opacity-40 ${
+          mappingOverlayMode === "key"
+            ? "bg-ember/25 border-ember text-frost"
+            : "bg-ink border-steel text-fog hover:text-mist hover:border-fog"
+        }`}
+      >
+        <Keyboard className="w-3 h-3" />
+        KEY
+      </button>
+      <button
+        type="button"
+        data-testid="studio-midi-map-btn"
+        disabled={fohShowLock}
+        aria-pressed={mappingOverlayMode === "midi"}
+        onClick={() => {
+          const next = mappingOverlayMode === "midi" ? "off" : "midi";
+          setMappingOverlayMode(next);
+          setSelectedMappingTarget(null);
+          if (next === "off") void setMidiLearnTarget(null);
+        }}
+        title="1-click MIDI Quick-Mapping (click any Scene, move a MIDI pad/control; Esc exits)"
+        className={`h-6 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] font-semibold transition-colors disabled:opacity-40 ${
+          mappingOverlayMode === "midi"
+            ? "bg-ember/25 border-ember text-frost"
+            : "bg-ink border-steel text-fog hover:text-mist hover:border-fog"
+        }`}
+      >
+        <Radio className="w-3 h-3" />
+        MIDI
+      </button>
+    </div>
+  );
+}
 
 export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
   const {
@@ -225,6 +285,9 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
                 <Plus className="w-3 h-3" />
               </button>
 
+              {/* Ableton-Style 1-Click KEY & MIDI Quick-Mapping Toggles (#82) */}
+              <StudioQuickMapButtons />
+
               {/* Studio BLIND Preview Toggle */}
               <button
                 type="button"
@@ -232,7 +295,7 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
                 aria-pressed={studioBlindMode}
                 onClick={() => setStudioBlindMode(!studioBlindMode)}
                 title="Studio BLIND Preview: auto-play clicked scenes locally even when TX output is ON"
-                className={`ml-auto h-6 inline-flex items-center justify-center px-2 rounded border font-mono text-[10px] font-semibold transition-colors ${
+                className={`h-6 inline-flex items-center justify-center px-2 rounded border font-mono text-[10px] font-semibold transition-colors ${
                   studioBlindMode
                     ? "bg-plum/25 border-plum text-frost"
                     : "bg-ink border-steel text-fog hover:text-mist hover:border-fog"

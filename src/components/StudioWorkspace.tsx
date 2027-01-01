@@ -141,10 +141,21 @@ export function StudioWorkspace() {
         }
         if (selectedMappingTarget) {
           e.preventDefault();
+          if (e.key === "Delete" || e.key === "Backspace") {
+            bindKeyToTarget(selectedMappingTarget, "");
+            return;
+          }
           const keyLabel = e.key.length === 1 ? e.key.toUpperCase() : e.key;
           bindKeyToTarget(selectedMappingTarget, keyLabel);
           return;
         }
+      }
+      if (mappingOverlayMode === "midi" && e.key === "Escape") {
+        e.preventDefault();
+        useTaktStore.getState().setSelectedMappingTarget(null);
+        useTaktStore.getState().setMappingOverlayMode("off");
+        void useTaktStore.getState().setMidiLearnTarget(null);
+        return;
       }
 
       if (mappingOverlayMode === "off") {

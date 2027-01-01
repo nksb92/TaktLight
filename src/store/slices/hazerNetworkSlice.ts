@@ -155,6 +155,11 @@ export function createHazerNetworkSlice(
           snapshot.group_dimmer_overrides ?? state.groupDimmerOverrides,
         liveFaderValues:
           snapshot.live_fader_values ?? state.liveFaderValues,
+        liveMainColor: snapshot.live_main_color ?? state.liveMainColor,
+        liveAccentColor: snapshot.live_accent_color ?? state.liveAccentColor,
+        colorMixOverrides:
+          snapshot.color_mix_overrides ?? state.colorMixOverrides,
+        cueList: snapshot.cue_list ?? state.cueList,
         ...(learnedCompleted ? { midiLearnTarget: null } : {}),
         midiStatus: snapshot.midi_status
           ? {
