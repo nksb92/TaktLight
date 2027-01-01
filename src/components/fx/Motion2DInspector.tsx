@@ -1,16 +1,33 @@
 import {
 Orbit
 } from "lucide-react";
+import { useMemo, useRef } from "react";
+import {
+  evaluateMotion2DPreviewCursor,
+  resolveElementBasePhase,
+} from "../../lib/fxPreviewLogic";
+import { sampleMotion2DPreviewPoints } from "../../lib/movingHeadLogic";
 import { type OrderRuleStr } from "../../lib/patchLogic";
 import { NumericSlider } from "../NumericSlider";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
+import { useLiveFxRaf } from "./useLiveFxRaf";
 
+const MOTION_PREVIEW_SIZE = 160;
+const MOTION_PREVIEW_PAD = 10;
 
 export function Motion2DInspector({ editor }: { editor: SceneFxEditorApi }) {
   const {
+    compiledCells,
+    selectedSceneId,
+    selectedScene,
+    selectedScenePrimaryBlock,
+    fxTimingMode,
     setFxTimingMode,
+    fxRateCycles,
     fxRateBeats,
     setFxRateBeats,
+    fxSpeedHz,
+    fxPhaseDeg,
     fxPhaseSpreadDeg,
     setFxPhaseSpreadDeg,
     fxOrder,
@@ -35,6 +52,99 @@ export function Motion2DInspector({ editor }: { editor: SceneFxEditorApi }) {
     syncSelectedSceneBlock,
   } = editor;
 
+  const cursorRef = useRef<SVGCircleElement | null>(null);
+  const spreadDotRefs = useRef<Array<SVGCircleElement | null>>([]);
+  const isVisible = activeSubmenu === "motion_2d";
+  const spreadCount = Math.max(1, Math.min(6, compiledCells.length || 4));
+
+  const previewPathD = useMemo(() => {
+    const inner = MOTION_PREVIEW_SIZE - MOTION_PREVIEW_PAD * 2;
+    const pts = sampleMotion2DPreviewPoints(
+      fxMotionShape,
+      fxMotionCenterPan,
+      fxMotionCenterTilt,
+      fxMotionPanAmp,
+      fxMotionTiltAmp,
+      56,
+      fxMotionLissajousX,
+      fxMotionLissajousY,
+      fxMotionLissajousPhaseDeg,
+    );
+    return pts
+      .map(
+        ([px, py], idx) =>
+          `${idx === 0 ? "M" : "L"} ${(MOTION_PREVIEW_PAD + px * inner).toFixed(1)} ${(MOTION_PREVIEW_PAD + (1 - py) * inner).toFixed(1)}`,
+      )
+      .join(" ");
+  }, [
+    fxMotionShape,
+    fxMotionCenterPan,
+    fxMotionCenterTilt,
+    fxMotionPanAmp,
+    fxMotionTiltAmp,
+    fxMotionLissajousX,
+    fxMotionLissajousY,
+    fxMotionLissajousPhaseDeg,
+  ]);
+
+  const { isLivePlaying, isBlindPreview } = useLiveFxRaf(
+    {
+      enabled: isVisible,
+      selectedSceneId,
+      selectedScene: selectedScene ?? null,
+      selectedBlock: selectedScenePrimaryBlock ?? null,
+    },
+    (clock) => {
+      const basePhase = clock.playing
+        ? resolveElementBasePhase({
+            bBlock: clock.bBlock,
+            tLocal: clock.tLocal,
+            cycleCycles: clock.cycleCycles,
+            timingMode: fxTimingMode === "cycles" ? "beats" : fxTimingMode,
+            rateCycles: fxRateCycles,
+            rateBeats: fxRateBeats,
+            speedHz: fxSpeedHz,
+          })
+        : 0;
+      const cur = evaluateMotion2DPreviewCursor({
+        shape: fxMotionShape,
+        basePhaseCycles: basePhase,
+        phaseDeg: fxPhaseDeg,
+        phaseSpreadDeg: fxPhaseSpreadDeg,
+        centerPan: fxMotionCenterPan,
+        centerTilt: fxMotionCenterTilt,
+        panAmp: fxMotionPanAmp,
+        tiltAmp: fxMotionTiltAmp,
+        lissajousX: fxMotionLissajousX,
+        lissajousY: fxMotionLissajousY,
+        lissajousPhaseDeg: fxMotionLissajousPhaseDeg,
+        fixtureCount: spreadCount,
+        size: MOTION_PREVIEW_SIZE,
+      });
+
+      if (cursorRef.current) {
+        cursorRef.current.setAttribute("cx", cur.headX.toFixed(1));
+        cursorRef.current.setAttribute("cy", cur.headY.toFixed(1));
+        cursorRef.current.dataset.live = clock.playing ? "true" : "false";
+      }
+      for (let i = 0; i < cur.spreadDots.length; i++) {
+        const dotEl = spreadDotRefs.current[i];
+        const pt = cur.spreadDots[i];
+        if (!dotEl || !pt) continue;
+        dotEl.setAttribute("cx", pt.x.toFixed(1));
+        dotEl.setAttribute("cy", pt.y.toFixed(1));
+        dotEl.style.opacity = clock.playing ? "0.75" : "0.35";
+      }
+    },
+  );
+
+  const centerSvgX =
+    MOTION_PREVIEW_PAD +
+    fxMotionCenterPan * (MOTION_PREVIEW_SIZE - MOTION_PREVIEW_PAD * 2);
+  const centerSvgY =
+    MOTION_PREVIEW_PAD +
+    (1 - fxMotionCenterTilt) * (MOTION_PREVIEW_SIZE - MOTION_PREVIEW_PAD * 2);
+
   return (
     <>
                         {activeSubmenu === "motion_2d" && (
@@ -42,12 +152,93 @@ export function Motion2DInspector({ editor }: { editor: SceneFxEditorApi }) {
                             data-testid="motion-2d-inspector"
                             className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2.5 font-mono text-[10px]"
                           >
-                            <div className="flex items-center gap-1.5">
-                              <Orbit className="w-3.5 h-3.5 text-ember" />
-                              <span className="text-frost font-semibold">
-                                Motion 2D Shape
+                            <div className="flex items-center justify-between gap-1.5">
+                              <div className="flex items-center gap-1.5">
+                                <Orbit className="w-3.5 h-3.5 text-ember" />
+                                <span className="text-frost font-semibold">
+                                  Motion 2D Shape
+                                </span>
+                              </div>
+                              <span
+                                data-testid="motion-2d-live-badge"
+                                className={`h-4 px-1.5 rounded border text-[9px] inline-flex items-center ${
+                                  isLivePlaying
+                                    ? "bg-ember/20 border-ember/60 text-frost"
+                                    : "bg-ink border-steel/60 text-fog"
+                                }`}
+                              >
+                                {isLivePlaying
+                                  ? isBlindPreview
+                                    ? "BLIND"
+                                    : "LIVE"
+                                  : "IDLE"}
                               </span>
                             </div>
+
+                            <svg
+                              data-testid="motion-2d-live-preview"
+                              data-live={isLivePlaying ? "true" : "false"}
+                              viewBox={`0 0 ${MOTION_PREVIEW_SIZE} ${MOTION_PREVIEW_SIZE}`}
+                              className="w-full max-w-[160px] aspect-square mx-auto bg-void rounded border border-steel/60"
+                            >
+                              <line
+                                x1={MOTION_PREVIEW_SIZE / 2}
+                                y1={MOTION_PREVIEW_PAD}
+                                x2={MOTION_PREVIEW_SIZE / 2}
+                                y2={MOTION_PREVIEW_SIZE - MOTION_PREVIEW_PAD}
+                                stroke="#4A5A6A"
+                                strokeOpacity="0.35"
+                                strokeDasharray="3 3"
+                              />
+                              <line
+                                x1={MOTION_PREVIEW_PAD}
+                                y1={MOTION_PREVIEW_SIZE / 2}
+                                x2={MOTION_PREVIEW_SIZE - MOTION_PREVIEW_PAD}
+                                y2={MOTION_PREVIEW_SIZE / 2}
+                                stroke="#4A5A6A"
+                                strokeOpacity="0.35"
+                                strokeDasharray="3 3"
+                              />
+                              <circle
+                                cx={centerSvgX}
+                                cy={centerSvgY}
+                                r="2.5"
+                                fill="#4A5A6A"
+                              />
+                              <path
+                                data-testid="motion-2d-trajectory-path"
+                                d={previewPathD}
+                                fill="none"
+                                stroke="#2255AA"
+                                strokeWidth="2"
+                              />
+                              {Array.from({
+                                length: Math.max(0, spreadCount - 1),
+                              }).map((_, idx) => (
+                                <circle
+                                  key={idx}
+                                  ref={(node) => {
+                                    spreadDotRefs.current[idx] = node;
+                                  }}
+                                  cx={centerSvgX}
+                                  cy={centerSvgY}
+                                  r="3"
+                                  fill="#8898A8"
+                                  opacity="0.35"
+                                />
+                              ))}
+                              <circle
+                                ref={cursorRef}
+                                data-testid="motion-2d-live-cursor"
+                                data-live={isLivePlaying ? "true" : "false"}
+                                cx={centerSvgX}
+                                cy={centerSvgY}
+                                r="5"
+                                fill="#FF5500"
+                                stroke="#F2F6FB"
+                                strokeWidth="1.5"
+                              />
+                            </svg>
 
                             <div className="grid grid-cols-3 gap-1">
                               {(
@@ -277,7 +468,7 @@ export function Motion2DInspector({ editor }: { editor: SceneFxEditorApi }) {
                                     order: ord,
                                   });
                                 }}
-                                className="bg-ink border border-steel rounded px-1.5 py-0.5 text-[10px] text-frost"
+                                className="h-7 bg-ink border border-steel rounded px-1.5 text-xs text-frost focus:outline-none focus:border-ember"
                               >
                                 <option value="linear">Linear</option>
                                 <option value="reverse">Reverse</option>

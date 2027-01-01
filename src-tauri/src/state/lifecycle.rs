@@ -515,6 +515,7 @@ impl AppState {
             rt.autopilot_dimmer_ceiling = None;
             rt.live_position_overrides.clear();
             rt.live_beam_overrides.clear();
+            rt.calibration_preview = None;
         });
         self.audio_clock.publish(None);
         self.set_output_enabled(false);
@@ -934,6 +935,7 @@ impl AppState {
                 .collect(),
             live_position_overrides: rt.live_position_overrides.clone(),
             live_beam_overrides: rt.live_beam_overrides.clone(),
+            calibration_preview: rt.calibration_preview.clone(),
         }
     }
 

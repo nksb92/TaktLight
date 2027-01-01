@@ -724,3 +724,16 @@ All additions are backward-compatible (`#[serde(default)]` + `skip_serializing_i
 * **Single-Responsibility UI Separation (`App.tsx`, `FixtureBuilder.tsx`, `PatchView.tsx`, `RdmAndStageBoundsPanel.tsx`):**
   * `Fixtures` is strictly a 2-column library browser & creator (`Unified Fixture Database` | `Profile Inspector`, filter pills `All | Custom | Standard | OFL | QLC+ | Favorites`), with no `Project Fixtures` column or patch handoff controls.
   * `Patch` joins `isFullViewportWorkspace` as a persisted 3-pane console (`taktlight.patchLayout.v1`, resettable via `Settings → Reset Layout`): Left unified offline picker with pointer drag-to-grid + bottom Patch Controls footer, Center attached Universe tab bar + memoized 512-channel `UniverseChannelGrid` (`Dual View` opt-in) + multi-select Patched Rig Table, Right full Fixture Inspector (single + batch), and `ArtNetRdmModal`.
+
+---
+
+## 16. Drop 11.7 Architecture: Live Studio FX Previews, Moving Head Calibration & Onboarding
+
+* **Imperative `requestAnimationFrame` Studio FX Previews (`src/lib/fxPreviewLogic.ts`, `src/components/fx/useLiveFxRaf.ts`):**
+  * Synchronizes all six Studio FX inspectors (`StepChaseInspector`, `StepPhaserInspector`, `AudioMeterInspector`, `StrobeInspector`, `Curve1DInspector`, `Motion2DInspector`) directly with the active scene's live Rust engine beat/time anchor (including Studio `BLIND` preview) using DOM/SVG refs inside `useLiveFxRaf` so 60fps inspector animations incur zero React re-renders per frame.
+  * Pure preview evaluators mirror Rust `crates/taktlight-engine/src/fx/evaluators.rs` (including 32-bit `hash_u32` random ordering, comet `lead_fade`/`tail_fade`, 44 Hz strobe divisor snapping, and 24-band AudioMeter max-pooling / Studio beat simulation).
+* **Session-Only Moving Head Calibration Preview (`state/runtime.rs`, `engine/evaluator.rs`, `mixer/quantizer.rs`, `api/calibration_routes.rs`):**
+  * `RuntimeControl.calibration_preview: Option<CalibrationPreviewRuntime>` (`#[derive(ts_rs::TS)]`, synced to `src/types/generated/CalibrationPreviewRuntime.ts`) drives open white beam + raw physical Pan/Tilt jog coordinates (`FixtureTraitState.bypass_stage_bounds = true`) to target moving heads—with optional opposing-truss `mirrored_pan_fixture_ids` (`1.0 - pan`)—without pushing Undo entries or dirtying `.takt.xml`, automatically restoring normal show output and `StageBounds` clamping on exit, Escape, unmount, or project reset.
+  * Synchronized across Tauri IPC (`set_calibration_preview_command`), Local HTTP/OpenAPI (`PUT`/`DELETE /api/v1/runtime/calibration-preview`), and Zustand Web Simulation (`simRuntime.ts`), paired with reusable visual 2D Safe-Zone overlay handles (`StageBoundsPad.tsx`) and `MovingHeadCalibrationBar.tsx` in Patch (single & multi-select) and Studio (`MovingHeadControlPanel.tsx`).
+* **Interactive 5-Step Guided Onboarding (`src/lib/gettingStartedLogic.ts`, `src/components/GettingStartedTour.tsx`):**
+  * Persistent floating checklist drawer auto-shown on first launch when `0` fixtures are patched (gated by `taktlight.gettingStartedDismissed.v1` and hidden under FOH Show Lock, re-openable via `Help → Getting Started`), with automatic progress evaluation, clickable workspace jumps, non-blocking spotlight rings (`pointer-events: none`), and a Step 1 `Load Starter Show` shortcut.

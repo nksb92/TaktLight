@@ -1,20 +1,32 @@
 import {
 Plus
 } from "lucide-react";
+import { useRef } from "react";
+import {
+  evaluateStepChasePreviewFrame,
+  resolveElementBasePhase,
+} from "../../lib/fxPreviewLogic";
 import { type OrderRuleStr } from "../../lib/patchLogic";
 import { NumericSlider } from "../NumericSlider";
 import { Switch } from "../Switch";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
+import { useLiveFxRaf } from "./useLiveFxRaf";
 
 
 export function StepChaseInspector({ editor }: { editor: SceneFxEditorApi }) {
   const {
     compiledCells,
+    selectedSceneId,
+    selectedScene,
+    selectedScenePrimaryBlock,
     fxTrait,
     setFxTrait,
+    fxTimingMode,
     setFxTimingMode,
     fxRateCycles,
     setFxRateCycles,
+    fxRateBeats,
+    fxSpeedHz,
     fxOneWay,
     setFxOneWay,
     fxPixelsOn,
@@ -40,18 +52,95 @@ export function StepChaseInspector({ editor }: { editor: SceneFxEditorApi }) {
     stepPreview,
   } = editor;
 
+  const blockRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const isVisible = activeSubmenu === "chaser_fx";
+
+  const { isLivePlaying, isBlindPreview } = useLiveFxRaf(
+    {
+      enabled: isVisible,
+      selectedSceneId,
+      selectedScene: selectedScene ?? null,
+      selectedBlock: selectedScenePrimaryBlock ?? null,
+    },
+    (clock) => {
+      const basePhase = clock.playing
+        ? resolveElementBasePhase({
+            bBlock: clock.bBlock,
+            tLocal: clock.tLocal,
+            cycleCycles: clock.cycleCycles,
+            timingMode: fxTimingMode,
+            rateCycles: fxRateCycles,
+            rateBeats: fxRateBeats,
+            speedHz: fxSpeedHz,
+          })
+        : 0.25;
+      const cells = evaluateStepChasePreviewFrame({
+        basePhaseCycles: basePhase,
+        cellCount: stepPreview.blocks.length,
+        pixelsOn: fxPixelsOn,
+        oneWay: fxOneWay,
+        fade: fxFade,
+        leadFade: fxLeadFade,
+        tailFade: fxTailFade,
+        order: fxOrder,
+        trait: fxTrait,
+        chaseColorHex: fxChaseColorHex,
+        bgColorHex: fxBgColorHex,
+        chaseColors: fxChaseColors,
+        chaseColorMode: fxChaseColorMode,
+      });
+      for (let i = 0; i < cells.length; i++) {
+        const el = blockRefs.current[i];
+        const cell = cells[i];
+        if (!el || !cell) continue;
+        el.style.backgroundColor = cell.colorCss;
+        el.style.borderColor = cell.active
+          ? "#FF5500"
+          : "rgba(74, 90, 106, 0.6)";
+        el.dataset.active = cell.active ? "true" : "false";
+        el.dataset.level = cell.level.toFixed(2);
+      }
+    },
+  );
+
   return (
     <>
                         {/* LOCKED SUBMENU 3: CHASER FX */}
                         {activeSubmenu === "chaser_fx" && (
                           <div className="bg-pitch border border-steel rounded p-2 flex flex-col gap-2 font-mono text-[10px]">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[9px] uppercase tracking-wider text-fog">
+                                Step Preview (1–{stepPreview.blocks.length})
+                              </span>
+                              <span
+                                data-testid="step-chase-live-badge"
+                                className={`h-4 px-1.5 rounded text-[9px] inline-flex items-center border ${
+                                  isLivePlaying
+                                    ? "bg-ember/20 border-ember/60 text-frost"
+                                    : "bg-ink border-steel/60 text-fog"
+                                }`}
+                              >
+                                {isLivePlaying
+                                  ? isBlindPreview
+                                    ? "BLIND"
+                                    : "LIVE"
+                                  : "IDLE"}
+                              </span>
+                            </div>
                             <div
                               data-testid="step-chase-preview-bar"
+                              data-live={isLivePlaying ? "true" : "false"}
                               className="flex gap-1 bg-void p-1 rounded border border-steel/60"
                             >
-                              {stepPreview.blocks.map((blk) => (
+                              {stepPreview.blocks.map((blk, idx) => (
                                 <div
                                   key={blk.index}
+                                  ref={(node) => {
+                                    blockRefs.current[idx] = node;
+                                  }}
+                                  data-testid={`step-chase-cell-${blk.index}`}
+                                  data-active={blk.level > 0.12 ? "true" : "false"}
+                                  data-level={blk.level.toFixed(2)}
                                   className="flex-1 h-5 rounded-sm border border-steel/60 flex items-center justify-center font-mono text-[9px] text-frost"
                                   style={{
                                     backgroundColor:
@@ -408,29 +497,28 @@ export function StepChaseInspector({ editor }: { editor: SceneFxEditorApi }) {
                               }}
                             />
 
-                            <div className="grid grid-cols-2 gap-1.5">
-                              <label className="flex flex-col gap-0.5">
-                                <span className="text-fog">Order</span>
-                                <select
-                                  aria-label="Effect Run Order"
-                                  value={fxOrder}
-                                  onChange={(e) => {
-                                    const ord = e.target.value as OrderRuleStr;
-                                    setFxOrder(ord);
-                                    void syncSelectedSceneBlock({ order: ord });
-                                  }}
-                                  className="bg-ink border border-steel rounded px-1.5 py-0.5 text-xs text-frost"
-                                >
-                                  <option value="linear">1→N Forward</option>
-                                  <option value="reverse">N→1 Reverse</option>
-                                  <option value="center_out">Center Out</option>
-                                  <option value="mirror">Mirror</option>
-                                  <option value="odd_even">Odd / Even</option>
-                                  <option value="blocks(2)">Blocks (2)</option>
-                                  <option value="random">Random</option>
-                                </select>
-                              </label>
-                            </div>
+                            <label className="flex items-center justify-between gap-2 pt-1 border-t border-steel/60">
+                              <span className="text-fog shrink-0">Order</span>
+                              <select
+                                aria-label="Effect Run Order"
+                                data-testid="step-chase-order-select"
+                                value={fxOrder}
+                                onChange={(e) => {
+                                  const ord = e.target.value as OrderRuleStr;
+                                  setFxOrder(ord);
+                                  void syncSelectedSceneBlock({ order: ord });
+                                }}
+                                className="h-7 flex-1 min-w-0 max-w-[165px] bg-ink border border-steel rounded px-1.5 text-xs text-frost focus:outline-none focus:border-ember"
+                              >
+                                <option value="linear">1→N Forward</option>
+                                <option value="reverse">N→1 Reverse</option>
+                                <option value="center_out">Center Out</option>
+                                <option value="mirror">Mirror</option>
+                                <option value="odd_even">Odd / Even</option>
+                                <option value="blocks(2)">Blocks (2)</option>
+                                <option value="random">Random</option>
+                              </select>
+                            </label>
                           </div>
                         )}
 

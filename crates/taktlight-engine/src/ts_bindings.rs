@@ -11,7 +11,7 @@ use crate::show::xml::{
     KeyframeInterpolation, PositionPaletteDef, SceneDef, SceneSequenceStepDef, SceneStackEntryDef,
     SequencePlaybackMode, StepPhaserStepDef, TempoPointDef, TimelineMarkerDef, TrackType,
 };
-use crate::state::runtime::{LiveBeamOverride, LivePositionOverride};
+use crate::state::runtime::{CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride};
 
 fn generated_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -48,6 +48,7 @@ fn export_all_pilot_types(dir: &Path) {
     ActiveSceneInstance::export_all_to(dir).unwrap();
     LivePositionOverride::export_all_to(dir).unwrap();
     LiveBeamOverride::export_all_to(dir).unwrap();
+    CalibrationPreviewRuntime::export_all_to(dir).unwrap();
 
     // Generate deterministic barrel index.ts
     let mut names: Vec<String> = fs::read_dir(dir)

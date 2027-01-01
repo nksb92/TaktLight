@@ -4,6 +4,7 @@ export type { AutomationCurveDef } from "./AutomationCurveDef";
 export type { AutomationKeyframeDef } from "./AutomationKeyframeDef";
 export type { AutomationTarget } from "./AutomationTarget";
 export type { BeamPaletteDef } from "./BeamPaletteDef";
+export type { CalibrationPreviewRuntime } from "./CalibrationPreviewRuntime";
 export type { ColorPaletteDef } from "./ColorPaletteDef";
 export type { DimmerPaletteDef } from "./DimmerPaletteDef";
 export type { DurationUnit } from "./DurationUnit";

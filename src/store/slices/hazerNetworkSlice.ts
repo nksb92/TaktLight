@@ -184,6 +184,10 @@ export function createHazerNetworkSlice(
           snapshot.live_position_overrides ?? state.livePositionOverrides,
         liveBeamOverrides:
           snapshot.live_beam_overrides ?? state.liveBeamOverrides,
+        calibrationPreview:
+          snapshot.calibration_preview !== undefined
+            ? snapshot.calibration_preview
+            : null,
         fixtureLibraryRevision:
           snapshot.fixture_library_revision ?? state.fixtureLibraryRevision,
         activeTimelineId:

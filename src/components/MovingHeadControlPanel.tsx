@@ -13,10 +13,13 @@ import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useMemo,
 import {
   type BeamPaletteDef,
   formatPanTiltDegrees,
+  hasMovingHeadCapabilities,
   type LiveBeamOverride,
   type PositionPaletteDef,
   quantizeLinear16Bit,
   sampleMotion2DPreviewPoints,
+  sanitizeStageBounds,
+  type StageBounds,
 } from "../lib/movingHeadLogic";
 import { useTaktStore } from "../store/useTaktStore";
 import {
@@ -28,7 +31,9 @@ import {
   upsertPositionElementInBlock,
 } from "./fx/movingHeadSceneHelpers";
 import { HelpLink } from "./HelpLink";
+import { MovingHeadCalibrationBar } from "./MovingHeadCalibrationBar";
 import { NumericSlider } from "./NumericSlider";
+import { StageBoundsOverlayLayer } from "./StageBoundsPad";
 
 const GOBO_SLOTS = [0, 1, 2, 3, 4, 5, 6] as const;
 const MOTION_CENTER_THROTTLE_MS = 50;
@@ -53,6 +58,7 @@ export function MovingHeadControlPanel({
   mode?: "scene" | "live";
 } = {}) {
   const showState = useTaktStore((s) => s.showState);
+  const fixtureDetailsCache = useTaktStore((s) => s.fixtureDetailsCache);
   const selectedSceneId = useTaktStore((s) => s.selectedSceneId);
   const livePositionOverrides = useTaktStore((s) => s.livePositionOverrides);
   const liveBeamOverrides = useTaktStore((s) => s.liveBeamOverrides);
@@ -66,6 +72,7 @@ export function MovingHeadControlPanel({
   const deleteBeamPalette = useTaktStore((s) => s.deleteBeamPalette);
   const upsertFxBlock = useTaktStore((s) => s.upsertFxBlock);
   const upsertScene = useTaktStore((s) => s.upsertScene);
+  const updateFixtureStageBounds = useTaktStore((s) => s.updateFixtureStageBounds);
 
   const [target, setTarget] = useState<string>(syncedTarget || "all");
   useEffect(() => {
@@ -74,6 +81,13 @@ export function MovingHeadControlPanel({
     }
   }, [syncedTarget]);
   const [setupOpen, setSetupOpen] = useState<boolean>(false);
+  const [calibrating, setCalibrating] = useState<boolean>(false);
+  const [calJogPos, setCalJogPos] = useState<{ pan: number; tilt: number }>({
+    pan: 0.5,
+    tilt: 0.5,
+  });
+  const [calSymmetricMirror, setCalSymmetricMirror] = useState<boolean>(false);
+  const [calMirroredIds, setCalMirroredIds] = useState<string[]>([]);
   const [posName, setPosName] = useState<string>("Center Stage");
   const [beamName, setBeamName] = useState<string>("Sharp Prism");
   const [dragCenterPos, setDragCenterPos] = useState<{
@@ -139,14 +153,55 @@ export function MovingHeadControlPanel({
     [beamPalettes, editableSceneBlock],
   );
 
-  const activePos = activeMotionBinding
-    ? (dragCenterPos ?? {
-        pan: activeMotionBinding.element.center_pan,
-        tilt: activeMotionBinding.element.center_tilt,
-      })
-    : editableScene
-      ? { pan: scenePosState.pan, tilt: scenePosState.tilt }
-      : (livePositionOverrides[target] ?? { pan: 0.5, tilt: 0.5 });
+  const targetMovingHeads = useMemo(() => {
+    const t = target.trim() || "all";
+    const grp = showState.groups.find((g) => g.id === t);
+    const candidates =
+      t === "all"
+        ? showState.patch
+        : grp
+          ? showState.patch.filter((fx) =>
+              grp.targets.some((tok) => tok.trim().split(":")[0] === fx.id),
+            )
+          : showState.patch.filter((fx) =>
+              t
+                .split(",")
+                .map((s) => s.trim().split(":")[0])
+                .includes(fx.id),
+            );
+    const withPanTilt = candidates.filter(
+      (fx) =>
+        hasMovingHeadCapabilities(fixtureDetailsCache[fx.profile], fx.mode)
+          .hasPanTilt,
+    );
+    return withPanTilt.length > 0 ? withPanTilt : candidates;
+  }, [fixtureDetailsCache, showState.groups, showState.patch, target]);
+
+  const targetMovingHeadKey = targetMovingHeads.map((f) => f.id).join(",");
+  useEffect(() => {
+    setCalSymmetricMirror(targetMovingHeads.length > 1);
+    setCalMirroredIds(
+      targetMovingHeads.length > 1
+        ? targetMovingHeads.filter((_, i) => i % 2 === 1).map((f) => f.id)
+        : [],
+    );
+  }, [targetMovingHeadKey]);
+
+  const activeStageBounds: StageBounds | null =
+    targetMovingHeads.length > 0
+      ? sanitizeStageBounds(targetMovingHeads[0].stage_bounds)
+      : null;
+
+  const activePos = calibrating
+    ? calJogPos
+    : activeMotionBinding
+      ? (dragCenterPos ?? {
+          pan: activeMotionBinding.element.center_pan,
+          tilt: activeMotionBinding.element.center_tilt,
+        })
+      : editableScene
+        ? { pan: scenePosState.pan, tilt: scenePosState.tilt }
+        : (livePositionOverrides[target] ?? { pan: 0.5, tilt: 0.5 });
   const hasPosOverride = editableScene
     ? scenePosState.hasPosition
     : target in livePositionOverrides;
@@ -262,6 +317,10 @@ export function MovingHeadControlPanel({
     ) => {
       const clampedPan = Math.max(0, Math.min(1, pan));
       const clampedTilt = Math.max(0, Math.min(1, tilt));
+      if (calibrating) {
+        setCalJogPos({ pan: clampedPan, tilt: clampedTilt });
+        return;
+      }
       if (activeMotionBinding) {
         if (draggingRef.current) {
           setDragCenterPos({ pan: clampedPan, tilt: clampedTilt });
@@ -284,6 +343,7 @@ export function MovingHeadControlPanel({
     },
     [
       activeMotionBinding,
+      calibrating,
       commitSceneBlockTransform,
       scheduleMotionCenterCommit,
       setLivePositionOverride,
@@ -571,6 +631,24 @@ export function MovingHeadControlPanel({
             </div>
           </div>
 
+          <MovingHeadCalibrationBar
+            fixtures={targetMovingHeads}
+            calibrating={calibrating}
+            onSetCalibrating={setCalibrating}
+            jogPos={calJogPos}
+            onSetJogPos={(pan, tilt) => setCalJogPos({ pan, tilt })}
+            symmetricMirror={calSymmetricMirror}
+            onSetSymmetricMirror={setCalSymmetricMirror}
+            mirroredFixtureIds={calMirroredIds}
+            onToggleMirroredFixture={(id) =>
+              setCalMirroredIds((prev) =>
+                prev.includes(id)
+                  ? prev.filter((x) => x !== id)
+                  : [...prev, id],
+              )
+            }
+          />
+
           <div
             ref={padRef}
             role="slider"
@@ -584,8 +662,22 @@ export function MovingHeadControlPanel({
             onPointerMove={handlePadPointerMove}
             onPointerUp={handlePadPointerUp}
             onKeyDown={handlePadKeyDown}
-            className="relative aspect-square w-full max-w-[280px] mx-auto bg-pitch border border-steel rounded cursor-crosshair select-none touch-none focus:outline-none focus:border-ember overflow-hidden"
+            className={`relative aspect-square w-full max-w-[280px] mx-auto bg-pitch border rounded cursor-crosshair select-none touch-none focus:outline-none focus:border-ember overflow-hidden ${
+              calibrating ? "border-ember" : "border-steel"
+            }`}
           >
+            {activeStageBounds && (
+              <StageBoundsOverlayLayer
+                bounds={activeStageBounds}
+                interactive
+                containerRef={padRef}
+                onChangeBounds={(next) => {
+                  for (const fx of targetMovingHeads) {
+                    void updateFixtureStageBounds(fx.id, next, `sb_${fx.id}`);
+                  }
+                }}
+              />
+            )}
             <svg
               viewBox="0 0 1000 1000"
               className="absolute inset-0 w-full h-full pointer-events-none"

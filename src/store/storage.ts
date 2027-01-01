@@ -16,6 +16,9 @@ loadFavoriteFixtureIds,
 type PatchHandoffPreset
 } from "../lib/fixtureCatalogLogic";
 import {
+loadGettingStartedDismissed
+} from "../lib/gettingStartedLogic";
+import {
 DMX_UNIVERSE_CHANNELS
 } from "../lib/frameDecoder";
 import {
@@ -46,6 +49,7 @@ SmartControlLayer,
 type TrackEnergyAnalysis
 } from "../lib/mixerLogic";
 import {
+type CalibrationPreviewRuntime,
 type LiveBeamOverride,
 type LivePositionOverride,
 type RdmDeviceInfo
@@ -586,8 +590,11 @@ export function createInitialState() {
     discoveredRdmDevices: [] as RdmDeviceInfo[],
     livePositionOverrides: {} as Record<string, LivePositionOverride>,
     liveBeamOverrides: {} as Record<string, LiveBeamOverride>,
+    calibrationPreview: null as CalibrationPreviewRuntime | null,
     waveformRenderMode: "three_band" as WaveformRenderMode,
     shortcutsModalOpen: false,
+    gettingStartedOpen: false,
+    gettingStartedDismissed: loadGettingStartedDismissed(),
     localApiStatus: { ...DEFAULT_LOCAL_API_STATUS } as LocalApiStatusDto,
     mcpClientConfigs: buildFallbackMcpClientConfigs(
       DEFAULT_LOCAL_API_STATUS.port,

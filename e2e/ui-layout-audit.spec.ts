@@ -271,6 +271,20 @@ test.describe("UI Out-of-Box & Alignment Audit", () => {
 
       const allIssues: LayoutIssue[] = [];
 
+      // Audit the auto-opened first-launch Getting Started drawer, then dismiss it so
+      // underlying workspace controls are unobstructed for the remaining view audits.
+      const gsDrawer = page.getByTestId("getting-started-drawer");
+      if (await gsDrawer.isVisible()) {
+        const gsIssues = await auditCurrentViewLayout(
+          page,
+          "getting-started",
+          vp.name,
+        );
+        allIssues.push(...gsIssues);
+        await page.getByTestId("getting-started-close-btn").click();
+        await page.waitForTimeout(100);
+      }
+
       const views: Array<{
         name: string;
         navigate: () => Promise<void>;

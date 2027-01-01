@@ -148,6 +148,7 @@ pub struct FixtureTraitState {
     pub prism_rotation_touched: bool,
     pub frost: f32,
     pub frost_touched: bool,
+    pub bypass_stage_bounds: bool,
 }
 
 impl Default for FixtureTraitState {
@@ -179,6 +180,7 @@ impl Default for FixtureTraitState {
             prism_rotation_touched: false,
             frost: 0.0,
             frost_touched: false,
+            bypass_stage_bounds: false,
         }
     }
 }

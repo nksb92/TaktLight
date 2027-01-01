@@ -86,8 +86,8 @@ use taktlight_engine::show::xml::{
 };
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
-    AudioReactiveRuntime, LiveBeamOverride, LivePositionOverride, PaletteOverrideRuntime,
-    RuntimeControl,
+    AudioReactiveRuntime, CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride,
+    PaletteOverrideRuntime, RuntimeControl,
 };
 use taktlight_engine::sync::link::AbletonLinkService;
 use taktlight_engine::sync::{ExternalSyncSource, ExternalSyncStatus, MidiClockTracker};
@@ -128,6 +128,14 @@ pub(crate) fn clear_live_beam_override_command(
     target: Option<String>,
 ) -> EngineSnapshotDto {
     state.clear_live_beam_override(target)
+}
+
+#[tauri::command]
+pub(crate) fn set_calibration_preview_command(
+    state: State<'_, AppState>,
+    preview: Option<CalibrationPreviewRuntime>,
+) -> EngineSnapshotDto {
+    state.set_calibration_preview(preview)
 }
 
 #[tauri::command]

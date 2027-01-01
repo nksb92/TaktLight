@@ -95,8 +95,8 @@ use taktlight_engine::show::xml::{
 };
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
-    AudioReactiveRuntime, LiveBeamOverride, LivePositionOverride, PaletteOverrideRuntime,
-    RuntimeControl,
+    AudioReactiveRuntime, CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride,
+    PaletteOverrideRuntime, RuntimeControl,
 };
 use taktlight_engine::sync::link::AbletonLinkService;
 use taktlight_engine::sync::{ExternalSyncSource, ExternalSyncStatus, MidiClockTracker};
@@ -171,6 +171,8 @@ pub struct EngineSnapshotDto {
     pub hazer_runtime: BTreeMap<String, HazerLaneRuntimeDto>,
     pub live_position_overrides: BTreeMap<String, LivePositionOverride>,
     pub live_beam_overrides: BTreeMap<String, LiveBeamOverride>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calibration_preview: Option<CalibrationPreviewRuntime>,
 }
 
 #[derive(Debug, Clone, Serialize)]

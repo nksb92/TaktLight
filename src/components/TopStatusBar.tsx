@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
+  Compass,
   Cpu,
   ExternalLink,
   FilePlus,
@@ -145,6 +146,7 @@ export function TopStatusBar() {
   const stepUiScalePct = useTaktStore((s) => s.stepUiScalePct);
   const setUiScalePct = useTaktStore((s) => s.setUiScalePct);
   const setShortcutsModalOpen = useTaktStore((s) => s.setShortcutsModalOpen);
+  const openGettingStarted = useTaktStore((s) => s.openGettingStarted);
   const exportShowBundle = useTaktStore((s) => s.exportShowBundle);
   const setBlackout = useTaktStore((s) => s.setBlackout);
   const setGrandMaster = useTaktStore((s) => s.setGrandMaster);
@@ -626,6 +628,20 @@ export function TopStatusBar() {
                 data-testid="menu-help-dropdown"
                 className="absolute left-0 top-full mt-1 z-50 min-w-[235px] rounded-md border border-steel bg-slate-dark py-1 shadow-2xl font-mono text-xs flex flex-col"
               >
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-help-getting-started"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    openGettingStarted();
+                  }}
+                  className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+                >
+                  <Compass className="w-3.5 h-3.5 text-ember" />
+                  <span>Getting Started</span>
+                </button>
+                <div className="my-1 border-t border-steel/70" />
                 <button
                   type="button"
                   role="menuitem"

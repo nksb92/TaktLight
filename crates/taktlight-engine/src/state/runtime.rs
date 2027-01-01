@@ -133,6 +133,17 @@ pub struct LivePositionOverride {
     pub tilt: f32,
 }
 
+/// Session-only Moving Head calibration preview driving white open beam + raw physical Pan/Tilt
+/// (bypassing `StageBounds` clamping so operators can physically aim beams to capture Min/Max).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+pub struct CalibrationPreviewRuntime {
+    pub fixture_ids: Vec<String>,
+    pub pan: f32,
+    pub tilt: f32,
+    #[serde(default)]
+    pub mirrored_pan_fixture_ids: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
 pub struct LiveBeamOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -202,6 +213,8 @@ pub struct RuntimeControl {
     pub live_position_overrides: BTreeMap<String, LivePositionOverride>,
     #[serde(default)]
     pub live_beam_overrides: BTreeMap<String, LiveBeamOverride>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration_preview: Option<CalibrationPreviewRuntime>,
     #[serde(default)]
     pub live_fade_override_sec: Option<f32>,
     #[serde(default)]
@@ -236,6 +249,7 @@ impl Default for RuntimeControl {
             hazer_lanes: BTreeMap::new(),
             live_position_overrides: BTreeMap::new(),
             live_beam_overrides: BTreeMap::new(),
+            calibration_preview: None,
             live_fade_override_sec: None,
             quick_color_override_hex: None,
         }
@@ -775,6 +789,37 @@ impl RuntimeControl {
             entry.burst_start_t_sec = None;
             entry.output_level = 0.0;
         }
+    }
+
+    pub fn set_calibration_preview(&mut self, preview: Option<CalibrationPreviewRuntime>) {
+        self.calibration_preview = preview.and_then(|mut p| {
+            p.fixture_ids = p
+                .fixture_ids
+                .into_iter()
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty())
+                .collect();
+            if p.fixture_ids.is_empty() {
+                return None;
+            }
+            p.mirrored_pan_fixture_ids = p
+                .mirrored_pan_fixture_ids
+                .into_iter()
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty())
+                .collect();
+            p.pan = if p.pan.is_finite() {
+                p.pan.clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            p.tilt = if p.tilt.is_finite() {
+                p.tilt.clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            Some(p)
+        });
     }
 
     pub fn effective_timeline_playhead_sec(&self, clock_t_sec: f64) -> Option<f64> {

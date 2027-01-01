@@ -315,9 +315,13 @@ TaktLight supports automated moving heads with **16-bit Pan/Tilt**, **Beam & Opt
 3. Save to your local user library and patch the fixtures in **Patch** (`Alt+2`). Fixtures without a hardware master dimmer channel automatically use TaktLight's **Virtual Dimmer** in Stage 4.
 
 ### 2. Calibrating Per-Fixture Stage Bounds (`<StageBounds>`)
-1. Select any patched moving head in **Patch** to expand the **Stage Bounds (Pan / Tilt Limits)** inspector.
-2. Enable **Pan Invert** on one side of a symmetrical rig for mirrored sweeps, **Tilt Invert** for inverted truss hangs, or **Pan/Tilt Swap** if mounted sideways.
-3. Clamp **Pan Min / Max (`0–100%`)** and **Tilt Min / Max (`0–100%`)** so physical motor travel stays safely on stage and away from walls, ceilings, or audience blind spots. TaktLight applies `Swap → Invert → Min/Max Clamp` in `f64` precision before 16-bit coarse/fine quantization.
+1. Select one or more patched moving heads in **Patch** (`Alt+2`) — or target them in **Studio → Scene Controls → `POSITION`** — to view the **2D Safe-Zone Box** overlaid directly on the XY Pad.
+2. **Drag Safe-Zone Handles:** Drag any of the 8 edge/corner handles (`Pan Min/Max`, `Tilt Min/Max`) on the XY Pad (or use the numeric sliders) to restrict physical motor travel away from walls, ceilings, or audience blind spots. Enable **Pan Invert**, **Tilt Invert**, or **Pan/Tilt Swap** as needed — active flags appear right on the pad.
+3. **Live `Jog & Capture Min/Max` Calibration Mode:**
+   * Click **`Calibrate Limits`** to enter Calibration Mode (indicated by the orange **`CALIBRATING`** banner). TaktLight temporarily drives an open white beam and raw physical Pan/Tilt jog coordinates directly to the selected head(s) — bypassing existing `StageBounds` clamping — so you can aim physical beams across the full yoke range.
+   * Drag the XY Pad crosshair to aim the beam at each physical stage edge and click **`Set Pan Min`**, **`Set Pan Max`**, **`Set Tilt Min`**, or **`Set Tilt Max`** to capture exact limits.
+   * **Multi-Fixture Symmetric Calibration:** When calibrating 2+ moving heads (such as opposing left/right truss fixtures), enable **Symmetric Pan** and toggle the **Mirror Pan** chips for opposing fixtures. Jogging moves opposing heads symmetrically (`1 - pan`), and capturing `Set Pan Min` / `Set Pan Max` automatically writes mirrored physical limits with `Pan Invert` enabled on the opposing units.
+   * Click **`Exit`** (or press `Esc`) to exit Calibration Mode — normal show output and `StageBounds` clamping (`Swap → Invert → Min/Max Clamp` in `f64` precision before 16-bit quantization) restore immediately.
 
 ### 3. Authoring Scene Positions in Studio vs. Live Busking Overrides
 1. Open **Studio → Scene Controls → `POSITION`** to author static Pan/Tilt positions and Beam/Optical traits (`Zoom`, `Focus`, `Iris`, `Frost`, `Prism`, `Prism Rot`, `Gobo Rot`, `Gobo Wheel`) directly into the selected Studio scene's FX block, or expand **Preset Authoring** to save reusable `<PositionPalette>` and `<BeamPalette>` presets.

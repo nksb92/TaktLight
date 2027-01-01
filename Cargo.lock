@@ -4672,7 +4672,7 @@ dependencies = [
 
 [[package]]
 name = "taktlight-app"
-version = "2026.12.29"
+version = "2027.1.1"
 dependencies = [
  "arc-swap",
  "axum",
@@ -4693,7 +4693,7 @@ dependencies = [
 
 [[package]]
 name = "taktlight-bench"
-version = "2026.12.29"
+version = "2027.1.1"
 dependencies = [
  "arc-swap",
  "parking_lot",
@@ -4703,7 +4703,7 @@ dependencies = [
 
 [[package]]
 name = "taktlight-engine"
-version = "2026.12.29"
+version = "2027.1.1"
 dependencies = [
  "arc-swap",
  "cpal",
@@ -4731,7 +4731,7 @@ dependencies = [
 
 [[package]]
 name = "taktlight-mcp"
-version = "2026.12.29"
+version = "2027.1.1"
 dependencies = [
  "serde_json",
 ]

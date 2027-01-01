@@ -154,6 +154,13 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
             post(runtime_set_beam_handler).delete(runtime_clear_beam_handler),
         )
         .route(
+            "/api/v1/runtime/calibration-preview",
+            axum::routing::put(
+                crate::api::calibration_routes::runtime_set_calibration_preview_handler,
+            )
+            .delete(crate::api::calibration_routes::runtime_clear_calibration_preview_handler),
+        )
+        .route(
             "/api/v1/runtime/rdm/discover",
             post(runtime_rdm_discover_handler),
         )

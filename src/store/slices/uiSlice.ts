@@ -7,6 +7,10 @@ type McpClientConfigsBundleDto,
 validateApiPort
 } from "../../lib/automationEcosystemLogic";
 import { formatErrorMessage,reportError } from "../../lib/errorReporting";
+import {
+  GETTING_STARTED_DISMISSED_KEY,
+  saveGettingStartedDismissed,
+} from "../../lib/gettingStartedLogic";
 import { openDocsUrl } from "../../lib/helpLinks";
 import {
 fetchLatestGitHubRelease,
@@ -43,7 +47,7 @@ TaktStoreState
 export function createUiSlice(
   set: StoreSet,
   get: StoreGet,
-): Pick<TaktStoreState, "setActiveTab" | "setClosePromptOpen" | "markShowSaved" | "setStudioLayout" | "resetStudioLayout" | "setGizmoAutoFit" | "setShaderGizmoActive" | "setLastAutoGizmoBlockId" | "openSettingsModal" | "closeSettingsModal" | "setSettingsModalTab" | "setUiScalePct" | "stepUiScalePct" | "setShowHelpTooltips" | "setStudioBlindMode" | "setAutoCheckReleasesOnStartup" | "checkForNewRelease" | "openReleasesPage" | "refreshLocalApiStatus" | "configureLocalApi" | "setSelectedUniverse" | "setDisplayFormat" | "selectChannel" | "toggleHistogram" | "setWaveformRenderMode" | "cycleWaveformRenderMode" | "setShortcutsModalOpen" | "dismissToast" | "resetForTest"> {
+): Pick<TaktStoreState, "setActiveTab" | "setClosePromptOpen" | "markShowSaved" | "setStudioLayout" | "resetStudioLayout" | "setGizmoAutoFit" | "setShaderGizmoActive" | "setLastAutoGizmoBlockId" | "openSettingsModal" | "closeSettingsModal" | "setSettingsModalTab" | "setUiScalePct" | "stepUiScalePct" | "setShowHelpTooltips" | "setStudioBlindMode" | "setAutoCheckReleasesOnStartup" | "checkForNewRelease" | "openReleasesPage" | "refreshLocalApiStatus" | "configureLocalApi" | "setSelectedUniverse" | "setDisplayFormat" | "selectChannel" | "toggleHistogram" | "setWaveformRenderMode" | "cycleWaveformRenderMode" | "setShortcutsModalOpen" | "openGettingStarted" | "closeGettingStarted" | "dismissToast" | "resetForTest"> {
   return {
   setActiveTab: (tab) =>
     set((state) => {
@@ -339,6 +343,19 @@ export function createUiSlice(
   setShortcutsModalOpen: (open) => set({ shortcutsModalOpen: open }),
 
 
+  openGettingStarted: () => set({ gettingStartedOpen: true }),
+
+
+  closeGettingStarted: (dontShowAgain = false) => {
+    if (dontShowAgain) {
+      saveGettingStartedDismissed(true);
+      set({ gettingStartedOpen: false, gettingStartedDismissed: true });
+    } else {
+      set({ gettingStartedOpen: false });
+    }
+  },
+
+
   dismissToast: () => set({ patchToast: null }),
 
 
@@ -349,6 +366,7 @@ export function createUiSlice(
         window.localStorage.removeItem(STUDIO_LAYOUT_STORAGE_KEY);
         window.localStorage.removeItem(RECENT_PROJECTS_STORAGE_KEY);
         window.localStorage.removeItem(AUDIO_SEARCH_DIRS_STORAGE_KEY);
+        window.localStorage.removeItem(GETTING_STARTED_DISMISSED_KEY);
       }
     } catch {
       // Ignore storage errors

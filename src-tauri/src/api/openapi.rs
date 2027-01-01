@@ -1128,6 +1128,20 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                     "responses": ok_json("EngineSnapshotDto")
                 }
             },
+            "/api/v1/runtime/calibration-preview": {
+                "put": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "setCalibrationPreview",
+                    "summary": "Drive open white + raw physical Pan/Tilt jog for Moving Head StageBounds calibration",
+                    "responses": ok_json("EngineSnapshotDto")
+                },
+                "delete": {
+                    "tags": ["Live Runtime"],
+                    "operationId": "clearCalibrationPreview",
+                    "summary": "Exit Moving Head calibration preview and restore normal show output",
+                    "responses": ok_json("EngineSnapshotDto")
+                }
+            },
             "/api/v1/runtime/rdm/discover": {
                 "post": {
                     "tags": ["Live Runtime"],
