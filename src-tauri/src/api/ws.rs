@@ -85,11 +85,7 @@ async fn handle_socket(socket: WebSocket, ctx: ApiRouterState) {
         "show_revision": ctx.app.undo_history.lock().revision(),
         "runtime": ctx.app.snapshot(),
     });
-    if sender
-        .send(Message::Text(hello.to_string()))
-        .await
-        .is_err()
-    {
+    if sender.send(Message::Text(hello.to_string())).await.is_err() {
         ctx.ws_clients.fetch_sub(1, Ordering::AcqRel);
         return;
     }

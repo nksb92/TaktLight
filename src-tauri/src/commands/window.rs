@@ -106,7 +106,6 @@ pub(crate) fn log_frontend_error(level: String, message: String) {
     logging::write_log(normalized, &format!("[UI] {message}"));
 }
 
-
 #[tauri::command]
 pub(crate) fn close_splashscreen(app: tauri::AppHandle) {
     if let Some(splash) = app.get_webview_window("splashscreen") {
@@ -150,9 +149,7 @@ pub fn validate_allowed_docs_url(url: &str) -> Result<String, String> {
         || trimmed.starts_with("https://github.com/nksb92/TaktLight/")
         || allowed_loopback;
     if !allowed_prefix {
-        return Err(format!(
-            "Disallowed documentation URL origin: '{trimmed}'"
-        ));
+        return Err(format!("Disallowed documentation URL origin: '{trimmed}'"));
     }
     Ok(trimmed.to_string())
 }
@@ -243,4 +240,3 @@ pub(crate) fn parse_file_uri_to_path(uri: &str) -> Option<String> {
         Some(decoded)
     }
 }
-

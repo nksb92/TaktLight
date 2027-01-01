@@ -21,9 +21,9 @@ struct TargetEndpoint {
 
 fn parse_loopback_endpoint(raw_url: &str) -> Result<TargetEndpoint, String> {
     let trimmed = raw_url.trim().trim_end_matches('/');
-    let rest = trimmed
-        .strip_prefix("http://")
-        .ok_or_else(|| format!("Unsupported TAKTLIGHT_API_URL '{raw_url}': expected http://127.0.0.1:<port>"))?;
+    let rest = trimmed.strip_prefix("http://").ok_or_else(|| {
+        format!("Unsupported TAKTLIGHT_API_URL '{raw_url}': expected http://127.0.0.1:<port>")
+    })?;
 
     let (host_port, base_path) = match rest.find('/') {
         Some(idx) => (&rest[..idx], &rest[idx..]),
@@ -244,10 +244,7 @@ fn read_next_stdio_message<R: BufRead>(reader: &mut R) -> io::Result<Option<(Str
             }
             let mut buf = vec![0u8; content_len];
             reader.read_exact(&mut buf)?;
-            return Ok(Some((
-                String::from_utf8_lossy(&buf).into_owned(),
-                true,
-            )));
+            return Ok(Some((String::from_utf8_lossy(&buf).into_owned(), true)));
         }
         return Ok(Some((trimmed.to_string(), false)));
     }
@@ -304,12 +301,7 @@ fn main() {
     while let Ok(Some((msg, use_content_length))) = read_next_stdio_message(&mut reader) {
         if let Some(resp) = forward_jsonrpc_message(&endpoint, token.as_deref(), &msg) {
             let write_res = if use_content_length {
-                write!(
-                    writer,
-                    "Content-Length: {}\r\n\r\n{}",
-                    resp.len(),
-                    resp
-                )
+                write!(writer, "Content-Length: {}\r\n\r\n{}", resp.len(), resp)
             } else {
                 writeln!(writer, "{resp}")
             };

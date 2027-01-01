@@ -210,9 +210,18 @@ mod tests {
 
         // Three-point tempo map
         let map = vec![
-            TempoPointDef { at_sec: 0.0, bpm: 120.0 },
-            TempoPointDef { at_sec: 10.0, bpm: 140.0 },
-            TempoPointDef { at_sec: 25.0, bpm: 95.0 },
+            TempoPointDef {
+                at_sec: 0.0,
+                bpm: 120.0,
+            },
+            TempoPointDef {
+                at_sec: 10.0,
+                bpm: 140.0,
+            },
+            TempoPointDef {
+                at_sec: 25.0,
+                bpm: 95.0,
+            },
         ];
         for b in [-4.0, 0.0, 5.0, 20.0, 45.0, 90.0] {
             let t = time_at_beat(&map, 120.0, 0.25, b);
@@ -231,7 +240,10 @@ mod tests {
             name: "Grid".into(),
             duration_sec: 16.0,
             grid_offset_sec: 0.5,
-            tempo_map: vec![TempoPointDef { at_sec: 0.0, bpm: 120.0 }],
+            tempo_map: vec![TempoPointDef {
+                at_sec: 0.0,
+                bpm: 120.0,
+            }],
             ..TimelineDef::default()
         };
         let grid = build_bar_grid(&tl, 120.0, 4);

@@ -152,14 +152,18 @@ fn loopback_udp_transmits_artnet_dmx_artsync_and_sacn_with_termination_burst() {
     let artnet_pkts = recv_all_packets(&artnet_rx);
     let artdmx = artnet_pkts
         .iter()
-        .find(|p| p.len() >= 18 + 512 && &p[0..8] == ARTNET_HEADER && u16::from_le_bytes([p[8], p[9]]) == 0x5000)
+        .find(|p| {
+            p.len() >= 18 + 512
+                && &p[0..8] == ARTNET_HEADER
+                && u16::from_le_bytes([p[8], p[9]]) == 0x5000
+        })
         .expect("expected ArtDmx packet over loopback UDP");
     assert_eq!(artdmx[18], 200, "U1 CH1 DMX value on wire");
     assert_eq!(artdmx[19], 100, "U1 CH2 DMX value on wire");
 
-    let has_artsync = artnet_pkts
-        .iter()
-        .any(|p| p.len() >= 14 && &p[0..8] == ARTNET_HEADER && u16::from_le_bytes([p[8], p[9]]) == 0x5200);
+    let has_artsync = artnet_pkts.iter().any(|p| {
+        p.len() >= 14 && &p[0..8] == ARTNET_HEADER && u16::from_le_bytes([p[8], p[9]]) == 0x5200
+    });
     assert!(has_artsync, "expected ArtSync packet over loopback UDP");
 
     // Verify sACN (E1.31) data packet received over real loopback UDP
@@ -169,9 +173,17 @@ fn loopback_udp_transmits_artnet_dmx_artsync_and_sacn_with_termination_burst() {
         .find(|p| p.len() == 638 && &p[4..16] == b"ASC-E1.17\0\0\0")
         .expect("expected E1.31 sACN data packet over loopback UDP");
     assert_eq!(sacn_data[108], 120, "sACN priority on wire");
-    assert_eq!(u16::from_be_bytes([sacn_data[113], sacn_data[114]]), 2, "sACN universe on wire");
+    assert_eq!(
+        u16::from_be_bytes([sacn_data[113], sacn_data[114]]),
+        2,
+        "sACN universe on wire"
+    );
     assert_eq!(sacn_data[126], 150, "U2 CH1 DMX value on wire");
-    assert_eq!(sacn_data[112] & 0x40, 0, "Stream_Terminated flag must be 0 during active stream");
+    assert_eq!(
+        sacn_data[112] & 0x40,
+        0,
+        "Stream_Terminated flag must be 0 during active stream"
+    );
 
     // Now clear all output on both universes -> Art-Net emits 3 clearing [0; 512] frames, sACN emits 3 Stream_Terminated packets
     plan.base_dmx = vec![[0u8; 512], [0u8; 512]];
@@ -215,7 +227,10 @@ fn loopback_udp_transmits_artnet_dmx_artsync_and_sacn_with_termination_burst() {
     let has_artdmx_idle = artnet_idle
         .iter()
         .any(|p| p.len() >= 18 && u16::from_le_bytes([p[8], p[9]]) == 0x5000);
-    assert!(!has_artdmx_idle, "already-cleared empty Art-Net universe must not transmit ArtDmx");
+    assert!(
+        !has_artdmx_idle,
+        "already-cleared empty Art-Net universe must not transmit ArtDmx"
+    );
 
     let sacn_after = recv_all_packets(&sacn_rx);
     let term_pkts: Vec<&Vec<u8>> = sacn_after

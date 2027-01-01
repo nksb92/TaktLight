@@ -9,9 +9,7 @@ use crate::audio::autopilot::{
 use crate::audio::energy::EnergyTier;
 use crate::audio::track_energy::TrackEnergyAnalysis;
 use crate::audio::TransientBand;
-use crate::fx::automation::{
-    clamp_target_value, eval_unit_cubic_bezier, preset_bezier_handles,
-};
+use crate::fx::automation::{clamp_target_value, eval_unit_cubic_bezier, preset_bezier_handles};
 use crate::show::auto_timeline_def::{
     AutoScope, AutoTimelineSettingsDef, AutoTrackMode, AutoZoneDef, SectionKind,
 };
@@ -147,7 +145,9 @@ fn remap_tier(tier: EnergyTier, excluded: &[EnergyTier]) -> Result<EnergyTier, S
         }
     }
     best.map(|(_, _, t)| t).ok_or_else(|| {
-        ShowError::AutoTimeline("All four energy tiers are excluded; leave at least one enabled".into())
+        ShowError::AutoTimeline(
+            "All four energy tiers are excluded; leave at least one enabled".into(),
+        )
     })
 }
 
@@ -325,7 +325,8 @@ fn build_zone_segments(
     let mut cur_beat = start_beat;
     while cur_t < zone_end_sec - 1e-4 {
         let next_beat = cur_beat + seg_beats;
-        let next_t = time_at_beat(tempo_map, show_bpm, grid_offset_sec, next_beat).min(zone_end_sec);
+        let next_t =
+            time_at_beat(tempo_map, show_bpm, grid_offset_sec, next_beat).min(zone_end_sec);
         if next_t <= cur_t + 1e-4 {
             break;
         }
@@ -613,12 +614,12 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
     let (scope_start, scope_end) = match settings.scope {
         AutoScope::Full => (0.0, old_timeline.duration_sec.max(0.0)),
         AutoScope::LoopRegion => {
-            let lin = old_timeline.loop_in_sec.ok_or_else(|| {
-                ShowError::AutoTimeline("Loop region is not set".into())
-            })?;
-            let lout = old_timeline.loop_out_sec.ok_or_else(|| {
-                ShowError::AutoTimeline("Loop region is not set".into())
-            })?;
+            let lin = old_timeline
+                .loop_in_sec
+                .ok_or_else(|| ShowError::AutoTimeline("Loop region is not set".into()))?;
+            let lout = old_timeline
+                .loop_out_sec
+                .ok_or_else(|| ShowError::AutoTimeline("Loop region is not set".into()))?;
             if lout - lin < approx_bar_sec - 1e-3 {
                 return Err(ShowError::AutoTimeline(
                     "Loop region must be at least one bar long".into(),
@@ -883,7 +884,9 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
         let check_clips = |clips: &[ClipDef]| -> Option<String> {
             clips
                 .iter()
-                .find(|c| t_sec >= c.start_sec - 1e-4 && t_sec < c.start_sec + c.duration_sec - 1e-4)
+                .find(|c| {
+                    t_sec >= c.start_sec - 1e-4 && t_sec < c.start_sec + c.duration_sec - 1e-4
+                })
                 .and_then(|c| c.ref_scene.as_deref())
                 .and_then(|sid| input.profile.color_scene_palettes.get(sid))
                 .cloned()
@@ -930,16 +933,16 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 rule.scene_ids.as_slice()
             };
 
-            let mut filtered_pool: Vec<String> = if matches!(tier, EnergyTier::Silence | EnergyTier::Low)
-            {
-                raw_pool
-                    .iter()
-                    .filter(|id| !input.profile.strobe_or_step_scene_ids.contains(*id))
-                    .cloned()
-                    .collect()
-            } else {
-                raw_pool.to_vec()
-            };
+            let mut filtered_pool: Vec<String> =
+                if matches!(tier, EnergyTier::Silence | EnergyTier::Low) {
+                    raw_pool
+                        .iter()
+                        .filter(|id| !input.profile.strobe_or_step_scene_ids.contains(*id))
+                        .cloned()
+                        .collect()
+                } else {
+                    raw_pool.to_vec()
+                };
             filtered_pool.retain(|id| !super_scene_ids.contains(id.as_str()));
             if filtered_pool.is_empty() {
                 continue;
@@ -1249,9 +1252,9 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                 generated_tracks[st_idx].4.extend(snare_clips);
                 enforce_non_overlapping(&mut generated_tracks[st_idx].4);
             } else {
-                report.warnings.push(
-                    "Snare accents skipped: no Strobe role track available".to_string(),
-                );
+                report
+                    .warnings
+                    .push("Snare accents skipped: no Strobe role track available".to_string());
             }
         }
     }
@@ -1344,8 +1347,12 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
     // 7.10 Tier 3 starter materialization
     let existing_scene_ids: HashSet<&str> =
         input.show.scenes.iter().map(|s| s.id.as_str()).collect();
-    let existing_block_ids: HashSet<&str> =
-        input.show.fx_library.iter().map(|b| b.id.as_str()).collect();
+    let existing_block_ids: HashSet<&str> = input
+        .show
+        .fx_library
+        .iter()
+        .map(|b| b.id.as_str())
+        .collect();
     let existing_pal_ids: HashSet<&str> = input
         .show
         .color_palettes
@@ -1474,7 +1481,12 @@ pub fn generate_auto_timeline(input: &AutoTimelineInput) -> Result<AutoTimelineO
                     cloned.block_refs = cloned
                         .block_refs
                         .iter()
-                        .map(|bid| block_id_map.get(bid).cloned().unwrap_or_else(|| bid.clone()))
+                        .map(|bid| {
+                            block_id_map
+                                .get(bid)
+                                .cloned()
+                                .unwrap_or_else(|| bid.clone())
+                        })
                         .collect();
                     mat_scene_cmds.push(ShowCommand::UpsertScene {
                         before: None,
@@ -1655,7 +1667,10 @@ mod tests {
     use crate::show::undo::UndoHistory;
     use crate::show::xml::{DurationUnit, FixtureGroupDef, TempoPointDef, TimelineDef};
 
-    fn build_fixture_show(with_roles: bool, authored_scenes: bool) -> (ShowState, Vec<CompiledFixture>, usize) {
+    fn build_fixture_show(
+        with_roles: bool,
+        authored_scenes: bool,
+    ) -> (ShowState, Vec<CompiledFixture>, usize) {
         let lib = FixtureLibrary::load_with_test_fixtures();
         let mut show = ShowState::default();
         show.bpm = 120.0;
@@ -1684,7 +1699,13 @@ mod tests {
                 universe: 1,
                 address: 1,
                 channel_count: 34,
-                grid_pos: GridPos { x: 0.2, y: 0.5, rotation: 0.0, scale_x: 0.3, scale_y: 0.05 },
+                grid_pos: GridPos {
+                    x: 0.2,
+                    y: 0.5,
+                    rotation: 0.0,
+                    scale_x: 0.3,
+                    scale_y: 0.05,
+                },
                 calibration: FixtureCalibration::default(),
                 role: with_roles.then_some(FixtureRole::Wash),
                 stage_bounds: Default::default(),
@@ -1697,7 +1718,13 @@ mod tests {
                 universe: 1,
                 address: 35,
                 channel_count: 34,
-                grid_pos: GridPos { x: 0.5, y: 0.5, rotation: 0.0, scale_x: 0.3, scale_y: 0.05 },
+                grid_pos: GridPos {
+                    x: 0.5,
+                    y: 0.5,
+                    rotation: 0.0,
+                    scale_x: 0.3,
+                    scale_y: 0.05,
+                },
                 calibration: FixtureCalibration::default(),
                 role: with_roles.then_some(FixtureRole::PixelBar),
                 stage_bounds: Default::default(),
@@ -1710,7 +1737,13 @@ mod tests {
                 universe: 1,
                 address: 69,
                 channel_count: 34,
-                grid_pos: GridPos { x: 0.8, y: 0.5, rotation: 0.0, scale_x: 0.3, scale_y: 0.05 },
+                grid_pos: GridPos {
+                    x: 0.8,
+                    y: 0.5,
+                    rotation: 0.0,
+                    scale_x: 0.3,
+                    scale_y: 0.05,
+                },
                 calibration: FixtureCalibration::default(),
                 role: with_roles.then_some(FixtureRole::Strobe),
                 stage_bounds: Default::default(),
@@ -1720,62 +1753,67 @@ mod tests {
             id: "grp_all".into(),
             name: "All".into(),
             order: OrderRule::Linear,
-            targets: vec!["fx_wash:0..7".into(), "fx_bar:0..7".into(), "fx_strobe:0..7".into()],
+            targets: vec![
+                "fx_wash:0..7".into(),
+                "fx_bar:0..7".into(),
+                "fx_strobe:0..7".into(),
+            ],
         }];
 
         if authored_scenes {
-            let add_scene = |show: &mut ShowState, id: &str, bank: &str, tg: &str, is_color: bool| {
-                let blk_id = format!("{id}_blk");
-                show.fx_library.push(FxBlockDef {
-                    id: blk_id.clone(),
-                    name: id.into(),
-                    target_group: Some(tg.into()),
-                    duration_beats: 4.0,
-                    duration_sec: None,
-                    loop_block: true,
-                    elements: if is_color {
-                        vec![FxElementDef::StaticTrait {
-                            trait_name: "color".into(),
-                            op: "ltp".into(),
-                            value_start: None,
-                            value_end: None,
-                            hex_start: None,
-                            hex_end: None,
-                            shutter_mode: None,
-                            target_group: None,
-                            palette_ref: Some("pal_warm".into()),
-                            order: None,
-                        }]
-                    } else {
-                        vec![FxElementDef::StaticTrait {
-                            trait_name: "dimmer".into(),
-                            op: "htp".into(),
-                            value_start: Some(0.9),
-                            value_end: Some(0.9),
-                            hex_start: None,
-                            hex_end: None,
-                            shutter_mode: None,
-                            target_group: None,
-                            palette_ref: None,
-                            order: None,
-                        }]
-                    },
-                });
-                show.scenes.push(SceneDef {
-                    id: id.into(),
-                    name: id.into(),
-                    bank: Some(bank.into()),
-                    target_group: Some(tg.into()),
-                    priority: 10,
-                    fade_in_sec: 0.2,
-                    fade_out_sec: 0.2,
-                    duration_value: 4.0,
-                    duration_unit: DurationUnit::Beats,
-                    block_refs: vec![blk_id],
-                    timeline_ref: None,
-                    flash_mode: false,
-                });
-            };
+            let add_scene =
+                |show: &mut ShowState, id: &str, bank: &str, tg: &str, is_color: bool| {
+                    let blk_id = format!("{id}_blk");
+                    show.fx_library.push(FxBlockDef {
+                        id: blk_id.clone(),
+                        name: id.into(),
+                        target_group: Some(tg.into()),
+                        duration_beats: 4.0,
+                        duration_sec: None,
+                        loop_block: true,
+                        elements: if is_color {
+                            vec![FxElementDef::StaticTrait {
+                                trait_name: "color".into(),
+                                op: "ltp".into(),
+                                value_start: None,
+                                value_end: None,
+                                hex_start: None,
+                                hex_end: None,
+                                shutter_mode: None,
+                                target_group: None,
+                                palette_ref: Some("pal_warm".into()),
+                                order: None,
+                            }]
+                        } else {
+                            vec![FxElementDef::StaticTrait {
+                                trait_name: "dimmer".into(),
+                                op: "htp".into(),
+                                value_start: Some(0.9),
+                                value_end: Some(0.9),
+                                hex_start: None,
+                                hex_end: None,
+                                shutter_mode: None,
+                                target_group: None,
+                                palette_ref: None,
+                                order: None,
+                            }]
+                        },
+                    });
+                    show.scenes.push(SceneDef {
+                        id: id.into(),
+                        name: id.into(),
+                        bank: Some(bank.into()),
+                        target_group: Some(tg.into()),
+                        priority: 10,
+                        fade_in_sec: 0.2,
+                        fade_out_sec: 0.2,
+                        duration_value: 4.0,
+                        duration_unit: DurationUnit::Beats,
+                        block_refs: vec![blk_id],
+                        timeline_ref: None,
+                        flash_mode: false,
+                    });
+                };
             add_scene(&mut show, "sc_col_1", "Colors", "grp_all", true);
             add_scene(&mut show, "sc_col_2", "Colors", "grp_all", true);
             add_scene(&mut show, "sc_low_1", "LowFX", "grp_all", false);
@@ -1785,9 +1823,12 @@ mod tests {
             add_scene(&mut show, "sc_high_1", "HighFX", "grp_all", false);
             add_scene(&mut show, "sc_high_2", "HighFX", "grp_all", false);
             show.autopilot_color_banks = vec!["Colors".into()];
-            show.bank_energy_tiers.insert("LowFX".into(), EnergyTier::Low);
-            show.bank_energy_tiers.insert("MedFX".into(), EnergyTier::Medium);
-            show.bank_energy_tiers.insert("HighFX".into(), EnergyTier::High);
+            show.bank_energy_tiers
+                .insert("LowFX".into(), EnergyTier::Low);
+            show.bank_energy_tiers
+                .insert("MedFX".into(), EnergyTier::Medium);
+            show.bank_energy_tiers
+                .insert("HighFX".into(), EnergyTier::High);
         }
 
         // 48 seconds = 24 bars at 120 BPM (2s per bar)
@@ -1796,7 +1837,10 @@ mod tests {
             name: "Main".into(),
             duration_sec: 48.0,
             grid_offset_sec: 0.0,
-            tempo_map: vec![TempoPointDef { at_sec: 0.0, bpm: 120.0 }],
+            tempo_map: vec![TempoPointDef {
+                at_sec: 0.0,
+                bpm: 120.0,
+            }],
             audio_track: None,
             loop_timeline: false,
             loop_region_enabled: false,
@@ -1915,7 +1959,11 @@ mod tests {
         }
     }
 
-    fn run_gen(show: &ShowState, fixtures: &[CompiledFixture], cell_count: usize) -> AutoTimelineOutput {
+    fn run_gen(
+        show: &ShowState,
+        fixtures: &[CompiledFixture],
+        cell_count: usize,
+    ) -> AutoTimelineOutput {
         let profile = resolve_show_autopilot_profile_with_show(
             &show.energy_profiles,
             &show.scenes,
@@ -2096,7 +2144,10 @@ mod tests {
             .collect();
         assert_eq!(orig_fx_outside, new_fx_outside);
         // Manual markers untouched
-        assert!(after.timelines[0].markers.iter().any(|m| m.id == "manual_mk_1"));
+        assert!(after.timelines[0]
+            .markers
+            .iter()
+            .any(|m| m.id == "manual_mk_1"));
     }
 
     #[test]
@@ -2119,7 +2170,11 @@ mod tests {
 
         // Switch to NewTracks mode
         let mut s1_new = s1.clone();
-        s1_new.timelines[0].auto_settings.as_mut().unwrap().track_mode = AutoTrackMode::NewTracks;
+        s1_new.timelines[0]
+            .auto_settings
+            .as_mut()
+            .unwrap()
+            .track_mode = AutoTrackMode::NewTracks;
         let s2 = apply_output(&s1_new, run_gen(&s1_new, &fixtures, cells));
         assert!(s2.timelines[0].tracks.iter().any(|t| t.id == "auto_fx"));
         assert!(s2.timelines[0].tracks.iter().any(|t| t.id == "auto_fx_t2"));
@@ -2277,7 +2332,11 @@ mod tests {
 
         // Verify generated show compiles cleanly
         let plan = compile_render_plan(2, &working, &lib);
-        assert!(plan.is_ok(), "generated show failed to compile: {:?}", plan.err());
+        assert!(
+            plan.is_ok(),
+            "generated show failed to compile: {:?}",
+            plan.err()
+        );
 
         // Single undo restores original ShowState exactly
         history.undo(&mut working).unwrap();

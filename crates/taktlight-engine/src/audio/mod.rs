@@ -188,7 +188,10 @@ impl AudioAnalysisCache {
         self.entries.insert(key, result);
     }
 
-    pub fn get_track_energy(&mut self, cache_key: &str) -> Option<track_energy::TrackEnergyAnalysis> {
+    pub fn get_track_energy(
+        &mut self,
+        cache_key: &str,
+    ) -> Option<track_energy::TrackEnergyAnalysis> {
         if let Some(hit) = self.track_energy_entries.get(cache_key).cloned() {
             self.track_energy_cache_hits += 1;
             return Some(hit);
@@ -597,12 +600,7 @@ pub(crate) fn pick_transients(
     selected
 }
 
-fn build_time_aligned_excess(
-    flux: &[f32],
-    times: &[f64],
-    hop_sec: f64,
-    out: &mut [f64],
-) {
+fn build_time_aligned_excess(flux: &[f32], times: &[f64], hop_sec: f64, out: &mut [f64]) {
     let max_flux = flux.iter().copied().fold(0.0f32, f32::max);
     if max_flux <= 1e-6 || out.is_empty() {
         return;
@@ -682,7 +680,7 @@ pub(crate) fn estimate_bpm_autocorrelation(
     let low_only = smooth_gauss(&low_raw);
 
     let min_lag = ((60.0 / 235.0) / hop_sec).floor().max(1.0) as usize;
-    let max_lag = (((60.0 / 60.0) / hop_sec).ceil() as usize).min(n.saturating_sub(4));
+    let max_lag = ((1.0 / hop_sec).ceil() as usize).min(n.saturating_sub(4));
     if max_lag <= min_lag + 2 {
         return 120.0;
     }
@@ -731,10 +729,7 @@ pub(crate) fn estimate_bpm_autocorrelation(
             if half_lag >= min_lag && half_lag <= max_lag {
                 let lo_h = half_lag.saturating_sub(1).max(min_lag);
                 let hi_h = (half_lag + 1).min(max_lag);
-                let half_corr = raw_corr[lo_h..=hi_h]
-                    .iter()
-                    .copied()
-                    .fold(0.0f64, f64::max);
+                let half_corr = raw_corr[lo_h..=hi_h].iter().copied().fold(0.0f64, f64::max);
                 let double_ratio = half_corr / norm_corr;
                 let low_corr = eval_low_corr(lag);
                 let low_double_ratio = if low_corr > 1e-9 {
@@ -757,10 +752,7 @@ pub(crate) fn estimate_bpm_autocorrelation(
             if third_lag >= min_lag && third_lag <= max_lag {
                 let lo_t = third_lag.saturating_sub(1).max(min_lag);
                 let hi_t = (third_lag + 1).min(max_lag);
-                let third_corr = raw_corr[lo_t..=hi_t]
-                    .iter()
-                    .copied()
-                    .fold(0.0f64, f64::max);
+                let third_corr = raw_corr[lo_t..=hi_t].iter().copied().fold(0.0f64, f64::max);
                 if (third_corr / norm_corr) >= 0.45 {
                     prior *= 0.42;
                 }
@@ -770,10 +762,7 @@ pub(crate) fn estimate_bpm_autocorrelation(
             if half_lag >= min_lag && half_lag <= max_lag {
                 let lo_h = half_lag.saturating_sub(1).max(min_lag);
                 let hi_h = (half_lag + 1).min(max_lag);
-                let half_corr = raw_corr[lo_h..=hi_h]
-                    .iter()
-                    .copied()
-                    .fold(0.0f64, f64::max);
+                let half_corr = raw_corr[lo_h..=hi_h].iter().copied().fold(0.0f64, f64::max);
                 let double_ratio = half_corr / norm_corr;
                 let low_corr = eval_low_corr(lag);
                 let low_double_ratio = if low_corr > 1e-9 {
@@ -815,7 +804,11 @@ pub(crate) fn estimate_bpm_autocorrelation(
         let (y0, y1, y2) = if raw_corr[best_lag] >= raw_corr[best_lag - 1]
             && raw_corr[best_lag] >= raw_corr[best_lag + 1]
         {
-            (raw_corr[best_lag - 1], raw_corr[best_lag], raw_corr[best_lag + 1])
+            (
+                raw_corr[best_lag - 1],
+                raw_corr[best_lag],
+                raw_corr[best_lag + 1],
+            )
         } else {
             (
                 corr_by_lag[best_lag - 1],
@@ -1041,10 +1034,7 @@ where
         transient_sensitivity,
     );
 
-    let grid_offset_sec = kicks
-        .first()
-        .map(|k| k.time_sec)
-        .unwrap_or(0.0);
+    let grid_offset_sec = kicks.first().map(|k| k.time_sec).unwrap_or(0.0);
 
     let duration_sec = (total_frames as f64) / (sr as f64);
     let hop_sec = (HIGH_HOP_SAMPLES as f64) / (sr as f64);
@@ -1115,7 +1105,11 @@ pub fn analyze_wav_bytes_streaming(
         (1, 16) => 2usize,
         (1, 24) => 3usize,
         (3, 32) => 4usize,
-        _ => return Err(format!("unsupported WAV format {audio_format}/{bits_per_sample}-bit")),
+        _ => {
+            return Err(format!(
+                "unsupported WAV format {audio_format}/{bits_per_sample}-bit"
+            ))
+        }
     };
 
     let sha256 = compute_sha256_hex(wav_bytes);
@@ -1199,11 +1193,7 @@ pub fn analyze_audio_bytes_symphonia(
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| format!("unsupported audio codec: {e}"))?;
     let mut sample_rate = track.codec_params.sample_rate.unwrap_or(0);
-    let mut channels = track
-        .codec_params
-        .channels
-        .map(|c| c.count())
-        .unwrap_or(0);
+    let mut channels = track.codec_params.channels.map(|c| c.count()).unwrap_or(0);
 
     // Decode the first packet eagerly to learn the real rate/channel layout, then
     // stream the remainder lazily to keep memory bounded.
@@ -1444,7 +1434,11 @@ pub fn generate_synthetic_sectioned_track_chunks(
                     if dt_beat < 0.090 {
                         let env = (-dt_beat / 0.032).exp();
                         let boost = if bar_slot == 0 { 1.0 } else { 0.72 };
-                        val += 0.9 * lvl * boost * env * (2.0 * std::f64::consts::PI * 80.0 * dt_beat).sin();
+                        val += 0.9
+                            * lvl
+                            * boost
+                            * env
+                            * (2.0 * std::f64::consts::PI * 80.0 * dt_beat).sin();
                     }
                 } else if dt_beat < 0.060 {
                     // Snare on 2 & 4
@@ -1508,7 +1502,11 @@ mod tests {
         let sym = analyze_audio_bytes_symphonia(&wav, 0.65).unwrap();
         let native = analyze_wav_bytes_streaming(&wav, 0.65).unwrap();
         assert_eq!(sym.sample_rate, 44_100);
-        assert!((sym.duration_sec - 6.0).abs() < 0.05, "{}", sym.duration_sec);
+        assert!(
+            (sym.duration_sec - 6.0).abs() < 0.05,
+            "{}",
+            sym.duration_sec
+        );
         assert!((sym.duration_sec - native.duration_sec).abs() < 0.01);
         assert!(!sym.transients.is_empty());
         assert_eq!(sym.sha256, native.sha256);
@@ -1522,7 +1520,9 @@ mod tests {
 
     #[test]
     fn decode_mono_pcm_symphonia_handles_mono_and_stereo_downmix() {
-        let mono_in: Vec<i16> = (0..1024).map(|i| if i % 2 == 0 { 16384 } else { -16384 }).collect();
+        let mono_in: Vec<i16> = (0..1024)
+            .map(|i| if i % 2 == 0 { 16384 } else { -16384 })
+            .collect();
         let wav_mono = make_wav16(&mono_in, 44_100, 1);
         let (pcm_m, sr_m) = decode_mono_pcm_symphonia(&wav_mono).unwrap();
         assert_eq!(sr_m, 44_100);
@@ -1539,7 +1539,8 @@ mod tests {
     }
 
     #[test]
-    fn interpolated_audio_clock_smooths_buffer_callbacks_handles_drift_and_clamps_negative_latency() {
+    fn interpolated_audio_clock_smooths_buffer_callbacks_handles_drift_and_clamps_negative_latency()
+    {
         let clock = MockAudioClock::new();
         assert_eq!(clock.timeline_time_sec(100_000_000, 0.0), None);
 
@@ -1555,10 +1556,7 @@ mod tests {
         }));
 
         // Initial audio latency offset -25 ms holds playhead at 0.0 while t < 0
-        assert_eq!(
-            clock.timeline_time_sec(1_005_000_000, -25.0),
-            Some(0.0)
-        );
+        assert_eq!(clock.timeline_time_sec(1_005_000_000, -25.0), Some(0.0));
 
         // Simulated 44 Hz lighting polls within one 21.3 ms audio buffer remain smooth and clamped
         clock.set_snapshot(Some(AudioCallbackSnapshot {
@@ -1600,9 +1598,11 @@ mod tests {
                     let dt = t - evt_t;
                     if (0.0..0.08).contains(&dt) {
                         if is_kick {
-                            val += (-dt / 0.03).exp() * (2.0 * std::f64::consts::PI * 80.0 * dt).sin();
+                            val +=
+                                (-dt / 0.03).exp() * (2.0 * std::f64::consts::PI * 80.0 * dt).sin();
                         } else {
-                            val += (-dt / 0.025).exp() * (2.0 * std::f64::consts::PI * 3000.0 * dt).sin();
+                            val += (-dt / 0.025).exp()
+                                * (2.0 * std::f64::consts::PI * 3000.0 * dt).sin();
                         }
                     }
                 }
@@ -1625,10 +1625,22 @@ mod tests {
             .map(|m| m.time_sec)
             .collect();
 
-        assert!(kicks.iter().any(|&t| (t - 0.50).abs() < 0.05), "kicks={kicks:?}");
-        assert!(kicks.iter().any(|&t| (t - 2.00).abs() < 0.05), "kicks={kicks:?}");
-        assert!(snares.iter().any(|&t| (t - 1.25).abs() < 0.05), "snares={snares:?}");
-        assert!(snares.iter().any(|&t| (t - 2.75).abs() < 0.05), "snares={snares:?}");
+        assert!(
+            kicks.iter().any(|&t| (t - 0.50).abs() < 0.05),
+            "kicks={kicks:?}"
+        );
+        assert!(
+            kicks.iter().any(|&t| (t - 2.00).abs() < 0.05),
+            "kicks={kicks:?}"
+        );
+        assert!(
+            snares.iter().any(|&t| (t - 1.25).abs() < 0.05),
+            "snares={snares:?}"
+        );
+        assert!(
+            snares.iter().any(|&t| (t - 2.75).abs() < 0.05),
+            "snares={snares:?}"
+        );
         assert!(!waveform_size_exceeds_budget(&res));
     }
 
@@ -1767,16 +1779,16 @@ mod tests {
         for k in 0..HALF_FFT_SIZE {
             let dre = (r2c_out[k].re - full_buf[k].re).abs();
             let dim = (r2c_out[k].im - full_buf[k].im).abs();
-        assert!(
-            dre < 1e-3 && dim < 1e-3,
-            "bin {k} mismatch: r2c=({}, {}), full=({}, {})",
-            r2c_out[k].re,
-            r2c_out[k].im,
-            full_buf[k].re,
-            full_buf[k].im
-        );
+            assert!(
+                dre < 1e-3 && dim < 1e-3,
+                "bin {k} mismatch: r2c=({}, {}), full=({}, {})",
+                r2c_out[k].re,
+                r2c_out[k].im,
+                full_buf[k].re,
+                full_buf[k].im
+            );
+        }
     }
-}
 
     #[test]
     fn audio_analysis_cache_overwrite_at_capacity_preserves_all_entries() {
@@ -1817,16 +1829,28 @@ mod tests {
             let samples: Vec<f32> = (0..total)
                 .map(|i| (2.0 * PI * freq_hz * (i as f32) / (sr as f32)).sin() * 0.8)
                 .collect();
-            samples.chunks(STREAM_CHUNK_FRAMES).map(|c| c.to_vec()).collect()
+            samples
+                .chunks(STREAM_CHUNK_FRAMES)
+                .map(|c| c.to_vec())
+                .collect()
         };
 
         let low_res = analyze_streaming_chunks(sr, 1, "low80".into(), 0.5, make_sine(80.0));
         let mid_res = analyze_streaming_chunks(sr, 1, "mid1k".into(), 0.5, make_sine(1000.0));
         let high_res = analyze_streaming_chunks(sr, 1, "hi6k".into(), 0.5, make_sine(6000.0));
 
-        assert_eq!(low_res.waveform_band_peaks.len(), low_res.waveform_peaks.len());
-        assert_eq!(mid_res.waveform_band_peaks.len(), mid_res.waveform_peaks.len());
-        assert_eq!(high_res.waveform_band_peaks.len(), high_res.waveform_peaks.len());
+        assert_eq!(
+            low_res.waveform_band_peaks.len(),
+            low_res.waveform_peaks.len()
+        );
+        assert_eq!(
+            mid_res.waveform_band_peaks.len(),
+            mid_res.waveform_peaks.len()
+        );
+        assert_eq!(
+            high_res.waveform_band_peaks.len(),
+            high_res.waveform_peaks.len()
+        );
 
         // Inspect steady-state midpoint bin
         let low_mid_bin = low_res.waveform_band_peaks[low_res.waveform_band_peaks.len() / 2];
@@ -1845,7 +1869,8 @@ mod tests {
 
         let high_mid_bin = high_res.waveform_band_peaks[high_res.waveform_band_peaks.len() / 2];
         assert!(
-            high_mid_bin.high > high_mid_bin.mid * 2.0 && high_mid_bin.high > high_mid_bin.low * 10.0,
+            high_mid_bin.high > high_mid_bin.mid * 2.0
+                && high_mid_bin.high > high_mid_bin.low * 10.0,
             "6000 Hz sine should dominate high band: {:?}",
             high_mid_bin
         );

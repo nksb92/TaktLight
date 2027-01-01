@@ -356,17 +356,15 @@ impl ShowCommand {
                 *a1 = a2;
                 true
             }
-            (
-                Self::UpsertFxBlock { after: a1, .. },
-                Self::UpsertFxBlock { after: a2, .. },
-            ) if a1.id == a2.id => {
+            (Self::UpsertFxBlock { after: a1, .. }, Self::UpsertFxBlock { after: a2, .. })
+                if a1.id == a2.id =>
+            {
                 *a1 = a2;
                 true
             }
-            (
-                Self::UpsertTimeline { after: a1, .. },
-                Self::UpsertTimeline { after: a2, .. },
-            ) if a1.id == a2.id => {
+            (Self::UpsertTimeline { after: a1, .. }, Self::UpsertTimeline { after: a2, .. })
+                if a1.id == a2.id =>
+            {
                 *a1 = a2;
                 true
             }
@@ -563,7 +561,8 @@ impl ShowCommand {
                 Ok(())
             }
             Self::UpsertDimmerPalette { after, .. } => {
-                if let Some(existing) = state.dimmer_palettes.iter_mut().find(|p| p.id == after.id) {
+                if let Some(existing) = state.dimmer_palettes.iter_mut().find(|p| p.id == after.id)
+                {
                     *existing = after.clone();
                 } else {
                     state.dimmer_palettes.push(after.clone());
@@ -643,10 +642,7 @@ impl ShowCommand {
                 Ok(())
             }
             Self::UpsertEnergyProfile { after, .. } => {
-                if let Some(existing) = state
-                    .energy_profiles
-                    .iter_mut()
-                    .find(|p| p.id == after.id)
+                if let Some(existing) = state.energy_profiles.iter_mut().find(|p| p.id == after.id)
                 {
                     *existing = after.clone();
                 } else {
@@ -913,7 +909,8 @@ impl ShowCommand {
             }
             Self::UpsertColorPalette { before, after } => {
                 if let Some(prev) = before {
-                    if let Some(existing) = state.color_palettes.iter_mut().find(|p| p.id == prev.id)
+                    if let Some(existing) =
+                        state.color_palettes.iter_mut().find(|p| p.id == prev.id)
                     {
                         *existing = prev.clone();
                     }
@@ -944,10 +941,8 @@ impl ShowCommand {
             }
             Self::UpsertPositionPalette { before, after } => {
                 if let Some(prev) = before {
-                    if let Some(existing) = state
-                        .position_palettes
-                        .iter_mut()
-                        .find(|p| p.id == prev.id)
+                    if let Some(existing) =
+                        state.position_palettes.iter_mut().find(|p| p.id == prev.id)
                     {
                         *existing = prev.clone();
                     }
@@ -1097,10 +1092,8 @@ impl ShowCommand {
             }
             Self::UpsertEnergyProfile { before, after } => {
                 if let Some(prev) = before {
-                    if let Some(existing) = state
-                        .energy_profiles
-                        .iter_mut()
-                        .find(|p| p.id == prev.id)
+                    if let Some(existing) =
+                        state.energy_profiles.iter_mut().find(|p| p.id == prev.id)
                     {
                         *existing = prev.clone();
                     }
@@ -1218,11 +1211,7 @@ impl UndoHistory {
         self.revision
     }
 
-    pub fn execute(
-        &mut self,
-        state: &mut ShowState,
-        cmd: ShowCommand,
-    ) -> Result<u64, ShowError> {
+    pub fn execute(&mut self, state: &mut ShowState, cmd: ShowCommand) -> Result<u64, ShowError> {
         let mut next_state = state.clone();
         cmd.apply(&mut next_state)?;
         *state = next_state;
@@ -1320,7 +1309,8 @@ impl AutosaveManager {
 
     pub fn should_autosave(&self, now: Instant) -> bool {
         self.dirty_revisions >= AUTOSAVE_REVISION_INTERVAL
-            || (self.dirty_revisions > 0 && now.duration_since(self.last_autosave) >= AUTOSAVE_TIME_INTERVAL)
+            || (self.dirty_revisions > 0
+                && now.duration_since(self.last_autosave) >= AUTOSAVE_TIME_INTERVAL)
     }
 
     pub fn write_autosave(
@@ -1573,7 +1563,12 @@ mod tests {
 
         let removed_fx = show.patch[0].clone();
         history
-            .execute(&mut show, ShowCommand::UnpatchFixture { removed: removed_fx })
+            .execute(
+                &mut show,
+                ShowCommand::UnpatchFixture {
+                    removed: removed_fx,
+                },
+            )
             .unwrap();
         assert!(show.patch.is_empty());
         history.undo(&mut show).unwrap();
@@ -1770,12 +1765,8 @@ mod tests {
                 },
             )
             .unwrap();
-        let rename_cmd = ShowCommand::rename_scene_bank(
-            &show,
-            "Bank 1",
-            "Main Bank",
-            vec!["sc_1".into()],
-        );
+        let rename_cmd =
+            ShowCommand::rename_scene_bank(&show, "Bank 1", "Main Bank", vec!["sc_1".into()]);
         history.execute(&mut show, rename_cmd).unwrap();
         assert_eq!(show.scenes[0].bank.as_deref(), Some("Main Bank"));
         history.undo(&mut show).unwrap();
@@ -2219,7 +2210,12 @@ mod tests {
         assert_eq!(show.hazer_lanes, vec![lane.clone()]);
 
         history
-            .execute(&mut show, ShowCommand::DeleteHazerLane { removed: lane.clone() })
+            .execute(
+                &mut show,
+                ShowCommand::DeleteHazerLane {
+                    removed: lane.clone(),
+                },
+            )
             .unwrap();
         assert!(show.hazer_lanes.is_empty());
         history.undo(&mut show).unwrap();

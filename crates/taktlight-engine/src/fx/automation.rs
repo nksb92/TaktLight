@@ -241,7 +241,12 @@ impl CompiledClipPhaseLut {
 
     #[inline]
     pub fn sample_time(&self, t_local_sec: f64) -> f64 {
-        Self::sample_vec(&self.cum_time_sec, self.dt_sec, self.duration_sec, t_local_sec)
+        Self::sample_vec(
+            &self.cum_time_sec,
+            self.dt_sec,
+            self.duration_sec,
+            t_local_sec,
+        )
     }
 
     #[inline]
@@ -342,8 +347,14 @@ mod tests {
             let t = (i as f64) * 0.01;
             let st = lut.sample_time(t);
             let sb = lut.sample_beats(t);
-            assert!(st >= prev_t, "phase time reversed at t={t}: {st} < {prev_t}");
-            assert!(sb >= prev_b, "phase beats reversed at t={t}: {sb} < {prev_b}");
+            assert!(
+                st >= prev_t,
+                "phase time reversed at t={t}: {st} < {prev_t}"
+            );
+            assert!(
+                sb >= prev_b,
+                "phase beats reversed at t={t}: {sb} < {prev_b}"
+            );
             prev_t = st;
             prev_b = sb;
         }

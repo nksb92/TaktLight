@@ -18,6 +18,7 @@ export default defineConfig({
         "src/main.tsx",
         "src/vite-env.d.ts",
         "src/lib/testBridge.ts",
+        "src/types/generated/**",
       ],
       thresholds: {
         "src/components/*.tsx": {

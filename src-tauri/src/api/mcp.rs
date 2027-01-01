@@ -16,7 +16,9 @@ use taktlight_engine::show::xml::{
     BeamPaletteDef, ClipDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef,
     PositionPaletteDef, SceneDef, TimelineDef, TrackType,
 };
-use taktlight_engine::state::plan::{ArtNetOutputMode, ProtocolKind, SacnOutputMode, UniverseConfig};
+use taktlight_engine::state::plan::{
+    ArtNetOutputMode, ProtocolKind, SacnOutputMode, UniverseConfig,
+};
 use taktlight_engine::state::runtime::LiveBeamOverride;
 
 use crate::{normalize_display_path, AppState};
@@ -297,11 +299,7 @@ pub fn handle_mcp_jsonrpc(app: &AppState, req: JsonRpcRequest) -> Option<Value> 
         "ping" => rpc_ok(id, json!({})),
         "resources/list" => rpc_ok(id, json!({ "resources": mcp_resource_definitions() })),
         "resources/read" => {
-            let uri = req
-                .params
-                .get("uri")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let uri = req.params.get("uri").and_then(Value::as_str).unwrap_or("");
             match read_mcp_resource(app, uri) {
                 Ok(content) => rpc_ok(id, json!({ "contents": [content] })),
                 Err((code, msg)) => rpc_err(id, code, msg, None),
@@ -309,28 +307,24 @@ pub fn handle_mcp_jsonrpc(app: &AppState, req: JsonRpcRequest) -> Option<Value> 
         }
         "tools/list" => rpc_ok(id, json!({ "tools": mcp_tool_definitions() })),
         "tools/call" => {
-            let name = req
-                .params
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let name = req.params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = req
                 .params
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             if name.is_empty() {
-                rpc_err(id, -32602, "tools/call requires a non-empty 'name' field", None)
+                rpc_err(
+                    id,
+                    -32602,
+                    "tools/call requires a non-empty 'name' field",
+                    None,
+                )
             } else {
                 rpc_ok(id, execute_mcp_tool(app, name, args))
             }
         }
-        other => rpc_err(
-            id,
-            -32601,
-            format!("Method not found: '{other}'"),
-            None,
-        ),
+        other => rpc_err(id, -32601, format!("Method not found: '{other}'"), None),
     };
 
     Some(resp)
@@ -456,7 +450,10 @@ fn read_mcp_resource(app: &AppState, uri: &str) -> Result<Value, (i64, String)> 
                 .collect();
             return Err((
                 -32602,
-                format!("Unknown resource URI '{uri}'. Valid URIs: {}", valid.join(", ")),
+                format!(
+                    "Unknown resource URI '{uri}'. Valid URIs: {}",
+                    valid.join(", ")
+                ),
             ));
         }
     };
@@ -1019,10 +1016,7 @@ fn generate_harmonious_hex_colors(base_hex: &str, harmony: &str) -> Result<Vec<S
 
     let (h, s, l) = rgb_to_hsl(r, g, b);
     let specs: Vec<(f32, f32, f32)> = match harmony {
-        "complementary" => vec![
-            (h, s, l),
-            ((h + 180.0) % 360.0, s, l),
-        ],
+        "complementary" => vec![(h, s, l), ((h + 180.0) % 360.0, s, l)],
         "triadic" => vec![
             (h, s, l),
             ((h + 120.0) % 360.0, s, l),
@@ -1031,7 +1025,11 @@ fn generate_harmonious_hex_colors(base_hex: &str, harmony: &str) -> Result<Vec<S
         "monochrome" => vec![
             (h, s, (l * 0.45).clamp(0.12, 0.85)),
             (h, s, l),
-            (h, (s * 0.7).clamp(0.1, 1.0), (l + (1.0 - l) * 0.45).clamp(0.2, 0.92)),
+            (
+                h,
+                (s * 0.7).clamp(0.1, 1.0),
+                (l + (1.0 - l) * 0.45).clamp(0.2, 0.92),
+            ),
         ],
         _ => vec![
             ((h + 330.0) % 360.0, s, l),
@@ -1115,10 +1113,8 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                             .and_then(Value::as_str)
                             .unwrap_or("broadcast");
                         let mode = if mode_str == "unicast" {
-                            let ip_str = args
-                                .get("target_ip")
-                                .and_then(Value::as_str)
-                                .unwrap_or("");
+                            let ip_str =
+                                args.get("target_ip").and_then(Value::as_str).unwrap_or("");
                             match ip_str.parse() {
                                 Ok(target_ip) => ArtNetOutputMode::Unicast { target_ip },
                                 Err(_) => {
@@ -1150,10 +1146,8 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                             .and_then(Value::as_str)
                             .unwrap_or("multicast");
                         let mode = if mode_str == "unicast" {
-                            let ip_str = args
-                                .get("target_ip")
-                                .and_then(Value::as_str)
-                                .unwrap_or("");
+                            let ip_str =
+                                args.get("target_ip").and_then(Value::as_str).unwrap_or("");
                             match ip_str.parse() {
                                 Ok(target_ip) => SacnOutputMode::Unicast { target_ip },
                                 Err(_) => {
@@ -1171,7 +1165,8 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                             sacn_universe: args
                                 .get("sacn_universe")
                                 .and_then(Value::as_u64)
-                                .unwrap_or(id as u64) as u16,
+                                .unwrap_or(id as u64)
+                                as u16,
                             priority: args
                                 .get("sacn_priority")
                                 .and_then(Value::as_u64)
@@ -1195,10 +1190,8 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                                 )
                             }
                         };
-                        let port_index = args
-                            .get("port_index")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(1) as u8;
+                        let port_index =
+                            args.get("port_index").and_then(Value::as_u64).unwrap_or(1) as u8;
                         if !(1..=2).contains(&port_index) {
                             return tool_err(
                                 format!("USB-DMX port_index {port_index} out of range [1, 2]"),
@@ -1344,7 +1337,9 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
             }
             let parsed: Args = match serde_json::from_value(args) {
                 Ok(a) => a,
-                Err(e) => return tool_err(format!("Invalid patch_fixture_grid arguments: {e}"), None),
+                Err(e) => {
+                    return tool_err(format!("Invalid patch_fixture_grid arguments: {e}"), None)
+                }
             };
             let req = PatchFixturesRequest {
                 profile_id: parsed.profile_id,
@@ -1398,7 +1393,9 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
             }
             let a: Args = match serde_json::from_value(args) {
                 Ok(v) => v,
-                Err(e) => return tool_err(format!("Invalid move_fixture_patch arguments: {e}"), None),
+                Err(e) => {
+                    return tool_err(format!("Invalid move_fixture_patch arguments: {e}"), None)
+                }
             };
             match app.move_fixture_patch(&a.fixture_id, a.universe, a.address, a.rollover_split) {
                 Ok(snap) => tool_ok(json!({ "revision": snap.revision, "toast": snap.toast })),
@@ -1474,10 +1471,15 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
             }
             let a: Args = match serde_json::from_value(args) {
                 Ok(v) => v,
-                Err(e) => return tool_err(format!("Invalid upsert_fixture_group arguments: {e}"), None),
+                Err(e) => {
+                    return tool_err(format!("Invalid upsert_fixture_group arguments: {e}"), None)
+                }
             };
             if a.targets.is_empty() {
-                return tool_err("Group 'targets' must contain at least one fixture or cell range", None);
+                return tool_err(
+                    "Group 'targets' must contain at least one fixture or cell range",
+                    None,
+                );
             }
             match app.upsert_group(FixtureGroupDef {
                 id: a.id.clone(),
@@ -1507,7 +1509,9 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
             }
             let a: Args = match serde_json::from_value(args) {
                 Ok(v) => v,
-                Err(e) => return tool_err(format!("Invalid create_color_palette arguments: {e}"), None),
+                Err(e) => {
+                    return tool_err(format!("Invalid create_color_palette arguments: {e}"), None)
+                }
             };
             let colors = if let Some(list) = a.colors {
                 if list.len() < 2 || list.len() > 16 {
@@ -1515,7 +1519,10 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                 }
                 list
             } else if let Some(base) = a.base_hex {
-                match generate_harmonious_hex_colors(&base, a.harmony.as_deref().unwrap_or("analogous")) {
+                match generate_harmonious_hex_colors(
+                    &base,
+                    a.harmony.as_deref().unwrap_or("analogous"),
+                ) {
                     Ok(c) => c,
                     Err(e) => return tool_err(e, None),
                 }
@@ -1546,7 +1553,12 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
         "create_dimmer_palette" => {
             let palette: DimmerPaletteDef = match serde_json::from_value(args) {
                 Ok(p) => p,
-                Err(e) => return tool_err(format!("Invalid create_dimmer_palette arguments: {e}"), None),
+                Err(e) => {
+                    return tool_err(
+                        format!("Invalid create_dimmer_palette arguments: {e}"),
+                        None,
+                    )
+                }
             };
             if !(0.0..=1.0).contains(&palette.value_start)
                 || !(0.0..=1.0).contains(&palette.value_end)
@@ -1611,7 +1623,12 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
             }
             let a: Args = match serde_json::from_value(args) {
                 Ok(v) => v,
-                Err(e) => return tool_err(format!("Invalid analyze_timeline_audio arguments: {e}"), None),
+                Err(e) => {
+                    return tool_err(
+                        format!("Invalid analyze_timeline_audio arguments: {e}"),
+                        None,
+                    )
+                }
             };
             match app.analyze_audio(
                 a.wav_path,
@@ -1666,7 +1683,9 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
             }
             let a: Args = match serde_json::from_value(args) {
                 Ok(v) => v,
-                Err(e) => return tool_err(format!("Invalid place_timeline_clips arguments: {e}"), None),
+                Err(e) => {
+                    return tool_err(format!("Invalid place_timeline_clips arguments: {e}"), None)
+                }
             };
             let req = PlaceTimelineClipsRequest {
                 track_id: a.track_id.clone(),
@@ -1728,7 +1747,12 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
         "search_fixture_database" => {
             let query: CatalogSearchQuery = match serde_json::from_value(args) {
                 Ok(q) => q,
-                Err(e) => return tool_err(format!("Invalid search_fixture_database arguments: {e}"), None),
+                Err(e) => {
+                    return tool_err(
+                        format!("Invalid search_fixture_database arguments: {e}"),
+                        None,
+                    )
+                }
             };
             let res = app.search_fixture_database(&query);
             tool_ok(serde_json::to_value(res).unwrap_or(Value::Null))
@@ -1803,7 +1827,12 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
         }
         "import_fixture_file" => {
             let slug = args.get("slug").and_then(Value::as_str);
-            if let Some(p) = args.get("path").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(p) = args
+                .get("path")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 return match app.import_fixture_path(&PathBuf::from(p), slug) {
                     Ok(dto) => tool_ok(json!({
                         "profile_id": dto.detail.summary.id,
@@ -1996,41 +2025,38 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                 replace_existing: Option<bool>,
             }
             match serde_json::from_value::<Args>(args) {
-                Ok(a) => match app.apply_midi_preset(a.preset_id, a.replace_existing.unwrap_or(true))
-                {
-                    Ok(snap) => tool_ok(json!({
-                        "revision": snap.revision,
-                        "mapping_count": snap.show.midi_mappings.len()
-                    })),
-                    Err(e) => tool_err(e, None),
-                },
+                Ok(a) => {
+                    match app.apply_midi_preset(a.preset_id, a.replace_existing.unwrap_or(true)) {
+                        Ok(snap) => tool_ok(json!({
+                            "revision": snap.revision,
+                            "mapping_count": snap.show.midi_mappings.len()
+                        })),
+                        Err(e) => tool_err(e, None),
+                    }
+                }
                 Err(e) => tool_err(format!("Invalid preset arguments: {e}"), None),
             }
         }
-        "upsert_position_palette" => {
-            match serde_json::from_value::<PositionPaletteDef>(args) {
-                Ok(pal) => match app.upsert_position_palette(pal) {
-                    Ok(snap) => tool_ok(json!({
-                        "revision": snap.revision,
-                        "position_palettes": snap.show.position_palettes
-                    })),
-                    Err(e) => tool_err(e, None),
-                },
-                Err(e) => tool_err(format!("Invalid position palette payload: {e}"), None),
-            }
-        }
-        "upsert_beam_palette" => {
-            match serde_json::from_value::<BeamPaletteDef>(args) {
-                Ok(pal) => match app.upsert_beam_palette(pal) {
-                    Ok(snap) => tool_ok(json!({
-                        "revision": snap.revision,
-                        "beam_palettes": snap.show.beam_palettes
-                    })),
-                    Err(e) => tool_err(e, None),
-                },
-                Err(e) => tool_err(format!("Invalid beam palette payload: {e}"), None),
-            }
-        }
+        "upsert_position_palette" => match serde_json::from_value::<PositionPaletteDef>(args) {
+            Ok(pal) => match app.upsert_position_palette(pal) {
+                Ok(snap) => tool_ok(json!({
+                    "revision": snap.revision,
+                    "position_palettes": snap.show.position_palettes
+                })),
+                Err(e) => tool_err(e, None),
+            },
+            Err(e) => tool_err(format!("Invalid position palette payload: {e}"), None),
+        },
+        "upsert_beam_palette" => match serde_json::from_value::<BeamPaletteDef>(args) {
+            Ok(pal) => match app.upsert_beam_palette(pal) {
+                Ok(snap) => tool_ok(json!({
+                    "revision": snap.revision,
+                    "beam_palettes": snap.show.beam_palettes
+                })),
+                Err(e) => tool_err(e, None),
+            },
+            Err(e) => tool_err(format!("Invalid beam palette payload: {e}"), None),
+        },
         "update_fixture_stage_bounds" => {
             #[derive(Deserialize)]
             struct Args {
@@ -2039,7 +2065,8 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                 stage_bounds: StageBounds,
             }
             match serde_json::from_value::<Args>(args) {
-                Ok(a) => match app.update_fixture_stage_bounds(&a.fixture_id, a.stage_bounds, None) {
+                Ok(a) => match app.update_fixture_stage_bounds(&a.fixture_id, a.stage_bounds, None)
+                {
                     Ok(snap) => tool_ok(json!({
                         "revision": snap.revision,
                         "fixture_id": a.fixture_id,
@@ -2554,7 +2581,10 @@ mod tests {
             }),
         );
         assert_eq!(imported["result"]["isError"], false);
-        assert_eq!(imported["result"]["structuredContent"]["source_format"], "qxf");
+        assert_eq!(
+            imported["result"]["structuredContent"]["source_format"],
+            "qxf"
+        );
 
         // 6. Delete user fixture cleanly
         let deleted = call_rpc(
@@ -2685,7 +2715,10 @@ mod tests {
         let snap = app2.show_snapshot();
         assert_eq!(snap.show.patch[0].mode, big_mode.name);
         assert_eq!(snap.show.patch[0].address, 1);
-        assert_eq!(snap.show.patch[1].address, (big_mode.channel_count as u16) + 1);
+        assert_eq!(
+            snap.show.patch[1].address,
+            (big_mode.channel_count as u16) + 1
+        );
 
         // Single undo restores both Bar 1 mode and Bar 2 address atomically
         let undone = app2.undo().unwrap();

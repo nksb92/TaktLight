@@ -2324,7 +2324,9 @@ export function evaluateSimulationLayersToDmx(args: {
 
   const dmxByUniverse = universes.map(() => new Uint8Array(512));
   const uniMap = new Map<number, Uint8Array>();
-  universes.forEach((u, idx) => uniMap.set(u.id, dmxByUniverse[idx]));
+  universes.forEach((u, idx) => {
+    uniMap.set(u.id, dmxByUniverse[idx]);
+  });
 
   if (show.patch.length === 0) {
     return { dmxByUniverse, softwareStrobeClamped: false };

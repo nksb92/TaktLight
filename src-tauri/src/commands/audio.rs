@@ -152,7 +152,6 @@ pub(crate) fn promote_autopilot_scene_command(
     state.promote_autopilot_scene(&scene_id, t_sec)
 }
 
-
 #[tauri::command]
 pub(crate) fn set_external_sync_source_command(
     state: State<'_, AppState>,
@@ -232,7 +231,9 @@ pub(crate) async fn analyze_track_energy_command(
         .and_then(|s| s.trim().parse::<u32>().ok())
         .ok_or_else(|| "missing or invalid x-sample-rate header".to_string())?;
     if sample_rate < 8000 {
-        return Err(format!("invalid sample rate {sample_rate}: must be >= 8000"));
+        return Err(format!(
+            "invalid sample rate {sample_rate}: must be >= 8000"
+        ));
     }
     let sensitivity: f32 = request
         .headers()
@@ -301,12 +302,15 @@ pub(crate) async fn analyze_track_energy_file_command(
     transient_sensitivity: Option<f32>,
 ) -> Result<taktlight_engine::audio::track_energy::TrackEnergyAnalysis, String> {
     let sens = transient_sensitivity.unwrap_or(0.65).clamp(0.0, 1.0);
-    let bytes = tokio::task::spawn_blocking(move || std::fs::read(&path).map_err(|e| format!("failed to read audio file '{path}': {e}")))
-        .await
-        .map_err(|e| format!("audio read task failed: {e}"))??;
-    let (mono_pcm, sample_rate) = tokio::task::spawn_blocking(move || decode_mono_pcm_symphonia(&bytes))
-        .await
-        .map_err(|e| format!("audio decode task failed: {e}"))??;
+    let bytes = tokio::task::spawn_blocking(move || {
+        std::fs::read(&path).map_err(|e| format!("failed to read audio file '{path}': {e}"))
+    })
+    .await
+    .map_err(|e| format!("audio read task failed: {e}"))??;
+    let (mono_pcm, sample_rate) =
+        tokio::task::spawn_blocking(move || decode_mono_pcm_symphonia(&bytes))
+            .await
+            .map_err(|e| format!("audio decode task failed: {e}"))??;
     state.analyze_track_energy(mono_pcm, sample_rate, sens)
 }
 
@@ -319,7 +323,6 @@ pub(crate) fn generate_auto_timeline_command(
 ) -> Result<AutoTimelineResultDto, String> {
     state.generate_auto_timeline(&timeline_id, &cache_key, audio_clip_start_sec)
 }
-
 
 pub(crate) fn collect_files_recursive(dir: &std::path::Path, depth: usize, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -348,7 +351,9 @@ pub(crate) fn normalize_display_path(p: &std::path::Path) -> String {
 }
 
 #[tauri::command]
-pub(crate) async fn pick_audio_file_command(title: Option<String>) -> Result<Option<String>, String> {
+pub(crate) async fn pick_audio_file_command(
+    title: Option<String>,
+) -> Result<Option<String>, String> {
     let dialog_title = title
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| "Select Audio File".to_string());
@@ -370,7 +375,9 @@ pub(crate) async fn pick_audio_file_command(title: Option<String>) -> Result<Opt
 }
 
 #[tauri::command]
-pub(crate) async fn pick_audio_folder_command(title: Option<String>) -> Result<Option<String>, String> {
+pub(crate) async fn pick_audio_folder_command(
+    title: Option<String>,
+) -> Result<Option<String>, String> {
     let dialog_title = title
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| "Select Music Folder".to_string());
@@ -512,4 +519,3 @@ pub(crate) fn read_audio_file_raw_command(path: String) -> Result<IpcResponse, S
     let bytes = std::fs::read(&p).map_err(|e| format!("Failed to read audio file: {e}"))?;
     Ok(IpcResponse::new(bytes))
 }
-

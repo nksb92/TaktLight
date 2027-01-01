@@ -27,23 +27,59 @@ pub(super) struct TaktLightShowXml {
     pub(super) scenes: ScenesXml,
     #[serde(rename = "Timelines", default)]
     pub(super) timelines: TimelinesXml,
-    #[serde(rename = "BankColors", default, skip_serializing_if = "BankColorsXml::is_empty")]
+    #[serde(
+        rename = "BankColors",
+        default,
+        skip_serializing_if = "BankColorsXml::is_empty"
+    )]
     pub(super) bank_colors: BankColorsXml,
-    #[serde(rename = "BankEnergyTiers", default, skip_serializing_if = "BankEnergyTiersXml::is_empty")]
+    #[serde(
+        rename = "BankEnergyTiers",
+        default,
+        skip_serializing_if = "BankEnergyTiersXml::is_empty"
+    )]
     pub(super) bank_energy_tiers: BankEnergyTiersXml,
-    #[serde(rename = "AutoPilotColorBanks", default, skip_serializing_if = "AutoPilotColorBanksXml::is_empty")]
+    #[serde(
+        rename = "AutoPilotColorBanks",
+        default,
+        skip_serializing_if = "AutoPilotColorBanksXml::is_empty"
+    )]
     pub(super) autopilot_color_banks: AutoPilotColorBanksXml,
-    #[serde(rename = "KeyBindings", default, skip_serializing_if = "KeyBindingsXml::is_empty")]
+    #[serde(
+        rename = "KeyBindings",
+        default,
+        skip_serializing_if = "KeyBindingsXml::is_empty"
+    )]
     pub(super) key_bindings: KeyBindingsXml,
-    #[serde(rename = "GroupMixerStrips", default, skip_serializing_if = "GroupMixerStripsXml::is_empty")]
+    #[serde(
+        rename = "GroupMixerStrips",
+        default,
+        skip_serializing_if = "GroupMixerStripsXml::is_empty"
+    )]
     pub(super) group_mixer_strips: GroupMixerStripsXml,
-    #[serde(rename = "EmbeddedFixtures", default, skip_serializing_if = "EmbeddedFixturesXml::is_empty")]
+    #[serde(
+        rename = "EmbeddedFixtures",
+        default,
+        skip_serializing_if = "EmbeddedFixturesXml::is_empty"
+    )]
     pub(super) embedded_fixtures: EmbeddedFixturesXml,
-    #[serde(rename = "MidiMappings", default, skip_serializing_if = "MidiMappingsXml::is_empty")]
+    #[serde(
+        rename = "MidiMappings",
+        default,
+        skip_serializing_if = "MidiMappingsXml::is_empty"
+    )]
     pub(super) midi_mappings: MidiMappingsXml,
-    #[serde(rename = "EnergyProfiles", default, skip_serializing_if = "EnergyProfilesXml::is_empty")]
+    #[serde(
+        rename = "EnergyProfiles",
+        default,
+        skip_serializing_if = "EnergyProfilesXml::is_empty"
+    )]
     pub(super) energy_profiles: EnergyProfilesXml,
-    #[serde(rename = "HazerLanes", default, skip_serializing_if = "HazerLanesXml::is_empty")]
+    #[serde(
+        rename = "HazerLanes",
+        default,
+        skip_serializing_if = "HazerLanesXml::is_empty"
+    )]
     pub(super) hazer_lanes: HazerLanesXml,
 }
 
@@ -103,27 +139,71 @@ pub(super) struct EnergyProfileXml {
     pub(super) id: String,
     #[serde(rename = "@name")]
     pub(super) name: String,
-    #[serde(rename = "@target_bank", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@target_bank",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) target_bank: Option<String>,
-    #[serde(rename = "@silence_threshold", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@silence_threshold",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) silence_threshold: Option<f32>,
-    #[serde(rename = "@low_to_med_threshold", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@low_to_med_threshold",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) low_to_med_threshold: Option<f32>,
-    #[serde(rename = "@med_to_high_threshold", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@med_to_high_threshold",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) med_to_high_threshold: Option<f32>,
-    #[serde(rename = "@hysteresis", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@hysteresis",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) hysteresis: Option<f32>,
-    #[serde(rename = "@attack_sec", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@attack_sec",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) attack_sec: Option<f32>,
-    #[serde(rename = "@release_sec", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@release_sec",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) release_sec: Option<f32>,
-    #[serde(rename = "@agc_window_sec", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@agc_window_sec",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) agc_window_sec: Option<f32>,
-    #[serde(rename = "@palette_fade_sec", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@palette_fade_sec",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) palette_fade_sec: Option<f32>,
-    #[serde(rename = "@fallback_bpm", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@fallback_bpm",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) fallback_bpm: Option<f32>,
-    #[serde(rename = "@style_adaptation", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@style_adaptation",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) style_adaptation: Option<f32>,
     #[serde(
         rename = "@preserve_color_scene_ids",
@@ -139,9 +219,17 @@ pub(super) struct EnergyProfileXml {
 pub(super) struct EnergyTierRuleXml {
     #[serde(rename = "@name")]
     pub(super) name: String,
-    #[serde(rename = "@scene_ids", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@scene_ids",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) scene_ids: Option<String>,
-    #[serde(rename = "@palette_ids", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@palette_ids",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) palette_ids: Option<String>,
     #[serde(rename = "@keep_baked_scene_colors", default)]
     pub(super) keep_baked_scene_colors: bool,
@@ -161,15 +249,35 @@ pub(super) struct EnergyTierRuleXml {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub(super) color_rotate_auto: bool,
-    #[serde(rename = "@speed_multiplier", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@speed_multiplier",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) speed_multiplier: Option<f32>,
-    #[serde(rename = "@transition_fade_sec", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@transition_fade_sec",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) transition_fade_sec: Option<f32>,
-    #[serde(rename = "@kick_flash_enabled", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@kick_flash_enabled",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) kick_flash_enabled: Option<bool>,
-    #[serde(rename = "@kick_flash_divider", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@kick_flash_divider",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) kick_flash_divider: Option<u8>,
-    #[serde(rename = "@dimmer_ceiling", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@dimmer_ceiling",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) dimmer_ceiling: Option<f32>,
 }
 
@@ -207,7 +315,11 @@ pub(super) struct HazerLaneXml {
     pub(super) universe: u16,
     #[serde(rename = "@output_channel")]
     pub(super) output_channel: u16,
-    #[serde(rename = "@fan_channel", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@fan_channel",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) fan_channel: Option<u16>,
     #[serde(rename = "@max_output_dmx", default = "default_hazer_max_dmx")]
     pub(super) max_output_dmx: u8,
@@ -215,7 +327,11 @@ pub(super) struct HazerLaneXml {
     pub(super) max_burst_sec: f32,
     #[serde(rename = "@cooldown_sec", default)]
     pub(super) cooldown_sec: f32,
-    #[serde(rename = "@fixture_id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@fixture_id",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) fixture_id: Option<String>,
 }
 
@@ -231,9 +347,17 @@ pub(super) struct MidiBindingXml {
     pub(super) number: u8,
     #[serde(rename = "@target_type")]
     pub(super) target_type: String,
-    #[serde(rename = "@target_ref", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@target_ref",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) target_ref: Option<String>,
-    #[serde(rename = "@multiplier", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@multiplier",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) multiplier: Option<f32>,
     #[serde(rename = "@bank", default, skip_serializing_if = "Option::is_none")]
     pub(super) bank: Option<u8>,
@@ -243,9 +367,17 @@ pub(super) struct MidiBindingXml {
     pub(super) feedback_on_value: u8,
     #[serde(rename = "@feedback_off", default)]
     pub(super) feedback_off_value: u8,
-    #[serde(rename = "@feedback_idle", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@feedback_idle",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) feedback_idle_value: Option<u8>,
-    #[serde(rename = "@feedback_channel", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@feedback_channel",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) feedback_channel: Option<u8>,
 }
 
@@ -466,13 +598,25 @@ pub(super) enum PaletteItemXml {
         focus: Option<f32>,
         #[serde(rename = "@iris", default, skip_serializing_if = "Option::is_none")]
         iris: Option<f32>,
-        #[serde(rename = "@gobo_slot", default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            rename = "@gobo_slot",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
         gobo_slot: Option<u16>,
-        #[serde(rename = "@gobo_rotation", default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            rename = "@gobo_rotation",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
         gobo_rotation: Option<f32>,
         #[serde(rename = "@prism", default, skip_serializing_if = "Option::is_none")]
         prism: Option<f32>,
-        #[serde(rename = "@prism_rotation", default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            rename = "@prism_rotation",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
         prism_rotation: Option<f32>,
         #[serde(rename = "@frost", default, skip_serializing_if = "Option::is_none")]
         frost: Option<f32>,
@@ -505,11 +649,7 @@ pub(super) struct FixtureInstanceXml {
         skip_serializing_if = "Option::is_none"
     )]
     pub(super) channel_count: Option<u16>,
-    #[serde(
-        rename = "@role",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "@role", default, skip_serializing_if = "Option::is_none")]
     pub(super) role: Option<String>,
     #[serde(rename = "GridPos", default)]
     pub(super) grid_pos: GridPosXml,

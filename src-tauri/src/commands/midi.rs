@@ -150,7 +150,9 @@ pub(crate) fn simulate_midi_event_command(
 }
 
 #[tauri::command]
-pub(crate) fn list_midi_presets_command(state: State<'_, AppState>) -> Vec<MidiControllerPresetInfo> {
+pub(crate) fn list_midi_presets_command(
+    state: State<'_, AppState>,
+) -> Vec<MidiControllerPresetInfo> {
     state.list_midi_presets()
 }
 
@@ -169,7 +171,9 @@ pub(crate) fn set_midi_bank_command(state: State<'_, AppState>, bank: u8) -> Eng
 }
 
 #[tauri::command]
-pub(crate) fn set_midi_soft_takeover_command(state: State<'_, AppState>, enabled: bool) -> EngineSnapshotDto {
+pub(crate) fn set_midi_soft_takeover_command(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> EngineSnapshotDto {
     state.set_midi_soft_takeover(enabled)
 }
-

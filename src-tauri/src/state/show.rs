@@ -119,7 +119,9 @@ impl AppState {
         }
         self.sync_midi_bindings_cache();
         self.sync_running_autopilot_with_profile();
-        let _ = self.api_events_tx.send(ApiEvent::show_updated(revision, "undo"));
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::show_updated(revision, "undo"));
         Ok(self.build_show_snapshot(Some("Undid last change".to_string()), false))
     }
 
@@ -146,7 +148,9 @@ impl AppState {
         }
         self.sync_midi_bindings_cache();
         self.sync_running_autopilot_with_profile();
-        let _ = self.api_events_tx.send(ApiEvent::show_updated(revision, "redo"));
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::show_updated(revision, "redo"));
         Ok(self.build_show_snapshot(Some("Redid change".to_string()), false))
     }
 
@@ -163,7 +167,8 @@ impl AppState {
         let mut history = self.undo_history.lock();
         let revision = history.clear_and_advance();
         let lib = self.fixture_library.read();
-        let compiled = compile_render_plan(revision, &next_show, &lib).map_err(|e| e.to_string())?;
+        let compiled =
+            compile_render_plan(revision, &next_show, &lib).map_err(|e| e.to_string())?;
         let cell_count = compiled.cell_count as usize;
         *show = next_show;
         self.store_compiled_plan(compiled);
@@ -207,7 +212,13 @@ impl AppState {
                 .trim_end_matches(".takt");
             let clean_stem: String = stem
                 .chars()
-                .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
                 .collect();
             let base_folder = if clean_stem.is_empty() {
                 "imported_bundle".to_string()
@@ -328,9 +339,7 @@ impl AppState {
         }
         validate_patch_no_collisions(&parsed.patch).map_err(|e| e.to_string())?;
         let toast = if missing_count > 0 {
-            format!(
-                "Imported show with {missing_count} fixture(s) missing OFL profiles"
-            )
+            format!("Imported show with {missing_count} fixture(s) missing OFL profiles")
         } else {
             "Imported .takt.xml show".to_string()
         };
@@ -349,8 +358,10 @@ impl AppState {
         Ok(res)
     }
 
-
-    pub fn upsert_color_palette(&self, palette: ColorPaletteDef) -> Result<ShowSnapshotDto, String> {
+    pub fn upsert_color_palette(
+        &self,
+        palette: ColorPaletteDef,
+    ) -> Result<ShowSnapshotDto, String> {
         let before = self
             .show_state
             .read()
@@ -392,11 +403,8 @@ impl AppState {
         } else {
             ShowCommand::DeleteColorPalette { removed }
         };
-        let res = self.execute_show_command(
-            cmd,
-            Some(format!("Deleted color palette {label}")),
-            false,
-        )?;
+        let res =
+            self.execute_show_command(cmd, Some(format!("Deleted color palette {label}")), false)?;
         self.sync_running_autopilot_with_profile();
         Ok(res)
     }
@@ -445,11 +453,7 @@ impl AppState {
         } else {
             ShowCommand::DeleteDimmerPalette { removed }
         };
-        self.execute_show_command(
-            cmd,
-            Some(format!("Deleted dimmer palette {label}")),
-            false,
-        )
+        self.execute_show_command(cmd, Some(format!("Deleted dimmer palette {label}")), false)
     }
 
     pub fn upsert_position_palette(
@@ -515,19 +519,34 @@ impl AppState {
         if palette.id.is_empty() || palette.name.is_empty() {
             return Err("beam palette id and name must be non-empty".to_string());
         }
-        palette.zoom = palette.zoom.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
-        palette.focus = palette.focus.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
-        palette.iris = palette.iris.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        palette.zoom = palette
+            .zoom
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0));
+        palette.focus = palette
+            .focus
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0));
+        palette.iris = palette
+            .iris
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0));
         palette.gobo_rotation = palette
             .gobo_rotation
             .filter(|v| v.is_finite())
             .map(|v| v.clamp(-1.0, 1.0));
-        palette.prism = palette.prism.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        palette.prism = palette
+            .prism
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0));
         palette.prism_rotation = palette
             .prism_rotation
             .filter(|v| v.is_finite())
             .map(|v| v.clamp(-1.0, 1.0));
-        palette.frost = palette.frost.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        palette.frost = palette
+            .frost
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0));
         let before = self
             .show_state
             .read()
@@ -563,14 +582,17 @@ impl AppState {
         )
     }
 
-
     pub fn rdm_discover(
         &self,
         net: Option<u8>,
         addresses: Option<Vec<u8>>,
         target_ip: Option<String>,
     ) -> Result<EngineSnapshotDto, String> {
-        let parsed_ip = match target_ip.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let parsed_ip = match target_ip
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             Some(s) => Some(
                 s.parse::<std::net::Ipv4Addr>()
                     .map_err(|_| format!("invalid target_ip '{s}'"))?,
@@ -609,7 +631,9 @@ impl AppState {
     ) -> Result<EngineSnapshotDto, String> {
         let uid: RdmUid = uid_str.parse()?;
         if !(1..=512).contains(&dmx_address) {
-            return Err(format!("invalid DMX address {dmx_address}: expected 1..=512"));
+            return Err(format!(
+                "invalid DMX address {dmx_address}: expected 1..=512"
+            ));
         }
         if let Some(handle) = self.engine_handle.lock().as_ref() {
             handle.rdm_set_dmx_address(uid, dmx_address)?;
@@ -759,8 +783,7 @@ impl AppState {
         let mut after = before.clone();
         after.fx_library.retain(|b| b.id != id);
         taktlight_engine::show::undo::unlink_fx_block_references(&mut after, id);
-        let refs_changed =
-            after.scenes != before.scenes || after.timelines != before.timelines;
+        let refs_changed = after.scenes != before.scenes || after.timelines != before.timelines;
         let cmd = if refs_changed {
             ShowCommand::ReplaceShowState {
                 before: Box::new(before),
@@ -769,11 +792,7 @@ impl AppState {
         } else {
             ShowCommand::DeleteFxBlock { removed }
         };
-        self.execute_show_command(
-            cmd,
-            Some(format!("Deleted FX block {label}")),
-            false,
-        )
+        self.execute_show_command(cmd, Some(format!("Deleted FX block {label}")), false)
     }
 
     pub fn upsert_scene(&self, scene: SceneDef) -> Result<ShowSnapshotDto, String> {
@@ -818,7 +837,6 @@ impl AppState {
         self.sync_running_autopilot_with_profile();
         Ok(res)
     }
-
 
     pub fn rename_scene_bank(
         &self,
@@ -933,15 +951,21 @@ impl AppState {
                 show.autopilot_color_banks.iter().any(|b| b == target),
             )
         };
-        let (after_tier, after_is_color) =
-            match role.as_deref().map(str::trim).map(str::to_ascii_lowercase).as_deref() {
-                Some("color") => (None, true),
-                Some("silence" | "low" | "medium" | "med" | "high") => (
-                    Some(EnergyTier::parse_lossy(role.as_deref().unwrap_or("silence"))),
-                    false,
-                ),
-                _ => (None, false),
-            };
+        let (after_tier, after_is_color) = match role
+            .as_deref()
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("color") => (None, true),
+            Some("silence" | "low" | "medium" | "med" | "high") => (
+                Some(EnergyTier::parse_lossy(
+                    role.as_deref().unwrap_or("silence"),
+                )),
+                false,
+            ),
+            _ => (None, false),
+        };
         if before_tier == after_tier && before_is_color == after_is_color {
             return self.build_show_snapshot(None, false);
         }
@@ -998,5 +1022,4 @@ impl AppState {
         }
         self.build_show_snapshot(None, false)
     }
-
 }

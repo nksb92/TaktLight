@@ -143,7 +143,8 @@ impl AppState {
         slug_override: Option<&str>,
         new_name: Option<&str>,
     ) -> Result<FixtureDetail, String> {
-        let mut raw_json = if let Some(entry) = self.fixture_library.read().resolve_entry(source_id) {
+        let mut raw_json = if let Some(entry) = self.fixture_library.read().resolve_entry(source_id)
+        {
             entry.raw_json.clone()
         } else {
             get_catalog_fixture_json(source_id)?
@@ -189,7 +190,10 @@ impl AppState {
         } else {
             let lib = self.fixture_library.read();
             let candidate_id = format!("user/{base_slug}.json");
-            if lib.get_entry(&candidate_id).is_none() || source_id.starts_with("ofl/") || source_id.starts_with("qlcplus/") {
+            if lib.get_entry(&candidate_id).is_none()
+                || source_id.starts_with("ofl/")
+                || source_id.starts_with("qlcplus/")
+            {
                 base_slug
             } else {
                 let mut n = 2usize;
@@ -243,8 +247,8 @@ impl AppState {
         if meta.len() > 20 * 1024 * 1024 {
             return Err("fixture import file exceeds 20 MiB safety limit".to_string());
         }
-        let bytes = std::fs::read(path)
-            .map_err(|e| format!("could not read '{}': {e}", path.display()))?;
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("could not read '{}': {e}", path.display()))?;
         let file_name = path
             .file_name()
             .and_then(|s| s.to_str())
@@ -252,7 +256,10 @@ impl AppState {
         self.import_fixture_bytes(file_name, &bytes, slug_override)
     }
 
-    pub fn parse_fixture_creator_spec(&self, id_or_json: &str) -> Result<FixtureCreatorSpec, String> {
+    pub fn parse_fixture_creator_spec(
+        &self,
+        id_or_json: &str,
+    ) -> Result<FixtureCreatorSpec, String> {
         let trimmed = id_or_json.trim();
         if trimmed.starts_with('{') {
             return parse_ofl_json_to_creator_spec(trimmed);
@@ -276,7 +283,6 @@ impl AppState {
         }
         self.save_fixture(slug, &compiled.raw_json)
     }
-
 
     pub fn validate_fixture(raw_json: &str) -> FixtureValidationResult {
         match validate_and_parse_ofl(raw_json) {
@@ -308,14 +314,16 @@ impl AppState {
         raw_json: &str,
     ) -> Result<FixtureDetail, Vec<SchemaValidationIssue>> {
         let mut lib = self.fixture_library.write();
-        let res = lib.save_user_fixture(slug, raw_json).map_err(|err| match err {
-            SaveFixtureError::Validation(issues) => issues,
-            other => vec![SchemaValidationIssue {
-                instance_path: "/".to_string(),
-                schema_path: "".to_string(),
-                message: other.to_string(),
-            }],
-        });
+        let res = lib
+            .save_user_fixture(slug, raw_json)
+            .map_err(|err| match err {
+                SaveFixtureError::Validation(issues) => issues,
+                other => vec![SchemaValidationIssue {
+                    instance_path: "/".to_string(),
+                    schema_path: "".to_string(),
+                    message: other.to_string(),
+                }],
+            });
         drop(lib);
         if res.is_ok() {
             let rev = self.fixture_library_revision.fetch_add(1, Ordering::AcqRel) + 1;
@@ -325,7 +333,6 @@ impl AppState {
         }
         res
     }
-
 
     pub fn import_missing_fixture_json(
         &self,
@@ -355,7 +362,10 @@ impl AppState {
         drop(lib);
         drop(show);
         Ok(self.build_show_snapshot(
-            Some(format!("Imported missing fixture profile {}", detail.summary.name)),
+            Some(format!(
+                "Imported missing fixture profile {}",
+                detail.summary.name
+            )),
             false,
         ))
     }
@@ -396,9 +406,10 @@ impl AppState {
         validate_patch_no_collisions(&after.patch).map_err(|e| e.to_string())?;
         self.execute_show_command(
             ShowCommand::ReplaceShowState { before, after },
-            Some(format!("Remapped {remapped} fixture(s) to {new_profile} ({new_mode})")),
+            Some(format!(
+                "Remapped {remapped} fixture(s) to {new_profile} ({new_mode})"
+            )),
             false,
         )
     }
-
 }

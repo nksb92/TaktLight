@@ -227,7 +227,11 @@ impl PacketSink for UdpSocketSink {
         } else {
             [&self.artnet_socket, &self.artnet_socket]
         };
-        let count = if self.artnet_rx_socket.is_some() { 2 } else { 1 };
+        let count = if self.artnet_rx_socket.is_some() {
+            2
+        } else {
+            1
+        };
         for sock in rx_sockets.into_iter().take(count) {
             loop {
                 match sock.recv_from(&mut buf) {
@@ -328,7 +332,9 @@ mod tests {
         assert!(sink.is_offline());
         assert!(!sink.discovery_available());
         let target = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 50), 6454));
-        assert!(sink.send_to(SinkChannel::ArtNet, &[0u8; 530], target).is_ok());
+        assert!(sink
+            .send_to(SinkChannel::ArtNet, &[0u8; 530], target)
+            .is_ok());
     }
 
     #[test]

@@ -101,7 +101,10 @@ pub(crate) fn list_fixtures(state: State<'_, AppState>) -> Vec<FixtureSummary> {
 }
 
 #[tauri::command]
-pub(crate) fn get_fixture_detail(state: State<'_, AppState>, id: String) -> Result<FixtureDetail, String> {
+pub(crate) fn get_fixture_detail(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<FixtureDetail, String> {
     state.get_fixture_profile(&id)
 }
 
@@ -161,7 +164,9 @@ pub(crate) fn parse_fixture_creator_spec_command(
 }
 
 #[tauri::command]
-pub(crate) fn compile_fixture_creator_spec_command(spec: FixtureCreatorSpec) -> CompiledCreatorFixture {
+pub(crate) fn compile_fixture_creator_spec_command(
+    spec: FixtureCreatorSpec,
+) -> CompiledCreatorFixture {
     AppState::compile_fixture_creator_spec(&spec)
 }
 
@@ -193,7 +198,6 @@ pub(crate) fn delete_user_fixture(state: State<'_, AppState>, id: String) -> Res
     state.delete_user_fixture(&id)
 }
 
-
 #[tauri::command]
 pub(crate) fn import_missing_fixture_json_command(
     state: State<'_, AppState>,
@@ -213,4 +217,3 @@ pub(crate) fn remap_missing_fixture_command(
 ) -> Result<ShowSnapshotDto, String> {
     state.remap_missing_fixture(&old_profile, &old_mode, &new_profile, &new_mode)
 }
-

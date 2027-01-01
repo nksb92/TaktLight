@@ -248,11 +248,7 @@ impl AbletonLinkService {
         self.state.store(Arc::new(st));
     }
 
-    pub fn start(
-        &mut self,
-        initial_bpm: f32,
-        on_sync: LinkSyncCallback,
-    ) -> Result<(), String> {
+    pub fn start(&mut self, initial_bpm: f32, on_sync: LinkSyncCallback) -> Result<(), String> {
         self.stop();
         let stop_flag = Arc::new(AtomicBool::new(false));
         self.stop_flag = Arc::clone(&stop_flag);
@@ -296,11 +292,8 @@ impl AbletonLinkService {
         let handle = std::thread::Builder::new()
             .name("taktlight-ableton-link".into())
             .spawn(move || {
-                let mut tracker = LinkSessionTracker::new(
-                    local_ident,
-                    initial_bpm as f64,
-                    unix_now_us(),
-                );
+                let mut tracker =
+                    LinkSessionTracker::new(local_ident, initial_bpm as f64, unix_now_us());
                 let epoch = Instant::now();
                 let mut last_announce = Instant::now()
                     .checked_sub(Duration::from_secs(10))

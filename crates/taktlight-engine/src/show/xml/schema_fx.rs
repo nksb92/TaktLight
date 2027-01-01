@@ -27,9 +27,17 @@ pub(super) enum FxElementXml {
             skip_serializing_if = "Option::is_none"
         )]
         value_start: Option<f32>,
-        #[serde(rename = "@value_end", default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            rename = "@value_end",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
         value_end: Option<f32>,
-        #[serde(rename = "@hex_start", default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            rename = "@hex_start",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
         hex_start: Option<String>,
         #[serde(rename = "@hex_end", default, skip_serializing_if = "Option::is_none")]
         hex_end: Option<String>,
@@ -157,11 +165,7 @@ pub(super) enum FxElementXml {
             skip_serializing_if = "Option::is_none"
         )]
         chase_color_hex: Option<String>,
-        #[serde(
-            rename = "@bg_color",
-            default,
-            skip_serializing_if = "Option::is_none"
-        )]
+        #[serde(rename = "@bg_color", default, skip_serializing_if = "Option::is_none")]
         bg_color_hex: Option<String>,
         #[serde(
             rename = "@chase_colors",
@@ -369,7 +373,11 @@ pub(super) enum FxElementXml {
         source: String,
         #[serde(rename = "@color_mode", default = "default_audio_color_mode")]
         color_mode: String,
-        #[serde(rename = "@color_hex", default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            rename = "@color_hex",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
         color_hex: Option<String>,
         #[serde(
             rename = "@palette_ref",
@@ -498,29 +506,13 @@ pub(super) struct AutomationKeyframeXml {
         skip_serializing_if = "Option::is_none"
     )]
     pub(super) interpolation: Option<String>,
-    #[serde(
-        rename = "@out_x",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "@out_x", default, skip_serializing_if = "Option::is_none")]
     pub(super) out_x: Option<f32>,
-    #[serde(
-        rename = "@out_y",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "@out_y", default, skip_serializing_if = "Option::is_none")]
     pub(super) out_y: Option<f32>,
-    #[serde(
-        rename = "@in_x",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "@in_x", default, skip_serializing_if = "Option::is_none")]
     pub(super) in_x: Option<f32>,
-    #[serde(
-        rename = "@in_y",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "@in_y", default, skip_serializing_if = "Option::is_none")]
     pub(super) in_y: Option<f32>,
 }
 
@@ -610,11 +602,23 @@ pub(super) struct TimelineXml {
     pub(super) grid_offset_sec: f64,
     #[serde(rename = "@loop_timeline", default, skip_serializing_if = "is_false")]
     pub(super) loop_timeline: bool,
-    #[serde(rename = "@loop_region_enabled", default, skip_serializing_if = "is_false")]
+    #[serde(
+        rename = "@loop_region_enabled",
+        default,
+        skip_serializing_if = "is_false"
+    )]
     pub(super) loop_region_enabled: bool,
-    #[serde(rename = "@loop_in_sec", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@loop_in_sec",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) loop_in_sec: Option<f64>,
-    #[serde(rename = "@loop_out_sec", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@loop_out_sec",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) loop_out_sec: Option<f64>,
     #[serde(rename = "TempoMap", default)]
     pub(super) tempo_map: TempoMapXml,
@@ -630,7 +634,11 @@ pub(super) struct TimelineXml {
         skip_serializing_if = "Option::is_none"
     )]
     pub(super) auto_timeline: Option<AutoTimelineXml>,
-    #[serde(rename = "Markers", default, skip_serializing_if = "MarkersXml::is_empty")]
+    #[serde(
+        rename = "Markers",
+        default,
+        skip_serializing_if = "MarkersXml::is_empty"
+    )]
     pub(super) markers: MarkersXml,
     #[serde(rename = "Track", default)]
     pub(super) tracks: Vec<TrackXml>,
@@ -640,21 +648,49 @@ pub(super) struct TimelineXml {
 pub(super) struct AutoTimelineXml {
     #[serde(rename = "@seed", default)]
     pub(super) seed: Option<u64>,
-    #[serde(rename = "@profile_id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@profile_id",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) profile_id: Option<String>,
-    #[serde(rename = "@excluded_tiers", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@excluded_tiers",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) excluded_tiers: Option<String>,
     #[serde(rename = "@scope", default, skip_serializing_if = "Option::is_none")]
     pub(super) scope: Option<String>,
-    #[serde(rename = "@track_mode", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@track_mode",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) track_mode: Option<String>,
-    #[serde(rename = "@beats_per_bar", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@beats_per_bar",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) beats_per_bar: Option<u8>,
-    #[serde(rename = "@phrase_bars", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@phrase_bars",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) phrase_bars: Option<u8>,
-    #[serde(rename = "@color_underlay", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@color_underlay",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) color_underlay: Option<bool>,
-    #[serde(rename = "@role_split", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@role_split",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) role_split: Option<bool>,
     #[serde(rename = "@markers", default, skip_serializing_if = "Option::is_none")]
     pub(super) markers: Option<bool>,
@@ -662,13 +698,29 @@ pub(super) struct AutoTimelineXml {
     pub(super) curves: Option<bool>,
     #[serde(rename = "@accents", default, skip_serializing_if = "Option::is_none")]
     pub(super) accents: Option<bool>,
-    #[serde(rename = "@accent_density", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@accent_density",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) accent_density: Option<f32>,
-    #[serde(rename = "@snare_accents", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@snare_accents",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) snare_accents: Option<bool>,
-    #[serde(rename = "@drop_hits", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@drop_hits",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) drop_hits: Option<bool>,
-    #[serde(rename = "@vocabulary", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@vocabulary",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) vocabulary: Option<String>,
     #[serde(rename = "Zone", default)]
     pub(super) zones: Vec<ZoneXml>,
@@ -686,7 +738,11 @@ pub(super) struct ZoneXml {
     pub(super) section: String,
     #[serde(rename = "@detected_tier")]
     pub(super) detected_tier: String,
-    #[serde(rename = "@tier_override", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "@tier_override",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(super) tier_override: Option<String>,
     #[serde(rename = "@user_edited", default, skip_serializing_if = "is_false")]
     pub(super) user_edited: bool,

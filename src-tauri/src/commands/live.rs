@@ -130,7 +130,6 @@ pub(crate) fn clear_live_beam_override_command(
     state.clear_live_beam_override(target)
 }
 
-
 #[tauri::command]
 pub(crate) fn set_live_layers_command(
     state: State<'_, AppState>,
@@ -139,7 +138,6 @@ pub(crate) fn set_live_layers_command(
     state.update_runtime(|rt| rt.set_live_layers(layers));
     state.snapshot()
 }
-
 
 #[tauri::command]
 pub(crate) fn trigger_scene_command(
@@ -177,7 +175,10 @@ pub(crate) fn set_live_bpm_command(
 }
 
 #[tauri::command]
-pub(crate) fn tap_tempo_command(state: State<'_, AppState>, t_sec: Option<f64>) -> EngineSnapshotDto {
+pub(crate) fn tap_tempo_command(
+    state: State<'_, AppState>,
+    t_sec: Option<f64>,
+) -> EngineSnapshotDto {
     state.tap_tempo(t_sec)
 }
 
@@ -190,7 +191,10 @@ pub(crate) fn set_tap_sync_mode_command(
 }
 
 #[tauri::command]
-pub(crate) fn sync_tap_command(state: State<'_, AppState>, t_sec: Option<f64>) -> EngineSnapshotDto {
+pub(crate) fn sync_tap_command(
+    state: State<'_, AppState>,
+    t_sec: Option<f64>,
+) -> EngineSnapshotDto {
     state.sync_tap(t_sec)
 }
 
@@ -213,7 +217,10 @@ pub(crate) fn set_speed_frozen_command(
 }
 
 #[tauri::command]
-pub(crate) fn set_flash_strobe_command(state: State<'_, AppState>, active: bool) -> EngineSnapshotDto {
+pub(crate) fn set_flash_strobe_command(
+    state: State<'_, AppState>,
+    active: bool,
+) -> EngineSnapshotDto {
     state.set_flash_strobe(active)
 }
 
@@ -225,7 +232,6 @@ pub(crate) fn set_group_dimmer_override_command(
 ) -> EngineSnapshotDto {
     state.set_group_dimmer_override(group_id, value)
 }
-
 
 #[tauri::command]
 pub(crate) fn upsert_hazer_lane_command(
@@ -273,7 +279,10 @@ pub(crate) fn trigger_hazer_burst_command(
 }
 
 #[tauri::command]
-pub(crate) fn stop_hazer_burst_command(state: State<'_, AppState>, lane_id: String) -> EngineSnapshotDto {
+pub(crate) fn stop_hazer_burst_command(
+    state: State<'_, AppState>,
+    lane_id: String,
+) -> EngineSnapshotDto {
     state.stop_hazer_burst(&lane_id)
 }
 
@@ -281,7 +290,6 @@ pub(crate) fn stop_hazer_burst_command(state: State<'_, AppState>, lane_id: Stri
 pub(crate) fn disarm_all_hazers_command(state: State<'_, AppState>) -> EngineSnapshotDto {
     state.disarm_all_hazers()
 }
-
 
 #[tauri::command]
 pub(crate) fn set_live_fade_override_command(
@@ -298,7 +306,6 @@ pub(crate) fn set_quick_color_override_command(
 ) -> EngineSnapshotDto {
     state.set_quick_color_override(hex)
 }
-
 
 #[tauri::command]
 pub(crate) fn set_identified_fixture_command(
@@ -318,4 +325,3 @@ pub(crate) fn publish_audio_clock_snapshot_command(
 ) {
     state.publish_audio_clock_snapshot(samples_played, sample_rate, buffer_duration_ms, is_playing);
 }
-

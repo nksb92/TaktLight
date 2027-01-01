@@ -272,17 +272,20 @@ impl AppState {
         if prev != clamped {
             self.midi_soft_takeover.lock().on_bank_switch();
             self.refresh_midi_feedback();
-            let _ = self.api_events_tx.send(ApiEvent::runtime_updated("midi_bank_changed"));
+            let _ = self
+                .api_events_tx
+                .send(ApiEvent::runtime_updated("midi_bank_changed"));
         }
         self.snapshot()
     }
 
     pub fn set_midi_soft_takeover(&self, enabled: bool) -> EngineSnapshotDto {
         self.midi_soft_takeover.lock().set_enabled(enabled);
-        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("midi_soft_takeover_changed"));
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("midi_soft_takeover_changed"));
         self.snapshot()
     }
-
 
     pub fn sync_midi_bindings_cache(&self) {
         let bindings = self.show_state.read().midi_mappings.clone();
@@ -294,10 +297,7 @@ impl AppState {
         self.snapshot()
     }
 
-    pub fn upsert_midi_binding(
-        &self,
-        binding: MidiBindingDef,
-    ) -> Result<ShowSnapshotDto, String> {
+    pub fn upsert_midi_binding(&self, binding: MidiBindingDef) -> Result<ShowSnapshotDto, String> {
         let before = self.show_state.read().clone();
         let mut after = before.clone();
         if let Some(existing) = after.midi_mappings.iter_mut().find(|b| b.id == binding.id) {
@@ -444,7 +444,8 @@ impl AppState {
                 let mut show = show_state.write();
                 let before = show.clone();
                 let mut after = before.clone();
-                if let Some(existing) = after.midi_mappings.iter_mut().find(|b| b.id == binding.id) {
+                if let Some(existing) = after.midi_mappings.iter_mut().find(|b| b.id == binding.id)
+                {
                     *existing = binding;
                 } else {
                     after.midi_mappings.push(binding);
@@ -694,7 +695,10 @@ impl AppState {
                             .iter()
                             .map(|p| p.id.clone())
                             .collect();
-                        let fb = active_prof.as_ref().map(|p| p.fallback_bpm).unwrap_or(120.0);
+                        let fb = active_prof
+                            .as_ref()
+                            .map(|p| p.fallback_bpm)
+                            .unwrap_or(120.0);
                         let beat = compute_autopilot_beat_pos(&next, t_now, fb);
                         match action {
                             MidiAction::ToggleAutoPilot => {
@@ -805,7 +809,10 @@ impl AppState {
         self.snapshot()
     }
 
-    pub fn connect_midi_input(&self, port_name: Option<String>) -> Result<EngineSnapshotDto, String> {
+    pub fn connect_midi_input(
+        &self,
+        port_name: Option<String>,
+    ) -> Result<EngineSnapshotDto, String> {
         let mut mgr = self.midi_manager.lock();
         let Some(name) = port_name.filter(|s| !s.trim().is_empty()) else {
             mgr.disconnect_input();
@@ -863,7 +870,10 @@ impl AppState {
         Ok(self.snapshot())
     }
 
-    pub fn connect_midi_output(&self, port_name: Option<String>) -> Result<EngineSnapshotDto, String> {
+    pub fn connect_midi_output(
+        &self,
+        port_name: Option<String>,
+    ) -> Result<EngineSnapshotDto, String> {
         let mut mgr = self.midi_manager.lock();
         let Some(name) = port_name.filter(|s| !s.trim().is_empty()) else {
             mgr.disconnect_output();
@@ -879,5 +889,4 @@ impl AppState {
         self.refresh_midi_feedback();
         Ok(self.snapshot())
     }
-
 }

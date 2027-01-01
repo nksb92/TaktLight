@@ -105,10 +105,7 @@ impl AppState {
         Self::new_with_fixtures_dir(start_engine_thread, fixtures_dir)
     }
 
-    pub fn new_with_fixtures_dir(
-        start_engine_thread: bool,
-        fixtures_dir: Option<PathBuf>,
-    ) -> Self {
+    pub fn new_with_fixtures_dir(start_engine_thread: bool, fixtures_dir: Option<PathBuf>) -> Self {
         if let Some(ref dir) = fixtures_dir {
             let _ = std::fs::create_dir_all(dir.join("user"));
         }
@@ -118,7 +115,8 @@ impl AppState {
         let initial_plan = {
             let show = show_state.read();
             let lib = fixture_library.read();
-            compile_render_plan(1, &show, &lib).unwrap_or_else(|_| RenderPlan::default_studio_plan())
+            compile_render_plan(1, &show, &lib)
+                .unwrap_or_else(|_| RenderPlan::default_studio_plan())
         };
 
         let plan = Arc::new(ArcSwap::from_pointee(initial_plan));
@@ -255,7 +253,10 @@ impl AppState {
                         let mut ap = ap_arc.lock();
                         let active_prof =
                             resolve_active_energy_profile(&profiles, ap.active_profile_id());
-                        let fb = active_prof.as_ref().map(|p| p.fallback_bpm).unwrap_or(120.0);
+                        let fb = active_prof
+                            .as_ref()
+                            .map(|p| p.fallback_bpm)
+                            .unwrap_or(120.0);
                         let beat_pos = compute_autopilot_beat_pos(&cur_rt, t_now, fb);
                         if let Some(dec) = ap.tick_beat_rotation_fallback(
                             t_now,
@@ -400,21 +401,9 @@ impl AppState {
                 "Forest Emerald",
                 &["#004D25", "#00C853", "#AEEA00"],
             ),
-            (
-                "pal_police",
-                "Emergency Red Blue",
-                &["#FF0000", "#0033FF"],
-            ),
-            (
-                "pal_uv",
-                "UV Violet",
-                &["#3A0088", "#9D00FF", "#FF4DFF"],
-            ),
-            (
-                "pal_rgb",
-                "RGB Primary",
-                &["#FF0000", "#00FF00", "#0000FF"],
-            ),
+            ("pal_police", "Emergency Red Blue", &["#FF0000", "#0033FF"]),
+            ("pal_uv", "UV Violet", &["#3A0088", "#9D00FF", "#FF4DFF"]),
+            ("pal_rgb", "RGB Primary", &["#FF0000", "#00FF00", "#0000FF"]),
             (
                 "pal_white_temp",
                 "Warm to Cool White",
@@ -652,7 +641,9 @@ impl AppState {
         let res = f(&mut next);
         self.runtime.store(Arc::new(next));
         drop(_guard);
-        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("runtime_changed"));
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("runtime_changed"));
         res
     }
 
@@ -669,10 +660,7 @@ impl AppState {
         self.api_server.lock().status()
     }
 
-    pub fn configure_local_api(
-        &self,
-        cfg: LocalApiConfigDto,
-    ) -> Result<LocalApiStatusDto, String> {
+    pub fn configure_local_api(&self, cfg: LocalApiConfigDto) -> Result<LocalApiStatusDto, String> {
         let (status, effective_cfg) = {
             let mut srv = self.api_server.lock();
             let st = srv.configure(self.clone(), cfg.clone())?;
@@ -728,7 +716,9 @@ impl AppState {
         if let Some(handle) = self.engine_handle.lock().as_ref() {
             let _ = handle.set_output_enabled(enabled);
         }
-        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("output_enabled"));
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("output_enabled"));
         self.snapshot()
     }
 
@@ -750,9 +740,7 @@ impl AppState {
         let cleaned_serial = serial
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let cleaned_port = port
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+        let cleaned_port = port.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         {
             let mut cfg = self.live_io_config.lock();
             cfg.preferred_usb_dmx_serial = cleaned_serial.clone();
@@ -772,7 +760,6 @@ impl AppState {
             .send(ApiEvent::runtime_updated("usb_dmx_preference"));
         self.snapshot()
     }
-
 
     pub fn snapshot(&self) -> EngineSnapshotDto {
         let rt = self.runtime.load();
@@ -807,7 +794,10 @@ impl AppState {
                 let ctrl = self.autopilot.lock();
                 resolve_active_energy_profile(&profiles, ctrl.active_profile_id())
             };
-            let fb = active_prof.as_ref().map(|p| p.fallback_bpm).unwrap_or(120.0);
+            let fb = active_prof
+                .as_ref()
+                .map(|p| p.fallback_bpm)
+                .unwrap_or(120.0);
             let beat_pos = compute_autopilot_beat_pos(&rt, t_now, fb);
             let maybe_dec = self.autopilot.lock().tick_beat_rotation_fallback(
                 t_now,
@@ -834,7 +824,10 @@ impl AppState {
             let profiles = self.energy_profiles_cache.load();
             let ctrl = self.autopilot.lock();
             let active_prof = resolve_active_energy_profile(&profiles, ctrl.active_profile_id());
-            let fb = active_prof.as_ref().map(|p| p.fallback_bpm).unwrap_or(120.0);
+            let fb = active_prof
+                .as_ref()
+                .map(|p| p.fallback_bpm)
+                .unwrap_or(120.0);
             let cur_beat = compute_autopilot_beat_pos(&rt, t_now, fb);
             ctrl.status_at(active_prof.as_ref(), cur_beat)
         };
@@ -879,9 +872,7 @@ impl AppState {
             timeline_playhead_sec: if external_sync.source == ExternalSyncSource::ArtTimeCode {
                 match (tel.last_arttimecode, tel.last_arttimecode_sec) {
                     (Some(tc), Some(rx_t)) if (-0.05..=1.0).contains(&(t_now - rx_t)) => {
-                        (tc.to_seconds()
-                            + (t_now - rx_t).max(0.0)
-                            + rt.latency_offset_ms / 1000.0)
+                        (tc.to_seconds() + (t_now - rx_t).max(0.0) + rt.latency_offset_ms / 1000.0)
                             .max(0.0)
                     }
                     _ => rt
@@ -945,7 +936,6 @@ impl AppState {
             live_beam_overrides: rt.live_beam_overrides.clone(),
         }
     }
-
 
     pub(crate) fn collect_missing_fixtures(&self, show: &ShowState) -> Vec<MissingFixtureDto> {
         let lib = self.fixture_library.read();
@@ -1058,9 +1048,7 @@ impl AppState {
     ) -> Result<ShowSnapshotDto, String> {
         let mut show = self.show_state.write();
         let mut history = self.undo_history.lock();
-        let revision = history
-            .execute(&mut show, cmd)
-            .map_err(|e| e.to_string())?;
+        let revision = history.execute(&mut show, cmd).map_err(|e| e.to_string())?;
         let lib = self.fixture_library.read();
         let compiled = compile_render_plan(revision, &show, &lib).map_err(|e| e.to_string())?;
         let cell_count = compiled.cell_count as usize;
@@ -1095,5 +1083,4 @@ impl AppState {
             .send(ApiEvent::show_updated(revision, "show_command"));
         Ok(self.build_show_snapshot(final_toast, cross_protocol_warning))
     }
-
 }

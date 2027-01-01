@@ -349,7 +349,14 @@ impl LiveAudioAnalyzer {
         reaction_speed: f32,
         now_sec: f64,
     ) -> LiveAudioMetrics {
-        self.process_samples_ex(mono_samples, gain, false, sensitivity, reaction_speed, now_sec)
+        self.process_samples_ex(
+            mono_samples,
+            gain,
+            false,
+            sensitivity,
+            reaction_speed,
+            now_sec,
+        )
     }
 
     /// Synthesizes a silent frame tick so the analyzer and downstream Energy Auto-Pilot decay cleanly
@@ -479,15 +486,15 @@ impl LiveAudioAnalyzer {
                     0.80
                 };
                 let g_alpha = (1.0 - (-chunk_dur / tau).exp()) as f32;
-                self.auto_gain_mult =
-                    (self.auto_gain_mult + g_alpha * (desired_gain - self.auto_gain_mult))
-                        .clamp(0.1, 16.0);
+                self.auto_gain_mult = (self.auto_gain_mult
+                    + g_alpha * (desired_gain - self.auto_gain_mult))
+                    .clamp(0.1, 16.0);
                 self.active_gain_sec += chunk_dur;
             } else {
                 let decay_alpha = (1.0 - (-chunk_dur / 15.0).exp()) as f32;
-                self.auto_gain_mult =
-                    (self.auto_gain_mult + decay_alpha * (1.0 - self.auto_gain_mult))
-                        .clamp(0.1, 16.0);
+                self.auto_gain_mult = (self.auto_gain_mult
+                    + decay_alpha * (1.0 - self.auto_gain_mult))
+                    .clamp(0.1, 16.0);
                 if raw_chunk_rms < 1e-4 {
                     self.active_gain_sec = 0.0;
                 }
@@ -577,7 +584,9 @@ impl LiveAudioAnalyzer {
             }
         }
 
-        let rms_raw = (sum_sq / (mono_samples.len() as f32)).sqrt().clamp(0.0, 1.0);
+        let rms_raw = (sum_sq / (mono_samples.len() as f32))
+            .sqrt()
+            .clamp(0.0, 1.0);
         // dt-invariant exponential RMS smoothing decoupled from chunk size and sample rate
         let tau_attack = (0.11 - (speed as f64) * 0.095).clamp(0.012, 0.14);
         let tau_release = (0.30 - (speed as f64) * 0.255).clamp(0.035, 0.35);
@@ -786,12 +795,13 @@ impl LiveAudioAnalyzer {
                 let hi = ((hz1 / hz_per_bin).ceil() as usize).clamp(lo, FFT_SIZE / 2 - 1);
                 let mut sum = 0.0f32;
                 for bin in lo..=hi {
-                    sum += (buf[bin].re * buf[bin].re + buf[bin].im * buf[bin].im).sqrt()
-                        / norm_scale;
+                    sum +=
+                        (buf[bin].re * buf[bin].re + buf[bin].im * buf[bin].im).sqrt() / norm_scale;
                 }
                 (sum / ((hi - lo + 1) as f32), 3.2 + t0 * 7.5)
             };
-            let inst = ((1.0 + raw_mag * gain_boost * 6.0).ln() / (1.0f32 + 6.0).ln()).clamp(0.0, 1.0);
+            let inst =
+                ((1.0 + raw_mag * gain_boost * 6.0).ln() / (1.0f32 + 6.0).ln()).clamp(0.0, 1.0);
             let a = if inst > self.spectrum_bands[b] {
                 band_up_alpha
             } else {
@@ -823,20 +833,22 @@ impl LiveAudioAnalyzer {
         let sens_bias = (1.35 - sensitivity.clamp(0.0, 1.0) * 0.70).clamp(0.55, 1.45);
         let low_thresh =
             low_baseline * (1.15 + 0.45 * sens_bias) + (0.42 * low_spread).max(0.025) * sens_bias;
-        let high_thresh = high_baseline * (1.15 + 0.45 * sens_bias)
-            + (0.40 * high_spread).max(0.018) * sens_bias;
+        let high_thresh =
+            high_baseline * (1.15 + 0.45 * sens_bias) + (0.40 * high_spread).max(0.018) * sens_bias;
 
         // Tempo-adaptive physical refractory bounds completely decoupled from visual reaction_speed
         let (kick_cooldown, snare_cooldown) = match self.estimated_bpm {
             Some(bpm) if self.tempo_confidence >= TEMPO_LOCK_CONFIDENCE => {
                 let bp = 60.0 / (bpm.clamp(68.0, MAX_DETECT_BPM as f32) as f64);
-                ((0.25 * bp).clamp(0.080, 0.15), (0.22 * bp).clamp(0.070, 0.12))
+                (
+                    (0.25 * bp).clamp(0.080, 0.15),
+                    (0.22 * bp).clamp(0.070, 0.12),
+                )
             }
             _ => (0.12, 0.10),
         };
 
-        let kick_hit =
-            low_flux > low_thresh && (hop_t_sec - self.last_kick_sec) >= kick_cooldown;
+        let kick_hit = low_flux > low_thresh && (hop_t_sec - self.last_kick_sec) >= kick_cooldown;
         let snare_hit =
             high_flux > high_thresh && (hop_t_sec - self.last_snare_sec) >= snare_cooldown;
 
@@ -1139,16 +1151,11 @@ impl LiveAudioAnalyzer {
                 if half_lag >= min_lag && half_lag <= max_lag {
                     let lo_h = half_lag.saturating_sub(1).max(min_lag);
                     let hi_h = (half_lag + 1).min(max_lag);
-                    let half_acf = raw_acf[lo_h..=hi_h]
-                        .iter()
-                        .copied()
-                        .fold(0.0f64, f64::max);
+                    let half_acf = raw_acf[lo_h..=hi_h].iter().copied().fold(0.0f64, f64::max);
                     let double_ratio = half_acf / raw_acf[lag].max(1e-6);
                     let low_lag_acf = eval_low_acf(lag);
                     let low_double_ratio = if low_lag_acf > 0.15 {
-                        let low_half_acf = (lo_h..=hi_h)
-                            .map(&eval_low_acf)
-                            .fold(0.0f64, f64::max);
+                        let low_half_acf = (lo_h..=hi_h).map(&eval_low_acf).fold(0.0f64, f64::max);
                         low_half_acf / low_lag_acf
                     } else {
                         0.0
@@ -1167,10 +1174,7 @@ impl LiveAudioAnalyzer {
                 if third_lag >= min_lag && third_lag <= max_lag {
                     let lo_t = third_lag.saturating_sub(1).max(min_lag);
                     let hi_t = (third_lag + 1).min(max_lag);
-                    let third_acf = raw_acf[lo_t..=hi_t]
-                        .iter()
-                        .copied()
-                        .fold(0.0f64, f64::max);
+                    let third_acf = raw_acf[lo_t..=hi_t].iter().copied().fold(0.0f64, f64::max);
                     let triple_ratio = third_acf / raw_acf[lag].max(1e-6);
                     if triple_ratio >= 0.45 && third_acf >= 0.18 {
                         tempo_prior *= 0.42;
@@ -1181,16 +1185,11 @@ impl LiveAudioAnalyzer {
                 if half_lag >= min_lag && half_lag <= max_lag {
                     let lo_h = half_lag.saturating_sub(1).max(min_lag);
                     let hi_h = (half_lag + 1).min(max_lag);
-                    let half_acf = raw_acf[lo_h..=hi_h]
-                        .iter()
-                        .copied()
-                        .fold(0.0f64, f64::max);
+                    let half_acf = raw_acf[lo_h..=hi_h].iter().copied().fold(0.0f64, f64::max);
                     let double_ratio = half_acf / raw_acf[lag].max(1e-6);
                     let low_lag_acf = eval_low_acf(lag);
                     let low_double_ratio = if low_lag_acf > 0.15 {
-                        let low_half_acf = (lo_h..=hi_h)
-                            .map(&eval_low_acf)
-                            .fold(0.0f64, f64::max);
+                        let low_half_acf = (lo_h..=hi_h).map(&eval_low_acf).fold(0.0f64, f64::max);
                         low_half_acf / low_lag_acf
                     } else {
                         0.0
@@ -1256,8 +1255,8 @@ impl LiveAudioAnalyzer {
         };
 
         let had_bpm = self.estimated_bpm.is_some();
-        let raw_target_bpm =
-            ((60.0 / (refined_lag * env_dt)) as f32).clamp(MIN_DETECT_BPM as f32, MAX_DETECT_BPM as f32);
+        let raw_target_bpm = ((60.0 / (refined_lag * env_dt)) as f32)
+            .clamp(MIN_DETECT_BPM as f32, MAX_DETECT_BPM as f32);
         // Octave-lock preservation across quiet breakdowns & percussion fills:
         // - If already locked >= 90 BPM and the candidate drops to ~0.5x (quiet half-time phrasing),
         //   fold it back up to the locked octave and halve the phase lag so the beat grid stays intact.
@@ -1291,9 +1290,9 @@ impl LiveAudioAnalyzer {
             _ => (raw_target_bpm, refined_lag),
         };
         let mut bpm_snapped = false;
-        let bpm_jumped = self
-            .prev_locked_bpm
-            .is_some_and(|prev_locked| ((target_bpm - prev_locked).abs() / prev_locked.max(40.0)) > 0.12);
+        let bpm_jumped = self.prev_locked_bpm.is_some_and(|prev_locked| {
+            ((target_bpm - prev_locked).abs() / prev_locked.max(40.0)) > 0.12
+        });
 
         match self.estimated_bpm {
             None => {
@@ -1460,7 +1459,8 @@ impl LiveAudioAnalyzer {
         if self.downbeat_locked {
             let maturity = ((self.bar_beats_observed as f32) / 16.0).clamp(0.5, 1.0);
             if best_slot == self.estimated_downbeat_slot {
-                self.downbeat_confidence = ((margin / 0.22).clamp(0.0, 1.0) * maturity).clamp(0.0, 1.0);
+                self.downbeat_confidence =
+                    ((margin / 0.22).clamp(0.0, 1.0) * maturity).clamp(0.0, 1.0);
             } else {
                 self.downbeat_confidence = (self.downbeat_confidence * 0.85).clamp(0.0, 1.0);
             }
@@ -1512,7 +1512,9 @@ pub fn parse_pactl_monitor_sources(output: &str) -> Vec<String> {
             continue;
         };
         if is_linux_monitor_device_name(source_name)
-            && !sources.iter().any(|existing: &String| existing == source_name)
+            && !sources
+                .iter()
+                .any(|existing: &String| existing == source_name)
         {
             sources.push(source_name.to_string());
         }
@@ -1550,7 +1552,11 @@ pub fn select_linux_loopback_candidate_indices(
 
     for (idx, name) in device_names.iter().enumerate() {
         let lower = name.trim().to_ascii_lowercase();
-        if lower == "pipewire" || lower == "pulse" || lower.contains("pipewire") || lower.contains("pulse") {
+        if lower == "pipewire"
+            || lower == "pulse"
+            || lower.contains("pipewire")
+            || lower.contains("pulse")
+        {
             push_unique(idx);
         }
     }
@@ -1659,9 +1665,7 @@ fn discover_linux_default_monitor_source() -> Option<String> {
 /// and Linux PipeWire/PulseAudio monitor sources).
 pub fn list_audio_input_devices() -> Vec<AudioInputDeviceInfo> {
     let host = cpal::default_host();
-    let default_in_name = host
-        .default_input_device()
-        .and_then(|d| d.name().ok());
+    let default_in_name = host.default_input_device().and_then(|d| d.name().ok());
     let mut devices = Vec::new();
 
     if let Ok(inputs) = host.input_devices() {
@@ -1684,9 +1688,7 @@ pub fn list_audio_input_devices() -> Vec<AudioInputDeviceInfo> {
     // On Windows (WASAPI), output devices can be opened as loopback input streams via cpal.
     #[cfg(target_os = "windows")]
     {
-        let default_out_name = host
-            .default_output_device()
-            .and_then(|d| d.name().ok());
+        let default_out_name = host.default_output_device().and_then(|d| d.name().ok());
         if let Ok(outputs) = host.output_devices() {
             for dev in outputs {
                 if let Ok(name) = dev.name() {
@@ -1836,7 +1838,8 @@ impl LiveAudioCapture {
                 shared_error.store(Arc::new(None));
 
                 if let Err(e) = stream.play() {
-                    let msg = format!("Failed to start audio capture stream on '{resolved_name}': {e}");
+                    let msg =
+                        format!("Failed to start audio capture stream on '{resolved_name}': {e}");
                     shared_error.store(Arc::new(Some(msg.clone())));
                     let _ = tx.send(Err(msg));
                     return;
@@ -2194,9 +2197,11 @@ fn open_capture_stream(
         }
     } else {
         if let Some(ref target) = cfg.device_name {
-            if let Some(d) = host.input_devices().ok().and_then(|mut it| {
-                it.find(|d| d.name().ok().as_deref() == Some(target.as_str()))
-            }) {
+            if let Some(d) = host
+                .input_devices()
+                .ok()
+                .and_then(|mut it| it.find(|d| d.name().ok().as_deref() == Some(target.as_str())))
+            {
                 candidates.push((d, false));
             }
         }
@@ -2341,7 +2346,8 @@ fn open_capture_stream(
         match stream_res {
             Ok(stream) => return Ok((CaptureStream::Cpal(stream), resolved_name, sample_rate)),
             Err(e) => {
-                last_err = format!("Failed to build audio capture stream on '{resolved_name}': {e}");
+                last_err =
+                    format!("Failed to build audio capture stream on '{resolved_name}': {e}");
             }
         }
     }
@@ -2416,10 +2422,7 @@ mod tests {
 
         assert!(kicks >= 4, "expected >= 4 kick detections, got {kicks}");
         let est = last_metrics.estimated_bpm.expect("expected estimated BPM");
-        assert!(
-            (est - 120.0).abs() < 8.0,
-            "expected ~120 BPM, got {est}"
-        );
+        assert!((est - 120.0).abs() < 8.0, "expected ~120 BPM, got {est}");
     }
 
     #[test]
@@ -2481,15 +2484,27 @@ mod tests {
         let mut fast_hits = 0usize;
         for (idx, chunk) in pcm.chunks(512).enumerate() {
             let now_sec = ((idx + 1) * 512) as f64 / sr as f64;
-            if slow_k.process_samples_with_speed(chunk, 1.0, 0.75, 0.1, now_sec).kick_triggered {
+            if slow_k
+                .process_samples_with_speed(chunk, 1.0, 0.75, 0.1, now_sec)
+                .kick_triggered
+            {
                 slow_hits += 1;
             }
-            if fast_k.process_samples_with_speed(chunk, 1.0, 0.75, 1.0, now_sec).kick_triggered {
+            if fast_k
+                .process_samples_with_speed(chunk, 1.0, 0.75, 1.0, now_sec)
+                .kick_triggered
+            {
                 fast_hits += 1;
             }
         }
-        assert!(slow_hits >= 2, "low reaction speed must not drop rapid 0.20s double-kick, got {slow_hits}");
-        assert!(fast_hits >= 2, "fast reaction should catch both hits, got {fast_hits}");
+        assert!(
+            slow_hits >= 2,
+            "low reaction speed must not drop rapid 0.20s double-kick, got {slow_hits}"
+        );
+        assert!(
+            fast_hits >= 2,
+            "fast reaction should catch both hits, got {fast_hits}"
+        );
     }
 
     #[test]
@@ -2608,7 +2623,8 @@ mod tests {
                 for i in 0..len {
                     if start + i < total {
                         let t = i as f32 / sr as f32;
-                        let snap = (2.0 * PI * 2600.0 * t).sin() + 0.6 * (2.0 * PI * 4200.0 * t).sin();
+                        let snap =
+                            (2.0 * PI * 2600.0 * t).sin() + 0.6 * (2.0 * PI * 4200.0 * t).sin();
                         pcm[start + i] += snap * (-t * 55.0).exp() * 0.45;
                     }
                 }
@@ -2670,7 +2686,11 @@ mod tests {
             pcm
         };
 
-        let feed = |analyzer: &mut LiveAudioAnalyzer, pcm: &[f32], chunk_len: usize, sr: u32| -> (LiveAudioMetrics, usize) {
+        let feed = |analyzer: &mut LiveAudioAnalyzer,
+                    pcm: &[f32],
+                    chunk_len: usize,
+                    sr: u32|
+         -> (LiveAudioMetrics, usize) {
             let mut last = LiveAudioMetrics::default();
             let mut kicks = 0usize;
             for (idx, chunk) in pcm.chunks(chunk_len).enumerate() {
@@ -2733,7 +2753,10 @@ mod tests {
         let mut kicks = 0usize;
         for (idx, chunk) in pcm.chunks(512).enumerate() {
             let now = ((idx + 1) * 512) as f64 / sr as f64;
-            if analyzer.process_samples_ex(chunk, 1.0, false, 0.55, 0.10, now).kick_triggered {
+            if analyzer
+                .process_samples_ex(chunk, 1.0, false, 0.55, 0.10, now)
+                .kick_triggered
+            {
                 kicks += 1;
             }
         }
@@ -2767,7 +2790,10 @@ mod tests {
         let mut acoustic_kicks = 0usize;
         for (idx, chunk) in pcm_quiet.chunks(512).enumerate() {
             let now = ((idx + 1) * 512) as f64 / sr as f64;
-            if acoustic.process_samples_ex(chunk, 1.0, false, 0.50, 0.35, now).kick_triggered {
+            if acoustic
+                .process_samples_ex(chunk, 1.0, false, 0.50, 0.35, now)
+                .kick_triggered
+            {
                 acoustic_kicks += 1;
             }
         }
@@ -2786,7 +2812,10 @@ mod tests {
         let mut false_kicks = 0usize;
         for (idx, chunk) in pcm_flat.chunks(512).enumerate() {
             let now = ((idx + 1) * 512) as f64 / sr as f64;
-            if continuous.process_samples_ex(chunk, 1.0, false, 0.50, 0.35, now).kick_triggered {
+            if continuous
+                .process_samples_ex(chunk, 1.0, false, 0.50, 0.35, now)
+                .kick_triggered
+            {
                 false_kicks += 1;
             }
         }
@@ -2845,13 +2874,29 @@ mod tests {
         );
         assert!(r_bad.raw_energy.is_finite());
         assert!(r_bad.normalized_energy.is_finite());
-        let r_ok = est.update_with_context(0.5, 0.6, 0.4, 0.3, true, false, 0.8, 0.2, Default::default());
+        let r_ok = est.update_with_context(
+            0.5,
+            0.6,
+            0.4,
+            0.3,
+            true,
+            false,
+            0.8,
+            0.2,
+            Default::default(),
+        );
         assert!(r_ok.raw_energy.is_finite() && r_ok.raw_energy > 0.1);
         assert!(r_ok.normalized_energy.is_finite());
 
         // Quantizer safely maps NaN/Inf to 0
-        assert_eq!(crate::mixer::quantizer::quantize_value_u8(f32::NAN, 2.2, 0, 255, false), 0);
-        assert_eq!(crate::mixer::quantizer::quantize_value_u8(f32::INFINITY, 2.2, 0, 255, false), 0);
+        assert_eq!(
+            crate::mixer::quantizer::quantize_value_u8(f32::NAN, 2.2, 0, 255, false),
+            0
+        );
+        assert_eq!(
+            crate::mixer::quantizer::quantize_value_u8(f32::INFINITY, 2.2, 0, 255, false),
+            0
+        );
     }
 
     #[test]
@@ -2984,10 +3029,10 @@ mod tests {
                     for i in 0..len {
                         if start + i < total_samples {
                             let t = i as f32 / sr as f32;
-                            pcm[start + i] +=
-                                ((2.0 * PI * 2700.0 * t).sin() + (2.0 * PI * 4400.0 * t).sin())
-                                    * (-t * 48.0).exp()
-                                    * 0.25;
+                            pcm[start + i] += ((2.0 * PI * 2700.0 * t).sin()
+                                + (2.0 * PI * 4400.0 * t).sin())
+                                * (-t * 48.0).exp()
+                                * 0.25;
                         }
                     }
                 }
@@ -3055,7 +3100,8 @@ mod tests {
                     for i in 0..len {
                         if start + i < total {
                             let t = i as f32 / sr as f32;
-                            pcm[start + i] += (2.0 * PI * 3200.0 * t).sin() * (-t * 50.0).exp() * 0.35;
+                            pcm[start + i] +=
+                                (2.0 * PI * 3200.0 * t).sin() * (-t * 50.0).exp() * 0.35;
                         }
                     }
                 }
@@ -3152,8 +3198,7 @@ mod tests {
                     for i in 0..len {
                         if start + i < total {
                             let t = i as f32 / sr as f32;
-                            pcm[start + i] +=
-                                (2.0 * PI * 68.0 * t).sin() * (-t * 28.0).exp() * amp;
+                            pcm[start + i] += (2.0 * PI * 68.0 * t).sin() * (-t * 28.0).exp() * amp;
                         }
                     }
                 }
@@ -3181,7 +3226,10 @@ mod tests {
             }
         }
         let locked = bpm_after_groove.expect("should lock 128 BPM in groove");
-        assert!((locked - 128.0).abs() <= 4.0, "expected ~128 BPM, got {locked}");
+        assert!(
+            (locked - 128.0).abs() <= 4.0,
+            "expected ~128 BPM, got {locked}"
+        );
         assert!(
             min_bpm_in_breakdown >= 120.0,
             "quiet half-time breakdown must not drop to ~64 BPM (min_bpm={min_bpm_in_breakdown})"
@@ -3196,7 +3244,9 @@ mod tests {
             let now = ((idx + 1) * 512) as f64 / sr as f64;
             last2 = a2.process_samples_ex(chunk, 1.0, true, 0.55, 0.35, now);
         }
-        let promoted = last2.estimated_bpm.expect("should promote to 128 BPM when full beat enters");
+        let promoted = last2
+            .estimated_bpm
+            .expect("should promote to 128 BPM when full beat enters");
         assert!(
             (promoted - 128.0).abs() <= 4.0,
             "expected promotion from 64 BPM intro to ~128 BPM, got {promoted}"
@@ -3204,7 +3254,8 @@ mod tests {
     }
 
     #[test]
-    fn high_bpm_190_and_200_songs_detect_full_tempo_without_halving_and_preserve_100bpm_with_hihats() {
+    fn high_bpm_190_and_200_songs_detect_full_tempo_without_halving_and_preserve_100bpm_with_hihats(
+    ) {
         let sr = 48_000u32;
 
         // 1. 190 BPM 4-on-the-floor + snare on beats 2 & 4 (hardstyle/hardcore)
@@ -3240,7 +3291,8 @@ mod tests {
                 for i in 0..len {
                     if start + i < total_195 {
                         let t = i as f32 / sr as f32;
-                        pcm_195[start + i] += (2.0 * PI * 68.0 * t).sin() * (-t * 36.0).exp() * 0.85;
+                        pcm_195[start + i] +=
+                            (2.0 * PI * 68.0 * t).sin() * (-t * 36.0).exp() * 0.85;
                     }
                 }
             } else {
@@ -3262,7 +3314,9 @@ mod tests {
             let now = ((idx + 1) * 512) as f64 / sr as f64;
             last195 = a195.process_samples_ex(chunk, 1.0, false, 0.55, 0.35, now);
         }
-        let bpm195 = last195.estimated_bpm.expect("195 BPM rock/punk should lock");
+        let bpm195 = last195
+            .estimated_bpm
+            .expect("195 BPM rock/punk should lock");
         assert!(
             (bpm195 - 195.0).abs() <= 5.0,
             "195 BPM alternating kick-snare track must lock at ~195 BPM (got {bpm195})"
@@ -3380,7 +3434,8 @@ mod tests {
     }
 
     #[test]
-    fn metal_170bpm_with_distorted_guitars_and_backbeat_snare_locks_full_tempo_while_85bpm_ballad_stays_85() {
+    fn metal_170bpm_with_distorted_guitars_and_backbeat_snare_locks_full_tempo_while_85bpm_ballad_stays_85(
+    ) {
         let sr = 48_000u32;
 
         // 1. 170 BPM metal: continuous distorted guitar wall + 8th-note double-kick (340 hits/min)
@@ -3409,8 +3464,7 @@ mod tests {
             for i in 0..klen {
                 if start + i < total {
                     let t = i as f32 / sr as f32;
-                    pcm_dk[start + i] +=
-                        (2.0 * PI * 68.0 * t).sin() * (-t * 48.0).exp() * 0.65;
+                    pcm_dk[start + i] += (2.0 * PI * 68.0 * t).sin() * (-t * 48.0).exp() * 0.65;
                 }
             }
             // Loud snare + crash on beats 2 & 4 (every 4 eighth-notes = 85 BPM)
@@ -3433,7 +3487,9 @@ mod tests {
             let now = ((idx + 1) * 512) as f64 / sr as f64;
             last_dk = a_dk.process_samples_ex(chunk, 1.0, true, 0.55, 0.35, now);
         }
-        let bpm_dk = last_dk.estimated_bpm.expect("170 BPM double-kick metal should lock");
+        let bpm_dk = last_dk
+            .estimated_bpm
+            .expect("170 BPM double-kick metal should lock");
         assert!(
             (bpm_dk - 170.0).abs() <= 5.0,
             "170 BPM double-kick metal must lock at ~170 BPM instead of ~85 half-time (got {bpm_dk})"
@@ -3482,7 +3538,9 @@ mod tests {
             let now = ((idx + 1) * 512) as f64 / sr as f64;
             last_thrash = a_thrash.process_samples_ex(chunk, 1.0, true, 0.55, 0.35, now);
         }
-        let bpm_thrash = last_thrash.estimated_bpm.expect("170 BPM thrash metal should lock");
+        let bpm_thrash = last_thrash
+            .estimated_bpm
+            .expect("170 BPM thrash metal should lock");
         assert!(
             (bpm_thrash - 170.0).abs() <= 5.0,
             "170 BPM alternating kick/snare metal must lock at ~170 BPM instead of ~85 (got {bpm_thrash})"
@@ -3607,10 +3665,7 @@ malformed_single_col
 
         // Explicit pactl monitor name not in ALSA list still prioritizes ALSA monitors and pipewire/pulse
         assert_eq!(
-            select_linux_loopback_candidate_indices(
-                &devices,
-                Some("alsa_output.hdmi.monitor")
-            ),
+            select_linux_loopback_candidate_indices(&devices, Some("alsa_output.hdmi.monitor")),
             vec![3, 2, 4, 0, 1]
         );
     }
@@ -3692,10 +3747,16 @@ malformed_single_col
         assert_eq!(m_low.spectrum_bands.len(), SPECTRUM_BANDS);
         let low_bass: f32 = m_low.spectrum_bands[0..6].iter().copied().sum();
         let low_treb: f32 = m_low.spectrum_bands[16..24].iter().copied().sum();
-        assert!(low_bass > low_treb * 2.0, "80 Hz tone should peak in low bands: bass={low_bass}, treb={low_treb}");
+        assert!(
+            low_bass > low_treb * 2.0,
+            "80 Hz tone should peak in low bands: bass={low_bass}, treb={low_treb}"
+        );
 
         let hi_bass: f32 = m_high.spectrum_bands[0..6].iter().copied().sum();
         let hi_treb: f32 = m_high.spectrum_bands[16..24].iter().copied().sum();
-        assert!(hi_treb > hi_bass * 2.0, "4.5 kHz tone should peak in high bands: bass={hi_bass}, treb={hi_treb}");
+        assert!(
+            hi_treb > hi_bass * 2.0,
+            "4.5 kHz tone should peak in high bands: bass={hi_bass}, treb={hi_treb}"
+        );
     }
 }

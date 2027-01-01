@@ -204,7 +204,11 @@ pub fn resolve_auto_rotate_beats(
     let jitter = (unit - 0.5) * 0.90;
 
     let raw_idx = (base + color_offset + bpm_shift + texture_shift + jitter).round() as isize;
-    let (min_idx, max_idx) = if is_color { (2isize, 5isize) } else { (1isize, 4isize) };
+    let (min_idx, max_idx) = if is_color {
+        (2isize, 5isize)
+    } else {
+        (1isize, 4isize)
+    };
     let idx = raw_idx.clamp(min_idx, max_idx) as usize;
     LADDER[idx]
 }
@@ -444,13 +448,31 @@ pub fn extract_scene_palette_ref(
         if let Some(block) = fx_library.iter().find(|b| b.id == *bref) {
             for el in &block.elements {
                 match el {
-                    FxElementDef::StaticTrait { trait_name, palette_ref, .. }
-                    | FxElementDef::Curve1D { trait_name, palette_ref, .. }
-                    | FxElementDef::StepChase { trait_name, palette_ref, .. }
-                    | FxElementDef::SpatialShader2D { trait_name, palette_ref, .. }
-                        if trait_name.eq_ignore_ascii_case("color") =>
-                    {
-                        if let Some(pid) = palette_ref.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    FxElementDef::StaticTrait {
+                        trait_name,
+                        palette_ref,
+                        ..
+                    }
+                    | FxElementDef::Curve1D {
+                        trait_name,
+                        palette_ref,
+                        ..
+                    }
+                    | FxElementDef::StepChase {
+                        trait_name,
+                        palette_ref,
+                        ..
+                    }
+                    | FxElementDef::SpatialShader2D {
+                        trait_name,
+                        palette_ref,
+                        ..
+                    } if trait_name.eq_ignore_ascii_case("color") => {
+                        if let Some(pid) = palette_ref
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
                             return Some(pid.to_string());
                         }
                     }
@@ -526,8 +548,12 @@ pub fn build_procedural_autopilot_assets_for_roles(
         }
     }
 
-    let (_, _, fallback_palettes) =
-        build_generic_procedural_autopilot_assets(total_cell_count, existing_palette_ids, "all", true);
+    let (_, _, fallback_palettes) = build_generic_procedural_autopilot_assets(
+        total_cell_count,
+        existing_palette_ids,
+        "all",
+        true,
+    );
     let default_pal = existing_palette_ids
         .first()
         .cloned()
@@ -692,7 +718,15 @@ pub fn build_procedural_autopilot_assets_for_roles(
                     "__auto_wash_med_glide",
                     "Wash Color Glide",
                     vec![
-                        make_curve("dimmer", "triangle", 0.30, 0.52, 8.0, wide_spread * 0.75, None),
+                        make_curve(
+                            "dimmer",
+                            "triangle",
+                            0.30,
+                            0.52,
+                            8.0,
+                            wide_spread * 0.75,
+                            None,
+                        ),
                         make_shader("plasma", 12.0),
                     ],
                 ),
@@ -919,9 +953,7 @@ fn build_generic_procedural_autopilot_assets(
     Vec<crate::show::xml::SceneDef>,
     Vec<crate::show::xml::ColorPaletteDef>,
 ) {
-    use crate::show::xml::{
-        ColorPaletteDef, DurationUnit, FxBlockDef, FxElementDef, SceneDef,
-    };
+    use crate::show::xml::{ColorPaletteDef, DurationUnit, FxBlockDef, FxElementDef, SceneDef};
 
     let fallback_palettes = if include_fallback_palettes && existing_palette_ids.is_empty() {
         vec![
@@ -1202,12 +1234,11 @@ pub(crate) fn classify_scene_intensity_and_kind(
     let mut max_rate_score = 0.0f32;
 
     let lower_name = scene.name.to_ascii_lowercase();
-    let lower_bank = scene
-        .bank
-        .as_deref()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if lower_name.contains("strobe") || lower_name.contains("flash") || lower_name.contains("blinder") {
+    let lower_bank = scene.bank.as_deref().unwrap_or("").to_ascii_lowercase();
+    if lower_name.contains("strobe")
+        || lower_name.contains("flash")
+        || lower_name.contains("blinder")
+    {
         is_strobe_or_step = true;
     }
 
@@ -1254,7 +1285,11 @@ pub(crate) fn classify_scene_intensity_and_kind(
                             max_rate_score = max_rate_score.min(0.30);
                         }
                     }
-                    FxElementDef::StepChase { step_beats, speed_hz, .. } => {
+                    FxElementDef::StepChase {
+                        step_beats,
+                        speed_hz,
+                        ..
+                    } => {
                         has_dynamic_motion = true;
                         is_strobe_or_step = true;
                         let fast = step_beats.is_some_and(|sb| sb <= 2.5)
@@ -1340,16 +1375,27 @@ pub(crate) fn classify_scene_intensity_and_kind(
     } else {
         0.25
     };
-    if lower_name.contains("idle") || lower_name.contains("ambient") || lower_bank.contains("idle") {
+    if lower_name.contains("idle") || lower_name.contains("ambient") || lower_bank.contains("idle")
+    {
         score = (score * 0.5).min(0.22);
-    } else if lower_name.contains("low") || lower_name.contains("slow") || lower_name.contains("chill") {
+    } else if lower_name.contains("low")
+        || lower_name.contains("slow")
+        || lower_name.contains("chill")
+    {
         score = (score * 0.7).min(0.32);
-    } else if lower_name.contains("high") || lower_name.contains("drop") || lower_name.contains("fast") {
+    } else if lower_name.contains("high")
+        || lower_name.contains("drop")
+        || lower_name.contains("fast")
+    {
         score = score.max(0.75);
     }
 
     let is_static_color_only = !has_dynamic_motion && has_color_element;
-    (score.clamp(0.0, 1.0), is_static_color_only, is_strobe_or_step)
+    (
+        score.clamp(0.0, 1.0),
+        is_static_color_only,
+        is_strobe_or_step,
+    )
 }
 
 /// Builds the show's single effective Auto-Pilot configuration with 3-tier zero-config fallback:
@@ -1656,11 +1702,7 @@ pub fn resolve_show_autopilot_profile_with_show(
             if cov.roles.len() == 1 && cov.roles.contains(&role) && !cov.hits_generic {
                 let (score, is_static_color, _) = classify_scene_intensity_and_kind(sc, fx_library);
                 if !is_static_color {
-                    authored_for_role.push((
-                        sc.id.clone(),
-                        score,
-                        sc.name.to_ascii_lowercase(),
-                    ));
+                    authored_for_role.push((sc.id.clone(), score, sc.name.to_ascii_lowercase()));
                 }
             }
         }
@@ -1678,7 +1720,10 @@ pub fn resolve_show_autopilot_profile_with_show(
                     pools.high.push(id.clone());
                 }
             }
-            let all_ids: Vec<String> = authored_for_role.iter().map(|(id, _, _)| id.clone()).collect();
+            let all_ids: Vec<String> = authored_for_role
+                .iter()
+                .map(|(id, _, _)| id.clone())
+                .collect();
             if pools.low.is_empty() {
                 pools.low = if !pools.medium.is_empty() {
                     pools.medium.clone()
@@ -1702,8 +1747,7 @@ pub fn resolve_show_autopilot_profile_with_show(
                     all_ids.clone()
                 };
             }
-            if pools.silence.is_empty()
-                && matches!(role, FixtureRole::Wash | FixtureRole::PixelBar)
+            if pools.silence.is_empty() && matches!(role, FixtureRole::Wash | FixtureRole::PixelBar)
             {
                 if let Some(first_low) = pools.low.first() {
                     pools.silence.push(first_low.clone());
@@ -1913,8 +1957,10 @@ pub fn resolve_show_autopilot_profile_with_roles(
                     "__auto_high_radial".into(),
                     "__auto_high_pulse".into(),
                 ];
-                prof.strobe_or_step_scene_ids.push("__auto_high_chase".into());
-                prof.strobe_or_step_scene_ids.push("__auto_high_pulse".into());
+                prof.strobe_or_step_scene_ids
+                    .push("__auto_high_chase".into());
+                prof.strobe_or_step_scene_ids
+                    .push("__auto_high_pulse".into());
             } else {
                 prof.silence.scene_ids.clear();
                 prof.low.scene_ids.clear();
@@ -1923,7 +1969,8 @@ pub fn resolve_show_autopilot_profile_with_roles(
             }
 
             let existing_pals: Vec<String> = color_palettes.iter().map(|p| p.id.clone()).collect();
-            let (_, _, fallback_pals) = build_procedural_autopilot_assets(cell_count, &existing_pals);
+            let (_, _, fallback_pals) =
+                build_procedural_autopilot_assets(cell_count, &existing_pals);
             for pal in &fallback_pals {
                 prof.palette_mood_scores
                     .insert(pal.id.clone(), score_palette_mood(pal));
@@ -2140,11 +2187,12 @@ impl ShuffleBag {
         let mut total_w = 0.0f64;
         let mut weights = Vec::with_capacity(self.remaining.len());
         for id in &self.remaining {
-            let no_repeat_pen = if self.remaining.len() > 1 && self.last_picked.as_deref() == Some(id.as_str()) {
-                0.0
-            } else {
-                1.0
-            };
+            let no_repeat_pen =
+                if self.remaining.len() > 1 && self.last_picked.as_deref() == Some(id.as_str()) {
+                    0.0
+                } else {
+                    1.0
+                };
             let w = (score_fn(id).max(0.02) as f64) * no_repeat_pen;
             total_w += w;
             weights.push(w);
@@ -2179,7 +2227,11 @@ impl ShuffleBag {
 }
 
 pub(crate) fn next_u64(state: &mut u64) -> u64 {
-    let mut x = if *state == 0 { 0x9E37_79B9_7F4A_7C15 } else { *state };
+    let mut x = if *state == 0 {
+        0x9E37_79B9_7F4A_7C15
+    } else {
+        *state
+    };
     x ^= x << 13;
     x ^= x >> 7;
     x ^= x << 17;
@@ -2414,7 +2466,11 @@ impl EnergyAutoPilotController {
             role_next_switch_beat: BTreeMap::new(),
             current_role_color_scenes: BTreeMap::new(),
             role_color_bags: HashMap::new(),
-            rng_state: if seed == 0 { 0x5A17_7A47_1164_7001 } else { seed },
+            rng_state: if seed == 0 {
+                0x5A17_7A47_1164_7001
+            } else {
+                seed
+            },
             saved_speed_multiplier: None,
             saved_speed_frozen: None,
             saved_kick_flash_enabled: None,
@@ -2622,7 +2678,8 @@ impl EnergyAutoPilotController {
             + style_adaptation.clamp(0.0, 1.0)
                 * (0.30 * reading.pulse_regularity - 0.35 * reading.beatless_factor + tempo_factor);
         let snare_factor = if use_snare { 0.85 } else { 1.0 };
-        let decay_rate = ((base_decay as f64) * (style_scale as f64) * snare_factor).clamp(2.2, 15.0);
+        let decay_rate =
+            ((base_decay as f64) * (style_scale as f64) * snare_factor).clamp(2.2, 15.0);
 
         let decay = (-dt * decay_rate).exp() as f32;
         self.gated_kick_pulse = (self.gated_kick_pulse * decay).clamp(0.0, 1.0);
@@ -2812,12 +2869,7 @@ impl EnergyAutoPilotController {
     fn drain_role_release_actions(&mut self, fade_sec: Option<f32>) -> Vec<RoleLaneAction> {
         let mut actions = Vec::new();
         for role in FixtureRole::ALL {
-            if self
-                .current_role_scenes
-                .remove(&role)
-                .flatten()
-                .is_some()
-            {
+            if self.current_role_scenes.remove(&role).flatten().is_some() {
                 actions.push(RoleLaneAction {
                     role,
                     managed_bank: role.autopilot_bank_name().to_string(),
@@ -3210,7 +3262,8 @@ impl EnergyAutoPilotController {
                 .iter()
                 .find_map(|(&r, ids)| ids.iter().any(|id| id == scene_id).then_some(r));
             let role_color_releases = if let Some(r) = matched_role {
-                self.current_role_color_scenes.insert(r, Some(scene_id.to_string()));
+                self.current_role_color_scenes
+                    .insert(r, Some(scene_id.to_string()));
                 vec![RoleColorLaneAction {
                     role: r,
                     color_bank: r.autopilot_color_bank_name().to_string(),
@@ -3376,7 +3429,11 @@ impl EnergyAutoPilotController {
         let tempo_conf = if metrics.tempo_confidence > 0.0 || metrics.estimated_bpm.is_some() {
             metrics
                 .tempo_confidence
-                .max(if metrics.estimated_bpm.is_some() { 0.5 } else { 0.0 })
+                .max(if metrics.estimated_bpm.is_some() {
+                    0.5
+                } else {
+                    0.0
+                })
         } else {
             0.0
         };
@@ -3564,10 +3621,7 @@ impl EnergyAutoPilotController {
         let wants_baked = rule.keep_baked_scene_colors || scene_preserves;
         let using_color_bank =
             !profile.color_scene_ids.is_empty() || !profile.role_color_scene_ids.is_empty();
-        let any_role_color_active = self
-            .current_role_color_scenes
-            .values()
-            .any(|v| v.is_some());
+        let any_role_color_active = self.current_role_color_scenes.values().any(|v| v.is_some());
         let color_mismatch = if wants_baked {
             self.current_palette_id.is_some()
                 || self.current_color_scene_id.is_some()
@@ -3595,10 +3649,9 @@ impl EnergyAutoPilotController {
                     None => pool.iter().any(|id| valid_scene_ids.contains(id)),
                 }
             });
-            let role_stale = self
-                .current_role_color_scenes
-                .iter()
-                .any(|(role, cur)| cur.is_some() && !profile.role_color_scene_ids.contains_key(role));
+            let role_stale = self.current_role_color_scenes.iter().any(|(role, cur)| {
+                cur.is_some() && !profile.role_color_scene_ids.contains_key(role)
+            });
             generic_mismatch || role_missing || role_stale
         } else {
             self.current_color_scene_id.is_some()
@@ -3612,11 +3665,12 @@ impl EnergyAutoPilotController {
         };
         let col_interval = self.resolved_color_rotate_beats(tier, profile);
         let has_color_pool = using_color_bank || !rule.palette_ids.is_empty();
-        self.next_color_switch_beat = if !wants_baked && !self.color_paused_by_manual && has_color_pool {
-            compute_next_switch_beat(self.last_color_switch_beat, col_interval)
-        } else {
-            None
-        };
+        self.next_color_switch_beat =
+            if !wants_baked && !self.color_paused_by_manual && has_color_pool {
+                compute_next_switch_beat(self.last_color_switch_beat, col_interval)
+            } else {
+                None
+            };
         let color_due = self
             .next_color_switch_beat
             .is_some_and(|target| beat_pos >= target);
@@ -3988,10 +4042,8 @@ impl EnergyAutoPilotController {
                             self.current_role_scenes
                                 .insert(role, Some(next_scene.clone()));
                             self.role_last_switch_beat.insert(role, beat_pos);
-                            self.role_next_switch_beat.insert(
-                                role,
-                                compute_next_switch_beat(beat_pos, role_interval),
-                            );
+                            self.role_next_switch_beat
+                                .insert(role, compute_next_switch_beat(beat_pos, role_interval));
                             decision.role_lane_actions.push(RoleLaneAction {
                                 role,
                                 managed_bank: role.autopilot_bank_name().to_string(),
@@ -4002,12 +4054,7 @@ impl EnergyAutoPilotController {
                         }
                     }
                 }
-            } else if self
-                .current_role_scenes
-                .remove(&role)
-                .flatten()
-                .is_some()
-            {
+            } else if self.current_role_scenes.remove(&role).flatten().is_some() {
                 self.role_next_switch_beat.remove(&role);
                 decision.role_lane_actions.push(RoleLaneAction {
                     role,
@@ -4049,8 +4096,8 @@ impl EnergyAutoPilotController {
                 .is_some_and(|sid| profile.preserve_color_scene_ids.contains(sid));
             let prev_palette = self.current_palette_id.clone();
             let adapt = profile.style_adaptation.clamp(0.0, 1.0);
-            let want_bright =
-                (reading.normalized_energy * 0.6 + reading.spectral_brightness * 0.4).clamp(0.0, 1.0);
+            let want_bright = (reading.normalized_energy * 0.6 + reading.spectral_brightness * 0.4)
+                .clamp(0.0, 1.0);
             let allow_alert =
                 tier == EnergyTier::High && !beatless && reading.normalized_energy > 0.72;
             let score_mood = |mood: PaletteMoodScore| -> f32 {
@@ -4084,8 +4131,7 @@ impl EnergyAutoPilotController {
                 let generic_color_missing = !profile.color_scene_ids.is_empty()
                     && match self.current_color_scene_id.as_ref() {
                         Some(cur) => {
-                            !profile.color_scene_ids.contains(cur)
-                                || !valid_scene_ids.contains(cur)
+                            !profile.color_scene_ids.contains(cur) || !valid_scene_ids.contains(cur)
                         }
                         None => true,
                     };
@@ -4098,15 +4144,14 @@ impl EnergyAutoPilotController {
                             .get(role)
                             .and_then(|o| o.as_ref())
                         {
-                            Some(cur) => {
-                                !pool.contains(cur) || !valid_scene_ids.contains(cur)
-                            }
+                            Some(cur) => !pool.contains(cur) || !valid_scene_ids.contains(cur),
                             None => pool.iter().any(|id| valid_scene_ids.contains(id)),
                         }
                     });
-                let any_role_color_stale = self.current_role_color_scenes.iter().any(
-                    |(role, cur)| cur.is_some() && !profile.role_color_scene_ids.contains_key(role),
-                );
+                let any_role_color_stale =
+                    self.current_role_color_scenes.iter().any(|(role, cur)| {
+                        cur.is_some() && !profile.role_color_scene_ids.contains_key(role)
+                    });
                 if !self.color_paused_by_manual
                     && (pick_color
                         || generic_color_missing
@@ -4172,7 +4217,12 @@ impl EnergyAutoPilotController {
                         .filter(|r| !profile.role_color_scene_ids.contains_key(r))
                         .collect();
                     for r in stale_roles {
-                        if self.current_role_color_scenes.remove(&r).flatten().is_some() {
+                        if self
+                            .current_role_color_scenes
+                            .remove(&r)
+                            .flatten()
+                            .is_some()
+                        {
                             decision.role_color_actions.push(RoleColorLaneAction {
                                 role: r,
                                 color_bank: r.autopilot_color_bank_name().to_string(),
@@ -4323,7 +4373,10 @@ impl EnergyAutoPilotController {
                         .filter(|id| valid_palette_ids.contains(id))
                         .cloned()
                         .collect();
-                    let bag = self.palette_bags.entry(tier).or_insert_with(ShuffleBag::new);
+                    let bag = self
+                        .palette_bags
+                        .entry(tier)
+                        .or_insert_with(ShuffleBag::new);
                     let next_pick = if adapt > 0.05 && !profile.palette_mood_scores.is_empty() {
                         bag.next_weighted_item(&eligible_palettes, &mut self.rng_state, |id| {
                             profile
@@ -4339,7 +4392,8 @@ impl EnergyAutoPilotController {
                     if let Some(next_pal) = next_pick {
                         self.current_palette_id = Some(next_pal.clone());
                         self.last_color_switch_beat = beat_pos;
-                        self.next_color_switch_beat = compute_next_switch_beat(beat_pos, col_interval);
+                        self.next_color_switch_beat =
+                            compute_next_switch_beat(beat_pos, col_interval);
                         decision.palette_override_changed = true;
                         decision.prev_palette_id = prev_palette;
                         decision.active_palette_id = Some(next_pal);
@@ -4409,7 +4463,10 @@ mod tests {
                     assert!(valid_fx.contains(&fx), "unexpected fx beats {fx}");
                     assert!(valid_col.contains(&col), "unexpected col beats {col}");
                     // Same inputs + seed -> color holds ~2x longer than FX
-                    assert!(col >= fx, "color ({col}) should hold at least as long as fx ({fx})");
+                    assert!(
+                        col >= fx,
+                        "color ({col}) should hold at least as long as fx ({fx})"
+                    );
                 }
             }
         }
@@ -4433,7 +4490,10 @@ mod tests {
         let distinct: std::collections::HashSet<u32> = (0..32u64)
             .map(|s| resolve_auto_rotate_beats(EnergyTier::High, 128.0, 0.3, 0.7, false, s) as u32)
             .collect();
-        assert!(distinct.len() >= 2, "expected organic variation across seeds, got {distinct:?}");
+        assert!(
+            distinct.len() >= 2,
+            "expected organic variation across seeds, got {distinct:?}"
+        );
     }
 
     #[test]
@@ -4493,8 +4553,14 @@ mod tests {
                 }
             }
         }
-        assert!(fx_switches >= 2, "expected multiple auto FX switches, got {fx_switches}");
-        assert!(col_switches >= 1, "expected at least one auto color switch, got {col_switches}");
+        assert!(
+            fx_switches >= 2,
+            "expected multiple auto FX switches, got {fx_switches}"
+        );
+        assert!(
+            col_switches >= 1,
+            "expected at least one auto color switch, got {col_switches}"
+        );
     }
 
     #[test]
@@ -4545,7 +4611,10 @@ mod tests {
             0.0,
         );
         let first_scene = init.trigger_scene_id.clone().expect("initial high scene");
-        let first_pal = init.active_palette_id.clone().expect("initial high palette");
+        let first_pal = init
+            .active_palette_id
+            .clone()
+            .expect("initial high palette");
         assert_eq!(init.speed_multiplier, Some(2.0));
         assert_eq!(init.kick_flash_enabled, Some(true));
 
@@ -4624,11 +4693,7 @@ mod tests {
     #[test]
     fn live_profile_edits_update_modifiers_and_rotation_immediately() {
         let mut p = sample_profile();
-        let scenes = vec![
-            "sc_hi_1".into(),
-            "sc_hi_2".into(),
-            "sc_hi_3".into(),
-        ];
+        let scenes = vec!["sc_hi_1".into(), "sc_hi_2".into(), "sc_hi_3".into()];
         let palettes = vec!["pal_fire".into(), "pal_neon".into()];
         let mut ctrl = EnergyAutoPilotController::new(123);
 
@@ -4778,9 +4843,7 @@ mod tests {
             hiphop_ctrl.filter_accent_pulse(kick_only, 20.0, 4, p.style_adaptation),
             0.0
         );
-        assert!(
-            hiphop_ctrl.filter_accent_pulse(snare_only, 20.5, 4, p.style_adaptation) > 0.9
-        );
+        assert!(hiphop_ctrl.filter_accent_pulse(snare_only, 20.5, 4, p.style_adaptation) > 0.9);
     }
 
     #[test]
@@ -4836,7 +4899,10 @@ mod tests {
         // 3. Clicking Next Color resumes automatic color rotation and releases the manual Colors bank
         let resumed = ctrl.trigger_next(AutoPilotNextKind::Color, &p, &scenes, &palettes, 8.0);
         assert!(resumed.trigger_color_scene_id.is_some());
-        assert_eq!(resumed.release_manual_color_banks, vec!["Colors".to_string()]);
+        assert_eq!(
+            resumed.release_manual_color_banks,
+            vec!["Colors".to_string()]
+        );
     }
 
     #[test]
@@ -4848,11 +4914,7 @@ mod tests {
         p.color_scene_palettes
             .insert("sc_col_fire".into(), "pal_fire".into());
 
-        let scenes = vec![
-            "sc_hi_1".into(),
-            "sc_hi_2".into(),
-            "sc_col_fire".into(),
-        ];
+        let scenes = vec!["sc_hi_1".into(), "sc_hi_2".into(), "sc_col_fire".into()];
         let palettes = vec!["pal_fire".into()];
         let mut ctrl = EnergyAutoPilotController::new(11);
 
@@ -4891,7 +4953,10 @@ mod tests {
             2.0,
         );
         assert!(sil.release_managed_scene);
-        assert!(sil.release_color_scene, "silence must release __autopilot_color__");
+        assert!(
+            sil.release_color_scene,
+            "silence must release __autopilot_color__"
+        );
         assert!(sil.trigger_color_scene_id.is_none());
         assert!(sil.palette_override_changed);
         assert!(sil.active_palette_id.is_none());
@@ -4974,21 +5039,18 @@ mod tests {
         let mut saw_half_time = false;
         for step in 1..=80 {
             let t = step as f64 * 0.05;
-            let (_, dec) = ctrl.process_audio_tick(
-                dnb_metrics,
-                t,
-                t * 2.9,
-                Some(&p),
-                &scenes,
-                &palettes,
-            );
+            let (_, dec) =
+                ctrl.process_audio_tick(dnb_metrics, t, t * 2.9, Some(&p), &scenes, &palettes);
             if let Some(d) = dec {
                 if d.speed_multiplier == Some(0.5) {
                     saw_half_time = true;
                 }
             }
         }
-        assert!(saw_half_time, "expected automatic 0.5x half-time scaling at 174 BPM");
+        assert!(
+            saw_half_time,
+            "expected automatic 0.5x half-time scaling at 174 BPM"
+        );
 
         // Now test beatless ambient Low passage with strobe exclusion & palette mood weighting
         let mut ctrl2 = EnergyAutoPilotController::new(13);
@@ -5020,14 +5082,8 @@ mod tests {
         let mut picked_pals = Vec::new();
         for step in 1..=120 {
             let t = step as f64 * 0.05;
-            let (_, dec) = ctrl2.process_audio_tick(
-                ambient,
-                t,
-                t * 2.0,
-                Some(&p),
-                &scenes,
-                &palettes,
-            );
+            let (_, dec) =
+                ctrl2.process_audio_tick(ambient, t, t * 2.0, Some(&p), &scenes, &palettes);
             if let Some(d) = dec {
                 if let Some(ref s) = d.trigger_scene_id {
                     picked_scenes.push(s.clone());
@@ -5044,7 +5100,13 @@ mod tests {
         }
         // Trigger manual Next cycles under beatless low state
         for i in 0..8 {
-            let d = ctrl2.trigger_next(AutoPilotNextKind::Both, &p, &scenes, &palettes, 20.0 + i as f64 * 8.0);
+            let d = ctrl2.trigger_next(
+                AutoPilotNextKind::Both,
+                &p,
+                &scenes,
+                &palettes,
+                20.0 + i as f64 * 8.0,
+            );
             if let Some(s) = d.trigger_scene_id {
                 picked_scenes.push(s);
             }
@@ -5070,16 +5132,27 @@ mod tests {
         let full_pool = vec!["pal_warm".to_string(), "pal_police".to_string()];
         let score_fn = |id: &str| {
             let m = p.palette_mood_scores.get(id).copied().unwrap();
-            if m.is_alert_strobe { 0.05 } else { 3.0 }
+            if m.is_alert_strobe {
+                0.05
+            } else {
+                3.0
+            }
         };
         for seed in 1u64..=50 {
             let mut bag = ShuffleBag::new();
             let mut rng = seed * 997 + 1;
-            if bag.next_weighted_item(&full_pool, &mut rng, score_fn).as_deref() == Some("pal_warm") {
+            if bag
+                .next_weighted_item(&full_pool, &mut rng, score_fn)
+                .as_deref()
+                == Some("pal_warm")
+            {
                 bag_hits += 1;
             }
         }
-        assert!(bag_hits >= 42, "weighted shuffle bag should strongly favor calm palette ({bag_hits}/50)");
+        assert!(
+            bag_hits >= 42,
+            "weighted shuffle bag should strongly favor calm palette ({bag_hits}/50)"
+        );
     }
 
     #[test]
@@ -5236,12 +5309,8 @@ mod tests {
         let idle = LiveAudioMetrics::default();
 
         // Trigger initial kick pulse on divider=4
-        assert!(
-            (slow_ctrl.filter_accent_pulse_ex(kick, 1.0, 4, 0.0, 0.1) - 1.0).abs() < 1e-5
-        );
-        assert!(
-            (fast_ctrl.filter_accent_pulse_ex(kick, 1.0, 4, 0.0, 1.0) - 1.0).abs() < 1e-5
-        );
+        assert!((slow_ctrl.filter_accent_pulse_ex(kick, 1.0, 4, 0.0, 0.1) - 1.0).abs() < 1e-5);
+        assert!((fast_ctrl.filter_accent_pulse_ex(kick, 1.0, 4, 0.0, 1.0) - 1.0).abs() < 1e-5);
 
         // 150ms later, high reaction_speed decays faster than low reaction_speed
         let p_slow = slow_ctrl.filter_accent_pulse_ex(idle, 1.15, 4, 0.0, 0.1);
@@ -5369,9 +5438,15 @@ mod tests {
             &palettes,
             1.0,
         );
-        assert!(lock_dec.noop, "Lock Tier on unpaused running Auto-Pilot must be a noop");
+        assert!(
+            lock_dec.noop,
+            "Lock Tier on unpaused running Auto-Pilot must be a noop"
+        );
         assert_eq!(ctrl.current_scene_id().map(str::to_string), initial_scene);
-        assert_eq!(ctrl.current_palette_id().map(str::to_string), initial_palette);
+        assert_eq!(
+            ctrl.current_palette_id().map(str::to_string),
+            initial_palette
+        );
 
         // 2. Manual speed & freeze changes on an Inherit tier are NOT clobbered on rotation
         ctrl.notify_manual_speed_multiplier(2.0);
@@ -5421,7 +5496,10 @@ mod tests {
             &palettes,
             9.0,
         );
-        assert!(!off.release_managed_scene, "must not kill operator's manual scene");
+        assert!(
+            !off.release_managed_scene,
+            "must not kill operator's manual scene"
+        );
         assert_eq!(off.speed_multiplier, Some(2.0));
         assert_eq!(off.speed_frozen, Some(true));
     }
@@ -5447,7 +5525,10 @@ mod tests {
             0.5,
             0.35,
         );
-        assert!((p0 - 1.0).abs() < 1e-5, "expected flash on Beat 1 (beat 0), got {p0}");
+        assert!(
+            (p0 - 1.0).abs() < 1e-5,
+            "expected flash on Beat 1 (beat 0), got {p0}"
+        );
 
         // Double-kick fill on Beats 1, 2, 3 must NOT trigger a flash or shift the bar phase
         let fill_kick = LiveAudioMetrics {
@@ -5485,7 +5566,10 @@ mod tests {
             0.5,
             0.35,
         );
-        assert!(p1 < 0.8 && p2 < 0.8 && p3 < 0.8, "fills on beats 2-4 must not flash: {p1},{p2},{p3}");
+        assert!(
+            p1 < 0.8 && p2 < 0.8 && p3 < 0.8,
+            "fills on beats 2-4 must not flash: {p1},{p2},{p3}"
+        );
 
         // Early kick right before Beat 4 (Beat 1 of Bar 2) at phase 0.90 anticipates cleanly
         let p_early = ctrl.filter_accent_pulse_beat_synced(
@@ -5498,7 +5582,10 @@ mod tests {
             0.5,
             0.35,
         );
-        assert!((p_early - 1.0).abs() < 1e-5, "early kick before Beat 1 should fire");
+        assert!(
+            (p_early - 1.0).abs() < 1e-5,
+            "early kick before Beat 1 should fire"
+        );
 
         // Crossing into Beat 4 (phase 0.05) 75ms later must NOT double-fire
         let p_after = ctrl.filter_accent_pulse_beat_synced(
@@ -5511,7 +5598,10 @@ mod tests {
             0.5,
             0.35,
         );
-        assert!(p_after < 0.95, "must not double-fire after early-kick anticipation, got {p_after}");
+        assert!(
+            p_after < 0.95,
+            "must not double-fire after early-kick anticipation, got {p_after}"
+        );
 
         // Silent breakdown at Beat 8 (Beat 1 of Bar 3) must NOT flash
         let silent = LiveAudioMetrics {
@@ -5529,7 +5619,10 @@ mod tests {
             0.5,
             0.35,
         );
-        assert!(p_silent < 0.1, "silent breakdown must not flash on Beat 1, got {p_silent}");
+        assert!(
+            p_silent < 0.1,
+            "silent breakdown must not flash on Beat 1, got {p_silent}"
+        );
     }
 
     #[test]
@@ -5677,12 +5770,7 @@ mod tests {
     #[test]
     fn autopilot_queue_lookahead_prev_scene_and_promote_work_deterministically() {
         let mut prof = EnergyProfileDef::new_default("ep_club", "Club");
-        prof.medium.scene_ids = vec![
-            "sc_1".into(),
-            "sc_2".into(),
-            "sc_3".into(),
-            "sc_4".into(),
-        ];
+        prof.medium.scene_ids = vec!["sc_1".into(), "sc_2".into(), "sc_3".into(), "sc_4".into()];
         prof.medium.effect_rotate_beats = 16.0;
         let valid_scenes = prof.medium.scene_ids.clone();
         let valid_pals: Vec<String> = Vec::new();
@@ -5717,7 +5805,10 @@ mod tests {
             &valid_pals,
             4.0,
         );
-        assert_eq!(dec_next.trigger_scene_id.as_deref(), Some(expected_next.as_str()));
+        assert_eq!(
+            dec_next.trigger_scene_id.as_deref(),
+            Some(expected_next.as_str())
+        );
 
         // PrevScene rewinds to first_scene
         let dec_prev = ctrl.trigger_next(
@@ -5727,7 +5818,10 @@ mod tests {
             &valid_pals,
             8.0,
         );
-        assert_eq!(dec_prev.trigger_scene_id.as_deref(), Some(first_scene.as_str()));
+        assert_eq!(
+            dec_prev.trigger_scene_id.as_deref(),
+            Some(first_scene.as_str())
+        );
 
         // Promote a specific scene from queue
         let target_promote = "sc_4";

@@ -8,11 +8,15 @@
     "dev:debug": "node scripts/launch-tauri-cdp.mjs",
     "dev:debug:prebuilt": "node scripts/launch-tauri-cdp.mjs --prebuilt",
     "build": "tsc --noEmit && vite build",
+    "lint": "biome lint src",
+    "format:check": "biome format src",
+    "check:file-sizes": "node scripts/check-file-sizes.mjs",
     "tauri": "tauri",
     "version:sync": "node scripts/sync-version.mjs",
     "test": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test e2e/browser.smoke.spec.ts e2e/ui-layout-audit.spec.ts",
     "test:ui-layout": "playwright test e2e/ui-layout-audit.spec.ts",
     "test:e2e:tauri": "playwright test --config=playwright.tauri.config.ts",
     "test:dmx-sniff": "node scripts/dmx-sniffer-cli.mjs",
@@ -29,6 +33,7 @@
     "zustand": "^5.0.2"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@playwright/test": "^1.65.1",
     "@tauri-apps/cli": "^2.12.6",
     "@testing-library/jest-dom": "^6.6.3",

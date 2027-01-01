@@ -122,20 +122,12 @@ mod tests {
 
     #[test]
     fn writes_timestamped_lines_and_rotates_when_exceeding_cap() {
-        let dir = std::env::temp_dir().join(format!(
-            "taktlight_log_test_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("taktlight_log_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let log_file = dir.join("taktlight.log");
 
         append_line_with_rotation(&log_file, 128, "INFO", "first entry");
-        append_line_with_rotation(
-            &log_file,
-            128,
-            "ERROR",
-            &"x".repeat(120),
-        );
+        append_line_with_rotation(&log_file, 128, "ERROR", &"x".repeat(120));
         // This write should trigger rotation into taktlight.log.1
         append_line_with_rotation(&log_file, 128, "WARN", "after rotation");
 

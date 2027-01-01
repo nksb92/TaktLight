@@ -125,7 +125,6 @@ impl AppState {
         self.snapshot()
     }
 
-
     pub fn trigger_scene(
         &self,
         scene_id: &str,
@@ -183,7 +182,6 @@ impl AppState {
         });
         self.snapshot()
     }
-
 
     pub fn set_identified_fixture(&self, fixture_id: Option<String>) -> EngineSnapshotDto {
         self.update_runtime(|rt| rt.set_identified_fixture(fixture_id));
@@ -280,7 +278,6 @@ impl AppState {
         self.snapshot()
     }
 
-
     pub fn upsert_hazer_lane(&self, mut lane: HazerLaneDef) -> Result<ShowSnapshotDto, String> {
         lane.id = lane.id.trim().to_string();
         lane.name = lane.name.trim().to_string();
@@ -306,11 +303,7 @@ impl AppState {
 
         let (before, missing_universe) = {
             let show = self.show_state.read();
-            let prev = show
-                .hazer_lanes
-                .iter()
-                .find(|h| h.id == lane.id)
-                .cloned();
+            let prev = show.hazer_lanes.iter().find(|h| h.id == lane.id).cloned();
             let needs_uni = !show
                 .network_outputs
                 .universes
@@ -346,7 +339,10 @@ impl AppState {
         };
         let cmd = if let Some(new_uni) = missing_universe {
             ShowCommand::Batch {
-                label: format!("Upsert hazer lane {} (auto-create U{})", lane.name, lane.universe),
+                label: format!(
+                    "Upsert hazer lane {} (auto-create U{})",
+                    lane.name, lane.universe
+                ),
                 commands: vec![
                     ShowCommand::ConfigureUniverse {
                         before: None,
@@ -364,11 +360,7 @@ impl AppState {
                 after: lane,
             }
         };
-        self.execute_show_command(
-            cmd,
-            Some("Updated hazer safety lane".to_string()),
-            false,
-        )
+        self.execute_show_command(cmd, Some("Updated hazer safety lane".to_string()), false)
     }
 
     pub fn delete_hazer_lane(&self, lane_id: &str) -> Result<ShowSnapshotDto, String> {
@@ -396,7 +388,9 @@ impl AppState {
         let t_now = self.app_epoch.elapsed().as_secs_f64();
         self.update_runtime(|rt| rt.set_hazer_armed(lane_id, armed, t_now));
         self.refresh_midi_feedback();
-        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("hazer_arm_changed"));
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("hazer_arm_changed"));
         self.snapshot()
     }
 
@@ -411,7 +405,9 @@ impl AppState {
             .notify_software_value_changed(&format!("hazer:{lane_id}"));
         self.update_runtime(|rt| rt.set_hazer_levels(lane_id, output_level, fan_level));
         self.refresh_midi_feedback();
-        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("hazer_level_changed"));
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("hazer_level_changed"));
         self.snapshot()
     }
 
@@ -444,7 +440,9 @@ impl AppState {
         });
         res?;
         self.refresh_midi_feedback();
-        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("hazer_burst_triggered"));
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("hazer_burst_triggered"));
         Ok(self.snapshot())
     }
 
@@ -452,7 +450,9 @@ impl AppState {
         let t_now = self.app_epoch.elapsed().as_secs_f64();
         self.update_runtime(|rt| rt.stop_hazer_burst(lane_id, t_now));
         self.refresh_midi_feedback();
-        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("hazer_burst_stopped"));
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("hazer_burst_stopped"));
         self.snapshot()
     }
 
@@ -460,10 +460,11 @@ impl AppState {
         let t_now = self.app_epoch.elapsed().as_secs_f64();
         self.update_runtime(|rt| rt.disarm_all_hazers(t_now));
         self.refresh_midi_feedback();
-        let _ = self.api_events_tx.send(ApiEvent::runtime_updated("hazer_disarm_all"));
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("hazer_disarm_all"));
         self.snapshot()
     }
-
 
     pub fn set_live_fade_override(&self, fade_sec: Option<f32>) -> EngineSnapshotDto {
         self.update_runtime(|rt| rt.set_live_fade_override(fade_sec));
@@ -474,5 +475,4 @@ impl AppState {
         self.update_runtime(|rt| rt.set_quick_color_override(hex));
         self.snapshot()
     }
-
 }

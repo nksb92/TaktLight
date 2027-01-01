@@ -490,7 +490,11 @@ pub fn resolve_device_for_route<'a>(
     }
 
     // Auto mode: prefer machine-local preference first
-    if let Some(pref_serial) = preference.serial_number.as_deref().filter(|s| !s.is_empty()) {
+    if let Some(pref_serial) = preference
+        .serial_number
+        .as_deref()
+        .filter(|s| !s.is_empty())
+    {
         if let Some(dev) = devices.iter().find(|d| {
             d.serial_number
                 .as_deref()
@@ -686,7 +690,10 @@ pub struct UsbDmxRouterHandle {
 impl std::fmt::Debug for UsbDmxRouterHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("UsbDmxRouterHandle")
-            .field("output_enabled", &self.output_enabled.load(Ordering::Relaxed))
+            .field(
+                "output_enabled",
+                &self.output_enabled.load(Ordering::Relaxed),
+            )
             .finish()
     }
 }
@@ -739,9 +746,7 @@ impl UsbDmxRouterHandle {
             }
             next
         });
-        let _ = self
-            .cmd_tx
-            .send(UsbSupervisorCommand::OutputEnabledChanged);
+        let _ = self.cmd_tx.send(UsbSupervisorCommand::OutputEnabledChanged);
     }
 
     pub fn set_preference(&self, pref: UsbDmxPreference) {
@@ -805,10 +810,7 @@ pub struct UsbDmxManager {
 }
 
 impl UsbDmxManager {
-    pub fn spawn(
-        initial_output_enabled: bool,
-        initial_preference: UsbDmxPreference,
-    ) -> Self {
+    pub fn spawn(initial_output_enabled: bool, initial_preference: UsbDmxPreference) -> Self {
         Self::spawn_with_backend(
             Arc::new(OsSerialPortBackend),
             USB_DMX_SCAN_INTERVAL,
@@ -1048,7 +1050,10 @@ fn run_usb_supervisor(
                     let w_profile = *profile;
 
                     let join_handle = std::thread::Builder::new()
-                        .name(format!("taktlight-usb-tx-{}", sanitize_thread_name(port_name)))
+                        .name(format!(
+                            "taktlight-usb-tx-{}",
+                            sanitize_thread_name(port_name)
+                        ))
                         .spawn(move || {
                             run_usb_port_worker(
                                 w_port_name,
@@ -1077,7 +1082,8 @@ fn run_usb_supervisor(
                     );
                 }
                 Err(err) => {
-                    open_errors.insert(port_name.clone(), format_serial_open_error(port_name, &err));
+                    open_errors
+                        .insert(port_name.clone(), format_serial_open_error(port_name, &err));
                 }
             }
         }
@@ -1401,7 +1407,10 @@ pub mod tests {
             if let Some(kind) = fail_kind {
                 return Err(io::Error::new(kind, "mock write failure"));
             }
-            self.state.lock().events.push(MockSerialEvent::Write(buf.to_vec()));
+            self.state
+                .lock()
+                .events
+                .push(MockSerialEvent::Write(buf.to_vec()));
             Ok(())
         }
 
@@ -1449,7 +1458,9 @@ pub mod tests {
             if let Some(kind) = *self.fail_open_with.lock() {
                 return Err(io::Error::new(kind, "mock open failure"));
             }
-            self.open_configs.lock().push((port_name.to_string(), config));
+            self.open_configs
+                .lock()
+                .push((port_name.to_string(), config));
             let state = self.port_state(port_name);
             state.lock().open_count += 1;
             Ok(Box::new(MockSerialPortHandle { state }))
@@ -1544,8 +1555,7 @@ pub mod tests {
     #[test]
     fn latest_frame_drop_oldest_never_queues_stale_frames() {
         let backend = Arc::new(MockSerialPortBackend::new(vec![mock_enttec_device(
-            "COM5",
-            "EN000001",
+            "COM5", "EN000001",
         )]));
         let state = backend.port_state("COM5");
         state.lock().write_delay = Duration::from_millis(15);
@@ -1599,8 +1609,7 @@ pub mod tests {
     #[test]
     fn hotplug_broken_pipe_releases_handle_and_reconnects_automatically() {
         let backend = Arc::new(MockSerialPortBackend::new(vec![mock_enttec_device(
-            "COM6",
-            "EN999999",
+            "COM6", "EN999999",
         )]));
         let state = backend.port_state("COM6");
 

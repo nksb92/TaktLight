@@ -217,9 +217,7 @@ pub(super) fn fold_fx_block_into_states(
                 } else if trait_name == "color" {
                     let v0 = value_start.unwrap_or(0.0);
                     let v1 = value_end.unwrap_or(1.0);
-                    let inline_start = hex_start
-                        .as_deref()
-                        .and_then(parse_hex_to_linear_rgb);
+                    let inline_start = hex_start.as_deref().and_then(parse_hex_to_linear_rgb);
                     let inline_end = hex_end
                         .as_deref()
                         .and_then(parse_hex_to_linear_rgb)
@@ -418,9 +416,7 @@ pub(super) fn fold_fx_block_into_states(
                         let rgb = if is_color_fx {
                             let phi = (base_phase * dir_sign
                                 + (*phase_deg as f64) / 360.0
-                                + (u as f64)
-                                    * ((*phase_spread_deg as f64) / 360.0)
-                                    / (cw as f64))
+                                + (u as f64) * ((*phase_spread_deg as f64) / 360.0) / (cw as f64))
                                 .rem_euclid(1.0) as f32;
                             sample_color_element_linear(
                                 color_map,
@@ -591,9 +587,7 @@ pub(super) fn fold_fx_block_into_states(
                         .collect();
                     let use_multi_color = trait_name == "color" && !parsed_chase_list.is_empty();
                     let use_trait_color_mode = trait_name == "color"
-                        && (use_multi_color
-                            || chase_color_hex.is_some()
-                            || bg_color_hex.is_some());
+                        && (use_multi_color || chase_color_hex.is_some() || bg_color_hex.is_some());
                     let chase_rgb = chase_color_hex
                         .as_deref()
                         .and_then(crate::mixer::color::parse_hex_to_linear_rgb)
@@ -730,7 +724,8 @@ pub(super) fn fold_fx_block_into_states(
                 box_half_y,
             } => {
                 let parsed_op = MergeOp::from_str(op).unwrap_or(MergeOp::Ltp);
-                let parsed_shader = Shader2DKind::from_str(shader).unwrap_or(Shader2DKind::LinearSweep);
+                let parsed_shader =
+                    Shader2DKind::from_str(shader).unwrap_or(Shader2DKind::LinearSweep);
                 let base_phase = resolve_element_base_phase(
                     b_block,
                     t_local,
@@ -915,4 +910,3 @@ pub(super) fn fold_fx_block_into_states(
         }
     }
 }
-

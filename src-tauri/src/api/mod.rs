@@ -104,7 +104,10 @@ impl ApiRouterState {
         }
         if let Some(auth_hdr) = headers.get(axum::http::header::AUTHORIZATION) {
             if let Ok(val) = auth_hdr.to_str() {
-                if let Some(tok) = val.strip_prefix("Bearer ").or_else(|| val.strip_prefix("bearer ")) {
+                if let Some(tok) = val
+                    .strip_prefix("Bearer ")
+                    .or_else(|| val.strip_prefix("bearer "))
+                {
                     if tok.trim() == expected {
                         return Ok(());
                     }
@@ -389,14 +392,26 @@ mod tests {
         assert!(spec["paths"]["/api/v1/show/patch"].is_object());
         assert!(spec["paths"]["/api/v1/show/bundle/export"].is_object());
 
-        let (st, ws_schema) =
-            send_json(&router, Method::GET, "/api/v1/schemas/ws-events.json", None, None).await;
+        let (st, ws_schema) = send_json(
+            &router,
+            Method::GET,
+            "/api/v1/schemas/ws-events.json",
+            None,
+            None,
+        )
+        .await;
         assert_eq!(st, StatusCode::OK);
         assert!(ws_schema["$defs"]["ServerMessage"].is_object());
         assert!(ws_schema["$defs"]["ClientCommand"].is_object());
 
-        let (st, err_schema) =
-            send_json(&router, Method::GET, "/api/v1/schemas/error.json", None, None).await;
+        let (st, err_schema) = send_json(
+            &router,
+            Method::GET,
+            "/api/v1/schemas/error.json",
+            None,
+            None,
+        )
+        .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(err_schema["properties"]["schema_version"]["const"], "1.0");
 
@@ -404,7 +419,11 @@ mod tests {
         assert_eq!(st, StatusCode::OK);
         let html = html_val.as_str().unwrap();
         assert!(html.contains("TAKTLIGHT LOCAL API EXPLORER"));
-        assert!(!html.contains("http://cdn") && !html.contains("https://cdn") && !html.contains("unpkg.com"));
+        assert!(
+            !html.contains("http://cdn")
+                && !html.contains("https://cdn")
+                && !html.contains("unpkg.com")
+        );
     }
 
     #[tokio::test]
@@ -605,7 +624,10 @@ mod tests {
         // 4. Undo removes the placed clip cleanly
         let (st, undone) = send_json(&router, Method::POST, "/api/v1/show/undo", None, None).await;
         assert_eq!(st, StatusCode::OK);
-        assert!(undone["show"]["timelines"][0]["tracks"].as_array().unwrap().is_empty());
+        assert!(undone["show"]["timelines"][0]["tracks"]
+            .as_array()
+            .unwrap()
+            .is_empty());
         assert!(app.undo_history.lock().can_redo());
     }
 
@@ -733,7 +755,14 @@ mod tests {
         let (_app, router) = build_test_router(None);
 
         // 1. List and apply MIDI controller preset (mk1 + mk2 + Launchpad + X-Touch Mini)
-        let (st, presets) = send_json(&router, Method::GET, "/api/v1/show/midi/presets", None, None).await;
+        let (st, presets) = send_json(
+            &router,
+            Method::GET,
+            "/api/v1/show/midi/presets",
+            None,
+            None,
+        )
+        .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(presets.as_array().unwrap().len(), 4);
 
@@ -746,7 +775,10 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::OK);
-        assert!(!applied_mk1["show"]["midi_mappings"].as_array().unwrap().is_empty());
+        assert!(!applied_mk1["show"]["midi_mappings"]
+            .as_array()
+            .unwrap()
+            .is_empty());
 
         let (st, applied) = send_json(
             &router,
@@ -757,7 +789,10 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::OK);
-        assert!(!applied["show"]["midi_mappings"].as_array().unwrap().is_empty());
+        assert!(!applied["show"]["midi_mappings"]
+            .as_array()
+            .unwrap()
+            .is_empty());
 
         // 2. Switch MIDI bank and toggle soft-takeover
         let (st, bank_snap) = send_json(
@@ -848,7 +883,10 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(estop_snap["hazer_runtime"]["hz_main"]["armed"], false);
-        assert_eq!(estop_snap["hazer_runtime"]["hz_main"]["burst_active"], false);
+        assert_eq!(
+            estop_snap["hazer_runtime"]["hz_main"]["burst_active"],
+            false
+        );
     }
 
     #[tokio::test]
@@ -928,8 +966,7 @@ mod tests {
         assert_eq!(st_bad, StatusCode::UNPROCESSABLE_ENTITY);
 
         // OpenAPI 3.1 includes /api/v1/runtime/usb-dmx
-        let (st_spec, spec) =
-            send_json(&router, Method::GET, "/openapi.json", None, None).await;
+        let (st_spec, spec) = send_json(&router, Method::GET, "/openapi.json", None, None).await;
         assert_eq!(st_spec, StatusCode::OK);
         assert!(spec["paths"]["/api/v1/runtime/usb-dmx"].is_object());
 
@@ -1044,13 +1081,15 @@ mod tests {
         let router = mgr.handle();
 
         // Build AppState and test immediate state coherence when toggling output_enabled
-        router.update_routes(vec![taktlight_engine::protocol::usb_dmx::UsbDmxUniverseRoute {
-            universe_id: 1,
-            profile: UsbDmxProfile::EnttecPro,
-            device_serial: Some("EN700001".to_string()),
-            port_name: None,
-            port_index: 1,
-        }]);
+        router.update_routes(vec![
+            taktlight_engine::protocol::usb_dmx::UsbDmxUniverseRoute {
+                universe_id: 1,
+                profile: UsbDmxProfile::EnttecPro,
+                device_serial: Some("EN700001".to_string()),
+                port_name: None,
+                port_index: 1,
+            },
+        ]);
         let _ = router.trigger_scan_sync();
         assert_eq!(
             router.telemetry_snapshot().bindings[0].state,
@@ -1146,8 +1185,7 @@ mod tests {
         )
         .await;
         assert_eq!(
-            mcp_bad_prof["result"]["isError"],
-            true,
+            mcp_bad_prof["result"]["isError"], true,
             "MCP configure_universe silently accepted bogus profile: {mcp_bad_prof}"
         );
 
@@ -1187,7 +1225,11 @@ mod tests {
         let wav_path = std::env::temp_dir().join(format!("taktlight_api_sym_{unique}.wav"));
         let chunks =
             taktlight_engine::audio::generate_synthetic_drum_track_chunks(44_100, 120.0, 3.0, 0.05);
-        let samples: Vec<i16> = chunks.iter().flatten().map(|s| (s * 32767.0) as i16).collect();
+        let samples: Vec<i16> = chunks
+            .iter()
+            .flatten()
+            .map(|s| (s * 32767.0) as i16)
+            .collect();
         let data_len = (samples.len() * 2) as u32;
         let mut wav = Vec::new();
         wav.extend_from_slice(b"RIFF");
@@ -1209,34 +1251,35 @@ mod tests {
 
         {
             let mut show = app.show_state.write();
-            show.timelines.push(taktlight_engine::show::xml::TimelineDef {
-                id: "tl_sym".into(),
-                name: "Symphonia Clip TL".into(),
-                duration_sec: 3.0,
-                tracks: vec![taktlight_engine::show::xml::TrackDef {
-                    id: "trk_music".into(),
-                    name: "Music".into(),
-                    target_group: None,
-                    track_type: taktlight_engine::show::xml::TrackType::Music,
-                    height_px: None,
-                    clips: vec![taktlight_engine::show::xml::ClipDef {
-                        ref_scene: None,
-                        ref_block: None,
-                        palette_override: None,
-                        start_sec: 0.0,
-                        duration_sec: 3.0,
-                        fade_in_sec: 0.0,
-                        fade_out_sec: 0.0,
-                        transition_in_sec: 0.0,
-                        inline_fx: vec![],
-                        audio_file: Some(wav_path.to_string_lossy().to_string()),
-                        time_stretch: false,
-                        source_duration_sec: Some(3.0),
-                        automation_curves: vec![],
+            show.timelines
+                .push(taktlight_engine::show::xml::TimelineDef {
+                    id: "tl_sym".into(),
+                    name: "Symphonia Clip TL".into(),
+                    duration_sec: 3.0,
+                    tracks: vec![taktlight_engine::show::xml::TrackDef {
+                        id: "trk_music".into(),
+                        name: "Music".into(),
+                        target_group: None,
+                        track_type: taktlight_engine::show::xml::TrackType::Music,
+                        height_px: None,
+                        clips: vec![taktlight_engine::show::xml::ClipDef {
+                            ref_scene: None,
+                            ref_block: None,
+                            palette_override: None,
+                            start_sec: 0.0,
+                            duration_sec: 3.0,
+                            fade_in_sec: 0.0,
+                            fade_out_sec: 0.0,
+                            transition_in_sec: 0.0,
+                            inline_fx: vec![],
+                            audio_file: Some(wav_path.to_string_lossy().to_string()),
+                            time_stretch: false,
+                            source_duration_sec: Some(3.0),
+                            automation_curves: vec![],
+                        }],
                     }],
-                }],
-                ..Default::default()
-            });
+                    ..Default::default()
+                });
         }
 
         let (status, body) = send_json(

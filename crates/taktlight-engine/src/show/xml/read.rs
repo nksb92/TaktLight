@@ -52,7 +52,10 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 let mode = match u.mode.as_str() {
                     "unicast" => {
                         let ip_str = u.target_ip.as_deref().ok_or_else(|| {
-                            ShowError::Xml(format!("ArtNet unicast universe {} missing target_ip", u.id))
+                            ShowError::Xml(format!(
+                                "ArtNet unicast universe {} missing target_ip",
+                                u.id
+                            ))
                         })?;
                         let target_ip: Ipv4Addr = ip_str
                             .parse()
@@ -72,7 +75,10 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 let mode = match u.mode.as_str() {
                     "unicast" => {
                         let ip_str = u.target_ip.as_deref().ok_or_else(|| {
-                            ShowError::Xml(format!("sACN unicast universe {} missing target_ip", u.id))
+                            ShowError::Xml(format!(
+                                "sACN unicast universe {} missing target_ip",
+                                u.id
+                            ))
                         })?;
                         let target_ip: Ipv4Addr = ip_str
                             .parse()
@@ -821,13 +827,19 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 max_output_dmx: h.max_output_dmx,
                 max_burst_sec: h.max_burst_sec.clamp(1.0, 60.0),
                 cooldown_sec: h.cooldown_sec.clamp(0.0, 120.0),
-                fixture_id: h.fixture_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+                fixture_id: h
+                    .fixture_id
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty()),
             })
             .collect(),
     })
 }
 
-fn validate_fx_palette_ref(el: &FxElementDef, palette_ids: &HashSet<String>) -> Result<(), ShowError> {
+fn validate_fx_palette_ref(
+    el: &FxElementDef,
+    palette_ids: &HashSet<String>,
+) -> Result<(), ShowError> {
     let pref = match el {
         FxElementDef::StaticTrait { palette_ref, .. }
         | FxElementDef::Curve1D { palette_ref, .. }

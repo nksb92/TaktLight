@@ -103,7 +103,11 @@ impl HazerLaneRuntime {
 
     /// Returns the effective end timestamp of the most recent burst, accounting for
     /// natural expiry (`start + duration`) even when `stop_hazer_burst()` was never called.
-    pub fn effective_last_burst_end_t_sec(&self, t_now_sec: f64, max_burst_sec: f32) -> Option<f64> {
+    pub fn effective_last_burst_end_t_sec(
+        &self,
+        t_now_sec: f64,
+        max_burst_sec: f32,
+    ) -> Option<f64> {
         let mut latest = self.last_burst_end_t_sec;
         if self.burst_active {
             if let Some(start) = self.burst_start_t_sec {
@@ -549,9 +553,18 @@ impl RuntimeControl {
         if trimmed.is_empty() {
             return;
         }
-        beam.zoom = beam.zoom.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
-        beam.focus = beam.focus.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
-        beam.iris = beam.iris.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        beam.zoom = beam
+            .zoom
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0));
+        beam.focus = beam
+            .focus
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0));
+        beam.iris = beam
+            .iris
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0));
         beam.gobo_rotation = beam
             .gobo_rotation
             .filter(|v| v.is_finite())
@@ -564,7 +577,10 @@ impl RuntimeControl {
             .prism_rotation
             .filter(|v| v.is_finite())
             .map(|v| v.clamp(-1.0, 1.0));
-        beam.frost = beam.frost.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        beam.frost = beam
+            .frost
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0));
         self.live_beam_overrides.insert(trimmed.to_string(), beam);
     }
 
@@ -619,7 +635,8 @@ impl RuntimeControl {
             return;
         }
         if self.timeline_playing && playhead_sec.is_none() {
-            self.timeline_playhead_sec += (clock_t_now_sec - self.timeline_start_anchor_t_sec).max(0.0);
+            self.timeline_playhead_sec +=
+                (clock_t_now_sec - self.timeline_start_anchor_t_sec).max(0.0);
         }
         if let Some(pos) = playhead_sec {
             if !pos.is_nan() {

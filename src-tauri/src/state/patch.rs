@@ -132,11 +132,8 @@ impl AppState {
                 commands,
             }
         };
-        let res = self.execute_show_command(
-            cmd,
-            Some(format!("Removed {name} from patch")),
-            false,
-        )?;
+        let res =
+            self.execute_show_command(cmd, Some(format!("Removed {name} from patch")), false)?;
         self.update_runtime(|rt| {
             if rt.identified_fixture_id.as_deref() == Some(fixture_id) {
                 rt.identified_fixture_id = None;
@@ -352,7 +349,10 @@ impl AppState {
                 toast = Some(if outcome.moved_from_requested || outcome.was_split {
                     outcome.toast_message
                 } else {
-                    format!("{} moved to U{}.{:03}", fx.name, outcome.universe, outcome.address)
+                    format!(
+                        "{} moved to U{}.{:03}",
+                        fx.name, outcome.universe, outcome.address
+                    )
                 });
                 cmds.push(ShowCommand::MoveFixturePatch {
                     fixture_id: fixture_id.to_string(),
@@ -416,7 +416,6 @@ impl AppState {
         };
         self.execute_show_command(cmd, toast, false)
     }
-
 
     pub fn patch_fixtures(
         &self,
@@ -734,7 +733,10 @@ impl AppState {
         }
         let count = changes.len();
         let label = match role {
-            Some(r) => format!("Set Auto-Pilot category to {} on {count} fixture(s)", r.as_str()),
+            Some(r) => format!(
+                "Set Auto-Pilot category to {} on {count} fixture(s)",
+                r.as_str()
+            ),
             None => format!("Cleared Auto-Pilot category on {count} fixture(s)"),
         };
         self.execute_show_command(
@@ -825,11 +827,12 @@ impl AppState {
                 before: Box::new(before_show),
                 after: Box::new(after_show),
             },
-            Some(format!("Moved {moved_count} split fixture(s) to valid addresses")),
+            Some(format!(
+                "Moved {moved_count} split fixture(s) to valid addresses"
+            )),
             false,
         )
     }
-
 
     pub fn configure_universe(&self, config: UniverseConfig) -> Result<ShowSnapshotDto, String> {
         if !(1..=64).contains(&config.id) {
@@ -871,5 +874,4 @@ impl AppState {
             false,
         )
     }
-
 }

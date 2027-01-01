@@ -23,7 +23,9 @@ pub enum ShowError {
     #[error("invalid target reference: '{0}'")]
     InvalidTargetRef(String),
 
-    #[error("DMX address collision on universe {universe} channel {address} (fixture '{existing_id}')")]
+    #[error(
+        "DMX address collision on universe {universe} channel {address} (fixture '{existing_id}')"
+    )]
     AddressCollision {
         universe: u16,
         address: u16,

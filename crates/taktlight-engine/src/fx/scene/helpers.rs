@@ -258,13 +258,14 @@ pub(super) fn build_seeded_random_order(n: usize, seed_str: &str, cycle: u64) ->
     }
     let mut state = seq_seeded_hash(seed_str, cycle.wrapping_add(1));
     for i in (1..n).rev() {
-        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let j = ((state >> 33) as usize) % (i + 1);
         order.swap(i, j);
     }
     order
 }
-
 
 pub(super) fn merge_scratch_ltp_into_states(
     src_fx: &[FixtureTraitState],
@@ -352,4 +353,3 @@ pub(super) fn merge_scratch_ltp_into_states(
         }
     }
 }
-

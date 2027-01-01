@@ -347,13 +347,18 @@ pub(crate) fn auto_detect_fixture_roles_command(
     let count = changes.len();
     state.execute_show_command(
         ShowCommand::UpdateFixtureRoles { changes },
-        Some(format!("Auto-detected Auto-Pilot categories for {count} fixture(s)")),
+        Some(format!(
+            "Auto-detected Auto-Pilot categories for {count} fixture(s)"
+        )),
         false,
     )
 }
 
 #[tauri::command]
-pub(crate) fn set_rollover_enabled_command(state: State<'_, AppState>, enabled: bool) -> ShowSnapshotDto {
+pub(crate) fn set_rollover_enabled_command(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> ShowSnapshotDto {
     state.rollover_enabled.store(enabled, Ordering::Release);
     state.build_show_snapshot(None, false)
 }
@@ -384,7 +389,6 @@ pub(crate) fn mark_universe_reviewed_command(
     )
 }
 
-
 #[tauri::command]
 pub(crate) fn update_fixture_stage_bounds_command(
     state: State<'_, AppState>,
@@ -395,9 +399,9 @@ pub(crate) fn update_fixture_stage_bounds_command(
     state.update_fixture_stage_bounds(&fixture_id, stage_bounds, coalesce_key)
 }
 
-
 #[tauri::command]
-pub(crate) fn resolve_split_fixtures_command(state: State<'_, AppState>) -> Result<ShowSnapshotDto, String> {
+pub(crate) fn resolve_split_fixtures_command(
+    state: State<'_, AppState>,
+) -> Result<ShowSnapshotDto, String> {
     state.resolve_split_fixtures()
 }
-

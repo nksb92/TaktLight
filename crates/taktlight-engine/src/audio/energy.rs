@@ -21,7 +21,9 @@ const SLOW_FLOOR_RISE_TAU_SEC: f64 = 60.0;
 
 /// Musical energy tier classified from live audio analysis.
 /// Ordered from lowest to highest so `candidate > current` detects rising energy (drops).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum EnergyTier {
     #[default]
@@ -94,7 +96,9 @@ impl EnergyEstimatorConfig {
     pub fn sanitized(self) -> Self {
         let silence = self.silence_threshold.clamp(0.005, 0.45);
         let low_med = self.low_to_med_threshold.clamp(0.08, 0.85);
-        let med_high = self.med_to_high_threshold.clamp((low_med + 0.08).min(0.95), 0.96);
+        let med_high = self
+            .med_to_high_threshold
+            .clamp((low_med + 0.08).min(0.95), 0.96);
         Self {
             silence_threshold: silence,
             low_to_med_threshold: low_med,
@@ -304,7 +308,13 @@ impl MusicEnergyEstimator {
         let onsets_per_sec = (self.onset_times_sec.len() as f32) / (ONSET_WINDOW_SEC as f32);
         let onset_density = (onsets_per_sec / MAX_ONSETS_PER_SEC).clamp(0.0, 1.0);
 
-        let sanitize01 = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+        let sanitize01 = |v: f32| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
         let rms = sanitize01(rms_level);
         let bass = sanitize01(bass_energy);
         let mid = sanitize01(mid_energy);
@@ -338,15 +348,16 @@ impl MusicEnergyEstimator {
             + style_alpha * (raw_sub_sustain - self.sub_sustain_smooth))
             .clamp(0.0, 1.0);
 
-        let beatless_target = if tempo_conf < 0.25 && onset_density < 0.10 && rms >= cfg.silence_threshold * 0.8 {
-            1.0
-        } else {
-            0.0
-        };
+        let beatless_target =
+            if tempo_conf < 0.25 && onset_density < 0.10 && rms >= cfg.silence_threshold * 0.8 {
+                1.0
+            } else {
+                0.0
+            };
         let beatless_alpha = (1.0 - (-dt / 1.0).exp()) as f32;
-        self.beatless_smooth =
-            (self.beatless_smooth + beatless_alpha * (beatless_target - self.beatless_smooth))
-                .clamp(0.0, 1.0);
+        self.beatless_smooth = (self.beatless_smooth
+            + beatless_alpha * (beatless_target - self.beatless_smooth))
+            .clamp(0.0, 1.0);
 
         // Adaptive composite weights: relentless 4/4 tracks lean slightly more on spectral expansion
         // (highs/RMS), syncopated sub-heavy grooves lean more on RMS/bass sustain, and beatless/acoustic
@@ -373,12 +384,9 @@ impl MusicEnergyEstimator {
         let w_high = w_high_r + b_fac * (0.12 - w_high_r);
         let w_onset = w_onset_r * (1.0 - b_fac);
 
-        let raw_energy = (w_rms * rms
-            + w_bass * bass
-            + w_mid * mid
-            + w_high * high
-            + w_onset * onset_density)
-            .clamp(0.0, 1.0);
+        let raw_energy =
+            (w_rms * rms + w_bass * bass + w_mid * mid + w_high * high + w_onset * onset_density)
+                .clamp(0.0, 1.0);
 
         // Instant Drop Detection: when an active breakdown/intro suddenly explodes with a kick + bass step-jump,
         // promote immediately to High without waiting `attack_sec`.
@@ -396,10 +404,18 @@ impl MusicEnergyEstimator {
             self.pre_drop_bass_ema = self.pre_drop_bass_ema.max(bass);
             self.pre_drop_energy_ema = self.pre_drop_energy_ema.max(raw_energy);
         } else {
-            let bass_ema_tau = if bass < self.pre_drop_bass_ema { 0.6 } else { 1.5 };
+            let bass_ema_tau = if bass < self.pre_drop_bass_ema {
+                0.6
+            } else {
+                1.5
+            };
             let bass_ema_alpha = (1.0 - (-dt / bass_ema_tau).exp()) as f32;
             self.pre_drop_bass_ema += bass_ema_alpha * (bass - self.pre_drop_bass_ema);
-            let energy_ema_tau = if raw_energy < self.pre_drop_energy_ema { 0.6 } else { 1.5 };
+            let energy_ema_tau = if raw_energy < self.pre_drop_energy_ema {
+                0.6
+            } else {
+                1.5
+            };
             let energy_ema_alpha = (1.0 - (-dt / energy_ema_tau).exp()) as f32;
             self.pre_drop_energy_ema += energy_ema_alpha * (raw_energy - self.pre_drop_energy_ema);
         }
@@ -478,8 +494,9 @@ impl MusicEnergyEstimator {
             0.48
         };
         let alpha = (1.0 - (-dt / tau).exp()) as f32;
-        self.normalized_smooth =
-            (self.normalized_smooth + alpha * (norm_instant - self.normalized_smooth)).clamp(0.0, 1.0);
+        self.normalized_smooth = (self.normalized_smooth
+            + alpha * (norm_instant - self.normalized_smooth))
+            .clamp(0.0, 1.0);
 
         if drop_triggered {
             self.current_tier = EnergyTier::High;
@@ -570,11 +587,7 @@ impl MusicEnergyEstimator {
                 let variance = (sum_sq / n - mean * mean).max(0.0);
                 let cv = (variance.sqrt() / mean.max(1e-4)) as f32;
                 let cv_score = (1.0 - (cv / 0.45)).clamp(0.0, 1.0);
-                let span = (self
-                    .kick_times_style_sec
-                    .back()
-                    .copied()
-                    .unwrap_or(0.0)
+                let span = (self.kick_times_style_sec.back().copied().unwrap_or(0.0)
                     - self.kick_times_style_sec.front().copied().unwrap_or(0.0))
                 .max(4.0) as f32;
                 let density_score = ((count as f32) / (span * 1.5)).clamp(0.0, 1.0);

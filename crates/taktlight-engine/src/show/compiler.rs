@@ -483,7 +483,9 @@ mod tests {
 
     #[test]
     fn compile_rejects_ref_scene_clip_without_any_target_group() {
-        use crate::show::xml::{ClipDef, DurationUnit, FxBlockDef, SceneDef, TimelineDef, TrackDef, TrackType};
+        use crate::show::xml::{
+            ClipDef, DurationUnit, FxBlockDef, SceneDef, TimelineDef, TrackDef, TrackType,
+        };
 
         let lib = FixtureLibrary::load_with_test_fixtures();
         let mut show = ShowState::default();

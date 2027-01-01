@@ -3,8 +3,7 @@ use std::str::FromStr;
 use super::super::spatial::OrderRule;
 use super::super::ShowError;
 use super::schema_fx::{
-    FxElementXml, InlineOverridesXml, SceneSequenceStepXml, SceneStackEntryXml,
-    StepPhaserStepXml,
+    FxElementXml, InlineOverridesXml, SceneSequenceStepXml, SceneStackEntryXml, StepPhaserStepXml,
 };
 use super::types::{
     DurationUnit, FxElementDef, SceneSequenceStepDef, SceneStackEntryDef, SequencePlaybackMode,

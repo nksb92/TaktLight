@@ -223,10 +223,7 @@ impl BeatClockAnchor {
         kick_assist: bool,
         t_now_sec: f64,
     ) {
-        if target_bpm.is_nan()
-            || target_phase.is_nan()
-            || confidence.is_nan()
-            || confidence <= 0.0
+        if target_bpm.is_nan() || target_phase.is_nan() || confidence.is_nan() || confidence <= 0.0
         {
             return;
         }
@@ -243,8 +240,8 @@ impl BeatClockAnchor {
         self.bpm = (self.bpm + bpm_alpha * (clamped_target_bpm - self.bpm)).clamp(20.0, 300.0);
 
         let dt_beats = dt_sec * ((self.bpm as f64) / 60.0);
-        let err = (target_phase.rem_euclid(1.0) - cur_beat.rem_euclid(1.0) + 0.5).rem_euclid(1.0)
-            - 0.5;
+        let err =
+            (target_phase.rem_euclid(1.0) - cur_beat.rem_euclid(1.0) + 0.5).rem_euclid(1.0) - 0.5;
         let phase_gain = if kick_assist { 0.55 } else { 0.25 };
         let max_neg = max_step_beats.abs().min((dt_beats * 0.35).max(0.0));
         let max_pos = if kick_assist {
@@ -512,4 +509,3 @@ pub(super) fn blend_trait_states(
         out_cell[j].color_touched = a.color_touched || b.color_touched;
     }
 }
-

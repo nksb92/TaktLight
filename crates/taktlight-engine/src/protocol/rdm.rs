@@ -428,12 +428,7 @@ impl RdmDiscoveryTracker {
         self.tx_queue.pop_front()
     }
 
-    pub fn enqueue_tod_request(
-        &mut self,
-        target_ip: Ipv4Addr,
-        net: u8,
-        addresses: &[u8],
-    ) {
+    pub fn enqueue_tod_request(&mut self, target_ip: Ipv4Addr, net: u8, addresses: &[u8]) {
         let addrs: Vec<u8> = if addresses.is_empty() {
             vec![0]
         } else {
@@ -481,9 +476,16 @@ impl RdmDiscoveryTracker {
 
     pub fn enqueue_set_dmx_address(&mut self, uid: RdmUid, dmx_address: u16) -> Result<(), String> {
         if !(1..=512).contains(&dmx_address) {
-            return Err(format!("invalid DMX address {dmx_address}: expected 1..=512"));
+            return Err(format!(
+                "invalid DMX address {dmx_address}: expected 1..=512"
+            ));
         }
-        self.enqueue_rdm_command(uid, CC_SET_COMMAND, PID_DMX_START_ADDRESS, &dmx_address.to_be_bytes())?;
+        self.enqueue_rdm_command(
+            uid,
+            CC_SET_COMMAND,
+            PID_DMX_START_ADDRESS,
+            &dmx_address.to_be_bytes(),
+        )?;
         // Queue a follow-up GET to confirm the new address
         self.enqueue_rdm_command(uid, CC_GET_COMMAND, PID_DMX_START_ADDRESS, &[])?;
         if let Some(dev) = self.devices.get_mut(&uid) {
@@ -517,12 +519,7 @@ impl RdmDiscoveryTracker {
         Ok(())
     }
 
-    pub fn record_tod_data(
-        &mut self,
-        node_ip: Ipv4Addr,
-        tod: &ArtTodDataPacket,
-        now_sec: f64,
-    ) {
+    pub fn record_tod_data(&mut self, node_ip: Ipv4Addr, tod: &ArtTodDataPacket, now_sec: f64) {
         for &uid in &tod.uids {
             let is_new = !self.devices.contains_key(&uid);
             let entry = self.devices.entry(uid).or_insert_with(|| RdmDeviceInfo {
@@ -562,12 +559,7 @@ impl RdmDiscoveryTracker {
         }
     }
 
-    pub fn record_art_rdm_response(
-        &mut self,
-        node_ip: Ipv4Addr,
-        pkt: &ArtRdmPacket,
-        now_sec: f64,
-    ) {
+    pub fn record_art_rdm_response(&mut self, node_ip: Ipv4Addr, pkt: &ArtRdmPacket, now_sec: f64) {
         let msg = &pkt.message;
         if msg.command_class != CC_GET_COMMAND_RESPONSE
             && msg.command_class != CC_SET_COMMAND_RESPONSE

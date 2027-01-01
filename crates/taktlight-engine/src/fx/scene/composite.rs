@@ -181,8 +181,8 @@ pub(super) fn fold_scene_sequence_into_states(
         }
     };
 
-    let honor_step_targets =
-        effective_target_group.trim().is_empty() || effective_target_group.eq_ignore_ascii_case("all");
+    let honor_step_targets = effective_target_group.trim().is_empty()
+        || effective_target_group.eq_ignore_ascii_case("all");
 
     let eval_scene_ref = |step_scene: &SceneDef,
                           weight_alpha: f32,
@@ -276,9 +276,9 @@ pub(super) fn fold_scene_sequence_into_states(
         if !candidates.is_empty() {
             let over_t = (t_clamped - total_linear_dur).max(0.0);
             let post_cycle = (over_t / total_linear_dur).floor().max(0.0) as u64;
-            let pick_idx =
-                (seq_seeded_hash(parent_block_id, post_cycle.wrapping_add(101)) as usize)
-                    % candidates.len();
+            let pick_idx = (seq_seeded_hash(parent_block_id, post_cycle.wrapping_add(101))
+                as usize)
+                % candidates.len();
             eval_scene_ref(
                 candidates[pick_idx],
                 scene_alpha,
@@ -291,10 +291,10 @@ pub(super) fn fold_scene_sequence_into_states(
     }
 
     let eval_step = |step_idx: usize,
-                         weight_alpha: f32,
-                         local_t_sec: f64,
-                         fixture_states: &mut [FixtureTraitState],
-                         cell_states: &mut [CellTraitState]| {
+                     weight_alpha: f32,
+                     local_t_sec: f64,
+                     fixture_states: &mut [FixtureTraitState],
+                     cell_states: &mut [CellTraitState]| {
         if weight_alpha <= 1e-6 {
             return;
         }
@@ -331,19 +331,21 @@ pub(super) fn fold_scene_sequence_into_states(
                 );
                 let mut cur_fx = vec![FixtureTraitState::default(); fixture_states.len()];
                 let mut cur_cells = vec![CellTraitState::default(); cell_states.len()];
-                eval_step(
-                    active_idx,
-                    1.0,
-                    step_local_t,
-                    &mut cur_fx,
-                    &mut cur_cells,
-                );
+                eval_step(active_idx, 1.0, step_local_t, &mut cur_fx, &mut cur_cells);
                 for i in 0..fixture_states.len() {
                     let p = &prev_fx[i];
                     let c = &cur_fx[i];
                     if p.master_dimmer_touched || c.master_dimmer_touched {
-                        let pv = if p.master_dimmer_touched { p.master_dimmer } else { 0.0 };
-                        let cv = if c.master_dimmer_touched { c.master_dimmer } else { 0.0 };
+                        let pv = if p.master_dimmer_touched {
+                            p.master_dimmer
+                        } else {
+                            0.0
+                        };
+                        let cv = if c.master_dimmer_touched {
+                            c.master_dimmer
+                        } else {
+                            0.0
+                        };
                         let blended = pv * prev_weight + cv * cur_weight;
                         let delta = FixtureTraitDelta {
                             master_dimmer: Some((MergeOp::Htp, blended)),
@@ -618,4 +620,3 @@ pub(super) fn fold_scene_stack_into_states(
         scene_alpha,
     );
 }
-

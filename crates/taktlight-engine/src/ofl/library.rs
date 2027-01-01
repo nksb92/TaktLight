@@ -257,7 +257,10 @@ pub fn sanitize_fixture_slug(raw: &str) -> Option<String> {
         if lower.is_ascii_alphanumeric() {
             slug.push(lower);
             prev_underscore = false;
-        } else if (lower == '_' || lower == '-' || lower == ' ') && !prev_underscore && !slug.is_empty() {
+        } else if (lower == '_' || lower == '-' || lower == ' ')
+            && !prev_underscore
+            && !slug.is_empty()
+        {
             slug.push('_');
             prev_underscore = true;
         }
@@ -395,7 +398,8 @@ impl FixtureLibrary {
     }
 
     pub fn list_summaries(&self) -> Vec<FixtureSummary> {
-        let mut out: Vec<FixtureSummary> = self.entries.values().map(|d| d.summary.clone()).collect();
+        let mut out: Vec<FixtureSummary> =
+            self.entries.values().map(|d| d.summary.clone()).collect();
         out.sort_by(|a, b| {
             let rank = |s: &FixtureSummary| match s.id.as_str() {
                 "standard/rlcv3.json" => 0u8,
@@ -686,10 +690,8 @@ mod tests {
 
     #[test]
     fn saves_reloads_and_deletes_user_fixture_in_local_folder() {
-        let temp_dir = std::env::temp_dir().join(format!(
-            "taktlight_ofl_test_{}",
-            std::process::id()
-        ));
+        let temp_dir =
+            std::env::temp_dir().join(format!("taktlight_ofl_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&temp_dir);
 
         let custom_json = r#"{
@@ -711,7 +713,9 @@ mod tests {
 
         let mut lib = FixtureLibrary::load(Some(&temp_dir));
         assert_eq!(lib.list_summaries().len(), 6);
-        let saved = lib.save_user_fixture("Custom Studio Par", custom_json).unwrap();
+        let saved = lib
+            .save_user_fixture("Custom Studio Par", custom_json)
+            .unwrap();
         assert_eq!(saved.summary.id, "user/custom_studio_par.json");
         assert!(temp_dir.join("user/custom_studio_par.json").exists());
 
@@ -723,7 +727,8 @@ mod tests {
         assert!(lib.delete_user_fixture("standard/rlcv3.json").is_err());
 
         // Delete user profile
-        lib.delete_user_fixture("user/custom_studio_par.json").unwrap();
+        lib.delete_user_fixture("user/custom_studio_par.json")
+            .unwrap();
         assert!(!temp_dir.join("user/custom_studio_par.json").exists());
 
         let _ = fs::remove_dir_all(&temp_dir);
@@ -804,10 +809,8 @@ mod tests {
     #[test]
     fn resolve_entry_loads_native_ofl_and_qlcplus_profiles_without_cluttering_user_dir() {
         use crate::ofl::catalog::{search_unified_catalog, CatalogSearchQuery};
-        let temp_dir = std::env::temp_dir().join(format!(
-            "taktlight_native_cat_test_{}",
-            std::process::id()
-        ));
+        let temp_dir =
+            std::env::temp_dir().join(format!("taktlight_native_cat_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&temp_dir);
         let lib = FixtureLibrary::load(Some(&temp_dir));
 

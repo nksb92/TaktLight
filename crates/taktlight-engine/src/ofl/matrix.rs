@@ -190,11 +190,21 @@ pub fn order_matrix_cells_for_repeat(
             let mut cells = canonical;
             match order.as_str() {
                 "eachPixelABC" | "eachPixelXYZ" => {}
-                "eachPixelXZY" => cells.sort_by_key(|c| (c.grid_xyz[1], c.grid_xyz[2], c.grid_xyz[0])),
-                "eachPixelYXZ" => cells.sort_by_key(|c| (c.grid_xyz[2], c.grid_xyz[0], c.grid_xyz[1])),
-                "eachPixelYZX" => cells.sort_by_key(|c| (c.grid_xyz[0], c.grid_xyz[2], c.grid_xyz[1])),
-                "eachPixelZXY" => cells.sort_by_key(|c| (c.grid_xyz[1], c.grid_xyz[0], c.grid_xyz[2])),
-                "eachPixelZYX" => cells.sort_by_key(|c| (c.grid_xyz[0], c.grid_xyz[1], c.grid_xyz[2])),
+                "eachPixelXZY" => {
+                    cells.sort_by_key(|c| (c.grid_xyz[1], c.grid_xyz[2], c.grid_xyz[0]))
+                }
+                "eachPixelYXZ" => {
+                    cells.sort_by_key(|c| (c.grid_xyz[2], c.grid_xyz[0], c.grid_xyz[1]))
+                }
+                "eachPixelYZX" => {
+                    cells.sort_by_key(|c| (c.grid_xyz[0], c.grid_xyz[2], c.grid_xyz[1]))
+                }
+                "eachPixelZXY" => {
+                    cells.sort_by_key(|c| (c.grid_xyz[1], c.grid_xyz[0], c.grid_xyz[2]))
+                }
+                "eachPixelZYX" => {
+                    cells.sort_by_key(|c| (c.grid_xyz[0], c.grid_xyz[1], c.grid_xyz[2]))
+                }
                 "eachPixelGroup" => {
                     // Preserve canonical cells if group keys are requested generically
                 }
@@ -204,8 +214,7 @@ pub fn order_matrix_cells_for_repeat(
                             return Ok(cells);
                         }
                         if let Some(arr) = group_def.as_array() {
-                            let wanted: Vec<&str> =
-                                arr.iter().filter_map(|v| v.as_str()).collect();
+                            let wanted: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
                             cells.retain(|c| wanted.contains(&c.pixel_key.as_str()));
                             return Ok(cells);
                         }

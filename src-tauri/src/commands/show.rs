@@ -105,12 +105,10 @@ pub(crate) fn rename_scene_bank_command(
     state.rename_scene_bank(&old_name, &new_name)
 }
 
-
 #[tauri::command]
 pub(crate) fn get_show_snapshot(state: State<'_, AppState>) -> ShowSnapshotDto {
     state.build_show_snapshot(None, false)
 }
-
 
 #[tauri::command]
 pub(crate) fn undo_command(state: State<'_, AppState>) -> Result<ShowSnapshotDto, String> {
@@ -168,7 +166,10 @@ pub(crate) fn take_debug_dialog_override() -> Option<DebugDialogOverride> {
     None
 }
 
-pub(crate) async fn run_file_dialog<F>(dialog_fn: F, error_context: &str) -> Result<Option<PathBuf>, String>
+pub(crate) async fn run_file_dialog<F>(
+    dialog_fn: F,
+    error_context: &str,
+) -> Result<Option<PathBuf>, String>
 where
     F: FnOnce() -> Option<PathBuf> + Send + 'static,
 {
@@ -194,7 +195,12 @@ pub(crate) async fn export_show_bundle_command(
     } else if suggested_name.ends_with(".takt.zip") {
         suggested_name
     } else {
-        format!("{}.takt.zip", suggested_name.trim_end_matches(".takt.xml").trim_end_matches(".zip"))
+        format!(
+            "{}.takt.zip",
+            suggested_name
+                .trim_end_matches(".takt.xml")
+                .trim_end_matches(".zip")
+        )
     };
     let picked = run_file_dialog(
         move || {
@@ -268,7 +274,6 @@ pub(crate) fn import_show_bundle_path_command(
     let target = PathBuf::from(path.trim());
     state.import_show_bundle_from_path(&target, None)
 }
-
 
 #[tauri::command]
 pub(crate) fn import_show_xml_command(
@@ -355,8 +360,12 @@ pub(crate) async fn save_project_file_command(
     };
 
     let xml = state.export_show_xml_with_embedded()?;
-    std::fs::write(&target_path, xml)
-        .map_err(|e| format!("Failed to write project file '{}': {e}", target_path.display()))?;
+    std::fs::write(&target_path, xml).map_err(|e| {
+        format!(
+            "Failed to write project file '{}': {e}",
+            target_path.display()
+        )
+    })?;
     *state.current_project_path.lock() = Some(target_path.clone());
     state.on_project_saved(&target_path);
     state.record_recent_project(&target_path);
@@ -390,8 +399,12 @@ pub(crate) async fn save_project_as_command(
     };
 
     let xml = state.export_show_xml_with_embedded()?;
-    std::fs::write(&target_path, xml)
-        .map_err(|e| format!("Failed to write project file '{}': {e}", target_path.display()))?;
+    std::fs::write(&target_path, xml).map_err(|e| {
+        format!(
+            "Failed to write project file '{}': {e}",
+            target_path.display()
+        )
+    })?;
     *state.current_project_path.lock() = Some(target_path.clone());
     state.on_project_saved(&target_path);
     state.record_recent_project(&target_path);
@@ -489,7 +502,6 @@ pub(crate) fn delete_beam_palette_command(
     state.delete_beam_palette(&id)
 }
 
-
 #[tauri::command]
 pub(crate) fn upsert_group_command(
     state: State<'_, AppState>,
@@ -505,7 +517,6 @@ pub(crate) fn delete_group_command(
 ) -> Result<ShowSnapshotDto, String> {
     state.delete_group(&id)
 }
-
 
 #[tauri::command]
 pub(crate) fn upsert_fx_block_command(
@@ -540,7 +551,6 @@ pub(crate) fn delete_scene_command(
     state.delete_scene(&id)
 }
 
-
 #[tauri::command]
 pub(crate) fn set_autosave_enabled_command(state: State<'_, AppState>, enabled: bool) -> bool {
     state.set_autosave_enabled(enabled)
@@ -552,7 +562,9 @@ pub(crate) fn check_autosave_recovery_command(state: State<'_, AppState>) -> boo
 }
 
 #[tauri::command]
-pub(crate) fn recover_autosave_command(state: State<'_, AppState>) -> Result<ShowSnapshotDto, String> {
+pub(crate) fn recover_autosave_command(
+    state: State<'_, AppState>,
+) -> Result<ShowSnapshotDto, String> {
     state.recover_autosave()
 }
 
@@ -579,7 +591,6 @@ pub(crate) fn set_group_mixer_strip_command(
     state.set_group_mixer_strip(&group_id, strip)
 }
 
-
 #[tauri::command]
 pub(crate) fn get_local_api_status_command(state: State<'_, AppState>) -> LocalApiStatusDto {
     state.local_api_status()
@@ -594,8 +605,9 @@ pub(crate) fn configure_local_api_command(
 }
 
 #[tauri::command]
-pub(crate) fn get_mcp_client_configs_command(state: State<'_, AppState>) -> McpClientConfigsBundleDto {
+pub(crate) fn get_mcp_client_configs_command(
+    state: State<'_, AppState>,
+) -> McpClientConfigsBundleDto {
     let status = state.local_api_status();
     build_mcp_client_configs(status.port, status.auth_required)
 }
-

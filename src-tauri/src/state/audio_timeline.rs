@@ -120,7 +120,9 @@ impl AppState {
             cap.stop();
             cap.update_config_only(cfg.clone());
             drop(cap);
-            self.update_runtime(|rt| rt.set_audio_reactive_runtime(AudioReactiveRuntime::default()));
+            self.update_runtime(|rt| {
+                rt.set_audio_reactive_runtime(AudioReactiveRuntime::default())
+            });
             return Ok(self.snapshot());
         }
 
@@ -136,8 +138,7 @@ impl AppState {
             let profiles = self.energy_profiles_cache.load();
             self.update_runtime(|rt| {
                 let mut ap = self.autopilot.lock();
-                let active_prof =
-                    resolve_active_energy_profile(&profiles, ap.active_profile_id());
+                let active_prof = resolve_active_energy_profile(&profiles, ap.active_profile_id());
                 let ap_overrides_kick = ap.has_explicit_kick_flash_override(active_prof.as_ref());
                 if !ap_overrides_kick {
                     rt.audio_reactive.kick_flash_enabled = cfg.kick_flash_enabled;
@@ -211,9 +212,11 @@ impl AppState {
             }
             {
                 let mut ap = autopilot_ctrl.lock();
-                let active_prof =
-                    resolve_active_energy_profile(&profiles, ap.active_profile_id());
-                let fb = active_prof.as_ref().map(|p| p.fallback_bpm).unwrap_or(120.0);
+                let active_prof = resolve_active_energy_profile(&profiles, ap.active_profile_id());
+                let fb = active_prof
+                    .as_ref()
+                    .map(|p| p.fallback_bpm)
+                    .unwrap_or(120.0);
                 let beat_pos = compute_autopilot_beat_pos(&next, t_now, fb);
                 let valid_scenes: Vec<String> =
                     cur_plan.scenes.iter().map(|s| s.id.clone()).collect();
@@ -316,7 +319,8 @@ impl AppState {
             return;
         };
         let valid_scenes: Vec<String> = plan.scenes.iter().map(|s| s.id.clone()).collect();
-        let valid_palettes: Vec<String> = plan.color_palettes.iter().map(|p| p.id.clone()).collect();
+        let valid_palettes: Vec<String> =
+            plan.color_palettes.iter().map(|p| p.id.clone()).collect();
         self.update_runtime(|rt| {
             let beat = compute_autopilot_beat_pos(rt, t_now, prof.fallback_bpm);
             let mut ap = self.autopilot.lock();
@@ -358,9 +362,7 @@ impl AppState {
             if stop_audio_cfg.enabled {
                 stop_audio_cfg.enabled = false;
                 if let Err(err) = self.configure_live_audio(stop_audio_cfg.clone()) {
-                    logging::log_warn(&format!(
-                        "Auto-Pilot stop audio capture warning: {err}"
-                    ));
+                    logging::log_warn(&format!("Auto-Pilot stop audio capture warning: {err}"));
                     self.live_audio_capture.lock().stop();
                     self.live_audio_capture
                         .lock()
@@ -406,7 +408,9 @@ impl AppState {
                     logging::log_warn(&format!(
                         "Auto-Pilot zero-touch audio capture start warning: {err}"
                     ));
-                    self.live_audio_capture.lock().update_config_only(auto_cfg.clone());
+                    self.live_audio_capture
+                        .lock()
+                        .update_config_only(auto_cfg.clone());
                     self.update_runtime(|rt| {
                         rt.audio_reactive.enabled = true;
                         rt.audio_reactive.beat_sync_enabled = auto_cfg.beat_sync_enabled;
@@ -421,10 +425,10 @@ impl AppState {
                     ..cur_audio_cfg
                 };
                 if let Err(err) = self.configure_live_audio(synced_cfg.clone()) {
-                    logging::log_warn(&format!(
-                        "Auto-Pilot beat sync enable warning: {err}"
-                    ));
-                    self.live_audio_capture.lock().update_config_only(synced_cfg);
+                    logging::log_warn(&format!("Auto-Pilot beat sync enable warning: {err}"));
+                    self.live_audio_capture
+                        .lock()
+                        .update_config_only(synced_cfg);
                     self.update_runtime(|rt| {
                         rt.audio_reactive.beat_sync_enabled = true;
                     });
@@ -445,8 +449,12 @@ impl AppState {
             cfg.profile_id.as_deref().or(current_active_id.as_deref()),
         );
         let valid_scenes: Vec<String> = plan.scenes.iter().map(|s| s.id.clone()).collect();
-        let valid_palettes: Vec<String> = plan.color_palettes.iter().map(|p| p.id.clone()).collect();
-        let fb = target_profile.as_ref().map(|p| p.fallback_bpm).unwrap_or(120.0);
+        let valid_palettes: Vec<String> =
+            plan.color_palettes.iter().map(|p| p.id.clone()).collect();
+        let fb = target_profile
+            .as_ref()
+            .map(|p| p.fallback_bpm)
+            .unwrap_or(120.0);
 
         self.update_runtime(|rt| {
             let beat = compute_autopilot_beat_pos(rt, t_now, fb);
@@ -475,11 +483,16 @@ impl AppState {
         let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
         let plan = self.plan.load();
         let profiles = self.energy_profiles_cache.load();
-        let active_id = self.autopilot.lock().active_profile_id().map(str::to_string);
+        let active_id = self
+            .autopilot
+            .lock()
+            .active_profile_id()
+            .map(str::to_string);
         let profile = resolve_active_energy_profile(&profiles, active_id.as_deref())
             .ok_or_else(|| "No Energy Profile configured in show".to_string())?;
         let valid_scenes: Vec<String> = plan.scenes.iter().map(|s| s.id.clone()).collect();
-        let valid_palettes: Vec<String> = plan.color_palettes.iter().map(|p| p.id.clone()).collect();
+        let valid_palettes: Vec<String> =
+            plan.color_palettes.iter().map(|p| p.id.clone()).collect();
 
         self.update_runtime(|rt| {
             let beat = compute_autopilot_beat_pos(rt, t_now, profile.fallback_bpm);
@@ -498,7 +511,11 @@ impl AppState {
         let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
         let plan = self.plan.load();
         let profiles = self.energy_profiles_cache.load();
-        let active_id = self.autopilot.lock().active_profile_id().map(str::to_string);
+        let active_id = self
+            .autopilot
+            .lock()
+            .active_profile_id()
+            .map(str::to_string);
         let profile = resolve_active_energy_profile(&profiles, active_id.as_deref())
             .ok_or_else(|| "No Energy Profile configured in show".to_string())?;
         let valid_scenes: Vec<String> = plan.scenes.iter().map(|s| s.id.clone()).collect();
@@ -517,7 +534,6 @@ impl AppState {
         }
         Ok(self.snapshot())
     }
-
 
     pub fn set_external_sync_source(
         &self,
@@ -602,7 +618,9 @@ impl AppState {
         t_sec: Option<f64>,
     ) -> EngineSnapshotDto {
         let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
-        self.update_runtime(|rt| rt.set_timeline_transport(timeline_id, playing, playhead_sec, t_now));
+        self.update_runtime(|rt| {
+            rt.set_timeline_transport(timeline_id, playing, playhead_sec, t_now)
+        });
         self.snapshot()
     }
 
@@ -653,7 +671,9 @@ impl AppState {
             return Err("PCM buffer is empty".to_string());
         }
         if sample_rate < 8000 {
-            return Err(format!("invalid sample rate {sample_rate}: must be >= 8000"));
+            return Err(format!(
+                "invalid sample rate {sample_rate}: must be >= 8000"
+            ));
         }
         let sens = transient_sensitivity.clamp(0.0, 1.0);
         let mut raw_bytes = Vec::with_capacity(mono_pcm.len() * 4);

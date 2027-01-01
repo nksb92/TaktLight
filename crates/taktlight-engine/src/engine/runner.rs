@@ -12,9 +12,7 @@ use tokio::sync::watch;
 
 use crate::audio::{AudioClock, InterpolatedAudioClock};
 use crate::engine::evaluator::{ClockInput, Engine, EvaluatedFrame, QuantizerState};
-use crate::frame::binary::{
-    encode_binary_frame, FrameSnapshot, BINARY_FRAME_LAYOUT_VERSION,
-};
+use crate::frame::binary::{encode_binary_frame, FrameSnapshot, BINARY_FRAME_LAYOUT_VERSION};
 use crate::protocol::artnet::{
     build_artdmx_packet, build_artpoll_packet, build_artsync_packet, next_artnet_sequence,
     parse_artpoll_reply, parse_arttimecode_packet, ArtTimeCodePacket, NodeDiscoveryTracker,
@@ -70,9 +68,8 @@ impl LinuxRealtimeGuard {
         // Attempt SCHED_FIFO priority 20 when the process holds CAP_SYS_NICE or rtprio PAM limits.
         let mut fifo_param: libc::sched_param = unsafe { std::mem::zeroed() };
         fifo_param.sched_priority = 20;
-        let fifo_ok = unsafe {
-            libc::pthread_setschedparam(thread, libc::SCHED_FIFO, &fifo_param) == 0
-        };
+        let fifo_ok =
+            unsafe { libc::pthread_setschedparam(thread, libc::SCHED_FIFO, &fifo_param) == 0 };
         if fifo_ok {
             return Self {
                 mode: LinuxRealtimeMode::SchedFifo,
@@ -389,17 +386,15 @@ impl TickTransmitter {
         while idx < self.pending_artnet_clears.len() {
             let entry = &mut self.pending_artnet_clears[idx];
             if entry.remaining_frames > 0 {
-                let prev_seq = self.artnet_sequences.get(&entry.uni_id).copied().unwrap_or(0);
+                let prev_seq = self
+                    .artnet_sequences
+                    .get(&entry.uni_id)
+                    .copied()
+                    .unwrap_or(0);
                 let seq = next_artnet_sequence(prev_seq);
                 self.artnet_sequences.insert(entry.uni_id, seq);
-                let pkt = build_artdmx_packet(
-                    seq,
-                    0,
-                    entry.net,
-                    entry.subnet,
-                    entry.uni,
-                    &[0u8; 512],
-                );
+                let pkt =
+                    build_artdmx_packet(seq, 0, entry.net, entry.subnet, entry.uni, &[0u8; 512]);
                 sink.send_to(SinkChannel::ArtNet, &pkt, entry.target)?;
                 entry.remaining_frames -= 1;
             }
@@ -424,14 +419,8 @@ impl TickTransmitter {
             let prev_seq = self.artnet_sequences.get(&uni_id).copied().unwrap_or(0);
             let seq = next_artnet_sequence(prev_seq);
             self.artnet_sequences.insert(uni_id, seq);
-            let pkt = build_artdmx_packet(
-                seq,
-                0,
-                stream.net,
-                stream.subnet,
-                stream.uni,
-                &[0u8; 512],
-            );
+            let pkt =
+                build_artdmx_packet(seq, 0, stream.net, stream.subnet, stream.uni, &[0u8; 512]);
             sink.send_to(SinkChannel::ArtNet, &pkt, stream.target)?;
             self.pending_artnet_clears.push(PendingArtNetClear {
                 uni_id,
@@ -446,14 +435,8 @@ impl TickTransmitter {
                 let prev_seq = self.artnet_sequences.get(&uni_id).copied().unwrap_or(0);
                 let seq = next_artnet_sequence(prev_seq);
                 self.artnet_sequences.insert(uni_id, seq);
-                let pkt = build_artdmx_packet(
-                    seq,
-                    0,
-                    stream.net,
-                    stream.subnet,
-                    stream.uni,
-                    &[0u8; 512],
-                );
+                let pkt =
+                    build_artdmx_packet(seq, 0, stream.net, stream.subnet, stream.uni, &[0u8; 512]);
                 sink.send_to(SinkChannel::ArtNet, &pkt, stream.target)?;
             }
         }
@@ -645,7 +628,12 @@ impl TickTransmitter {
         let mut artnet_unicast_targets: Vec<Ipv4Addr> = Vec::new();
 
         // 2. Transmit per-universe DMX packets (skip empty universes with no fixtures or active output)
-        for (idx, (uni_cfg, eval_uni)) in plan.universes.iter().zip(frame.universes.iter()).enumerate() {
+        for (idx, (uni_cfg, eval_uni)) in plan
+            .universes
+            .iter()
+            .zip(frame.universes.iter())
+            .enumerate()
+        {
             if !universe_has_active_output(plan, idx, uni_cfg.id, &eval_uni.dmx) {
                 continue;
             }
@@ -675,7 +663,8 @@ impl TickTransmitter {
                     };
                     let target = SocketAddr::V4(SocketAddrV4::new(target_ip, ARTNET_PORT));
                     sink.send_to(SinkChannel::ArtNet, &pkt, target)?;
-                    self.pending_artnet_clears.retain(|c| c.uni_id != uni_cfg.id);
+                    self.pending_artnet_clears
+                        .retain(|c| c.uni_id != uni_cfg.id);
                     self.active_artnet_streams.insert(
                         uni_cfg.id,
                         ActiveArtNetStream {
@@ -763,8 +752,11 @@ impl TickTransmitter {
             Some(prev) => (frame.t_sec - prev) >= SACN_DISCOVERY_INTERVAL_SEC,
         };
         if should_sacn_discovery && !self.sacn_streams.is_empty() && !sink.is_offline() {
-            let active_universes: Vec<u16> =
-                self.sacn_streams.values().map(|s| s.sacn_universe).collect();
+            let active_universes: Vec<u16> = self
+                .sacn_streams
+                .values()
+                .map(|s| s.sacn_universe)
+                .collect();
             let pages = build_sacn_universe_discovery_pages(
                 &self.cid,
                 &self.source_name,
@@ -1014,8 +1006,8 @@ pub fn run_realtime_loop_with_sink(
     // 2 ms spin cushion prevents OS timer wakeups from overshooting the 44 Hz deadline
     let sleeper = SpinSleeper::new(2_000_000);
     let usb_dmx_router = config.usb_dmx_router.clone();
-    let mut transmitter =
-        TickTransmitter::new(config.cid, config.source_name).with_usb_dmx_router(usb_dmx_router.clone());
+    let mut transmitter = TickTransmitter::new(config.cid, config.source_name)
+        .with_usb_dmx_router(usb_dmx_router.clone());
     let mut jitter = JitterTracker::new();
     let mut quantizer_state = QuantizerState::default();
 
@@ -1052,8 +1044,8 @@ pub fn run_realtime_loop_with_sink(
                     let (new_sink, net_err) = create_sink_for_selection_with_error(&selection);
                     sink = new_sink;
                     last_network_error = net_err;
-                    needs_nic_reconnect =
-                        sink.is_offline() && !matches!(current_selection, AdapterSelection::Offline);
+                    needs_nic_reconnect = sink.is_offline()
+                        && !matches!(current_selection, AdapterSelection::Offline);
                     last_reconnect_attempt = Instant::now();
                 }
                 EngineCommand::SetOutputEnabled(enabled) => {
@@ -1075,7 +1067,9 @@ pub fn run_realtime_loop_with_sink(
                             .map(|i| i.broadcast)
                             .unwrap_or(Ipv4Addr::BROADCAST)
                     });
-                    transmitter.rdm_tracker_mut().enqueue_tod_request(ip, net, &addresses);
+                    transmitter
+                        .rdm_tracker_mut()
+                        .enqueue_tod_request(ip, net, &addresses);
                 }
                 EngineCommand::RdmSetDmxAddress { uid, dmx_address } => {
                     let _ = transmitter
@@ -1142,16 +1136,14 @@ pub fn run_realtime_loop_with_sink(
             .as_ref()
             .is_some_and(|src| *src.read() == ExternalSyncSource::ArtTimeCode)
         {
-            transmitter
-                .latest_arttimecode()
-                .and_then(|(tc, rx_t)| {
-                    let age = clock.t_sec - rx_t;
-                    if (-0.05..=1.0).contains(&age) {
-                        Some((tc.to_seconds() + age.max(0.0)).max(0.0))
-                    } else {
-                        None
-                    }
-                })
+            transmitter.latest_arttimecode().and_then(|(tc, rx_t)| {
+                let age = clock.t_sec - rx_t;
+                if (-0.05..=1.0).contains(&age) {
+                    Some((tc.to_seconds() + age.max(0.0)).max(0.0))
+                } else {
+                    None
+                }
+            })
         } else {
             None
         };
@@ -1453,7 +1445,10 @@ mod tests {
         tx.transmit_frame(&plan, &f0, &mut sink, None).unwrap();
 
         // Expect ArtDmx + ArtSync + ArtPoll only; zero sACN data or discovery packets
-        assert!(sink.sent.iter().all(|(ch, _, _)| *ch == SinkChannel::ArtNet));
+        assert!(sink
+            .sent
+            .iter()
+            .all(|(ch, _, _)| *ch == SinkChannel::ArtNet));
         assert_eq!(sink.sent.len(), 3);
 
         // Parking a channel on Universe 2 activates sACN output
@@ -1506,7 +1501,10 @@ mod tests {
             &mut q,
         );
         tx.transmit_frame(&plan, &f3, &mut sink, None).unwrap();
-        assert!(sink.sent.iter().all(|(ch, _, _)| *ch == SinkChannel::ArtNet));
+        assert!(sink
+            .sent
+            .iter()
+            .all(|(ch, _, _)| *ch == SinkChannel::ArtNet));
     }
 
     #[test]
@@ -1628,7 +1626,10 @@ mod tests {
                 pkt.len() == 14 && u16::from_le_bytes([pkt[8], pkt[9]]) == OPCODE_ARTSYNC
             })
             .expect("expected ArtSync packet");
-        assert_eq!(sync.1, SocketAddr::V4(SocketAddrV4::new(target_ip, ARTNET_PORT)));
+        assert_eq!(
+            sync.1,
+            SocketAddr::V4(SocketAddrV4::new(target_ip, ARTNET_PORT))
+        );
     }
 
     struct FailingPacketSink;
@@ -1820,8 +1821,8 @@ mod tests {
         usb_handle.update_routes(plan.extract_usb_dmx_routes());
         let _ = usb_handle.trigger_scan_sync();
 
-        let mut tx =
-            TickTransmitter::new([0x11; 16], "TaktLight Test").with_usb_dmx_router(Some(usb_handle));
+        let mut tx = TickTransmitter::new([0x11; 16], "TaktLight Test")
+            .with_usb_dmx_router(Some(usb_handle));
         let mut sink = OfflineSink;
 
         // Tick 1: Channel 1 parked at 255 -> transmits 255 to USB-DMX
@@ -2026,9 +2027,7 @@ mod tests {
         let guard = LinuxRealtimeGuard::activate();
         assert!(matches!(
             guard.mode(),
-            LinuxRealtimeMode::SchedFifo
-                | LinuxRealtimeMode::NiceBoost
-                | LinuxRealtimeMode::Normal
+            LinuxRealtimeMode::SchedFifo | LinuxRealtimeMode::NiceBoost | LinuxRealtimeMode::Normal
         ));
         drop(guard);
     }

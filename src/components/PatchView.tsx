@@ -943,7 +943,9 @@ export function PatchView() {
         a.id.localeCompare(b.id),
     );
     const map = new Map<string, number>();
-    sorted.forEach((fx, idx) => map.set(fx.id, idx));
+    sorted.forEach((fx, idx) => {
+      map.set(fx.id, idx);
+    });
     return map;
   }, [showState.patch]);
 

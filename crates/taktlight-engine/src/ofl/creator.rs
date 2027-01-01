@@ -178,13 +178,15 @@ pub fn list_creator_templates() -> Vec<CreatorTemplateInfo> {
             id: "pixel_bar_8".to_string(),
             name: "8-Cell RGBW Pixel Bar".to_string(),
             category: "Pixel Bar".to_string(),
-            description: "Master Dimmer, Strobe + 8× RGBW matrix cells (34ch + 6ch modes)".to_string(),
+            description: "Master Dimmer, Strobe + 8× RGBW matrix cells (34ch + 6ch modes)"
+                .to_string(),
         },
         CreatorTemplateInfo {
             id: "moving_head_spot".to_string(),
             name: "Moving Head Spot (16-bit)".to_string(),
             category: "Moving Head".to_string(),
-            description: "16-bit Pan/Tilt, Dimmer, Strobe, Color Wheel, Gobo, Zoom, Focus, Prism".to_string(),
+            description: "16-bit Pan/Tilt, Dimmer, Strobe, Color Wheel, Gobo, Zoom, Focus, Prism"
+                .to_string(),
         },
         CreatorTemplateInfo {
             id: "strobe_2ch".to_string(),
@@ -286,7 +288,9 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
                 },
                 CreatorChannelSpec {
                     name: "Red $pixelKey".to_string(),
-                    role: CreatorChannelRole::ColorIntensity { color: OflColor::Red },
+                    role: CreatorChannelRole::ColorIntensity {
+                        color: OflColor::Red,
+                    },
                     default_value: 0,
                     is_16bit: false,
                     fine_alias: None,
@@ -295,7 +299,9 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
                 },
                 CreatorChannelSpec {
                     name: "Green $pixelKey".to_string(),
-                    role: CreatorChannelRole::ColorIntensity { color: OflColor::Green },
+                    role: CreatorChannelRole::ColorIntensity {
+                        color: OflColor::Green,
+                    },
                     default_value: 0,
                     is_16bit: false,
                     fine_alias: None,
@@ -304,7 +310,9 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
                 },
                 CreatorChannelSpec {
                     name: "Blue $pixelKey".to_string(),
-                    role: CreatorChannelRole::ColorIntensity { color: OflColor::Blue },
+                    role: CreatorChannelRole::ColorIntensity {
+                        color: OflColor::Blue,
+                    },
                     default_value: 0,
                     is_16bit: false,
                     fine_alias: None,
@@ -313,7 +321,9 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
                 },
                 CreatorChannelSpec {
                     name: "White $pixelKey".to_string(),
-                    role: CreatorChannelRole::ColorIntensity { color: OflColor::White },
+                    role: CreatorChannelRole::ColorIntensity {
+                        color: OflColor::White,
+                    },
                     default_value: 0,
                     is_16bit: false,
                     fine_alias: None,
@@ -490,17 +500,39 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
                 name: "11ch Pro".to_string(),
                 short_name: "11ch".to_string(),
                 entries: vec![
-                    CreatorModeEntry::Channel { name: "Pan".to_string() },
-                    CreatorModeEntry::Channel { name: "Pan fine".to_string() },
-                    CreatorModeEntry::Channel { name: "Tilt".to_string() },
-                    CreatorModeEntry::Channel { name: "Tilt fine".to_string() },
-                    CreatorModeEntry::Channel { name: "Dimmer".to_string() },
-                    CreatorModeEntry::Channel { name: "Shutter".to_string() },
-                    CreatorModeEntry::Channel { name: "Color Wheel".to_string() },
-                    CreatorModeEntry::Channel { name: "Gobo Wheel".to_string() },
-                    CreatorModeEntry::Channel { name: "Zoom".to_string() },
-                    CreatorModeEntry::Channel { name: "Focus".to_string() },
-                    CreatorModeEntry::Channel { name: "Prism".to_string() },
+                    CreatorModeEntry::Channel {
+                        name: "Pan".to_string(),
+                    },
+                    CreatorModeEntry::Channel {
+                        name: "Pan fine".to_string(),
+                    },
+                    CreatorModeEntry::Channel {
+                        name: "Tilt".to_string(),
+                    },
+                    CreatorModeEntry::Channel {
+                        name: "Tilt fine".to_string(),
+                    },
+                    CreatorModeEntry::Channel {
+                        name: "Dimmer".to_string(),
+                    },
+                    CreatorModeEntry::Channel {
+                        name: "Shutter".to_string(),
+                    },
+                    CreatorModeEntry::Channel {
+                        name: "Color Wheel".to_string(),
+                    },
+                    CreatorModeEntry::Channel {
+                        name: "Gobo Wheel".to_string(),
+                    },
+                    CreatorModeEntry::Channel {
+                        name: "Zoom".to_string(),
+                    },
+                    CreatorModeEntry::Channel {
+                        name: "Focus".to_string(),
+                    },
+                    CreatorModeEntry::Channel {
+                        name: "Prism".to_string(),
+                    },
                 ],
             }],
         },
@@ -537,8 +569,12 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
                 name: "2ch Strobe".to_string(),
                 short_name: "2ch".to_string(),
                 entries: vec![
-                    CreatorModeEntry::Channel { name: "Dimmer".to_string() },
-                    CreatorModeEntry::Channel { name: "Strobe".to_string() },
+                    CreatorModeEntry::Channel {
+                        name: "Dimmer".to_string(),
+                    },
+                    CreatorModeEntry::Channel {
+                        name: "Strobe".to_string(),
+                    },
                 ],
             }],
         },
@@ -610,7 +646,9 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
                 },
                 CreatorChannelSpec {
                     name: "Red".to_string(),
-                    role: CreatorChannelRole::ColorIntensity { color: OflColor::Red },
+                    role: CreatorChannelRole::ColorIntensity {
+                        color: OflColor::Red,
+                    },
                     default_value: 0,
                     is_16bit: false,
                     fine_alias: None,
@@ -619,7 +657,9 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
                 },
                 CreatorChannelSpec {
                     name: "Green".to_string(),
-                    role: CreatorChannelRole::ColorIntensity { color: OflColor::Green },
+                    role: CreatorChannelRole::ColorIntensity {
+                        color: OflColor::Green,
+                    },
                     default_value: 0,
                     is_16bit: false,
                     fine_alias: None,
@@ -628,7 +668,9 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
                 },
                 CreatorChannelSpec {
                     name: "Blue".to_string(),
-                    role: CreatorChannelRole::ColorIntensity { color: OflColor::Blue },
+                    role: CreatorChannelRole::ColorIntensity {
+                        color: OflColor::Blue,
+                    },
                     default_value: 0,
                     is_16bit: false,
                     fine_alias: None,
@@ -637,7 +679,9 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
                 },
                 CreatorChannelSpec {
                     name: "White".to_string(),
-                    role: CreatorChannelRole::ColorIntensity { color: OflColor::White },
+                    role: CreatorChannelRole::ColorIntensity {
+                        color: OflColor::White,
+                    },
                     default_value: 0,
                     is_16bit: false,
                     fine_alias: None,
@@ -650,22 +694,42 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
                     name: "6ch RGBW+DS".to_string(),
                     short_name: "6ch".to_string(),
                     entries: vec![
-                        CreatorModeEntry::Channel { name: "Dimmer".to_string() },
-                        CreatorModeEntry::Channel { name: "Strobe".to_string() },
-                        CreatorModeEntry::Channel { name: "Red".to_string() },
-                        CreatorModeEntry::Channel { name: "Green".to_string() },
-                        CreatorModeEntry::Channel { name: "Blue".to_string() },
-                        CreatorModeEntry::Channel { name: "White".to_string() },
+                        CreatorModeEntry::Channel {
+                            name: "Dimmer".to_string(),
+                        },
+                        CreatorModeEntry::Channel {
+                            name: "Strobe".to_string(),
+                        },
+                        CreatorModeEntry::Channel {
+                            name: "Red".to_string(),
+                        },
+                        CreatorModeEntry::Channel {
+                            name: "Green".to_string(),
+                        },
+                        CreatorModeEntry::Channel {
+                            name: "Blue".to_string(),
+                        },
+                        CreatorModeEntry::Channel {
+                            name: "White".to_string(),
+                        },
                     ],
                 },
                 CreatorModeSpec {
                     name: "4ch RGBW".to_string(),
                     short_name: "4ch".to_string(),
                     entries: vec![
-                        CreatorModeEntry::Channel { name: "Red".to_string() },
-                        CreatorModeEntry::Channel { name: "Green".to_string() },
-                        CreatorModeEntry::Channel { name: "Blue".to_string() },
-                        CreatorModeEntry::Channel { name: "White".to_string() },
+                        CreatorModeEntry::Channel {
+                            name: "Red".to_string(),
+                        },
+                        CreatorModeEntry::Channel {
+                            name: "Green".to_string(),
+                        },
+                        CreatorModeEntry::Channel {
+                            name: "Blue".to_string(),
+                        },
+                        CreatorModeEntry::Channel {
+                            name: "White".to_string(),
+                        },
                     ],
                 },
             ],
@@ -673,10 +737,7 @@ pub fn creator_template_spec(template_id: &str) -> FixtureCreatorSpec {
     }
 }
 
-fn channel_spec_to_ofl_json(
-    ch: &CreatorChannelSpec,
-    wheels: &[CreatorWheelSpec],
-) -> Value {
+fn channel_spec_to_ofl_json(ch: &CreatorChannelSpec, wheels: &[CreatorWheelSpec]) -> Value {
     let mut obj = Map::new();
     obj.insert("defaultValue".to_string(), json!(ch.default_value));
     if ch.is_16bit {
@@ -1043,7 +1104,10 @@ pub fn compile_creator_spec(spec: &FixtureCreatorSpec) -> CompiledCreatorFixture
     }
 }
 
-fn infer_role_from_ofl_channel(ch: &OflChannel, wheels: &BTreeMap<String, super::model::OflWheel>) -> CreatorChannelRole {
+fn infer_role_from_ofl_channel(
+    ch: &OflChannel,
+    wheels: &BTreeMap<String, super::model::OflWheel>,
+) -> CreatorChannelRole {
     let caps = ch.resolved_capabilities();
     let Some(first) = caps.first() else {
         return CreatorChannelRole::Generic;
@@ -1150,13 +1214,17 @@ pub fn parse_ofl_json_to_creator_spec(raw_json: &str) -> Result<FixtureCreatorSp
         for entry in &mode.channels {
             match entry {
                 OflModeChannelEntry::Direct(Some(ch_name)) => {
-                    if def.available_channels.contains_key(ch_name) && seen_avail.insert(ch_name.clone()) {
+                    if def.available_channels.contains_key(ch_name)
+                        && seen_avail.insert(ch_name.clone())
+                    {
                         ordered_avail_names.push(ch_name.clone());
                     }
                 }
                 OflModeChannelEntry::MatrixInsert(ins) => {
                     for tmpl in &ins.template_channels {
-                        if def.template_channels.contains_key(tmpl) && seen_tmpl.insert(tmpl.clone()) {
+                        if def.template_channels.contains_key(tmpl)
+                            && seen_tmpl.insert(tmpl.clone())
+                        {
                             ordered_tmpl_names.push(tmpl.clone());
                         }
                     }
@@ -1314,7 +1382,13 @@ mod tests {
         let compiled = compile_creator_spec(&spec);
         assert!(compiled.valid);
         assert_eq!(compiled.expanded_modes[0].channel_count, 11);
-        assert_eq!(compiled.expanded_modes[0].channels[0].fine_channel_offset, Some(1));
-        assert_eq!(compiled.expanded_modes[0].channels[2].fine_channel_offset, Some(3));
+        assert_eq!(
+            compiled.expanded_modes[0].channels[0].fine_channel_offset,
+            Some(1)
+        );
+        assert_eq!(
+            compiled.expanded_modes[0].channels[2].fine_channel_offset,
+            Some(3)
+        );
     }
 }

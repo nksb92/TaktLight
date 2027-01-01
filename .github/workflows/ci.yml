@@ -29,6 +29,8 @@ jobs:
 
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: Cache Cargo dependencies
         uses: swatinem/rust-cache@v2
@@ -36,11 +38,18 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Check Rust formatting & Clippy correctness
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D clippy::correctness
+
       - name: Run Rust tests
         run: cargo test
 
-      - name: Run TypeScript check, Vitest coverage, and Vite build
+      - name: Run file-size guardrail, Biome lint, TypeScript check, Vitest coverage, and Vite build
         run: |
+          npm run check:file-sizes
+          npm run lint
           npx tsc --noEmit
           npm run test:coverage
           npm run build
@@ -84,6 +93,8 @@ jobs:
 
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: Cache Cargo dependencies
         uses: swatinem/rust-cache@v2
@@ -91,14 +102,26 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Check Rust formatting & Clippy correctness
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D clippy::correctness
+
       - name: Run Rust tests
         run: cargo test
 
-      - name: Run TypeScript check, Vitest coverage, and Vite build
+      - name: Run file-size guardrail, Biome lint, TypeScript check, Vitest coverage, and Vite build
         run: |
+          npm run check:file-sizes
+          npm run lint
           npx tsc --noEmit
           npm run test:coverage
           npm run build
+
+      - name: Install Playwright Chromium & run headless smoke + UI layout audit
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e:smoke
 
   test:
     name: Rust & Frontend Tests

@@ -225,7 +225,9 @@ export function computeCellPreviewRgbdFromDmx(
   cellCountTotal: number,
 ): Uint8Array {
   const uniLookup = new Map<number, Uint8Array>();
-  universes.forEach((u, idx) => uniLookup.set(u.id, universeBuffers[idx]));
+  universes.forEach((u, idx) => {
+    uniLookup.set(u.id, universeBuffers[idx]);
+  });
 
   const cellPreviewRgbd = new Uint8Array(cellCountTotal * 4);
   let cellOffset = 0;

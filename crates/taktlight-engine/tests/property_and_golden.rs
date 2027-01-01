@@ -5,7 +5,9 @@ use taktlight_engine::mixer::traits::MergeOp;
 use taktlight_engine::ofl::library::{validate_and_parse_ofl, FixtureLibrary};
 use taktlight_engine::show::compiler::compile_render_plan;
 use taktlight_engine::show::patch::{FixtureCalibration, WhiteMode};
-use taktlight_engine::show::xml::{deserialize_show_xml, serialize_show_xml, ColorPaletteDef, DimmerPaletteDef, ShowState};
+use taktlight_engine::show::xml::{
+    deserialize_show_xml, serialize_show_xml, ColorPaletteDef, DimmerPaletteDef, ShowState,
+};
 use taktlight_engine::state::runtime::RuntimeControl;
 
 fn arb_merge_op() -> impl Strategy<Value = MergeOp> {
@@ -322,8 +324,9 @@ fn ofl_synthetic_conformance_archetypes() {
     ];
 
     for (label, json, expected_channels) in archetypes {
-        let (_def, modes) = validate_and_parse_ofl(json)
-            .unwrap_or_else(|issues| panic!("archetype '{label}' failed OFL validation: {issues:?}"));
+        let (_def, modes) = validate_and_parse_ofl(json).unwrap_or_else(|issues| {
+            panic!("archetype '{label}' failed OFL validation: {issues:?}")
+        });
         assert_eq!(
             modes[0].channel_count, expected_channels,
             "unexpected channel count for '{label}'"

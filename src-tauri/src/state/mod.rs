@@ -20,11 +20,11 @@ use tauri::ipc::{Channel, InvokeResponseBody, Response as IpcResponse};
 use tauri::{Emitter, Manager, RunEvent, State};
 use tokio::sync::watch;
 
-use crate::logging;
 use crate::api::mcp::{build_mcp_client_configs, McpClientConfigsBundleDto};
 use crate::api::schemas::ApiEvent;
 use crate::api::{LocalApiConfigDto, LocalApiManager, LocalApiStatusDto};
 use crate::live_io::{load_local_live_io_config, save_local_live_io_config, LocalLiveIoConfig};
+use crate::logging;
 use taktlight_engine::audio::autopilot::{
     resolve_show_autopilot_profile_with_show, AutoPilotDecision, AutoPilotNextKind,
     EnergyAutoPilotConfig, EnergyAutoPilotController, EnergyAutoPilotStatus, EnergyProfileDef,
@@ -101,7 +101,6 @@ use taktlight_engine::state::runtime::{
 use taktlight_engine::sync::link::AbletonLinkService;
 use taktlight_engine::sync::{ExternalSyncSource, ExternalSyncStatus, MidiClockTracker};
 use taktlight_engine::telemetry::jitter::JitterStats;
-
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct ParkedChannelDto {
@@ -224,7 +223,6 @@ pub struct ShowSnapshotDto {
     pub missing_fixtures: Vec<MissingFixtureDto>,
 }
 
-
 #[derive(Debug, Clone, Serialize)]
 pub struct AutoTimelineResultDto {
     pub snapshot: ShowSnapshotDto,
@@ -244,7 +242,6 @@ pub struct ResolvedAudioMatchDto {
     pub resolved_path: String,
     pub file_name: String,
 }
-
 
 pub(crate) const NIC_CACHE_TTL: Duration = Duration::from_secs(5);
 
@@ -309,10 +306,12 @@ pub struct AppStateInner {
     pub api_server: Mutex<LocalApiManager>,
 }
 
-
 pub(crate) const MAX_RECENT_PROJECTS: usize = 10;
 
-pub(crate) fn build_cached_energy_profiles(show: &ShowState, cell_count: usize) -> Vec<EnergyProfileDef> {
+pub(crate) fn build_cached_energy_profiles(
+    show: &ShowState,
+    cell_count: usize,
+) -> Vec<EnergyProfileDef> {
     vec![resolve_show_autopilot_profile_with_show(
         &show.energy_profiles,
         &show.scenes,
@@ -349,22 +348,19 @@ pub(crate) fn resolve_energy_profile_for_id(
             }
         }
     }
-    cached_profiles
-        .first()
-        .cloned()
-        .unwrap_or_else(|| {
-            resolve_show_autopilot_profile_with_show(
-                &show.energy_profiles,
-                &show.scenes,
-                &show.fx_library,
-                &show.color_palettes,
-                &show.bank_energy_tiers,
-                &show.autopilot_color_banks,
-                &show.patch,
-                &show.groups,
-                cell_count,
-            )
-        })
+    cached_profiles.first().cloned().unwrap_or_else(|| {
+        resolve_show_autopilot_profile_with_show(
+            &show.energy_profiles,
+            &show.scenes,
+            &show.fx_library,
+            &show.color_palettes,
+            &show.bank_energy_tiers,
+            &show.autopilot_color_banks,
+            &show.patch,
+            &show.groups,
+            cell_count,
+        )
+    })
 }
 
 pub(crate) fn resolve_active_energy_profile(
@@ -450,7 +446,8 @@ pub(crate) fn apply_autopilot_decision(
     for action in &dec.role_lane_actions {
         if action.release_managed_scene {
             rt.release_bank_scenes(&action.managed_bank, action.transition_fade_sec, t_now);
-            rt.autopilot_role_banks.retain(|b| b != &action.managed_bank);
+            rt.autopilot_role_banks
+                .retain(|b| b != &action.managed_bank);
         }
         if let Some(ref sid) = action.trigger_scene_id {
             if let Some(scene) = plan.scenes.iter().find(|s| s.id == *sid) {
@@ -461,7 +458,11 @@ pub(crate) fn apply_autopilot_decision(
                     true,
                     t_now,
                 );
-                if !rt.autopilot_role_banks.iter().any(|b| b == &action.managed_bank) {
+                if !rt
+                    .autopilot_role_banks
+                    .iter()
+                    .any(|b| b == &action.managed_bank)
+                {
                     rt.autopilot_role_banks.push(action.managed_bank.clone());
                 }
             }
@@ -582,7 +583,6 @@ pub(crate) fn resolve_default_fixtures_dir() -> Option<PathBuf> {
     }
     std::env::current_dir().ok().map(|d| d.join("fixtures"))
 }
-
 
 impl Drop for AppStateInner {
     fn drop(&mut self) {

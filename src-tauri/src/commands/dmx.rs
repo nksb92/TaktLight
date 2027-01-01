@@ -208,7 +208,6 @@ pub(crate) fn set_preferred_usb_dmx_device(
     state.set_preferred_usb_dmx_device(serial, port)
 }
 
-
 #[tauri::command]
 pub(crate) fn rdm_discover_command(
     state: State<'_, AppState>,
@@ -245,4 +244,3 @@ pub(crate) fn rdm_set_identify_command(
 ) -> Result<EngineSnapshotDto, String> {
     state.rdm_set_identify(&uid, identify)
 }
-

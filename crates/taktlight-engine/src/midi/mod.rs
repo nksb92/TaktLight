@@ -23,10 +23,16 @@ pub enum MidiTarget {
     Blackout,
     TapTempo,
     FlashStrobe,
-    SpeedMultiplier { multiplier: f32 },
+    SpeedMultiplier {
+        multiplier: f32,
+    },
     SpeedFreeze,
-    GroupDimmer { group_id: String },
-    SceneTrigger { scene_id: String },
+    GroupDimmer {
+        group_id: String,
+    },
+    SceneTrigger {
+        scene_id: String,
+    },
     #[serde(rename = "autopilot_toggle", alias = "auto_pilot_toggle")]
     AutoPilotToggle,
     #[serde(rename = "autopilot_lock_tier", alias = "auto_pilot_lock_tier")]
@@ -37,10 +43,18 @@ pub enum MidiTarget {
     AutoPilotNextColor,
     MidiBankPrev,
     MidiBankNext,
-    MidiBankSelect { bank: u8 },
-    HazerArm { lane_id: String },
-    HazerBurst { lane_id: String },
-    HazerLevel { lane_id: String },
+    MidiBankSelect {
+        bank: u8,
+    },
+    HazerArm {
+        lane_id: String,
+    },
+    HazerBurst {
+        lane_id: String,
+    },
+    HazerLevel {
+        lane_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -240,7 +254,11 @@ pub fn build_midi_controller_preset(
                        on_val: u8,
                        idle_val: Option<u8>,
                        feedback_channel: Option<u8>| {
-        let id = format!("preset_{}_{}", format!("{preset:?}").to_lowercase(), next_idx);
+        let id = format!(
+            "preset_{}_{}",
+            format!("{preset:?}").to_lowercase(),
+            next_idx
+        );
         next_idx += 1;
         out.push(MidiBindingDef {
             id,
@@ -260,7 +278,16 @@ pub fn build_midi_controller_preset(
     match preset {
         MidiControllerPresetId::AkaiApcMiniMk1 => {
             // Global Master fader (CC 56)
-            push_ex(0, MidiMessageKind::ControlChange, 56, MidiTarget::GrandMaster, None, 127, None, None);
+            push_ex(
+                0,
+                MidiMessageKind::ControlChange,
+                56,
+                MidiTarget::GrandMaster,
+                None,
+                127,
+                None,
+                None,
+            );
             // Group dimmer faders CC 48..55 across Bank 0 and Bank 1
             for (idx, gid) in group_ids.iter().take(16).enumerate() {
                 let bank = (idx / 8) as u8;
@@ -269,7 +296,9 @@ pub fn build_midi_controller_preset(
                     0,
                     MidiMessageKind::ControlChange,
                     cc,
-                    MidiTarget::GroupDimmer { group_id: gid.clone() },
+                    MidiTarget::GroupDimmer {
+                        group_id: gid.clone(),
+                    },
                     Some(bank),
                     127,
                     None,
@@ -282,15 +311,39 @@ pub fn build_midi_controller_preset(
                         0,
                         MidiMessageKind::ControlChange,
                         55,
-                        MidiTarget::HazerLevel { lane_id: first_hazer.clone() },
+                        MidiTarget::HazerLevel {
+                            lane_id: first_hazer.clone(),
+                        },
                         None,
                         127,
                         None,
                         None,
                     );
                 }
-                push_ex(0, MidiMessageKind::Note, 88, MidiTarget::HazerArm { lane_id: first_hazer.clone() }, None, 1, None, None);
-                push_ex(0, MidiMessageKind::Note, 89, MidiTarget::HazerBurst { lane_id: first_hazer.clone() }, None, 1, None, None);
+                push_ex(
+                    0,
+                    MidiMessageKind::Note,
+                    88,
+                    MidiTarget::HazerArm {
+                        lane_id: first_hazer.clone(),
+                    },
+                    None,
+                    1,
+                    None,
+                    None,
+                );
+                push_ex(
+                    0,
+                    MidiMessageKind::Note,
+                    89,
+                    MidiTarget::HazerBurst {
+                        lane_id: first_hazer.clone(),
+                    },
+                    None,
+                    1,
+                    None,
+                    None,
+                );
             }
             // 64-pad tri-color matrix Notes 0..63 (Ch 0 / 0x90: 1=Green Idle, 3=Red Active, 0=Off)
             for (idx, sid) in scene_ids.iter().take(128).enumerate() {
@@ -300,7 +353,9 @@ pub fn build_midi_controller_preset(
                     0,
                     MidiMessageKind::Note,
                     note,
-                    MidiTarget::SceneTrigger { scene_id: sid.clone() },
+                    MidiTarget::SceneTrigger {
+                        scene_id: sid.clone(),
+                    },
                     Some(bank),
                     3,       // APC Mini mk1 solid Red (active)
                     Some(1), // APC Mini mk1 solid Green (mapped idle)
@@ -308,24 +363,150 @@ pub fn build_midi_controller_preset(
                 );
             }
             // Bottom track buttons on APC Mini mk1 (Notes 64..71)
-            push_ex(0, MidiMessageKind::Note, 64, MidiTarget::MidiBankPrev, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 65, MidiTarget::MidiBankNext, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 66, MidiTarget::TapTempo, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 67, MidiTarget::FlashStrobe, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 68, MidiTarget::SpeedFreeze, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 69, MidiTarget::AutoPilotToggle, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 70, MidiTarget::AutoPilotNextScene, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 71, MidiTarget::Blackout, None, 2, None, None);
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                64,
+                MidiTarget::MidiBankPrev,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                65,
+                MidiTarget::MidiBankNext,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                66,
+                MidiTarget::TapTempo,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                67,
+                MidiTarget::FlashStrobe,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                68,
+                MidiTarget::SpeedFreeze,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                69,
+                MidiTarget::AutoPilotToggle,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                70,
+                MidiTarget::AutoPilotNextScene,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                71,
+                MidiTarget::Blackout,
+                None,
+                2,
+                None,
+                None,
+            );
             // Side scene launch buttons on APC Mini mk1 (Notes 82..86)
-            push_ex(0, MidiMessageKind::Note, 82, MidiTarget::SpeedMultiplier { multiplier: 0.5 }, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 83, MidiTarget::SpeedMultiplier { multiplier: 1.0 }, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 84, MidiTarget::SpeedMultiplier { multiplier: 2.0 }, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 85, MidiTarget::AutoPilotNextColor, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 86, MidiTarget::AutoPilotLockTier, None, 1, None, None);
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                82,
+                MidiTarget::SpeedMultiplier { multiplier: 0.5 },
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                83,
+                MidiTarget::SpeedMultiplier { multiplier: 1.0 },
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                84,
+                MidiTarget::SpeedMultiplier { multiplier: 2.0 },
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                85,
+                MidiTarget::AutoPilotNextColor,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                86,
+                MidiTarget::AutoPilotLockTier,
+                None,
+                1,
+                None,
+                None,
+            );
         }
         MidiControllerPresetId::AkaiApcMiniMk2 => {
             // Global Master fader (CC 56)
-            push_ex(0, MidiMessageKind::ControlChange, 56, MidiTarget::GrandMaster, None, 127, None, None);
+            push_ex(
+                0,
+                MidiMessageKind::ControlChange,
+                56,
+                MidiTarget::GrandMaster,
+                None,
+                127,
+                None,
+                None,
+            );
             // Group dimmer faders CC 48..55 across Bank 0 (first 8 groups) and Bank 1 (next 8 groups)
             for (idx, gid) in group_ids.iter().take(16).enumerate() {
                 let bank = (idx / 8) as u8;
@@ -334,7 +515,9 @@ pub fn build_midi_controller_preset(
                     0,
                     MidiMessageKind::ControlChange,
                     cc,
-                    MidiTarget::GroupDimmer { group_id: gid.clone() },
+                    MidiTarget::GroupDimmer {
+                        group_id: gid.clone(),
+                    },
                     Some(bank),
                     127,
                     None,
@@ -348,7 +531,9 @@ pub fn build_midi_controller_preset(
                         0,
                         MidiMessageKind::ControlChange,
                         55,
-                        MidiTarget::HazerLevel { lane_id: first_hazer.clone() },
+                        MidiTarget::HazerLevel {
+                            lane_id: first_hazer.clone(),
+                        },
                         None,
                         127,
                         None,
@@ -359,7 +544,9 @@ pub fn build_midi_controller_preset(
                     0,
                     MidiMessageKind::Note,
                     118,
-                    MidiTarget::HazerArm { lane_id: first_hazer.clone() },
+                    MidiTarget::HazerArm {
+                        lane_id: first_hazer.clone(),
+                    },
                     None,
                     1,
                     None,
@@ -369,7 +556,9 @@ pub fn build_midi_controller_preset(
                     0,
                     MidiMessageKind::Note,
                     119,
-                    MidiTarget::HazerBurst { lane_id: first_hazer.clone() },
+                    MidiTarget::HazerBurst {
+                        lane_id: first_hazer.clone(),
+                    },
                     None,
                     1,
                     None,
@@ -384,7 +573,9 @@ pub fn build_midi_controller_preset(
                     0,
                     MidiMessageKind::Note,
                     note,
-                    MidiTarget::SceneTrigger { scene_id: sid.clone() },
+                    MidiTarget::SceneTrigger {
+                        scene_id: sid.clone(),
+                    },
                     Some(bank),
                     5,       // APC Mini mk2 bright Red/Ember active LED
                     Some(1), // APC Mini mk2 subtle standby/idle LED
@@ -392,20 +583,137 @@ pub fn build_midi_controller_preset(
                 );
             }
             // Bottom track buttons (Notes 100..107): Bank Prev/Next + Transport & Auto-Pilot
-            push_ex(0, MidiMessageKind::Note, 100, MidiTarget::MidiBankPrev, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 101, MidiTarget::MidiBankNext, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 102, MidiTarget::TapTempo, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 103, MidiTarget::FlashStrobe, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 104, MidiTarget::SpeedFreeze, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 105, MidiTarget::AutoPilotToggle, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 106, MidiTarget::AutoPilotNextScene, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 107, MidiTarget::Blackout, None, 2, None, None);
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                100,
+                MidiTarget::MidiBankPrev,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                101,
+                MidiTarget::MidiBankNext,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                102,
+                MidiTarget::TapTempo,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                103,
+                MidiTarget::FlashStrobe,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                104,
+                MidiTarget::SpeedFreeze,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                105,
+                MidiTarget::AutoPilotToggle,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                106,
+                MidiTarget::AutoPilotNextScene,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                107,
+                MidiTarget::Blackout,
+                None,
+                2,
+                None,
+                None,
+            );
             // Side scene launch buttons (Notes 112..116): Speed presets + Next Color
-            push_ex(0, MidiMessageKind::Note, 112, MidiTarget::SpeedMultiplier { multiplier: 0.5 }, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 113, MidiTarget::SpeedMultiplier { multiplier: 1.0 }, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 114, MidiTarget::SpeedMultiplier { multiplier: 2.0 }, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 115, MidiTarget::AutoPilotNextColor, None, 1, None, None);
-            push_ex(0, MidiMessageKind::Note, 116, MidiTarget::AutoPilotLockTier, None, 1, None, None);
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                112,
+                MidiTarget::SpeedMultiplier { multiplier: 0.5 },
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                113,
+                MidiTarget::SpeedMultiplier { multiplier: 1.0 },
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                114,
+                MidiTarget::SpeedMultiplier { multiplier: 2.0 },
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                115,
+                MidiTarget::AutoPilotNextColor,
+                None,
+                1,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::Note,
+                116,
+                MidiTarget::AutoPilotLockTier,
+                None,
+                1,
+                None,
+                None,
+            );
         }
         MidiControllerPresetId::NovationLaunchpad => {
             // 8x8 Launchpad programmer-mode note grid (rows 11..18, 21..28, ..., 81..88)
@@ -422,7 +730,9 @@ pub fn build_midi_controller_preset(
                     0,
                     MidiMessageKind::Note,
                     note,
-                    MidiTarget::SceneTrigger { scene_id: sid.clone() },
+                    MidiTarget::SceneTrigger {
+                        scene_id: sid.clone(),
+                    },
                     Some(bank),
                     9,       // Launchpad bright orange/ember LED
                     Some(1), // Launchpad dim standby LED
@@ -430,20 +740,94 @@ pub fn build_midi_controller_preset(
                 );
             }
             // Top control row (CC 104..111)
-            push_ex(0, MidiMessageKind::ControlChange, 104, MidiTarget::MidiBankPrev, None, 127, None, None);
-            push_ex(0, MidiMessageKind::ControlChange, 105, MidiTarget::MidiBankNext, None, 127, None, None);
-            push_ex(0, MidiMessageKind::ControlChange, 106, MidiTarget::TapTempo, None, 127, None, None);
-            push_ex(0, MidiMessageKind::ControlChange, 107, MidiTarget::FlashStrobe, None, 127, None, None);
-            push_ex(0, MidiMessageKind::ControlChange, 108, MidiTarget::SpeedFreeze, None, 127, None, None);
-            push_ex(0, MidiMessageKind::ControlChange, 109, MidiTarget::AutoPilotToggle, None, 127, None, None);
-            push_ex(0, MidiMessageKind::ControlChange, 110, MidiTarget::AutoPilotNextScene, None, 127, None, None);
-            push_ex(0, MidiMessageKind::ControlChange, 111, MidiTarget::Blackout, None, 127, None, None);
+            push_ex(
+                0,
+                MidiMessageKind::ControlChange,
+                104,
+                MidiTarget::MidiBankPrev,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::ControlChange,
+                105,
+                MidiTarget::MidiBankNext,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::ControlChange,
+                106,
+                MidiTarget::TapTempo,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::ControlChange,
+                107,
+                MidiTarget::FlashStrobe,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::ControlChange,
+                108,
+                MidiTarget::SpeedFreeze,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::ControlChange,
+                109,
+                MidiTarget::AutoPilotToggle,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::ControlChange,
+                110,
+                MidiTarget::AutoPilotNextScene,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                0,
+                MidiMessageKind::ControlChange,
+                111,
+                MidiTarget::Blackout,
+                None,
+                127,
+                None,
+                None,
+            );
             if let Some(first_hazer) = hazer_lane_ids.first() {
                 push_ex(
                     0,
                     MidiMessageKind::Note,
                     89,
-                    MidiTarget::HazerArm { lane_id: first_hazer.clone() },
+                    MidiTarget::HazerArm {
+                        lane_id: first_hazer.clone(),
+                    },
                     None,
                     5,
                     Some(1),
@@ -453,7 +837,9 @@ pub fn build_midi_controller_preset(
                     0,
                     MidiMessageKind::Note,
                     79,
-                    MidiTarget::HazerBurst { lane_id: first_hazer.clone() },
+                    MidiTarget::HazerBurst {
+                        lane_id: first_hazer.clone(),
+                    },
                     None,
                     9,
                     Some(1),
@@ -463,7 +849,16 @@ pub fn build_midi_controller_preset(
         }
         MidiControllerPresetId::BehringerXtouchMini => {
             // Main fader CC 9 -> Grand Master (Ch 11 / 0-based 10 is X-Touch Mini default, use Omni for plug-and-play)
-            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::ControlChange, 9, MidiTarget::GrandMaster, None, 127, None, None);
+            push_ex(
+                MIDI_CHANNEL_OMNI,
+                MidiMessageKind::ControlChange,
+                9,
+                MidiTarget::GrandMaster,
+                None,
+                127,
+                None,
+                None,
+            );
             // 8 rotary encoders CC 1..8 -> Group dimmers across 2 banks
             for (idx, gid) in group_ids.iter().take(16).enumerate() {
                 let bank = (idx / 8) as u8;
@@ -472,7 +867,9 @@ pub fn build_midi_controller_preset(
                     MIDI_CHANNEL_OMNI,
                     MidiMessageKind::ControlChange,
                     cc,
-                    MidiTarget::GroupDimmer { group_id: gid.clone() },
+                    MidiTarget::GroupDimmer {
+                        group_id: gid.clone(),
+                    },
                     Some(bank),
                     127,
                     None,
@@ -487,7 +884,9 @@ pub fn build_midi_controller_preset(
                     MIDI_CHANNEL_OMNI,
                     MidiMessageKind::Note,
                     note,
-                    MidiTarget::SceneTrigger { scene_id: sid.clone() },
+                    MidiTarget::SceneTrigger {
+                        scene_id: sid.clone(),
+                    },
                     Some(bank),
                     127,
                     None,
@@ -495,21 +894,95 @@ pub fn build_midi_controller_preset(
                 );
             }
             // Bottom 8 buttons Notes 16..23 -> Live transport & banking
-            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 16, MidiTarget::MidiBankPrev, None, 127, None, None);
-            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 17, MidiTarget::MidiBankNext, None, 127, None, None);
-            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 18, MidiTarget::TapTempo, None, 127, None, None);
-            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 19, MidiTarget::FlashStrobe, None, 127, None, None);
-            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 20, MidiTarget::SpeedFreeze, None, 127, None, None);
-            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 21, MidiTarget::AutoPilotToggle, None, 127, None, None);
-            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 22, MidiTarget::AutoPilotNextScene, None, 127, None, None);
-            push_ex(MIDI_CHANNEL_OMNI, MidiMessageKind::Note, 23, MidiTarget::Blackout, None, 127, None, None);
+            push_ex(
+                MIDI_CHANNEL_OMNI,
+                MidiMessageKind::Note,
+                16,
+                MidiTarget::MidiBankPrev,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                MIDI_CHANNEL_OMNI,
+                MidiMessageKind::Note,
+                17,
+                MidiTarget::MidiBankNext,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                MIDI_CHANNEL_OMNI,
+                MidiMessageKind::Note,
+                18,
+                MidiTarget::TapTempo,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                MIDI_CHANNEL_OMNI,
+                MidiMessageKind::Note,
+                19,
+                MidiTarget::FlashStrobe,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                MIDI_CHANNEL_OMNI,
+                MidiMessageKind::Note,
+                20,
+                MidiTarget::SpeedFreeze,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                MIDI_CHANNEL_OMNI,
+                MidiMessageKind::Note,
+                21,
+                MidiTarget::AutoPilotToggle,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                MIDI_CHANNEL_OMNI,
+                MidiMessageKind::Note,
+                22,
+                MidiTarget::AutoPilotNextScene,
+                None,
+                127,
+                None,
+                None,
+            );
+            push_ex(
+                MIDI_CHANNEL_OMNI,
+                MidiMessageKind::Note,
+                23,
+                MidiTarget::Blackout,
+                None,
+                127,
+                None,
+                None,
+            );
             if let Some(first_hazer) = hazer_lane_ids.first() {
                 if group_ids.len() < 8 {
                     push_ex(
                         MIDI_CHANNEL_OMNI,
                         MidiMessageKind::ControlChange,
                         8,
-                        MidiTarget::HazerLevel { lane_id: first_hazer.clone() },
+                        MidiTarget::HazerLevel {
+                            lane_id: first_hazer.clone(),
+                        },
                         None,
                         127,
                         None,
@@ -806,38 +1279,52 @@ pub fn match_midi_bindings_in_bank(
                 }
                 let norm = (velocity as f32) / 127.0;
                 match &binding.target {
-                    MidiTarget::GrandMaster => actions.push(MidiAction::SetGrandMaster { value: norm }),
+                    MidiTarget::GrandMaster => {
+                        actions.push(MidiAction::SetGrandMaster { value: norm })
+                    }
                     MidiTarget::Blackout => actions.push(MidiAction::ToggleBlackout),
                     MidiTarget::TapTempo => actions.push(MidiAction::TriggerTap),
-                    MidiTarget::FlashStrobe => actions.push(MidiAction::SetFlashStrobe { active: true }),
+                    MidiTarget::FlashStrobe => {
+                        actions.push(MidiAction::SetFlashStrobe { active: true })
+                    }
                     MidiTarget::SpeedMultiplier { multiplier } => {
                         actions.push(MidiAction::SetSpeedMultiplier {
                             multiplier: *multiplier,
                         });
                     }
                     MidiTarget::SpeedFreeze => actions.push(MidiAction::ToggleSpeedFreeze),
-                    MidiTarget::GroupDimmer { group_id } => actions.push(MidiAction::SetGroupDimmer {
-                        group_id: group_id.clone(),
-                        value: norm,
-                    }),
-                    MidiTarget::SceneTrigger { scene_id } => actions.push(MidiAction::ToggleScene {
-                        scene_id: scene_id.clone(),
-                    }),
+                    MidiTarget::GroupDimmer { group_id } => {
+                        actions.push(MidiAction::SetGroupDimmer {
+                            group_id: group_id.clone(),
+                            value: norm,
+                        })
+                    }
+                    MidiTarget::SceneTrigger { scene_id } => {
+                        actions.push(MidiAction::ToggleScene {
+                            scene_id: scene_id.clone(),
+                        })
+                    }
                     MidiTarget::AutoPilotToggle => actions.push(MidiAction::ToggleAutoPilot),
-                    MidiTarget::AutoPilotLockTier => actions.push(MidiAction::ToggleAutoPilotLockTier),
+                    MidiTarget::AutoPilotLockTier => {
+                        actions.push(MidiAction::ToggleAutoPilotLockTier)
+                    }
                     MidiTarget::AutoPilotNextScene => actions.push(MidiAction::AutoPilotNextScene),
                     MidiTarget::AutoPilotNextColor => actions.push(MidiAction::AutoPilotNextColor),
                     MidiTarget::MidiBankPrev => actions.push(MidiAction::MidiBankPrev),
                     MidiTarget::MidiBankNext => actions.push(MidiAction::MidiBankNext),
                     MidiTarget::MidiBankSelect { bank } => {
-                        actions.push(MidiAction::MidiBankSelect { bank: (*bank).min(MAX_MIDI_BANKS - 1) });
+                        actions.push(MidiAction::MidiBankSelect {
+                            bank: (*bank).min(MAX_MIDI_BANKS - 1),
+                        });
                     }
                     MidiTarget::HazerArm { lane_id } => actions.push(MidiAction::ToggleHazerArm {
                         lane_id: lane_id.clone(),
                     }),
-                    MidiTarget::HazerBurst { lane_id } => actions.push(MidiAction::TriggerHazerBurst {
-                        lane_id: lane_id.clone(),
-                    }),
+                    MidiTarget::HazerBurst { lane_id } => {
+                        actions.push(MidiAction::TriggerHazerBurst {
+                            lane_id: lane_id.clone(),
+                        })
+                    }
                     MidiTarget::HazerLevel { lane_id } => actions.push(MidiAction::SetHazerLevel {
                         lane_id: lane_id.clone(),
                         value: norm,
@@ -877,8 +1364,12 @@ pub fn match_midi_bindings_in_bank(
                 let norm = (value as f32) / 127.0;
                 let pressed = value >= 64;
                 match &binding.target {
-                    MidiTarget::GrandMaster => actions.push(MidiAction::SetGrandMaster { value: norm }),
-                    MidiTarget::Blackout => actions.push(MidiAction::SetBlackout { active: pressed }),
+                    MidiTarget::GrandMaster => {
+                        actions.push(MidiAction::SetGrandMaster { value: norm })
+                    }
+                    MidiTarget::Blackout => {
+                        actions.push(MidiAction::SetBlackout { active: pressed })
+                    }
                     MidiTarget::TapTempo => {
                         if pressed {
                             actions.push(MidiAction::TriggerTap);
@@ -899,10 +1390,12 @@ pub fn match_midi_bindings_in_bank(
                             actions.push(MidiAction::ToggleSpeedFreeze);
                         }
                     }
-                    MidiTarget::GroupDimmer { group_id } => actions.push(MidiAction::SetGroupDimmer {
-                        group_id: group_id.clone(),
-                        value: norm,
-                    }),
+                    MidiTarget::GroupDimmer { group_id } => {
+                        actions.push(MidiAction::SetGroupDimmer {
+                            group_id: group_id.clone(),
+                            value: norm,
+                        })
+                    }
                     MidiTarget::SceneTrigger { scene_id } => {
                         if pressed {
                             actions.push(MidiAction::ToggleScene {
@@ -1044,7 +1537,8 @@ pub fn compute_midi_feedback_messages(
                 }
             }
             MidiTarget::SpeedMultiplier { multiplier } => {
-                if !snapshot.speed_frozen && (snapshot.speed_multiplier - *multiplier).abs() < 0.01 {
+                if !snapshot.speed_frozen && (snapshot.speed_multiplier - *multiplier).abs() < 0.01
+                {
                     binding.feedback_on_value
                 } else {
                     idle_val
@@ -1366,13 +1860,11 @@ impl MidiDeviceManager {
             return Err(msg);
         };
 
-        let mut conn = midi_out
-            .connect(&port, "taktlight-midi-out")
-            .map_err(|e| {
-                let msg = format!("Failed to open MIDI output '{resolved_name}': {e}");
-                self.last_error = Some(msg.clone());
-                msg
-            })?;
+        let mut conn = midi_out.connect(&port, "taktlight-midi-out").map_err(|e| {
+            let msg = format!("Failed to open MIDI output '{resolved_name}': {e}");
+            self.last_error = Some(msg.clone());
+            msg
+        })?;
 
         for sysex in launchpad_programmer_mode_sysex(&resolved_name) {
             let _ = conn.send(sysex);
@@ -1704,10 +2196,16 @@ mod tests {
         // Move closer but still not at 0.25
         assert_eq!(tracker.evaluate_cc(0, 48, "group:g2", 0.45, 0.25), None);
         // Cross 0.25 -> picks up and latches cleanly
-        assert_eq!(tracker.evaluate_cc(0, 48, "group:g2", 0.20, 0.25), Some(0.20));
+        assert_eq!(
+            tracker.evaluate_cc(0, 48, "group:g2", 0.20, 0.25),
+            Some(0.20)
+        );
         assert!(tracker.pending_pickups().is_empty());
         // Now tracks continuously
-        assert_eq!(tracker.evaluate_cc(0, 48, "group:g2", 0.60, 0.20), Some(0.60));
+        assert_eq!(
+            tracker.evaluate_cc(0, 48, "group:g2", 0.60, 0.20),
+            Some(0.60)
+        );
     }
 
     #[test]
@@ -1718,14 +2216,22 @@ mod tests {
 
         for info in list_midi_controller_presets() {
             let bindings = build_midi_controller_preset(info.id, &scenes, &groups, &hazers);
-            assert!(!bindings.is_empty(), "preset {:?} should not be empty", info.id);
             assert!(
-                bindings.iter().any(|b| matches!(b.target, MidiTarget::Blackout)),
+                !bindings.is_empty(),
+                "preset {:?} should not be empty",
+                info.id
+            );
+            assert!(
+                bindings
+                    .iter()
+                    .any(|b| matches!(b.target, MidiTarget::Blackout)),
                 "preset {:?} should bind Blackout",
                 info.id
             );
             assert!(
-                bindings.iter().any(|b| matches!(b.target, MidiTarget::MidiBankNext)),
+                bindings
+                    .iter()
+                    .any(|b| matches!(b.target, MidiTarget::MidiBankNext)),
                 "preset {:?} should bind MidiBankNext",
                 info.id
             );
@@ -1735,8 +2241,10 @@ mod tests {
     #[test]
     fn apc_mini_mk1_vs_mk2_idle_led_and_0x96_full_brightness() {
         let scenes = vec!["sc_a".to_string(), "sc_b".to_string()];
-        let mk1 = build_midi_controller_preset(MidiControllerPresetId::AkaiApcMiniMk1, &scenes, &[], &[]);
-        let mk2 = build_midi_controller_preset(MidiControllerPresetId::AkaiApcMiniMk2, &scenes, &[], &[]);
+        let mk1 =
+            build_midi_controller_preset(MidiControllerPresetId::AkaiApcMiniMk1, &scenes, &[], &[]);
+        let mk2 =
+            build_midi_controller_preset(MidiControllerPresetId::AkaiApcMiniMk2, &scenes, &[], &[]);
 
         let snap = MidiFeedbackSnapshot {
             active_scene_ids: vec!["sc_a".to_string()],
@@ -1761,7 +2269,9 @@ mod tests {
                 channel: 0,
                 kind: MidiMessageKind::Note,
                 number: 0,
-                target: MidiTarget::SceneTrigger { scene_id: "s0".into() },
+                target: MidiTarget::SceneTrigger {
+                    scene_id: "s0".into(),
+                },
                 bank: Some(0),
                 feedback_enabled: true,
                 feedback_on_value: 5,
@@ -1774,7 +2284,9 @@ mod tests {
                 channel: 0,
                 kind: MidiMessageKind::Note,
                 number: 1,
-                target: MidiTarget::SceneTrigger { scene_id: "s1".into() },
+                target: MidiTarget::SceneTrigger {
+                    scene_id: "s1".into(),
+                },
                 bank: Some(0),
                 feedback_enabled: true,
                 feedback_on_value: 5,
@@ -1787,7 +2299,9 @@ mod tests {
                 channel: 0,
                 kind: MidiMessageKind::Note,
                 number: 0,
-                target: MidiTarget::SceneTrigger { scene_id: "s2".into() },
+                target: MidiTarget::SceneTrigger {
+                    scene_id: "s2".into(),
+                },
                 bank: Some(1),
                 feedback_enabled: true,
                 feedback_on_value: 5,
@@ -1803,7 +2317,10 @@ mod tests {
             active_bank: 0,
             ..Default::default()
         };
-        let diff0 = compute_midi_feedback_diff(&mut cache, &compute_midi_feedback_messages(&bindings, &snap0));
+        let diff0 = compute_midi_feedback_diff(
+            &mut cache,
+            &compute_midi_feedback_messages(&bindings, &snap0),
+        );
         assert!(diff0.contains(&[0x96, 0, 5]));
         assert!(diff0.contains(&[0x96, 1, 1]));
 
@@ -1813,9 +2330,18 @@ mod tests {
             active_bank: 1,
             ..Default::default()
         };
-        let diff1 = compute_midi_feedback_diff(&mut cache, &compute_midi_feedback_messages(&bindings, &snap1));
-        assert!(diff1.contains(&[0x96, 1, 0]), "stale bank-0 pad 1 must turn off: {diff1:?}");
-        assert!(diff1.contains(&[0x96, 0, 1]), "bank-1 pad 0 must show idle state: {diff1:?}");
+        let diff1 = compute_midi_feedback_diff(
+            &mut cache,
+            &compute_midi_feedback_messages(&bindings, &snap1),
+        );
+        assert!(
+            diff1.contains(&[0x96, 1, 0]),
+            "stale bank-0 pad 1 must turn off: {diff1:?}"
+        );
+        assert!(
+            diff1.contains(&[0x96, 0, 1]),
+            "bank-1 pad 0 must show idle state: {diff1:?}"
+        );
     }
 
     #[test]
@@ -1825,7 +2351,9 @@ mod tests {
             channel: 0,
             kind: MidiMessageKind::Note,
             number: 12,
-            target: MidiTarget::SceneTrigger { scene_id: "sc_flash".into() },
+            target: MidiTarget::SceneTrigger {
+                scene_id: "sc_flash".into(),
+            },
             bank: None,
             feedback_enabled: true,
             feedback_on_value: 127,
@@ -1835,11 +2363,17 @@ mod tests {
         }];
         let off_actions = match_midi_bindings(
             &bindings,
-            MidiEvent::NoteOff { channel: 0, note: 12, velocity: 0 },
+            MidiEvent::NoteOff {
+                channel: 0,
+                note: 12,
+                velocity: 0,
+            },
         );
         assert_eq!(
             off_actions,
-            vec![MidiAction::ReleaseMomentaryScene { scene_id: "sc_flash".into() }]
+            vec![MidiAction::ReleaseMomentaryScene {
+                scene_id: "sc_flash".into()
+            }]
         );
 
         assert!(!launchpad_programmer_mode_sysex("Launchpad Mini MK3 LPMiniMK3 MIDI").is_empty());
