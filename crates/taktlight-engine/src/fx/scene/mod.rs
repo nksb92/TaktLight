@@ -4,6 +4,7 @@ mod clock;
 mod composite;
 mod eval;
 mod helpers;
+mod live_pass;
 
 pub use clock::{
     clip_alpha_at, effective_transition_sec, integrate_tempo_map_beats, ActiveSceneInstance,

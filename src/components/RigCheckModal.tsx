@@ -192,7 +192,7 @@ export function RigCheckModal({
                         );
                         if (idx >= 0) setStepIdx(idx);
                       }}
-                      className="h-6 max-w-[200px] bg-ink border border-steel rounded px-1.5 font-mono text-[11px] text-mist focus:outline-none focus:border-ember"
+                      className="h-6 max-w-[200px] bg-ink border border-steel rounded px-1.5 font-mono text-[11px] text-mist focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                     >
                       {patch.map((fx, i) => {
                         const st = statusById[fx.id];

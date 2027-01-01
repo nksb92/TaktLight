@@ -191,7 +191,7 @@ export function TimelineTrackClips({
                         }}
                         className={`absolute top-1 bottom-1 rounded border flex items-stretch overflow-hidden transition-shadow ${
                           isSelected
-                            ? "border-2 border-frost ring-2 ring-cyan-400 bg-slate shadow-[0_0_12px_rgba(34,211,238,0.45)] z-10"
+                            ? "border-frost ring-1 ring-cobalt/80 bg-slate shadow-[0_0_10px_rgba(34,85,170,0.45)] z-10"
                             : isMusicClip
                               ? "border-cobalt/80 bg-cobalt/15 hover:border-frost/70"
                               : "border-steel/80 bg-slate-dark/85 opacity-85 hover:opacity-100 hover:border-frost/70"
@@ -431,7 +431,7 @@ export function TimelineTrackClips({
                                       {sIdx > 0 && (
                                         <div
                                           data-testid={`clip-seq-step-boundary-${track.id}-${idx}-${sIdx}`}
-                                          className="absolute left-0 top-0 bottom-0 border-l border-amber-300/80"
+                                          className="absolute left-0 top-0 bottom-0 border-l border-ember/80"
                                         />
                                       )}
                                       {widthP >= 10 && (
@@ -467,6 +467,7 @@ export function TimelineTrackClips({
                         <div
                           data-testid={`clip-trim-start-${track.id}-${idx}`}
                           onPointerDown={(e: ReactPointerEvent) => {
+                            if (e.button === 2) return;
                             e.stopPropagation();
                             setSelectedClip({
                               trackId: track.id,
@@ -498,7 +499,7 @@ export function TimelineTrackClips({
                           }
                           className={`w-2 shrink-0 cursor-ew-resize z-10 ${
                             stretchToolActive
-                              ? "bg-amber-400/80 hover:bg-amber-300"
+                              ? "bg-plum/80 hover:bg-plum"
                               : "bg-ember/60 hover:bg-ember"
                           }`}
                         />
@@ -513,6 +514,7 @@ export function TimelineTrackClips({
                                 : "8px",
                           }}
                           onPointerDown={(e: ReactPointerEvent) => {
+                            if (e.button === 2) return;
                             e.stopPropagation();
                             setSelectedClip({
                               trackId: track.id,
@@ -541,6 +543,7 @@ export function TimelineTrackClips({
                         <div
                           data-testid={`clip-body-${track.id}-${idx}`}
                           onPointerDown={(e: ReactPointerEvent) => {
+                            if (e.button === 2) return;
                             e.stopPropagation();
                             setSelectedClip({
                               trackId: track.id,
@@ -630,6 +633,7 @@ export function TimelineTrackClips({
                                 : "8px",
                           }}
                           onPointerDown={(e: ReactPointerEvent) => {
+                            if (e.button === 2) return;
                             e.stopPropagation();
                             setSelectedClip({
                               trackId: track.id,
@@ -658,6 +662,7 @@ export function TimelineTrackClips({
                         <div
                           data-testid={`clip-trim-end-${track.id}-${idx}`}
                           onPointerDown={(e: ReactPointerEvent) => {
+                            if (e.button === 2) return;
                             e.stopPropagation();
                             setSelectedClip({
                               trackId: track.id,
@@ -689,7 +694,7 @@ export function TimelineTrackClips({
                           }
                           className={`w-2 shrink-0 cursor-ew-resize z-10 ${
                             stretchToolActive
-                              ? "bg-amber-400/80 hover:bg-amber-300"
+                              ? "bg-plum/80 hover:bg-plum"
                               : "bg-ember/60 hover:bg-ember"
                           }`}
                         />

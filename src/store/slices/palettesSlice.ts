@@ -1,3 +1,4 @@
+import { autoAppendSceneToLiveTabsSim } from "../../lib/liveGridLogic";
 import {
 type BeamPaletteDef,
 type PositionPaletteDef
@@ -434,8 +435,11 @@ export function createPalettesSlice(
     const nextScenes = exists
       ? prevShow.scenes.map((s) => (s.id === scene.id ? scene : s))
       : [...prevShow.scenes, scene];
+    const nextLiveTabs = exists
+      ? prevShow.live_tabs
+      : autoAppendSceneToLiveTabsSim(prevShow.live_tabs, scene.id);
     set({
-      showState: { ...prevShow, scenes: nextScenes },
+      showState: { ...prevShow, scenes: nextScenes, live_tabs: nextLiveTabs },
       selectedSceneId: exists ? state.selectedSceneId : scene.id,
       patchToast: `Saved scene ${scene.name}`,
       _simUndo: [...state._simUndo, { show: prevShow, coalesceKey: null }],
@@ -485,6 +489,27 @@ export function createPalettesSlice(
     const nextKeyBindings = Object.fromEntries(
       Object.entries(prevShow.key_bindings ?? {}).filter(([, sid]) => sid !== id),
     );
+    const removedFaderIds = new Set(
+      (prevShow.live_faders ?? [])
+        .filter(
+          (f) => f.source.kind === "scene_intensity" && f.source.scene_id === id,
+        )
+        .map((f) => f.id),
+    );
+    const nextLiveFaders = (prevShow.live_faders ?? []).filter(
+      (f) => !removedFaderIds.has(f.id),
+    );
+    const nextLiveTabs = (prevShow.live_tabs ?? []).map((tab) => ({
+      ...tab,
+      items: tab.items.filter((it) => {
+        const kind = it.kind ?? "scene";
+        if (kind === "scene" && it.scene_id === id) return false;
+        if (kind === "fader" && it.fader_id && removedFaderIds.has(it.fader_id)) {
+          return false;
+        }
+        return true;
+      }),
+    }));
     const nextFlashSceneIds = { ...state.flashSceneIds };
     delete nextFlashSceneIds[id];
     const stopTimeline =
@@ -496,6 +521,8 @@ export function createPalettesSlice(
         scenes: nextScenes,
         fx_library: nextFxLibrary,
         key_bindings: nextKeyBindings,
+        live_faders: nextLiveFaders,
+        live_tabs: nextLiveTabs,
       },
       activeScenes: state.activeScenes.filter((a) => a.scene_id !== id),
       flashSceneIds: nextFlashSceneIds,

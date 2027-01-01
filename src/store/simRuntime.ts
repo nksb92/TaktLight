@@ -316,6 +316,13 @@ export function synthesizeSimulationBuffer(state: {
   liveBeamOverrides?: Record<string, LiveBeamOverride>;
   calibrationPreview?: import("../lib/movingHeadLogic").CalibrationPreviewRuntime | null;
   quickColorOverrideHex?: string | null;
+  colorMixOverrides?: Array<{
+    target_group: string;
+    hex: string;
+    trigger_order: bigint;
+    release_t_sec: number | null;
+  }>;
+  liveFaderValues?: Record<string, number>;
 }): ArrayBuffer {
   const hasBase =
     state.activeScenes.length > 0 ||
@@ -436,6 +443,17 @@ export function synthesizeSimulationBuffer(state: {
       ? scenesWithPreview
       : state.activeScenes;
 
+  const sortedColorMixAll = [...(state.colorMixOverrides ?? [])]
+    .filter((ov) => ov.release_t_sec === null && ov.target_group === "all")
+    .sort((a, b) =>
+      a.trigger_order < b.trigger_order ? -1 : a.trigger_order > b.trigger_order ? 1 : 0,
+    );
+  const activeColorMixAll =
+    sortedColorMixAll.length > 0
+      ? sortedColorMixAll[sortedColorMixAll.length - 1].hex
+      : undefined;
+  const effQuickColorHex = activeColorMixAll ?? state.quickColorOverrideHex ?? null;
+
   const simOut = evaluateSimulationLayersToDmx({
     show: state.showState,
     fixtureDetailsCache: state.fixtureDetailsCache,
@@ -452,7 +470,7 @@ export function synthesizeSimulationBuffer(state: {
     universes: state.universes,
     grandMaster: state.grandMaster,
     blackout: state.blackout,
-    quickColorOverrideHex: state.quickColorOverrideHex,
+    quickColorOverrideHex: effQuickColorHex,
     tSec: state.telemetry.tSec,
     livePositionOverrides: state.livePositionOverrides,
     liveBeamOverrides: state.liveBeamOverrides,
@@ -460,6 +478,23 @@ export function synthesizeSimulationBuffer(state: {
 
   const universeBuffers = state.universes.map((uni, idx) => {
     const dmx = simOut.dmxByUniverse[idx] ?? new Uint8Array(DMX_UNIVERSE_CHANNELS);
+    // Apply active Raw DMX Live Faders (0% = Released/Inactive, scaled by GM/Blackout, below Park)
+    const masterScale = state.blackout ? 0 : Math.max(0, Math.min(1, state.grandMaster));
+    const faders = state.showState.live_faders ?? [];
+    const faderVals = state.liveFaderValues ?? {};
+    for (const fader of faders) {
+      if (fader.source.kind !== "raw_dmx") continue;
+      const lvl = faderVals[fader.id] ?? 0;
+      if (lvl <= 1e-4) continue;
+      const byte = Math.max(0, Math.min(255, Math.round(lvl * 255 * masterScale)));
+      for (const chRef of fader.source.channels) {
+        if (chRef.universe === uni.id && chRef.channel >= 1 && chRef.channel <= 512) {
+          const slot = chRef.channel - 1;
+          dmx[slot] =
+            fader.source.merge_mode === "ltp" ? byte : Math.max(dmx[slot], byte);
+        }
+      }
+    }
     if (state.calibrationPreview && state.calibrationPreview.fixture_ids.length > 0) {
       const cal = state.calibrationPreview;
       for (const fx of state.showState.patch) {

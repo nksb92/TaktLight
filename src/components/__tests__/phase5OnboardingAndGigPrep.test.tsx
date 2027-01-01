@@ -172,9 +172,9 @@ describe("Drop 9.5 Phase 5 — Onboarding, 5 Generic OFLs, Quick-Arrange, Patch 
     fireEvent.keyDown(window, { key: "3", altKey: true });
     expect(useTaktStore.getState().activeTab).toBe("studio");
 
-    // 2D Quick-Arrange in Studio + non-blocking [Undo] toast
+    // 2D Quick-Arrange via canvas right-click menu in Studio + non-blocking [Undo] toast
     const beforeX0 = useTaktStore.getState().showState.patch[0].grid_pos.x;
-    fireEvent.click(screen.getByTestId("grid-quick-arrange-btn"));
+    fireEvent.contextMenu(screen.getByTestId("fixture-grid-canvas"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("grid-arrange-arc"));
       await Promise.resolve();
@@ -296,9 +296,9 @@ describe("Drop 9.5 Phase 5 — Onboarding, 5 Generic OFLs, Quick-Arrange, Patch 
 
     render(<App />);
 
-    // Exercise additional Quick-Arrange presets (line_h, line_v, grid, distribute)
+    // Exercise additional Quick-Arrange presets (line_h, line_v, grid, distribute) via canvas right-click
     for (const preset of ["line_h", "line_v", "grid", "distribute"]) {
-      fireEvent.click(screen.getByTestId("grid-quick-arrange-btn"));
+      fireEvent.contextMenu(screen.getByTestId("fixture-grid-canvas"));
       await act(async () => {
         fireEvent.click(screen.getByTestId(`grid-arrange-${preset}`));
         await Promise.resolve();
@@ -322,15 +322,16 @@ describe("Drop 9.5 Phase 5 — Onboarding, 5 Generic OFLs, Quick-Arrange, Patch 
 
     cleanup();
 
-    // Confirm Delete non-empty Timeline Track (Cancel then Confirm)
+    // Confirm Delete non-empty Timeline Track via track header right-click (Cancel then Confirm)
     render(<TimelineEditor timelineId="tl_confirm_test" />);
-    const delTrackBtn = screen.getByLabelText("Delete Track Wash Track");
-    fireEvent.click(delTrackBtn);
+    fireEvent.contextMenu(screen.getByTestId("track-header-tr_nonempty"));
+    fireEvent.click(screen.getByLabelText("Delete Track Wash Track"));
     expect(screen.getByTestId("confirm-modal")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("confirm-modal-cancel-btn"));
     expect(screen.queryByTestId("confirm-modal")).not.toBeInTheDocument();
 
-    fireEvent.click(delTrackBtn);
+    fireEvent.contextMenu(screen.getByTestId("track-header-tr_nonempty"));
+    fireEvent.click(screen.getByLabelText("Delete Track Wash Track"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("confirm-modal-confirm-btn"));
       await Promise.resolve();

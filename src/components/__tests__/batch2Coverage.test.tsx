@@ -132,9 +132,10 @@ describe("Batch 2 Coverage — FixtureBuilder & Rust-Backed Creator", () => {
     fireEvent.click(screen.getByTestId("fixture-favorites-filter-btn"));
     fireEvent.click(screen.getByTestId("fixture-source-filter-all"));
 
-    await waitFor(() => {
-      expect(screen.getByTestId("fixture-detail-export-btn")).toBeInTheDocument();
-    });
+    const mhAfter = await screen.findByTestId(
+      "catalog-item-qlcplus/stairville/mh_x25_led_spot",
+    );
+    fireEvent.contextMenu(mhAfter);
     fireEvent.click(screen.getByTestId("fixture-detail-export-btn"));
     await waitFor(() => {
       expect(createUrlSpy).toHaveBeenCalled();

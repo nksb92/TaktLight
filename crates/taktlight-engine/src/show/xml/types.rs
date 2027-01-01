@@ -11,7 +11,20 @@ use super::super::auto_timeline_def::{AutoTimelineSettingsDef, AutoZoneDef};
 use super::super::patch::FixtureInstance;
 use super::super::spatial::OrderRule;
 
-pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.6";
+pub const CURRENT_SHOW_SCHEMA_VERSION: &str = "1.7";
+
+pub const MIN_PRIORITY: i32 = 0;
+pub const MAX_PRIORITY: i32 = 10;
+pub const DEFAULT_SCENE_PRIORITY: i32 = 5;
+pub const OVERRIDE_PRIORITY_THRESHOLD: i32 = 8;
+
+pub fn default_scene_priority() -> i32 {
+    DEFAULT_SCENE_PRIORITY
+}
+
+pub fn clamp_priority(priority: i32) -> i32 {
+    priority.clamp(MIN_PRIORITY, MAX_PRIORITY)
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct ColorPaletteDef {
@@ -49,6 +62,7 @@ pub enum SequencePlaybackMode {
     OneShot,
     Bounce,
     Random,
+    ManualGo,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -60,6 +74,180 @@ pub struct SceneSequenceStepDef {
     pub duration_unit: DurationUnit,
     #[serde(default)]
     pub fade_sec: f32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+pub fn default_live_main_color() -> String {
+    "#FF5500".to_string()
+}
+
+pub fn default_live_accent_color() -> String {
+    "#00CCFF".to_string()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub struct LiveColorSwatchDef {
+    pub name: String,
+    pub hex: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub struct LiveColorListDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub swatches: Vec<LiveColorSwatchDef>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveTabTriggerMode {
+    #[default]
+    Inherit,
+    Latch,
+    Flash,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveTabItemKind {
+    #[default]
+    Scene,
+    Label,
+    Fader,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveLabelFontSize {
+    Sm,
+    #[default]
+    Md,
+    Lg,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveLabelAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub struct LiveTabSectionDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub struct LiveTabItemDef {
+    pub id: String,
+    #[serde(default)]
+    pub kind: LiveTabItemKind,
+    #[serde(default)]
+    pub scene_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fader_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bg_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub font_size: Option<LiveLabelFontSize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub align: Option<LiveLabelAlign>,
+    #[serde(default)]
+    pub trigger_mode: LiveTabTriggerMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hotkey: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub col: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub row: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub col_span: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub row_span: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub struct LiveTabDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto_append_scenes: bool,
+    #[serde(default)]
+    pub sections: Vec<LiveTabSectionDef>,
+    #[serde(default)]
+    pub items: Vec<LiveTabItemDef>,
+}
+
+pub fn default_club_color_list() -> LiveColorListDef {
+    LiveColorListDef {
+        id: "club_standard".to_string(),
+        name: "Club Standard".to_string(),
+        swatches: vec![
+            LiveColorSwatchDef {
+                name: "White".into(),
+                hex: "#FFFFFF".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Warm White".into(),
+                hex: "#FFE4B5".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Red".into(),
+                hex: "#FF0000".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Orange".into(),
+                hex: "#FF5500".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Amber".into(),
+                hex: "#FFB000".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Yellow".into(),
+                hex: "#FFD000".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Green".into(),
+                hex: "#00FF00".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Cyan".into(),
+                hex: "#00CCFF".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Blue".into(),
+                hex: "#0044FF".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Magenta".into(),
+                hex: "#FF00FF".into(),
+            },
+        ],
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -300,6 +488,8 @@ pub enum FxElementDef {
         steps: Vec<SceneSequenceStepDef>,
         #[serde(default)]
         random_next_scene: bool,
+        #[serde(default)]
+        clear_color_mix_on_go: bool,
     },
     #[serde(rename = "motion_2d")]
     Motion2D {
@@ -490,7 +680,7 @@ pub struct SceneDef {
     pub bank: Option<String>,
     #[serde(default)]
     pub target_group: Option<String>,
-    #[serde(default)]
+    #[serde(default = "default_scene_priority")]
     pub priority: i32,
     #[serde(default)]
     pub fade_in_sec: f32,
@@ -506,6 +696,47 @@ pub struct SceneDef {
     pub timeline_ref: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub flash_mode: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub struct DmxChannelRef {
+    pub universe: u16,
+    pub channel: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum RawDmxMergeMode {
+    #[default]
+    Htp,
+    Ltp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LiveFaderSource {
+    RawDmx {
+        channels: Vec<DmxChannelRef>,
+        #[serde(default)]
+        merge_mode: RawDmxMergeMode,
+    },
+    SceneIntensity {
+        scene_id: String,
+    },
+    GroupDimmer {
+        group_id: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+pub struct LiveFaderDef {
+    pub id: String,
+    pub name: String,
+    pub source: LiveFaderSource,
+    #[serde(default = "default_scene_priority")]
+    pub priority: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -855,6 +1086,18 @@ pub struct ShowState {
     pub energy_profiles: Vec<EnergyProfileDef>,
     #[serde(default)]
     pub hazer_lanes: Vec<HazerLaneDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub live_faders: Vec<LiveFaderDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_lists: Vec<LiveColorListDef>,
+    #[serde(default = "default_live_main_color")]
+    pub live_main_color: String,
+    #[serde(default = "default_live_accent_color")]
+    pub live_accent_color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_color_list_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub live_tabs: Vec<LiveTabDef>,
 }
 
 impl Default for ShowState {
@@ -883,6 +1126,12 @@ impl Default for ShowState {
             midi_mappings: Vec::new(),
             energy_profiles: Vec::new(),
             hazer_lanes: Vec::new(),
+            live_faders: Vec::new(),
+            color_lists: Vec::new(),
+            live_main_color: default_live_main_color(),
+            live_accent_color: default_live_accent_color(),
+            active_color_list_id: None,
+            live_tabs: Vec::new(),
         }
     }
 }

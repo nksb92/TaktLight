@@ -158,6 +158,8 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     setFxSeqPlaybackMode,
     fxSeqRandomNextScene,
     setFxSeqRandomNextScene,
+    fxSeqClearColorMixOnGo,
+    setFxSeqClearColorMixOnGo,
     fxSeqSteps,
     setFxSeqSteps,
     setSeqDropNotice,
@@ -196,6 +198,7 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     if (el.kind === "scene_sequence") {
       setFxSeqPlaybackMode(el.playback_mode ?? "loop");
       setFxSeqRandomNextScene(Boolean(el.random_next_scene));
+      setFxSeqClearColorMixOnGo(Boolean(el.clear_color_mix_on_go));
       setFxSeqSteps(el.steps ?? []);
       setSeqDropNotice(null);
       return;
@@ -506,6 +509,7 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     sequencePlaybackMode: SequencePlaybackMode;
     sequenceSteps: SceneSequenceStepDef[];
     sequenceRandomNextScene: boolean;
+    sequenceClearColorMixOnGo: boolean;
     motionShape: MotionShape2D;
     motionCenterPan: number;
     motionCenterTilt: number;
@@ -656,6 +660,8 @@ export function useSceneFxSync(state: SceneFxStateApi) {
       sequenceSteps: overrides.sequenceSteps ?? fxSeqSteps,
       sequenceRandomNextScene:
         overrides.sequenceRandomNextScene ?? fxSeqRandomNextScene,
+      sequenceClearColorMixOnGo:
+        overrides.sequenceClearColorMixOnGo ?? fxSeqClearColorMixOnGo,
       motionShape: overrides.motionShape ?? fxMotionShape,
       motionCenterPan: overrides.motionCenterPan ?? fxMotionCenterPan,
       motionCenterTilt: overrides.motionCenterTilt ?? fxMotionCenterTilt,
@@ -788,7 +794,7 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     setFxAppendMode(false);
   };
 
-  const removeActiveFxElement = async () => {
+  const removeActiveFxElement = async (targetIdx?: number) => {
     if (!selectedScene || !selectedScenePrimaryBlock) return;
     const prevStatic = selectedScenePrimaryBlock.elements.filter(
       isStaticDockElement,
@@ -797,7 +803,8 @@ export function useSceneFxSync(state: SceneFxStateApi) {
       (el) => !isStaticDockElement(el),
     );
     if (prevProc.length === 0) return;
-    const safeIdx = Math.max(0, Math.min(activeElementIdx, prevProc.length - 1));
+    const baseIdx = targetIdx ?? activeElementIdx;
+    const safeIdx = Math.max(0, Math.min(baseIdx, prevProc.length - 1));
     const nextProc = prevProc.filter((_, i) => i !== safeIdx);
     const updatedBlk: FxBlockDef = {
       ...selectedScenePrimaryBlock,
@@ -816,7 +823,7 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     }
   };
 
-  const moveActiveFxElement = async (delta: -1 | 1) => {
+  const moveActiveFxElement = async (delta: -1 | 1, fromIdx?: number) => {
     if (!selectedScenePrimaryBlock) return;
     const prevStatic = selectedScenePrimaryBlock.elements.filter(
       isStaticDockElement,
@@ -824,9 +831,10 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     const prevProc = selectedScenePrimaryBlock.elements.filter(
       (el) => !isStaticDockElement(el),
     );
-    const target = activeElementIdx + delta;
+    const srcIdx = fromIdx ?? activeElementIdx;
+    const target = srcIdx + delta;
     if (target < 0 || target >= prevProc.length) return;
-    const [item] = prevProc.splice(activeElementIdx, 1);
+    const [item] = prevProc.splice(srcIdx, 1);
     prevProc.splice(target, 0, item);
     const updatedBlk: FxBlockDef = {
       ...selectedScenePrimaryBlock,
@@ -834,6 +842,7 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     };
     await upsertFxBlock(updatedBlk);
     setActiveElementIdx(target);
+    loadElementIntoEditor(updatedBlk, target);
   };
 
 

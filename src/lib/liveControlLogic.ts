@@ -1,4 +1,138 @@
+import type {
+  ActiveCueStep,
+  ColorMixOverride,
+  CueListRuntime,
+  DmxChannelRef,
+  LiveColorListDef,
+  LiveColorSwatchDef,
+  LiveFaderDef,
+  LiveFaderSource,
+  LiveLabelAlign,
+  LiveLabelFontSize,
+  LiveTabDef,
+  LiveTabItemDef,
+  LiveTabItemKind,
+  LiveTabSectionDef,
+  LiveTabTriggerMode,
+  RawDmxMergeMode,
+} from "../types/generated";
 import type { FixtureRole } from "./patchLogic";
+
+export type {
+  ActiveCueStep,
+  ColorMixOverride,
+  CueListRuntime,
+  DmxChannelRef,
+  LiveColorListDef,
+  LiveColorSwatchDef,
+  LiveFaderDef,
+  LiveFaderSource,
+  LiveLabelAlign,
+  LiveLabelFontSize,
+  LiveTabDef,
+  LiveTabItemDef,
+  LiveTabItemKind,
+  LiveTabSectionDef,
+  LiveTabTriggerMode,
+  RawDmxMergeMode,
+};
+
+export function popoutLabelForPanel(panel: string): string {
+  const clean = panel
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `popout-${clean}`;
+}
+
+export const DEFAULT_LIVE_MAIN_COLOR = "#FF5500";
+export const DEFAULT_LIVE_ACCENT_COLOR = "#00CCFF";
+
+export const DEFAULT_CLUB_COLOR_LIST: LiveColorListDef = {
+  id: "club_standard",
+  name: "Club Standard",
+  swatches: [
+    { name: "White", hex: "#FFFFFF" },
+    { name: "Warm White", hex: "#FFE4B5" },
+    { name: "Red", hex: "#FF0000" },
+    { name: "Orange", hex: "#FF5500" },
+    { name: "Amber", hex: "#FFB000" },
+    { name: "Yellow", hex: "#FFD000" },
+    { name: "Green", hex: "#00FF00" },
+    { name: "Cyan", hex: "#00CCFF" },
+    { name: "Blue", hex: "#0044FF" },
+    { name: "Magenta", hex: "#FF00FF" },
+  ],
+};
+
+export function getEffectiveColorLists(
+  userLists: readonly LiveColorListDef[] | undefined,
+): LiveColorListDef[] {
+  if (!userLists || userLists.length === 0) {
+    return [DEFAULT_CLUB_COLOR_LIST];
+  }
+  return [...userLists];
+}
+
+export function getActiveColorList(
+  userLists: readonly LiveColorListDef[] | undefined,
+  activeListId: string | null | undefined,
+): LiveColorListDef {
+  const lists = getEffectiveColorLists(userLists);
+  if (activeListId) {
+    const found = lists.find((l) => l.id === activeListId);
+    if (found) return found;
+  }
+  return lists[0] ?? DEFAULT_CLUB_COLOR_LIST;
+}
+
+export const MIN_PRIORITY = 0;
+export const MAX_PRIORITY = 10;
+export const DEFAULT_SCENE_PRIORITY = 5;
+export const OVERRIDE_PRIORITY_THRESHOLD = 8;
+
+export function clampPriority(priority: number | null | undefined): number {
+  if (priority === null || priority === undefined || !Number.isFinite(priority)) {
+    return DEFAULT_SCENE_PRIORITY;
+  }
+  return Math.max(MIN_PRIORITY, Math.min(MAX_PRIORITY, Math.round(priority)));
+}
+
+export function parseRawDmxChannelsInput(raw: string): DmxChannelRef[] {
+  const out: DmxChannelRef[] = [];
+  const seen = new Set<string>();
+  for (const token of raw.split(/[,;\s]+/)) {
+    const clean = token.trim().replace(/^u/i, "");
+    if (!clean) continue;
+    const parts = clean.split(":");
+    let universe = 1;
+    let chPart = clean;
+    if (parts.length === 2) {
+      universe = Number.parseInt(parts[0], 10);
+      chPart = parts[1];
+    }
+    const channel = Number.parseInt(chPart.replace(/^ch/i, ""), 10);
+    if (
+      Number.isFinite(universe) &&
+      universe >= 1 &&
+      Number.isFinite(channel) &&
+      channel >= 1 &&
+      channel <= 512
+    ) {
+      const key = `${universe}:${channel}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ universe, channel });
+      }
+    }
+  }
+  return out;
+}
+
+export function formatRawDmxChannels(channels: readonly DmxChannelRef[]): string {
+  return channels.map((c) => `U${c.universe}:CH${c.channel}`).join(", ");
+}
 
 export type TapSyncMode = "tempo_tap" | "sync_tap";
 
@@ -26,7 +160,10 @@ export type MidiTarget =
   | { type: "midi_bank_select"; bank: number }
   | { type: "hazer_arm"; lane_id: string }
   | { type: "hazer_burst"; lane_id: string }
-  | { type: "hazer_level"; lane_id: string };
+  | { type: "hazer_level"; lane_id: string }
+  | { type: "live_fader"; fader_id: string }
+  | { type: "cue_go" }
+  | { type: "cue_back" };
 
 export type MidiControllerPresetId =
   | "akai_apc_mini_mk1"
@@ -614,6 +751,7 @@ export function formatMidiTargetLabel(
   sceneNames?: Record<string, string>,
   groupNames?: Record<string, string>,
   hazerNames?: Record<string, string>,
+  faderNames?: Record<string, string>,
 ): string {
   switch (target.type) {
     case "grand_master":
@@ -652,6 +790,12 @@ export function formatMidiTargetLabel(
       return `Hazer Burst: ${hazerNames?.[target.lane_id] ?? target.lane_id}`;
     case "hazer_level":
       return `Hazer Level: ${hazerNames?.[target.lane_id] ?? target.lane_id}`;
+    case "live_fader":
+      return `Live Fader: ${faderNames?.[target.fader_id] ?? target.fader_id}`;
+    case "cue_go":
+      return "Cue List GO";
+    case "cue_back":
+      return "Cue List BACK";
   }
 }
 

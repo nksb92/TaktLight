@@ -10,7 +10,7 @@ use crate::ofl::expander::ChannelRole;
 use crate::ofl::library::FixtureLibrary;
 use crate::state::plan::{
     CompiledCell, CompiledChannelSlot, CompiledFixture, CompiledGroup, CompiledHazerLane,
-    RenderPlan,
+    CompiledLiveFader, CompiledLiveFaderSource, CompiledRawDmxChannel, RenderPlan,
 };
 
 use super::spatial::compute_order_u;
@@ -109,6 +109,7 @@ pub fn compile_render_plan(
             has_fixture_white: false,
             has_pan_tilt: false,
             has_cmy_mixing: false,
+            has_color_mixing_or_wheel: false,
             has_optical_traits: false,
             cell_has_dedicated_intensity: Vec::new(),
             cell_has_white: Vec::new(),
@@ -394,6 +395,46 @@ pub fn compile_render_plan(
         })
         .collect();
 
+    let compiled_live_faders: Vec<CompiledLiveFader> = show
+        .live_faders
+        .iter()
+        .map(|f| {
+            let source = match &f.source {
+                crate::show::xml::LiveFaderSource::RawDmx {
+                    channels,
+                    merge_mode,
+                } => CompiledLiveFaderSource::RawDmx {
+                    channels: channels
+                        .iter()
+                        .filter(|c| c.universe >= 1 && (1..=512).contains(&c.channel))
+                        .map(|c| CompiledRawDmxChannel {
+                            universe_id: c.universe,
+                            universe_index: universe_index_map.get(&c.universe).copied(),
+                            channel: c.channel,
+                        })
+                        .collect(),
+                    merge_mode: *merge_mode,
+                },
+                crate::show::xml::LiveFaderSource::SceneIntensity { scene_id } => {
+                    CompiledLiveFaderSource::SceneIntensity {
+                        scene_id: scene_id.clone(),
+                    }
+                }
+                crate::show::xml::LiveFaderSource::GroupDimmer { group_id } => {
+                    CompiledLiveFaderSource::GroupDimmer {
+                        group_id: group_id.clone(),
+                    }
+                }
+            };
+            CompiledLiveFader {
+                id: f.id.clone(),
+                name: f.name.clone(),
+                source,
+                priority: crate::show::xml::clamp_priority(f.priority),
+            }
+        })
+        .collect();
+
     Ok(RenderPlan {
         revision,
         universes,
@@ -414,6 +455,9 @@ pub fn compile_render_plan(
         timelines: show.timelines.clone(),
         clip_phase_luts,
         hazer_lanes: compiled_hazer_lanes,
+        live_faders: compiled_live_faders,
+        live_main_color: show.live_main_color.clone(),
+        live_accent_color: show.live_accent_color.clone(),
     })
 }
 
@@ -611,9 +655,11 @@ mod tests {
                     duration_value: 4.0,
                     duration_unit: DurationUnit::Beats,
                     fade_sec: 0.0,
+                    note: String::new(),
                 }],
                 playback_mode: SequencePlaybackMode::Loop,
                 random_next_scene: false,
+                clear_color_mix_on_go: false,
             }],
         });
         show.scenes.push(SceneDef {

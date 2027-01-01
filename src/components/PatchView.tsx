@@ -1,4 +1,4 @@
-import { ScrollArea } from "./ui";
+import { Popover, ScrollArea } from "./ui";
 import {
   AlertTriangle,
   ArrowRight,
@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Columns2,
   Copy,
-  Crosshair,
   Download,
   FolderOpen,
   Grid3X3,
@@ -19,7 +18,6 @@ import {
   Sparkles,
   Star,
   Sun,
-  Trash2,
   WrapText,
   X,
 } from "lucide-react";
@@ -54,6 +52,7 @@ import {
 } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
+import { PatchContextMenu } from "./patch/PatchContextMenu";
 import { PatchFixtureInspector } from "./patch/PatchFixtureInspector";
 import { ArtNetRdmModal } from "./RdmAndStageBoundsPanel";
 import { type RigCheckFixtureStatus, RigCheckModal } from "./RigCheckModal";
@@ -319,6 +318,8 @@ export function PatchView() {
   const [rdmModalOpen, setRdmModalOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [aiPopoverOpen, setAiPopoverOpen] = useState(false);
+  const exportBtnRef = useRef<HTMLButtonElement | null>(null);
+  const aiMigrationBtnRef = useRef<HTMLButtonElement | null>(null);
   const [migrationPromptCopied, setMigrationPromptCopied] = useState(false);
 
   // Left Pane: Unified Database Picker & Patch Controls
@@ -439,14 +440,12 @@ export function PatchView() {
     };
   }, []);
 
-  // Close popovers & context menu on outside click or Escape
+  // Close patch context menu on outside click or Escape
   useEffect(() => {
-    if (!patchContextMenu && !exportMenuOpen && !aiPopoverOpen) return;
+    if (!patchContextMenu) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setPatchContextMenu(null);
-        setExportMenuOpen(false);
-        setAiPopoverOpen(false);
       }
     };
     const onClick = () => {
@@ -458,7 +457,7 @@ export function PatchView() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("click", onClick);
     };
-  }, [aiPopoverOpen, exportMenuOpen, patchContextMenu]);
+  }, [patchContextMenu]);
 
   // Distinct profile IDs currently patched in show (only tracked when "In Show" filter is active)
   const inShowProfileKey = useMemo(
@@ -1482,6 +1481,7 @@ export function PatchView() {
           {/* Export Dropdown */}
           <div className="relative">
             <button
+              ref={exportBtnRef}
               type="button"
               data-testid="patch-export-menu-btn"
               disabled={showState.patch.length === 0}
@@ -1496,11 +1496,15 @@ export function PatchView() {
               <span>Export</span>
               <ChevronDown className="w-3 h-3 text-fog" />
             </button>
-            {exportMenuOpen && (
-              <div
-                data-testid="patch-export-menu"
-                className="absolute right-0 mt-1 z-40 min-w-[160px] rounded border border-steel bg-slate-dark shadow-2xl py-1 flex flex-col font-mono text-xs"
-              >
+            <Popover
+              open={exportMenuOpen}
+              onClose={() => setExportMenuOpen(false)}
+              anchorRef={exportBtnRef}
+              placement="bottom-end"
+              paddingClassName="py-1"
+              testId="patch-export-menu"
+              className="min-w-[160px] flex flex-col font-mono text-xs"
+            >
                 <button
                   type="button"
                   data-testid="patch-export-csv-btn"
@@ -1519,13 +1523,13 @@ export function PatchView() {
                   <Printer className="w-3.5 h-3.5 text-fog" />
                   <span>Print / PDF</span>
                 </button>
-              </div>
-            )}
+            </Popover>
           </div>
 
           {/* Compact AI Show Migration Popover */}
           <div className="relative">
             <button
+              ref={aiMigrationBtnRef}
               type="button"
               data-testid="patch-ai-migration-btn"
               aria-expanded={aiPopoverOpen}
@@ -1538,11 +1542,14 @@ export function PatchView() {
               <Sparkles className="w-3.5 h-3.5 text-ember" />
               <span>AI Migration</span>
             </button>
-            {aiPopoverOpen && (
-              <div
-                data-testid="patch-ai-migration-popover"
-                className="absolute right-0 mt-1 z-40 w-80 rounded-panel border border-steel bg-slate-dark p-3 shadow-2xl flex flex-col gap-2.5 text-xs"
-              >
+            <Popover
+              open={aiPopoverOpen}
+              onClose={() => setAiPopoverOpen(false)}
+              anchorRef={aiMigrationBtnRef}
+              placement="bottom-end"
+              testId="patch-ai-migration-popover"
+              className="w-80 flex flex-col gap-2.5 text-xs"
+            >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-sans font-semibold text-frost">
                     AI Show Migration
@@ -1594,8 +1601,7 @@ export function PatchView() {
                     <ArrowRight className="w-3 h-3" />
                   </button>
                 </div>
-              </div>
-            )}
+            </Popover>
           </div>
         </div>
       </div>
@@ -1641,7 +1647,7 @@ export function PatchView() {
           aria-label="Fixture Picker"
           data-testid="patch-picker-pane"
           style={{ width: `${patchLayout.leftPx}px` }}
-          className="w-full lg:w-auto lg:shrink-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
+          className="w-full lg:w-auto lg:shrink-0 min-h-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
         >
           <div className="p-2 border-b border-steel bg-ink flex flex-col gap-1.5 shrink-0">
             <div className="relative flex items-center">
@@ -1656,7 +1662,7 @@ export function PatchView() {
                   setPickerQuery(e.target.value);
                   setPickerLimit(60);
                 }}
-                className="h-7 w-full pl-7 pr-7 rounded border border-steel bg-pitch text-xs text-frost placeholder:text-fog focus:outline-none focus:border-ember"
+                className="h-7 w-full pl-7 pr-7 rounded border border-steel bg-pitch text-xs text-frost placeholder:text-fog focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               />
               {pickerQuery && (
                 <button
@@ -1822,7 +1828,7 @@ export function PatchView() {
                 data-testid="patch-mode-select"
                 value={selectedModeName}
                 onChange={(e) => setSelectedModeName(e.target.value)}
-                className="h-7 bg-pitch border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                className="h-7 bg-pitch border border-steel rounded px-2 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               >
                 {pickerModes.map((m) => (
                   <option key={m.name} value={m.name}>
@@ -1842,7 +1848,7 @@ export function PatchView() {
                   type="text"
                   value={namePrefix}
                   onChange={(e) => setNamePrefix(e.target.value)}
-                  className="h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost focus:outline-none focus:border-ember"
+                  className="h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 />
               </label>
               <label className="flex flex-col gap-0.5">
@@ -1856,7 +1862,7 @@ export function PatchView() {
                   placeholder="Optional…"
                   value={defaultGroupName}
                   onChange={(e) => setDefaultGroupName(e.target.value)}
-                  className="h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost placeholder:text-fog focus:outline-none focus:border-ember"
+                  className="h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost placeholder:text-fog focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 />
                 <datalist id="patch-existing-groups-list">
                   {showState.groups.map((grp) => (
@@ -1894,7 +1900,7 @@ export function PatchView() {
                     setFixtureCount(clamped);
                     setFixtureCountDraft(String(clamped));
                   }}
-                  className="h-7 bg-pitch border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                  className="h-7 bg-pitch border border-steel rounded px-1.5 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 />
               </label>
               <label className="flex flex-col gap-0.5">
@@ -1927,7 +1933,7 @@ export function PatchView() {
                     setStartUniverse(clamped);
                     setStartUniverseDraft(String(clamped));
                   }}
-                  className="h-7 bg-pitch border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                  className="h-7 bg-pitch border border-steel rounded px-1.5 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 />
               </label>
               <label className="flex flex-col gap-0.5">
@@ -1960,7 +1966,7 @@ export function PatchView() {
                     setStartAddress(clamped);
                     setStartAddressDraft(String(clamped));
                   }}
-                  className="h-7 bg-pitch border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                  className="h-7 bg-pitch border border-steel rounded px-1.5 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 />
               </label>
             </div>
@@ -2001,7 +2007,7 @@ export function PatchView() {
         <section
           aria-label="Universe Patch Grid and Rig Table"
           data-testid="patch-center-pane"
-          className="flex-1 min-w-[300px] bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
+          className="flex-1 min-w-[300px] min-h-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
         >
           {/* Attached Universe Tab Bar: stationary + Universe on left, spaced scrollable tabs in middle, Dual View/Rollover pinned right */}
           <div className="px-2.5 pt-2 pb-1.5 border-b border-steel bg-ink flex items-start gap-2 shrink-0 min-w-0">
@@ -2964,7 +2970,7 @@ export function PatchView() {
                             <th className="py-1.5 px-2.5">Profile / Mode</th>
                             <th className="py-1.5 px-2.5">Category</th>
                             <th className="py-1.5 px-2.5 text-right">
-                              Actions
+                              Locate
                             </th>
                           </tr>
                         </thead>
@@ -3142,15 +3148,6 @@ export function PatchView() {
                                     >
                                       <Sun className="w-3.5 h-3.5" />
                                     </button>
-                                    <button
-                                      type="button"
-                                      aria-label={`Unpatch ${fx.name}`}
-                                      title="Unpatch Fixture"
-                                      onClick={() => void unpatchFixture(fx.id)}
-                                      className="h-7 w-7 inline-flex items-center justify-center rounded bg-ink border border-steel text-signal hover:border-signal"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
                                   </div>
                                 </td>
                               </tr>
@@ -3278,36 +3275,39 @@ export function PatchView() {
 
       {/* Context Menu */}
       {patchContextMenu && (
-        <div
-          data-testid="patch-fixture-context-menu"
-          style={{ left: patchContextMenu.x, top: patchContextMenu.y }}
-          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[150px] font-mono text-xs flex flex-col"
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setMovingFixtureId(patchContextMenu.fixtureId);
-              setPointerDragging(false);
-              setHoverTarget(null);
-              setPatchContextMenu(null);
-            }}
-            className="h-7 px-3 text-left text-mist hover:bg-ink inline-flex items-center gap-2"
-          >
-            <Crosshair className="w-3.5 h-3.5 text-ember" />
-            <span>Move Fixture</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void unpatchFixture(patchContextMenu.fixtureId);
-              setPatchContextMenu(null);
-            }}
-            className="h-7 px-3 text-left text-signal hover:bg-ink inline-flex items-center gap-2"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Unpatch</span>
-          </button>
-        </div>
+        <PatchContextMenu
+          x={patchContextMenu.x}
+          y={patchContextMenu.y}
+          fixture={
+            showState.patch.find(
+              (f) => f.id === patchContextMenu.fixtureId,
+            ) ?? null
+          }
+          selectedIds={validSelectedIds}
+          isLocating={identifiedFixtureId === patchContextMenu.fixtureId}
+          onClose={() => setPatchContextMenu(null)}
+          onToggleLocate={(fixtureId) =>
+            void setIdentifiedFixture(
+              identifiedFixtureId === fixtureId ? null : fixtureId,
+            )
+          }
+          onMoveOnGrid={(fixtureId) => {
+            setMovingFixtureId(fixtureId);
+            setPointerDragging(false);
+            setHoverTarget(null);
+          }}
+          onInspectProfile={(profileId) => inspectFixtureInLibrary(profileId)}
+          onRigCheck={(fixtureId) => {
+            setRigCheckFocusId(fixtureId);
+            setRigCheckOpen(true);
+          }}
+          onUnpatchSingle={(fixtureId) => void unpatchFixture(fixtureId)}
+          onBatchUnpatch={(ids) => {
+            const toRemove = [...ids];
+            setMultiSelectedIds([]);
+            void batchUnpatchFixtures(toRemove);
+          }}
+        />
       )}
     </div>
   );

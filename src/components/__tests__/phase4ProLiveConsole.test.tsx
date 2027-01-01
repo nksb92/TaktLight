@@ -207,11 +207,11 @@ describe("Drop 9.5 Phase 4 — Pro Live Console, Auto-Pilot Player Dock, FOH Loc
       await Promise.resolve();
     });
 
-    // Pad sizes S / M / L / XL
-    for (const sz of ["s", "l", "xl", "m"] as const) {
-      fireEvent.click(screen.getByTestId(`live-pad-size-${sz}`));
-      expect(screen.getByTestId(`live-pad-size-${sz}`)).toHaveAttribute("aria-pressed", "true");
-    }
+    // Live Grid Zoom controls (-, +, reset)
+    fireEvent.click(screen.getByTestId("live-grid-zoom-in-btn"));
+    fireEvent.click(screen.getByTestId("live-grid-zoom-out-btn"));
+    fireEvent.click(screen.getByTestId("live-grid-zoom-reset-btn"));
+    expect(screen.getByTestId("live-grid-zoom-control")).toBeInTheDocument();
 
     // Collapse Right Sidebar -> slim persistent Tempo strip appears
     expect(screen.getByTestId("live-right-sidebar")).toBeInTheDocument();
@@ -311,27 +311,24 @@ describe("Drop 9.5 Phase 4 — Pro Live Console, Auto-Pilot Player Dock, FOH Loc
     const activeInst = useTaktStore.getState().activeScenes.find((a) => a.scene_id === "sc_white");
     expect(activeInst?.fade_in_sec).toBe(0);
 
-    // 8-Swatch Quick-Color Bar keeps the "No Color" diagonal-slash swatch always visible (zero shift)
-    const noColorSwatch = screen.getByTestId("live-quick-color-clear");
-    expect(noColorSwatch).toHaveAttribute("aria-pressed", "true");
-
-    // Selecting Red tints DMX output (#FF2222) and unselects the No Color swatch
+    // Live Color Mix (replaces legacy Quick-Color Bar): ALL -> Red tints DMX output and Rel [x] releases cleanly
+    fireEvent.click(screen.getByTestId("live-view-tab-color_mix"));
     await act(async () => {
-      fireEvent.click(screen.getByTestId("live-quick-color-red"));
+      fireEvent.click(screen.getByTestId("colormix-cell-all-FF0000"));
       await Promise.resolve();
     });
-    expect(useTaktStore.getState().quickColorOverrideHex).toBe("#FF2222");
-    expect(noColorSwatch).toHaveAttribute("aria-pressed", "false");
+    expect(useTaktStore.getState().colorMixOverrides[0]?.hex).toBe("#FF0000");
     const u1Red = useTaktStore.getState().dmxByUniverse[1];
     expect(u1Red[0]).toBeGreaterThan(200);
     expect(u1Red[1]).toBeLessThan(40);
 
+    fireEvent.contextMenu(screen.getByTestId("colormix-row-all"));
     await act(async () => {
-      fireEvent.click(noColorSwatch);
+      fireEvent.click(screen.getByTestId("colormix-release-all"));
       await Promise.resolve();
     });
-    expect(useTaktStore.getState().quickColorOverrideHex).toBeNull();
-    expect(noColorSwatch).toHaveAttribute("aria-pressed", "true");
+    expect(useTaktStore.getState().colorMixOverrides).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("live-view-tab-custom-page_1"));
 
     // Real-Time FFT Spectrum Display embedded in Auto-Pilot card + Classic Meter toggle
     expect(screen.getByTestId("live-spectrum-bars")).toBeInTheDocument();

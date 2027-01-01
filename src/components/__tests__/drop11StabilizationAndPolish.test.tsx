@@ -169,7 +169,7 @@ describe("Drop 11 — Stabilization, Linux/MIDI Bugfixes & UX Polish", () => {
     });
   });
 
-  it("#70 & #87 renders red active Studio tiles, resizable bank columns, and Motion 2D in main FX Picker", async () => {
+  it("#70 & #87 renders ember active Studio tiles, resizable bank columns, and Motion 2D in main FX Picker", async () => {
     render(<StudioWorkspace />);
     const scene = useTaktStore.getState().showState.scenes[0]!;
 
@@ -179,7 +179,8 @@ describe("Drop 11 — Stabilization, Linux/MIDI Bugfixes & UX Polish", () => {
     });
     await waitFor(() => {
       const tile = screen.getByTestId(`scene-tile-${scene.id}`);
-      expect(tile.className).toContain("bg-signal/");
+      expect(tile.className).toContain("bg-ember/");
+      expect(tile.className).not.toContain("bg-signal/");
     });
 
     // Bank column resize handle drag, double-click reset & reset-layout event
@@ -281,14 +282,15 @@ describe("Drop 11 — Stabilization, Linux/MIDI Bugfixes & UX Polish", () => {
     });
   });
 
-  it("#83 & #84 uses container-adaptive auto-fill Live Scene Pads grid and resets scrollTop on pad-size switch", () => {
+  it("#83 & #84 uses zoomable 2D Live Grid canvas and resets zoom on layout reset", () => {
     render(<LiveControlView />);
-    const padScroll = screen.getByTestId("live-scene-pads-scroll");
-    padScroll.scrollTop = 180;
+    const canvas = screen.getByTestId("live-grid-canvas");
+    const initialCols = canvas.style.gridTemplateColumns;
 
-    fireEvent.click(screen.getByTestId("live-pad-size-xl"));
-    expect(padScroll.scrollTop).toBe(0);
-    expect(padScroll.innerHTML).toContain("repeat(auto-fill,minmax(240px,1fr))");
+    fireEvent.click(screen.getByTestId("live-grid-zoom-in-btn"));
+    expect(canvas.style.gridTemplateColumns).not.toBe(initialCols);
+    fireEvent.click(screen.getByTestId("live-grid-zoom-reset-btn"));
+    expect(canvas.style.gridTemplateColumns).toBe(initialCols);
     act(() => {
       window.dispatchEvent(new CustomEvent("taktlight:reset-layout"));
     });

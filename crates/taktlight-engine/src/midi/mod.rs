@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod presets;
+pub use presets::{build_midi_controller_preset, list_midi_controller_presets};
+
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -55,6 +58,11 @@ pub enum MidiTarget {
     HazerLevel {
         lane_id: String,
     },
+    LiveFader {
+        fader_id: String,
+    },
+    CueGo,
+    CueBack,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -138,6 +146,9 @@ pub enum MidiAction {
     ToggleHazerArm { lane_id: String },
     TriggerHazerBurst { lane_id: String },
     SetHazerLevel { lane_id: String, value: f32 },
+    SetLiveFader { fader_id: String, value: f32 },
+    CueGo,
+    CueBack,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -205,794 +216,6 @@ pub struct MidiControllerPresetInfo {
     pub name: String,
     pub summary: String,
     pub banks: u8,
-}
-
-pub fn list_midi_controller_presets() -> Vec<MidiControllerPresetInfo> {
-    vec![
-        MidiControllerPresetInfo {
-            id: MidiControllerPresetId::AkaiApcMiniMk1,
-            name: "Akai APC Mini (mk1)".to_string(),
-            summary: "8x8 tri-color scene pads (2 banks, green idle / red active), 8 group faders (CC 48-55), GM fader (CC 56), track & scene launch buttons".to_string(),
-            banks: 2,
-        },
-        MidiControllerPresetInfo {
-            id: MidiControllerPresetId::AkaiApcMiniMk2,
-            name: "Akai APC Mini mk2".to_string(),
-            summary: "8x8 RGB scene pads (2 banks, 0x96 100% brightness LEDs), 8 group faders (CC 48-55), GM fader (CC 56), transport & Auto-Pilot row".to_string(),
-            banks: 2,
-        },
-        MidiControllerPresetInfo {
-            id: MidiControllerPresetId::NovationLaunchpad,
-            name: "Novation Launchpad".to_string(),
-            summary: "8x8 Programmer-Mode scene pads across 2 banks, top CC row (104-111) for Bank Prev/Next, Tap, Blackout, Flash & Auto-Pilot".to_string(),
-            banks: 2,
-        },
-        MidiControllerPresetInfo {
-            id: MidiControllerPresetId::BehringerXtouchMini,
-            name: "Behringer X-Touch Mini".to_string(),
-            summary: "8 rotary encoders (CC 1-8) for group dimmers, main fader (CC 9) for GM, 16 buttons for scenes & live transport".to_string(),
-            banks: 2,
-        },
-    ]
-}
-
-/// Generates a ready-to-use `Vec<MidiBindingDef>` for a standard hardware controller
-/// wired to the current show's scenes, groups, and optional hazer lanes.
-pub fn build_midi_controller_preset(
-    preset: MidiControllerPresetId,
-    scene_ids: &[String],
-    group_ids: &[String],
-    hazer_lane_ids: &[String],
-) -> Vec<MidiBindingDef> {
-    let mut out = Vec::new();
-    let mut next_idx = 1usize;
-    let mut push_ex = |channel: u8,
-                       kind: MidiMessageKind,
-                       number: u8,
-                       target: MidiTarget,
-                       bank: Option<u8>,
-                       on_val: u8,
-                       idle_val: Option<u8>,
-                       feedback_channel: Option<u8>| {
-        let id = format!(
-            "preset_{}_{}",
-            format!("{preset:?}").to_lowercase(),
-            next_idx
-        );
-        next_idx += 1;
-        out.push(MidiBindingDef {
-            id,
-            channel,
-            kind,
-            number,
-            target,
-            bank,
-            feedback_enabled: true,
-            feedback_on_value: on_val,
-            feedback_off_value: 0,
-            feedback_idle_value: idle_val,
-            feedback_channel,
-        });
-    };
-
-    match preset {
-        MidiControllerPresetId::AkaiApcMiniMk1 => {
-            // Global Master fader (CC 56)
-            push_ex(
-                0,
-                MidiMessageKind::ControlChange,
-                56,
-                MidiTarget::GrandMaster,
-                None,
-                127,
-                None,
-                None,
-            );
-            // Group dimmer faders CC 48..55 across Bank 0 and Bank 1
-            for (idx, gid) in group_ids.iter().take(16).enumerate() {
-                let bank = (idx / 8) as u8;
-                let cc = 48 + (idx % 8) as u8;
-                push_ex(
-                    0,
-                    MidiMessageKind::ControlChange,
-                    cc,
-                    MidiTarget::GroupDimmer {
-                        group_id: gid.clone(),
-                    },
-                    Some(bank),
-                    127,
-                    None,
-                    None,
-                );
-            }
-            if let Some(first_hazer) = hazer_lane_ids.first() {
-                if group_ids.len() < 8 {
-                    push_ex(
-                        0,
-                        MidiMessageKind::ControlChange,
-                        55,
-                        MidiTarget::HazerLevel {
-                            lane_id: first_hazer.clone(),
-                        },
-                        None,
-                        127,
-                        None,
-                        None,
-                    );
-                }
-                push_ex(
-                    0,
-                    MidiMessageKind::Note,
-                    88,
-                    MidiTarget::HazerArm {
-                        lane_id: first_hazer.clone(),
-                    },
-                    None,
-                    1,
-                    None,
-                    None,
-                );
-                push_ex(
-                    0,
-                    MidiMessageKind::Note,
-                    89,
-                    MidiTarget::HazerBurst {
-                        lane_id: first_hazer.clone(),
-                    },
-                    None,
-                    1,
-                    None,
-                    None,
-                );
-            }
-            // 64-pad tri-color matrix Notes 0..63 (Ch 0 / 0x90: 1=Green Idle, 3=Red Active, 0=Off)
-            for (idx, sid) in scene_ids.iter().take(128).enumerate() {
-                let bank = (idx / 64) as u8;
-                let note = (idx % 64) as u8;
-                push_ex(
-                    0,
-                    MidiMessageKind::Note,
-                    note,
-                    MidiTarget::SceneTrigger {
-                        scene_id: sid.clone(),
-                    },
-                    Some(bank),
-                    3,       // APC Mini mk1 solid Red (active)
-                    Some(1), // APC Mini mk1 solid Green (mapped idle)
-                    None,
-                );
-            }
-            // Bottom track buttons on APC Mini mk1 (Notes 64..71)
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                64,
-                MidiTarget::MidiBankPrev,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                65,
-                MidiTarget::MidiBankNext,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                66,
-                MidiTarget::TapTempo,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                67,
-                MidiTarget::FlashStrobe,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                68,
-                MidiTarget::SpeedFreeze,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                69,
-                MidiTarget::AutoPilotToggle,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                70,
-                MidiTarget::AutoPilotNextScene,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                71,
-                MidiTarget::Blackout,
-                None,
-                2,
-                None,
-                None,
-            );
-            // Side scene launch buttons on APC Mini mk1 (Notes 82..86)
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                82,
-                MidiTarget::SpeedMultiplier { multiplier: 0.5 },
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                83,
-                MidiTarget::SpeedMultiplier { multiplier: 1.0 },
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                84,
-                MidiTarget::SpeedMultiplier { multiplier: 2.0 },
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                85,
-                MidiTarget::AutoPilotNextColor,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                86,
-                MidiTarget::AutoPilotLockTier,
-                None,
-                1,
-                None,
-                None,
-            );
-        }
-        MidiControllerPresetId::AkaiApcMiniMk2 => {
-            // Global Master fader (CC 56)
-            push_ex(
-                0,
-                MidiMessageKind::ControlChange,
-                56,
-                MidiTarget::GrandMaster,
-                None,
-                127,
-                None,
-                None,
-            );
-            // Group dimmer faders CC 48..55 across Bank 0 (first 8 groups) and Bank 1 (next 8 groups)
-            for (idx, gid) in group_ids.iter().take(16).enumerate() {
-                let bank = (idx / 8) as u8;
-                let cc = 48 + (idx % 8) as u8;
-                push_ex(
-                    0,
-                    MidiMessageKind::ControlChange,
-                    cc,
-                    MidiTarget::GroupDimmer {
-                        group_id: gid.clone(),
-                    },
-                    Some(bank),
-                    127,
-                    None,
-                    None,
-                );
-            }
-            // Optional first hazer lane on fader 8 (CC 55) if <= 7 groups in bank 0
-            if let Some(first_hazer) = hazer_lane_ids.first() {
-                if group_ids.len() < 8 {
-                    push_ex(
-                        0,
-                        MidiMessageKind::ControlChange,
-                        55,
-                        MidiTarget::HazerLevel {
-                            lane_id: first_hazer.clone(),
-                        },
-                        None,
-                        127,
-                        None,
-                        None,
-                    );
-                }
-                push_ex(
-                    0,
-                    MidiMessageKind::Note,
-                    118,
-                    MidiTarget::HazerArm {
-                        lane_id: first_hazer.clone(),
-                    },
-                    None,
-                    1,
-                    None,
-                    None,
-                );
-                push_ex(
-                    0,
-                    MidiMessageKind::Note,
-                    119,
-                    MidiTarget::HazerBurst {
-                        lane_id: first_hazer.clone(),
-                    },
-                    None,
-                    1,
-                    None,
-                    None,
-                );
-            }
-            // 64-pad RGB matrix Notes 0..63 across 2 banks (input Ch 0, LED output Ch 6 / 0x96 = 100% brightness)
-            for (idx, sid) in scene_ids.iter().take(128).enumerate() {
-                let bank = (idx / 64) as u8;
-                let note = (idx % 64) as u8;
-                push_ex(
-                    0,
-                    MidiMessageKind::Note,
-                    note,
-                    MidiTarget::SceneTrigger {
-                        scene_id: sid.clone(),
-                    },
-                    Some(bank),
-                    5,       // APC Mini mk2 bright Red/Ember active LED
-                    Some(1), // APC Mini mk2 subtle standby/idle LED
-                    Some(6), // Status 0x96 = 100% full brightness on APC Mini mk2
-                );
-            }
-            // Bottom track buttons (Notes 100..107): Bank Prev/Next + Transport & Auto-Pilot
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                100,
-                MidiTarget::MidiBankPrev,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                101,
-                MidiTarget::MidiBankNext,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                102,
-                MidiTarget::TapTempo,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                103,
-                MidiTarget::FlashStrobe,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                104,
-                MidiTarget::SpeedFreeze,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                105,
-                MidiTarget::AutoPilotToggle,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                106,
-                MidiTarget::AutoPilotNextScene,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                107,
-                MidiTarget::Blackout,
-                None,
-                2,
-                None,
-                None,
-            );
-            // Side scene launch buttons (Notes 112..116): Speed presets + Next Color
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                112,
-                MidiTarget::SpeedMultiplier { multiplier: 0.5 },
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                113,
-                MidiTarget::SpeedMultiplier { multiplier: 1.0 },
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                114,
-                MidiTarget::SpeedMultiplier { multiplier: 2.0 },
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                115,
-                MidiTarget::AutoPilotNextColor,
-                None,
-                1,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::Note,
-                116,
-                MidiTarget::AutoPilotLockTier,
-                None,
-                1,
-                None,
-                None,
-            );
-        }
-        MidiControllerPresetId::NovationLaunchpad => {
-            // 8x8 Launchpad programmer-mode note grid (rows 11..18, 21..28, ..., 81..88)
-            let mut pad_notes = Vec::with_capacity(64);
-            for row in (1u8..=8).rev() {
-                for col in 1u8..=8 {
-                    pad_notes.push(row * 10 + col);
-                }
-            }
-            for (idx, sid) in scene_ids.iter().take(128).enumerate() {
-                let bank = (idx / 64) as u8;
-                let note = pad_notes[idx % 64];
-                push_ex(
-                    0,
-                    MidiMessageKind::Note,
-                    note,
-                    MidiTarget::SceneTrigger {
-                        scene_id: sid.clone(),
-                    },
-                    Some(bank),
-                    9,       // Launchpad bright orange/ember LED
-                    Some(1), // Launchpad dim standby LED
-                    None,
-                );
-            }
-            // Top control row (CC 104..111)
-            push_ex(
-                0,
-                MidiMessageKind::ControlChange,
-                104,
-                MidiTarget::MidiBankPrev,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::ControlChange,
-                105,
-                MidiTarget::MidiBankNext,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::ControlChange,
-                106,
-                MidiTarget::TapTempo,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::ControlChange,
-                107,
-                MidiTarget::FlashStrobe,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::ControlChange,
-                108,
-                MidiTarget::SpeedFreeze,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::ControlChange,
-                109,
-                MidiTarget::AutoPilotToggle,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::ControlChange,
-                110,
-                MidiTarget::AutoPilotNextScene,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                0,
-                MidiMessageKind::ControlChange,
-                111,
-                MidiTarget::Blackout,
-                None,
-                127,
-                None,
-                None,
-            );
-            if let Some(first_hazer) = hazer_lane_ids.first() {
-                push_ex(
-                    0,
-                    MidiMessageKind::Note,
-                    89,
-                    MidiTarget::HazerArm {
-                        lane_id: first_hazer.clone(),
-                    },
-                    None,
-                    5,
-                    Some(1),
-                    None,
-                );
-                push_ex(
-                    0,
-                    MidiMessageKind::Note,
-                    79,
-                    MidiTarget::HazerBurst {
-                        lane_id: first_hazer.clone(),
-                    },
-                    None,
-                    9,
-                    Some(1),
-                    None,
-                );
-            }
-        }
-        MidiControllerPresetId::BehringerXtouchMini => {
-            // Main fader CC 9 -> Grand Master (Ch 11 / 0-based 10 is X-Touch Mini default, use Omni for plug-and-play)
-            push_ex(
-                MIDI_CHANNEL_OMNI,
-                MidiMessageKind::ControlChange,
-                9,
-                MidiTarget::GrandMaster,
-                None,
-                127,
-                None,
-                None,
-            );
-            // 8 rotary encoders CC 1..8 -> Group dimmers across 2 banks
-            for (idx, gid) in group_ids.iter().take(16).enumerate() {
-                let bank = (idx / 8) as u8;
-                let cc = 1 + (idx % 8) as u8;
-                push_ex(
-                    MIDI_CHANNEL_OMNI,
-                    MidiMessageKind::ControlChange,
-                    cc,
-                    MidiTarget::GroupDimmer {
-                        group_id: gid.clone(),
-                    },
-                    Some(bank),
-                    127,
-                    None,
-                    None,
-                );
-            }
-            // Top 8 buttons Notes 8..15 -> Scene triggers across 2 banks (up to 16 scenes)
-            for (idx, sid) in scene_ids.iter().take(16).enumerate() {
-                let bank = (idx / 8) as u8;
-                let note = 8 + (idx % 8) as u8;
-                push_ex(
-                    MIDI_CHANNEL_OMNI,
-                    MidiMessageKind::Note,
-                    note,
-                    MidiTarget::SceneTrigger {
-                        scene_id: sid.clone(),
-                    },
-                    Some(bank),
-                    127,
-                    None,
-                    None,
-                );
-            }
-            // Bottom 8 buttons Notes 16..23 -> Live transport & banking
-            push_ex(
-                MIDI_CHANNEL_OMNI,
-                MidiMessageKind::Note,
-                16,
-                MidiTarget::MidiBankPrev,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                MIDI_CHANNEL_OMNI,
-                MidiMessageKind::Note,
-                17,
-                MidiTarget::MidiBankNext,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                MIDI_CHANNEL_OMNI,
-                MidiMessageKind::Note,
-                18,
-                MidiTarget::TapTempo,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                MIDI_CHANNEL_OMNI,
-                MidiMessageKind::Note,
-                19,
-                MidiTarget::FlashStrobe,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                MIDI_CHANNEL_OMNI,
-                MidiMessageKind::Note,
-                20,
-                MidiTarget::SpeedFreeze,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                MIDI_CHANNEL_OMNI,
-                MidiMessageKind::Note,
-                21,
-                MidiTarget::AutoPilotToggle,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                MIDI_CHANNEL_OMNI,
-                MidiMessageKind::Note,
-                22,
-                MidiTarget::AutoPilotNextScene,
-                None,
-                127,
-                None,
-                None,
-            );
-            push_ex(
-                MIDI_CHANNEL_OMNI,
-                MidiMessageKind::Note,
-                23,
-                MidiTarget::Blackout,
-                None,
-                127,
-                None,
-                None,
-            );
-            if let Some(first_hazer) = hazer_lane_ids.first() {
-                if group_ids.len() < 8 {
-                    push_ex(
-                        MIDI_CHANNEL_OMNI,
-                        MidiMessageKind::ControlChange,
-                        8,
-                        MidiTarget::HazerLevel {
-                            lane_id: first_hazer.clone(),
-                        },
-                        None,
-                        127,
-                        None,
-                        None,
-                    );
-                }
-            }
-        }
-    }
-    out
 }
 
 #[derive(Debug, Clone)]
@@ -1329,6 +552,12 @@ pub fn match_midi_bindings_in_bank(
                         lane_id: lane_id.clone(),
                         value: norm,
                     }),
+                    MidiTarget::LiveFader { fader_id } => actions.push(MidiAction::SetLiveFader {
+                        fader_id: fader_id.clone(),
+                        value: norm,
+                    }),
+                    MidiTarget::CueGo => actions.push(MidiAction::CueGo),
+                    MidiTarget::CueBack => actions.push(MidiAction::CueBack),
                 }
             }
             MidiEvent::NoteOff { channel, note, .. } => {
@@ -1462,6 +691,20 @@ pub fn match_midi_bindings_in_bank(
                         lane_id: lane_id.clone(),
                         value: norm,
                     }),
+                    MidiTarget::LiveFader { fader_id } => actions.push(MidiAction::SetLiveFader {
+                        fader_id: fader_id.clone(),
+                        value: norm,
+                    }),
+                    MidiTarget::CueGo => {
+                        if pressed {
+                            actions.push(MidiAction::CueGo);
+                        }
+                    }
+                    MidiTarget::CueBack => {
+                        if pressed {
+                            actions.push(MidiAction::CueBack);
+                        }
+                    }
                 }
             }
             MidiEvent::ClockTick
@@ -1487,6 +730,7 @@ pub struct MidiFeedbackSnapshot {
     pub active_bank: u8,
     pub armed_hazer_ids: Vec<String>,
     pub hazer_levels: HashMap<String, f32>,
+    pub live_fader_values: HashMap<String, f32>,
 }
 
 /// Computes outgoing MIDI LED / motorized fader feedback frames for all active-bank & global feedback-enabled bindings.
@@ -1575,6 +819,15 @@ pub fn compute_midi_feedback_messages(
                 let level = snapshot.hazer_levels.get(lane_id).copied().unwrap_or(0.0);
                 (level.clamp(0.0, 1.0) * 127.0).round() as u8
             }
+            MidiTarget::LiveFader { fader_id } => {
+                let level = snapshot
+                    .live_fader_values
+                    .get(fader_id)
+                    .copied()
+                    .unwrap_or(0.0);
+                (level.clamp(0.0, 1.0) * 127.0).round() as u8
+            }
+            MidiTarget::CueGo | MidiTarget::CueBack => idle_val,
             MidiTarget::AutoPilotToggle => {
                 if snapshot.autopilot_enabled {
                     binding.feedback_on_value

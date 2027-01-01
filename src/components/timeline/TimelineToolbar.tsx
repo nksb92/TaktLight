@@ -17,12 +17,13 @@ Undo2,
 ZoomIn,
 ZoomOut
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
 formatWaveformRenderModeLabel
 } from "../../lib/timelineLogic";
 import { useTaktStore } from "../../store/useTaktStore";
 import { HelpLink } from "../HelpLink";
+import { Popover } from "../ui";
 
 import { TimelineKicksPopover } from "./TimelineKicksPopover";
 import { TimelineToolsPopover } from "./TimelineToolsPopover";
@@ -33,28 +34,7 @@ export function TimelineToolbar({ editor }: { editor: TimelineEditorApi }) {
     (s) => s.applyBeatGridCorrection,
   );
   const [bpmPopoverOpen, setBpmPopoverOpen] = useState(false);
-  const bpmPopoverRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!bpmPopoverOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (
-        bpmPopoverRef.current &&
-        !bpmPopoverRef.current.contains(e.target as Node)
-      ) {
-        setBpmPopoverOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setBpmPopoverOpen(false);
-    };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [bpmPopoverOpen]);
+  const bpmBtnRef = useRef<HTMLButtonElement | null>(null);
   const {
     hideUndoRedo,
     expanded,
@@ -110,8 +90,9 @@ export function TimelineToolbar({ editor }: { editor: TimelineEditorApi }) {
             <span data-testid="timeline-content-length" className="sr-only">
               {contentDurationSec.toFixed(1)}s
             </span>
-            <div ref={bpmPopoverRef} className="relative shrink-0">
+            <div className="relative shrink-0">
               <button
+                ref={bpmBtnRef}
                 type="button"
                 data-testid="timeline-header-bpm"
                 aria-expanded={bpmPopoverOpen}
@@ -121,11 +102,14 @@ export function TimelineToolbar({ editor }: { editor: TimelineEditorApi }) {
               >
                 {effectiveBpm} BPM
               </button>
-              {bpmPopoverOpen && (
-                <div
-                  data-testid="timeline-bpm-popover"
-                  className="absolute left-0 top-full mt-1 z-50 w-56 rounded border border-steel bg-slate-dark p-2 shadow-2xl flex flex-col gap-1.5 font-mono text-[10px]"
-                >
+              <Popover
+                open={bpmPopoverOpen}
+                onClose={() => setBpmPopoverOpen(false)}
+                anchorRef={bpmBtnRef}
+                placement="bottom-start"
+                testId="timeline-bpm-popover"
+                className="w-56 flex flex-col gap-1.5 font-mono text-[10px]"
+              >
                   <div className="flex items-center gap-1">
                     <input
                       aria-label="Quick Timeline BPM"
@@ -191,8 +175,7 @@ export function TimelineToolbar({ editor }: { editor: TimelineEditorApi }) {
                   >
                     Align Beat 1.1 to Playhead
                   </button>
-                </div>
-              )}
+              </Popover>
             </div>
 
             <span className="h-4 w-px bg-steel/60 mx-0.5" />
@@ -274,7 +257,7 @@ export function TimelineToolbar({ editor }: { editor: TimelineEditorApi }) {
                     next,
                   );
                 }}
-                className="no-spinner w-14 bg-transparent text-right font-mono text-[10px] tabular-nums text-frost focus:outline-none"
+                className="no-spinner w-14 bg-transparent text-right font-mono text-[10px] tabular-nums text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember rounded"
               />
               <span className="font-mono text-[10px] text-fog select-none">
                 s
@@ -334,11 +317,11 @@ export function TimelineToolbar({ editor }: { editor: TimelineEditorApi }) {
               title="Curves: animate Speed or Dimmer over time inside a selected FX clip"
               className={`h-7 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] transition-colors ${
                 automationDrawerOpen
-                  ? "border-amber-400 bg-amber-500/20 text-amber-200 font-semibold"
-                  : "border-steel bg-ink text-fog hover:text-mist hover:border-amber-400/60"
+                  ? "border-ember bg-ember/20 text-frost font-semibold"
+                  : "border-steel bg-ink text-fog hover:text-mist hover:border-ember/60"
               }`}
             >
-              <Activity className="w-3 h-3 text-amber-400" />
+              <Activity className="w-3 h-3 text-ember" />
               <span>Curves</span>
             </button>
 

@@ -7,6 +7,7 @@ import {
   Mic,
   Monitor,
   Plug,
+  Radio,
   RefreshCw,
   RotateCcw,
   Settings,
@@ -20,6 +21,7 @@ import { useModalA11y } from "../lib/useModalA11y";
 import { type SettingsTabId, useTaktStore } from "../store/useTaktStore";
 import { AutomationSettingsContent } from "./AutomationSettingsModal";
 import { EnergyAutoPilotPanel } from "./EnergyAutoPilotPanel";
+import { ExternalControlSettingsContent } from "./ExternalControlSettings";
 import { HelpTooltip } from "./HelpTooltip";
 import { NumericSlider } from "./NumericSlider";
 import { ReleaseCheckContent } from "./ReleaseCheckModal";
@@ -37,6 +39,7 @@ const SETTINGS_TABS: ReadonlyArray<{
   { id: "io", label: "Live Audio", icon: AudioLines },
   { id: "autopilot", label: "Auto-Pilot", icon: Sparkles },
   { id: "automation", label: "Automation & API", icon: Plug },
+  { id: "external", label: "External Control", icon: Radio },
   { id: "updates", label: "Updates", icon: ShieldCheck },
 ];
 
@@ -583,6 +586,15 @@ export function SettingsModal() {
                 className="flex flex-col flex-1 min-h-0"
               >
                 <AutomationSettingsContent active={open && tab === "automation"} />
+              </div>
+            )}
+
+            {effectiveTab === "external" && (
+              <div
+                data-testid="settings-panel-external"
+                className="flex flex-col flex-1 min-h-0"
+              >
+                <ExternalControlSettingsContent active={open && tab === "external"} />
               </div>
             )}
 

@@ -159,6 +159,7 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
       })
       .toBeGreaterThan(0);
 
+    await tauriPage.getByTestId("bank-header-Bank 1").click({ button: "right" });
     await tauriPage.getByTitle("Stop active scenes in Bank 1").click();
   });
 
@@ -363,9 +364,12 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
       await tauriPage.getByRole("button", { name: /^Studio$/i }).click();
       await expect(tauriPage.getByTestId("fixture-grid-canvas")).toBeVisible();
 
+      await tauriPage.getByTestId("fixture-grid-canvas").click({ button: "right" });
       const clearBtn = tauriPage.getByTestId("grid-toolbar-clear-selection-btn");
       if (await clearBtn.isEnabled()) {
         await clearBtn.click();
+      } else {
+        await tauriPage.keyboard.press("Escape");
       }
       // Pause gizmo auto-fit if active from a previous shader test so Ctrl+Z tests fixture drag directly
       const autoFitBtn = tauriPage.getByTestId("gizmo-autofit-toggle");

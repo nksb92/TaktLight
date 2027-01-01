@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export interface NumberInputProps {
   value: number;
@@ -29,6 +29,7 @@ export function NumberInput({
 }: NumberInputProps) {
   const [draft, setDraft] = useState(() => String(value));
   const [focused, setFocused] = useState(false);
+  const cancelRef = useRef(false);
 
   useEffect(() => {
     if (!focused) {
@@ -64,21 +65,30 @@ export function NumberInput({
       step={step}
       disabled={disabled}
       value={draft}
-      onFocus={() => setFocused(true)}
+      onFocus={() => {
+        cancelRef.current = false;
+        setFocused(true);
+      }}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
         setFocused(false);
+        if (cancelRef.current) {
+          cancelRef.current = false;
+          setDraft(String(value));
+          return;
+        }
         commit(draft);
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
           e.currentTarget.blur();
         } else if (e.key === "Escape") {
+          cancelRef.current = true;
           setDraft(String(value));
           e.currentTarget.blur();
         }
       }}
-      className={`${heightCls} px-2 rounded bg-ink border border-steel font-mono text-frost focus:outline-none focus:border-ember disabled:opacity-40 ${className}`.trim()}
+      className={`${heightCls} px-2 rounded bg-ink border border-steel font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember disabled:opacity-40 ${className}`.trim()}
     />
   );
 }

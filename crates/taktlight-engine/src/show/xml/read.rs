@@ -24,7 +24,9 @@ use super::super::patch::{
 use super::super::spatial::{GridPos, OrderRule};
 use super::super::ShowError;
 use super::fx_codec::{fx_from_xml, parse_csv_strings};
-use super::migrate::{extract_root_version, migrate_v0_9_to_v1_0, parse_version_tuple};
+use super::migrate::{
+    extract_root_version, migrate_legacy_priority, migrate_v0_9_to_v1_0, parse_version_tuple,
+};
 use super::schema_fx::*;
 use super::schema_show::*;
 use super::types::*;
@@ -310,12 +312,17 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
             Some("seconds") | Some("sec") | Some("s") => DurationUnit::Seconds,
             _ => DurationUnit::Beats,
         };
+        let priority = if ver_tuple < (1, 7) {
+            migrate_legacy_priority(s.priority)
+        } else {
+            clamp_priority(s.priority)
+        };
         scenes.push(SceneDef {
             id: s.id,
             name: s.name,
             bank: s.bank,
             target_group: s.target_group,
-            priority: s.priority,
+            priority,
             fade_in_sec: s.fade_in_sec,
             fade_out_sec: s.fade_out_sec,
             duration_value: s.duration_value.max(0.05),
@@ -675,6 +682,13 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .map(|lane_id| MidiTarget::HazerLevel { lane_id }),
+            "live_fader" => entry
+                .target_ref
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|fader_id| MidiTarget::LiveFader { fader_id }),
+            "cue_go" => Some(MidiTarget::CueGo),
+            "cue_back" => Some(MidiTarget::CueBack),
             _ => None,
         };
         if let Some(target) = target {
@@ -831,6 +845,269 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                     .fixture_id
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty()),
+            })
+            .collect(),
+        live_faders: parsed
+            .live_faders
+            .entries
+            .into_iter()
+            .filter_map(|f| {
+                let id = f.id.trim().to_string();
+                let name = f.name.trim().to_string();
+                if id.is_empty() || name.is_empty() {
+                    return None;
+                }
+                let source = match f.kind.trim().to_ascii_lowercase().as_str() {
+                    "raw_dmx" => {
+                        let channels: Vec<DmxChannelRef> = f
+                            .channels
+                            .unwrap_or_default()
+                            .split(',')
+                            .filter_map(|tok| {
+                                let t = tok.trim().trim_start_matches(['U', 'u']);
+                                let (u_str, c_str) = t.split_once(':')?;
+                                let c_clean = c_str
+                                    .trim()
+                                    .trim_start_matches("CH")
+                                    .trim_start_matches("ch");
+                                let universe = u_str.trim().parse::<u16>().ok()?;
+                                let channel = c_clean.parse::<u16>().ok()?;
+                                (universe >= 1 && (1..=512).contains(&channel))
+                                    .then_some(DmxChannelRef { universe, channel })
+                            })
+                            .collect();
+                        if channels.is_empty() {
+                            return None;
+                        }
+                        let merge_mode = match f
+                            .merge_mode
+                            .as_deref()
+                            .map(str::trim)
+                            .map(str::to_ascii_lowercase)
+                            .as_deref()
+                        {
+                            Some("ltp") => RawDmxMergeMode::Ltp,
+                            _ => RawDmxMergeMode::Htp,
+                        };
+                        LiveFaderSource::RawDmx {
+                            channels,
+                            merge_mode,
+                        }
+                    }
+                    "scene_intensity" => {
+                        let scene_id = f.scene_id?.trim().to_string();
+                        if scene_id.is_empty() {
+                            return None;
+                        }
+                        LiveFaderSource::SceneIntensity { scene_id }
+                    }
+                    "group_dimmer" => {
+                        let group_id = f.group_id?.trim().to_string();
+                        if group_id.is_empty() {
+                            return None;
+                        }
+                        LiveFaderSource::GroupDimmer { group_id }
+                    }
+                    _ => return None,
+                };
+                Some(LiveFaderDef {
+                    id,
+                    name,
+                    source,
+                    priority: clamp_priority(f.priority),
+                    color: f
+                        .color
+                        .map(|c| c.trim().to_string())
+                        .filter(|c| !c.is_empty()),
+                })
+            })
+            .collect(),
+        color_lists: parsed
+            .live_color_mix
+            .as_ref()
+            .map(|cm| {
+                cm.color_lists
+                    .iter()
+                    .filter_map(|list| {
+                        let id = list.id.trim().to_string();
+                        let name = list.name.trim().to_string();
+                        if id.is_empty() || name.is_empty() {
+                            return None;
+                        }
+                        let swatches = list
+                            .swatches
+                            .iter()
+                            .filter_map(|sw| {
+                                let hex = sw.hex.trim().to_uppercase();
+                                if hex.is_empty() {
+                                    return None;
+                                }
+                                let sname = if sw.name.trim().is_empty() {
+                                    hex.clone()
+                                } else {
+                                    sw.name.trim().to_string()
+                                };
+                                Some(LiveColorSwatchDef { name: sname, hex })
+                            })
+                            .collect();
+                        Some(LiveColorListDef { id, name, swatches })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        live_main_color: parsed
+            .live_color_mix
+            .as_ref()
+            .and_then(|cm| cm.main_color.as_deref())
+            .map(|s| s.trim().to_uppercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(default_live_main_color),
+        live_accent_color: parsed
+            .live_color_mix
+            .as_ref()
+            .and_then(|cm| cm.accent_color.as_deref())
+            .map(|s| s.trim().to_uppercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(default_live_accent_color),
+        active_color_list_id: parsed
+            .live_color_mix
+            .as_ref()
+            .and_then(|cm| cm.active_list_id.as_deref())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        live_tabs: parsed
+            .live_tabs
+            .entries
+            .into_iter()
+            .filter_map(|t| {
+                let id = t.id.trim().to_string();
+                let name = t.name.trim().to_string();
+                if id.is_empty() || name.is_empty() {
+                    return None;
+                }
+                let sections = t
+                    .sections
+                    .into_iter()
+                    .filter_map(|s| {
+                        let sid = s.id.trim().to_string();
+                        let sname = s.name.trim().to_string();
+                        if sid.is_empty() || sname.is_empty() {
+                            return None;
+                        }
+                        Some(LiveTabSectionDef {
+                            id: sid,
+                            name: sname,
+                            color: s
+                                .color
+                                .map(|c| c.trim().to_string())
+                                .filter(|c| !c.is_empty()),
+                        })
+                    })
+                    .collect();
+                let items = t
+                    .items
+                    .into_iter()
+                    .filter_map(|it| {
+                        let iid = it.id.trim().to_string();
+                        if iid.is_empty() {
+                            return None;
+                        }
+                        let kind = match it
+                            .kind
+                            .as_deref()
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .as_deref()
+                        {
+                            Some("label") => LiveTabItemKind::Label,
+                            Some("fader") => LiveTabItemKind::Fader,
+                            _ => LiveTabItemKind::Scene,
+                        };
+                        let scene_id = it.scene_id.trim().to_string();
+                        let fader_id = it
+                            .fader_id
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty());
+                        match kind {
+                            LiveTabItemKind::Scene if scene_id.is_empty() => return None,
+                            LiveTabItemKind::Fader if fader_id.is_none() => return None,
+                            _ => {}
+                        }
+                        let trigger_mode = match it
+                            .trigger_mode
+                            .as_deref()
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .as_deref()
+                        {
+                            Some("latch") => LiveTabTriggerMode::Latch,
+                            Some("flash") => LiveTabTriggerMode::Flash,
+                            _ => LiveTabTriggerMode::Inherit,
+                        };
+                        let font_size = it
+                            .font_size
+                            .as_deref()
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .and_then(|s| match s.as_str() {
+                                "sm" => Some(LiveLabelFontSize::Sm),
+                                "md" => Some(LiveLabelFontSize::Md),
+                                "lg" => Some(LiveLabelFontSize::Lg),
+                                _ => None,
+                            });
+                        let align = it
+                            .align
+                            .as_deref()
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .and_then(|s| match s.as_str() {
+                                "left" => Some(LiveLabelAlign::Left),
+                                "center" => Some(LiveLabelAlign::Center),
+                                "right" => Some(LiveLabelAlign::Right),
+                                _ => None,
+                            });
+                        Some(LiveTabItemDef {
+                            id: iid,
+                            kind,
+                            scene_id,
+                            fader_id,
+                            label: it
+                                .label
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty()),
+                            color: it
+                                .color
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty()),
+                            bg_color: it
+                                .bg_color
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty()),
+                            font_size,
+                            align,
+                            trigger_mode,
+                            hotkey: it
+                                .hotkey
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty()),
+                            section_id: it
+                                .section_id
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty()),
+                            col: it.col,
+                            row: it.row,
+                            col_span: it.col_span.filter(|&v| v > 0),
+                            row_span: it.row_span.filter(|&v| v > 0),
+                        })
+                    })
+                    .collect();
+                Some(LiveTabDef {
+                    id,
+                    name,
+                    color: t
+                        .color
+                        .map(|c| c.trim().to_string())
+                        .filter(|c| !c.is_empty()),
+                    auto_append_scenes: t.auto_append_scenes,
+                    sections,
+                    items,
+                })
             })
             .collect(),
     })

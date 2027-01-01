@@ -237,6 +237,7 @@ test.describe("TaktLight Real-Browser E2E", () => {
     await page.getByTestId("creator-name-input").fill("Studio Test Tube");
     await page.getByTestId("creator-save-btn").click();
     await expect(page.getByTestId("project-fixtures-column")).toContainText("Studio Test Tube");
+    await page.getByTestId("fixture-details-column").click({ button: "right" });
     await page.getByTestId("fixture-detail-edit-template-btn").click();
     await expect(page.getByTestId("fixture-creator-view")).toContainText("Editing: Studio Test Tube");
     await expect(page.getByTestId("creator-name-input")).toBeVisible();

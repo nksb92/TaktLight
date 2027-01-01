@@ -271,6 +271,7 @@ export function useSceneFxState(props: {
   const [fxSeqPlaybackMode, setFxSeqPlaybackMode] =
     useState<SequencePlaybackMode>("loop");
   const [fxSeqRandomNextScene, setFxSeqRandomNextScene] = useState(false);
+  const [fxSeqClearColorMixOnGo, setFxSeqClearColorMixOnGo] = useState(false);
   const [fxSeqSteps, setFxSeqSteps] = useState<SceneSequenceStepDef[]>([]);
   const [seqDropNotice, setSeqDropNotice] = useState<string | null>(null);
   const [seqAddSceneId, setSeqAddSceneId] = useState<string>("");
@@ -844,6 +845,8 @@ export function useSceneFxState(props: {
     setFxSeqPlaybackMode,
     fxSeqRandomNextScene,
     setFxSeqRandomNextScene,
+    fxSeqClearColorMixOnGo,
+    setFxSeqClearColorMixOnGo,
     fxSeqSteps,
     setFxSeqSteps,
     seqDropNotice,

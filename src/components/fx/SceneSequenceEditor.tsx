@@ -1,13 +1,23 @@
 import {
 ArrowDown,
 ArrowUp,
+Copy,
+Pencil,
 Trash2
 } from "lucide-react";
+import { useState } from "react";
 import {
 computeSceneSequenceDurationSec,
 type DurationUnit,
 type SequencePlaybackMode
 } from "../../lib/mixerLogic";
+import { useTaktStore } from "../../store/useTaktStore";
+import { Switch } from "../Switch";
+import {
+ContextMenu,
+ContextMenuItem,
+ContextMenuSeparator,
+} from "../ui";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
 
 
@@ -24,6 +34,7 @@ export function SceneSequenceEditor({ editor }: { editor: SceneFxEditorApi }) {
     setSeqDefaultFadeSec,
     fxSeqPlaybackMode,
     fxSeqRandomNextScene,
+    fxSeqClearColorMixOnGo,
     fxSeqSteps,
     seqDropNotice,
     seqAddSceneId,
@@ -35,6 +46,12 @@ export function SceneSequenceEditor({ editor }: { editor: SceneFxEditorApi }) {
     addSceneStepToSequence,
     getScenePaletteColors,
   } = editor;
+
+  const [seqCtxMenu, setSeqCtxMenu] = useState<{
+    stepIdx: number;
+    x: number;
+    y: number;
+  } | null>(null);
 
   return (
     <>
@@ -61,6 +78,7 @@ export function SceneSequenceEditor({ editor }: { editor: SceneFxEditorApi }) {
                                   <option value="one_shot">One-Shot</option>
                                   <option value="bounce">Bounce</option>
                                   <option value="random">Random (Seeded)</option>
+                                  <option value="manual_go">Manual Cue List (GO)</option>
                                 </select>
                               </label>
                               <span
@@ -75,24 +93,43 @@ export function SceneSequenceEditor({ editor }: { editor: SceneFxEditorApi }) {
                               </span>
                             </div>
 
-                            {fxSeqPlaybackMode === "one_shot" && (
-                              <label className="flex items-center justify-between gap-2 text-[9px] text-mist px-1">
-                                <span>Random next scene on completion</span>
-                                <input
-                                  type="checkbox"
-                                  data-testid="seq-random-next-scene-toggle"
-                                  checked={fxSeqRandomNextScene}
-                                  onChange={(e) =>
+                            {fxSeqPlaybackMode === "manual_go" && (
+                              <div className="flex items-center justify-between gap-2 text-[9px] text-mist px-1">
+                                <span>Clear Color Mix overrides on GO</span>
+                                <Switch
+                                  checked={fxSeqClearColorMixOnGo}
+                                  testId="seq-clear-color-mix-on-go-toggle"
+                                  ariaLabel="Clear Color Mix overrides on GO"
+                                  onChange={(checked) =>
                                     void commitSequenceSteps(
                                       fxSeqSteps,
                                       fxSeqPlaybackMode,
                                       undefined,
-                                      e.target.checked,
+                                      fxSeqRandomNextScene,
+                                      checked,
                                     )
                                   }
-                                  className="accent-ember"
                                 />
-                              </label>
+                              </div>
+                            )}
+
+                            {fxSeqPlaybackMode === "one_shot" && (
+                              <div className="flex items-center justify-between gap-2 text-[9px] text-mist px-1">
+                                <span>Random next scene on completion</span>
+                                <Switch
+                                  checked={fxSeqRandomNextScene}
+                                  testId="seq-random-next-scene-toggle"
+                                  ariaLabel="Random next scene on completion"
+                                  onChange={(checked) =>
+                                    void commitSequenceSteps(
+                                      fxSeqSteps,
+                                      fxSeqPlaybackMode,
+                                      undefined,
+                                      checked,
+                                    )
+                                  }
+                                />
+                              </div>
                             )}
 
                             {/* Sequence-Level Timing Defaults (Beats / Seconds + Default Dur/Fade) */}
@@ -291,6 +328,16 @@ export function SceneSequenceEditor({ editor }: { editor: SceneFxEditorApi }) {
                                         selectedScenePrimaryBlock?.id ?? ""
                                       }
                                       data-insert-index={stepIdx}
+                                      title="Right-click to Reorder, Duplicate, Jump to Scene, or Remove"
+                                      onContextMenu={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        setSeqCtxMenu({
+                                          stepIdx,
+                                          x: e.clientX,
+                                          y: e.clientY,
+                                        });
+                                      }}
                                       className="bg-ink border border-steel/80 rounded px-1.5 py-1 flex flex-col gap-1"
                                     >
                                       <div className="flex items-center justify-between gap-1">
@@ -305,66 +352,6 @@ export function SceneSequenceEditor({ editor }: { editor: SceneFxEditorApi }) {
                                           <span className="text-frost truncate font-semibold">
                                             {refScene?.name ?? step.scene_id}
                                           </span>
-                                        </div>
-                                        <div className="flex items-center gap-0.5 shrink-0">
-                                          <button
-                                            type="button"
-                                            aria-label={`Move step ${stepIdx + 1} up`}
-                                            data-testid={`seq-step-up-${stepIdx}`}
-                                            disabled={stepIdx === 0}
-                                            onClick={() => {
-                                              if (stepIdx === 0) return;
-                                              const next = [...fxSeqSteps];
-                                              const [item] = next.splice(
-                                                stepIdx,
-                                                1,
-                                              );
-                                              next.splice(stepIdx - 1, 0, item);
-                                              void commitSequenceSteps(next);
-                                            }}
-                                            className="p-0.5 rounded text-fog hover:text-frost disabled:opacity-30"
-                                          >
-                                            <ArrowUp className="w-3 h-3" />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            aria-label={`Move step ${stepIdx + 1} down`}
-                                            data-testid={`seq-step-down-${stepIdx}`}
-                                            disabled={
-                                              stepIdx === fxSeqSteps.length - 1
-                                            }
-                                            onClick={() => {
-                                              if (
-                                                stepIdx ===
-                                                fxSeqSteps.length - 1
-                                              )
-                                                return;
-                                              const next = [...fxSeqSteps];
-                                              const [item] = next.splice(
-                                                stepIdx,
-                                                1,
-                                              );
-                                              next.splice(stepIdx + 1, 0, item);
-                                              void commitSequenceSteps(next);
-                                            }}
-                                            className="p-0.5 rounded text-fog hover:text-frost disabled:opacity-30"
-                                          >
-                                            <ArrowDown className="w-3 h-3" />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            aria-label={`Remove step ${stepIdx + 1}`}
-                                            data-testid={`seq-step-remove-${stepIdx}`}
-                                            onClick={() => {
-                                              const next = fxSeqSteps.filter(
-                                                (_, i) => i !== stepIdx,
-                                              );
-                                              void commitSequenceSteps(next);
-                                            }}
-                                            className="p-0.5 rounded text-signal/80 hover:text-signal"
-                                          >
-                                            <Trash2 className="w-3 h-3" />
-                                          </button>
                                         </div>
                                       </div>
 
@@ -484,11 +471,123 @@ export function SceneSequenceEditor({ editor }: { editor: SceneFxEditorApi }) {
                                           <span className="text-fog">s</span>
                                         </label>
                                       </div>
+                                      {fxSeqPlaybackMode === "manual_go" && (
+                                        <input
+                                          type="text"
+                                          aria-label={`Step ${stepIdx + 1} cue note`}
+                                          data-testid={`seq-step-note-${stepIdx}`}
+                                          value={step.note ?? ""}
+                                          placeholder="Cue note…"
+                                          onChange={(e) => {
+                                            const val = e.target.value;
+                                            const next = fxSeqSteps.map(
+                                              (st, i) =>
+                                                i === stepIdx
+                                                  ? { ...st, note: val }
+                                                  : st,
+                                            );
+                                            void commitSequenceSteps(next);
+                                          }}
+                                          className="h-6 w-full mt-1 bg-pitch border border-steel/70 rounded px-1.5 text-[10px] font-sans text-frost placeholder:text-fog/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
+                                        />
+                                      )}
                                     </div>
                                   );
                                 })
                               )}
                             </div>
+                            {seqCtxMenu && fxSeqSteps[seqCtxMenu.stepIdx] && (
+                              <ContextMenu
+                                x={seqCtxMenu.x}
+                                y={seqCtxMenu.y}
+                                testId={`seq-step-context-menu-${seqCtxMenu.stepIdx}`}
+                                onClose={() => setSeqCtxMenu(null)}
+                              >
+                                <ContextMenuItem
+                                  testId={`seq-step-jump-${seqCtxMenu.stepIdx}`}
+                                  icon={<Pencil className="w-3.5 h-3.5" />}
+                                  onClick={() => {
+                                    const st = fxSeqSteps[seqCtxMenu.stepIdx];
+                                    setSeqCtxMenu(null);
+                                    if (st) {
+                                      useTaktStore.setState({
+                                        selectedSceneId: st.scene_id,
+                                      });
+                                    }
+                                  }}
+                                >
+                                  Jump to Child Scene
+                                </ContextMenuItem>
+                                <ContextMenuItem
+                                  testId={`seq-step-duplicate-${seqCtxMenu.stepIdx}`}
+                                  icon={<Copy className="w-3.5 h-3.5" />}
+                                  onClick={() => {
+                                    const i = seqCtxMenu.stepIdx;
+                                    setSeqCtxMenu(null);
+                                    const target = fxSeqSteps[i];
+                                    if (!target) return;
+                                    const next = [...fxSeqSteps];
+                                    next.splice(i + 1, 0, { ...target });
+                                    void commitSequenceSteps(next);
+                                  }}
+                                >
+                                  Duplicate Step
+                                </ContextMenuItem>
+                                <ContextMenuSeparator />
+                                <ContextMenuItem
+                                  testId={`seq-step-up-${seqCtxMenu.stepIdx}`}
+                                  ariaLabel={`Move step ${seqCtxMenu.stepIdx + 1} up`}
+                                  icon={<ArrowUp className="w-3.5 h-3.5" />}
+                                  disabled={seqCtxMenu.stepIdx <= 0}
+                                  onClick={() => {
+                                    const i = seqCtxMenu.stepIdx;
+                                    setSeqCtxMenu(null);
+                                    if (i <= 0) return;
+                                    const next = [...fxSeqSteps];
+                                    const [item] = next.splice(i, 1);
+                                    next.splice(i - 1, 0, item);
+                                    void commitSequenceSteps(next);
+                                  }}
+                                >
+                                  Move Step Up
+                                </ContextMenuItem>
+                                <ContextMenuItem
+                                  testId={`seq-step-down-${seqCtxMenu.stepIdx}`}
+                                  ariaLabel={`Move step ${seqCtxMenu.stepIdx + 1} down`}
+                                  icon={<ArrowDown className="w-3.5 h-3.5" />}
+                                  disabled={
+                                    seqCtxMenu.stepIdx >= fxSeqSteps.length - 1
+                                  }
+                                  onClick={() => {
+                                    const i = seqCtxMenu.stepIdx;
+                                    setSeqCtxMenu(null);
+                                    if (i >= fxSeqSteps.length - 1) return;
+                                    const next = [...fxSeqSteps];
+                                    const [item] = next.splice(i, 1);
+                                    next.splice(i + 1, 0, item);
+                                    void commitSequenceSteps(next);
+                                  }}
+                                >
+                                  Move Step Down
+                                </ContextMenuItem>
+                                <ContextMenuSeparator />
+                                <ContextMenuItem
+                                  testId={`seq-step-remove-${seqCtxMenu.stepIdx}`}
+                                  ariaLabel={`Remove step ${seqCtxMenu.stepIdx + 1}`}
+                                  icon={<Trash2 className="w-3.5 h-3.5" />}
+                                  danger
+                                  onClick={() => {
+                                    const i = seqCtxMenu.stepIdx;
+                                    setSeqCtxMenu(null);
+                                    void commitSequenceSteps(
+                                      fxSeqSteps.filter((_, idx) => idx !== i),
+                                    );
+                                  }}
+                                >
+                                  Remove Step
+                                </ContextMenuItem>
+                              </ContextMenu>
+                            )}
                           </div>
                         )}
     </>

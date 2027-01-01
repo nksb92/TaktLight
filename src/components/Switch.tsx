@@ -51,7 +51,7 @@ export function Switch({
       data-testid={testId}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex shrink-0 items-center rounded-full border transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-ember disabled:opacity-40 disabled:cursor-not-allowed ${trackSize} ${trackBg}`}
+      className={`relative inline-flex shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember disabled:opacity-40 disabled:cursor-not-allowed ${trackSize} ${trackBg}`}
     >
       <span
         className={`inline-block rounded-full bg-frost transition-transform ${thumbSize} ${thumbTranslate}`}

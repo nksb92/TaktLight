@@ -201,6 +201,11 @@ impl AppState {
             .iter()
             .map(|(id, h)| (id.clone(), h.output_level))
             .collect();
+        let live_fader_values: HashMap<String, f32> = rt
+            .live_fader_values
+            .iter()
+            .map(|(id, &v)| (id.clone(), v))
+            .collect();
         MidiFeedbackSnapshot {
             active_scene_ids,
             blackout: rt.blackout,
@@ -214,6 +219,7 @@ impl AppState {
             active_bank,
             armed_hazer_ids,
             hazer_levels,
+            live_fader_values,
         }
     }
 
@@ -421,6 +427,19 @@ impl AppState {
                             channel,
                             number,
                             &format!("hazer:{lane_id}"),
+                            cur,
+                        );
+                    }
+                    MidiTarget::LiveFader { fader_id } => {
+                        let cur = rt_now
+                            .live_fader_values
+                            .get(fader_id)
+                            .copied()
+                            .unwrap_or(0.0);
+                        soft_takeover.lock().latch_learned_fader(
+                            channel,
+                            number,
+                            &format!("fader:{fader_id}"),
                             cur,
                         );
                     }
@@ -638,6 +657,65 @@ impl AppState {
                         };
                         if let Some(v) = apply_val {
                             next.set_hazer_levels(lane_id, Some(v), None);
+                        }
+                    }
+                    MidiAction::SetLiveFader { fader_id, value } => {
+                        let is_group_dimmer = cur_plan
+                            .live_faders
+                            .iter()
+                            .find(|f| f.id == *fader_id)
+                            .map(|f| {
+                                matches!(
+                                    f.source,
+                                    taktlight_engine::state::plan::CompiledLiveFaderSource::GroupDimmer { .. }
+                                )
+                            })
+                            .unwrap_or(false);
+                        let default_val = if is_group_dimmer { 1.0 } else { 0.0 };
+                        let cur_val = next
+                            .live_fader_values
+                            .get(fader_id)
+                            .copied()
+                            .unwrap_or(default_val);
+                        let apply_val = if let Some((ch, cc)) = cc_origin {
+                            soft_takeover.lock().evaluate_cc(
+                                ch,
+                                cc,
+                                &format!("fader:{fader_id}"),
+                                *value,
+                                cur_val,
+                            )
+                        } else {
+                            Some(*value)
+                        };
+                        if let Some(v) = apply_val {
+                            next.set_live_fader(fader_id.clone(), v, is_group_dimmer, t_now);
+                        }
+                    }
+                    MidiAction::CueGo => {
+                        if let Some(loaded_id) = next.cue_list.loaded_scene_id.clone() {
+                            if let Some((steps, clear_cm)) =
+                                AppState::resolve_cue_list_steps_from_plan(&cur_plan, &loaded_id)
+                            {
+                                let eff_fade = next.live_fade_override_sec;
+                                next.cue_list.go(&steps, eff_fade, t_now);
+                                if clear_cm {
+                                    next.clear_all_color_mix_overrides(
+                                        eff_fade.unwrap_or(0.25).max(0.0),
+                                        t_now,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    MidiAction::CueBack => {
+                        if let Some(loaded_id) = next.cue_list.loaded_scene_id.clone() {
+                            if let Some((steps, _)) =
+                                AppState::resolve_cue_list_steps_from_plan(&cur_plan, &loaded_id)
+                            {
+                                let eff_fade = next.live_fade_override_sec;
+                                next.cue_list.back(&steps, eff_fade, t_now);
+                            }
                         }
                     }
                     MidiAction::ToggleScene { scene_id } => {

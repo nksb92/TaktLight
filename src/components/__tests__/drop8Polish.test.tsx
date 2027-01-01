@@ -224,12 +224,9 @@ describe("Drop 8: DJ Waveforms, MIDI Presets/Banking/Takeover, Hazer Safety & UX
     });
     render(<LiveControlView />);
 
-    // Quick Bank Filter pills on Live Scene Pads
-    expect(screen.getByTestId("live-pad-bank-filters")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Colors" }));
+    // Standard Page 1 seeds Bank Labels & Scene Tiles on the 2D Grid
+    expect(screen.getByTestId("live-grid-canvas")).toBeTruthy();
     expect(screen.getByTestId("live-scene-pad-sc_1")).toBeTruthy();
-    expect(screen.queryByTestId("live-scene-pad-sc_2")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "All Banks" }));
     expect(screen.getByTestId("live-scene-pad-sc_2")).toBeTruthy();
 
     // Pickup hint badge visible

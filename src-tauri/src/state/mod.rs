@@ -1,5 +1,6 @@
 #![allow(unused_imports)]
 mod audio_timeline;
+pub mod external_control;
 mod fixtures;
 mod lifecycle;
 mod live;
@@ -93,6 +94,7 @@ use taktlight_engine::show::xml::{
     DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef,
     PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
+use taktlight_engine::state::cue_list::{ColorMixOverride, CueListRuntime};
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
     AudioReactiveRuntime, CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride,
@@ -137,6 +139,11 @@ pub struct EngineSnapshotDto {
     pub live_fade_override_sec: Option<f32>,
     pub quick_color_override_hex: Option<String>,
     pub group_dimmer_overrides: BTreeMap<String, f32>,
+    pub live_fader_values: BTreeMap<String, f32>,
+    pub live_main_color: String,
+    pub live_accent_color: String,
+    pub color_mix_overrides: Vec<ColorMixOverride>,
+    pub cue_list: CueListRuntime,
     pub active_timeline_id: Option<String>,
     pub timeline_playing: bool,
     pub timeline_playhead_sec: f64,
@@ -168,6 +175,7 @@ pub struct EngineSnapshotDto {
     pub show_revision: u64,
     pub fixture_library_revision: u64,
     pub local_api: LocalApiStatusDto,
+    pub external_control: external_control::ExternalControlStatusDto,
     pub hazer_runtime: BTreeMap<String, HazerLaneRuntimeDto>,
     pub live_position_overrides: BTreeMap<String, LivePositionOverride>,
     pub live_beam_overrides: BTreeMap<String, LiveBeamOverride>,
@@ -306,6 +314,7 @@ pub struct AppStateInner {
     pub(crate) next_fixture_seq: AtomicU64,
     pub api_events_tx: tokio::sync::broadcast::Sender<ApiEvent>,
     pub api_server: Mutex<LocalApiManager>,
+    pub external_control: external_control::ExternalControlHub,
 }
 
 pub(crate) const MAX_RECENT_PROJECTS: usize = 10;
@@ -588,6 +597,7 @@ pub(crate) fn resolve_default_fixtures_dir() -> Option<PathBuf> {
 
 impl Drop for AppStateInner {
     fn drop(&mut self) {
+        self.external_control.stop_all();
         self.api_server.lock().stop();
         self.autopilot_tick_stop.store(true, Ordering::SeqCst);
         if let Some(th) = self.autopilot_tick_handle.lock().take() {

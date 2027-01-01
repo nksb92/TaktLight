@@ -378,6 +378,31 @@ Using XML (`.takt.xml`) for the show file keeps hierarchical timeline tracks, re
     </Timeline>
   </Timelines>
 
+  <!-- DROP 12 (Schema v1.7): Live Faders, Color Mix Lists & Custom Live Tabs -->
+  <LiveFaders>
+    <LiveFader id="fad_wash" name="Front Wash" priority="5" kind="scene_intensity" scene_id="sc_cyber_wave" />
+  </LiveFaders>
+  <LiveColorLists active_list_id="clist_default">
+    <ColorList id="clist_default" name="Default">
+      <Swatch name="Ember" hex="#FF5500" />
+      <Swatch name="Cyan" hex="#00D8FF" />
+    </ColorList>
+  </LiveColorLists>
+  <LiveTabs>
+    <LiveTab id="tab_busk" name="Main Busk">
+      <Section id="sec_drops" name="Drops" color="#FF5500" />
+      <Item id="itm_1" scene_id="sc_cyber_wave" section_id="sec_drops" trigger_mode="flash" hotkey="Q" />
+    </LiveTab>
+  </LiveTabs>
+</TaktLightShow>
+```
+
+### 3.3 Drop 12 Live Console, Pop-Outs & External Control Boundaries
+* **2-Pass Priority Evaluation (`fx/scene/live_pass.rs`):** Pass 1 evaluates scenes and `Scene Intensity` live faders with `priority 0..=7`, followed by `CueListRuntime`, `Color Mix` LTP overrides (skipping WW/dimmer-only fixtures), Group Dimmers, and Audio-Mod. Pass 2 evaluates `priority 8..=10` override scenes/faders above Color Mix, while `Raw DMX` live faders, external DMX-In `HTP`/`LTP` merge (`evaluator.rs` Step 6.3), `Grand Master`/`Blackout`, `Hazer Safety` (Step 6.5), and `Channel Park` (Step 7) maintain strict stage-safety layering.
+* **Async Tauri Pop-Out Windows (`src-tauri/src/commands/window.rs`, `src/components/live/PopoutShell.tsx`):** Secondary windows load `?popout=<panel>` via `async fn open_popout_window_command` (preventing Windows WebView2 UI-thread deadlocks), sync authored/runtime state over `taktlight:api-event`, and omit the 44 Hz binary frame stream unless displaying `stage_2d` or `monitor`.
+* **Non-Blocking External Control Hub (`src-tauri/src/state/external_control.rs`):** `OscBridge` (`sync/osc.rs`), `DmxInputManager` (`protocol/dmx_input.rs` with self-CID and local-NIC loop prevention), and `StreamDeckManager` (`protocol/streamdeck.rs`, zero-C-dep HID backend) each run on isolated background threads and mutate `RuntimeControl` lock-free without ever blocking `taktlight-44hz`. Machine-local settings persist in `live_io_config.json`.
+* **Venue-Safe Touch Web Remote (`src-tauri/src/api/{mod,remote,external_control_routes}.rs`, `src/lib/qrCodeSvg.ts`):** `GET /remote` serves a zero-CDN responsive touch console; opt-in `0.0.0.0` LAN binding hard-requires a Bearer token/PIN (4+ characters) and renders an offline ISO/IEC 18004 SVG QR code.
+
 </TaktLightShow>
 ```
 

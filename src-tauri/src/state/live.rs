@@ -80,9 +80,9 @@ use taktlight_engine::show::patch::{
 use taktlight_engine::show::spatial::GridPos;
 use taktlight_engine::show::undo::{AutosaveManager, ShowCommand, UndoHistory};
 use taktlight_engine::show::xml::{
-    deserialize_show_xml, serialize_show_xml, BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef,
-    DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef,
-    PositionPaletteDef, SceneDef, ShowState, TimelineDef,
+    clamp_priority, deserialize_show_xml, serialize_show_xml, BeamPaletteDef, ColorPaletteDef,
+    DimmerPaletteDef, DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef,
+    LiveFaderDef, LiveFaderSource, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
@@ -482,5 +482,561 @@ impl AppState {
     pub fn set_quick_color_override(&self, hex: Option<String>) -> EngineSnapshotDto {
         self.update_runtime(|rt| rt.set_quick_color_override(hex));
         self.snapshot()
+    }
+
+    pub fn set_live_fader(
+        &self,
+        fader_id: String,
+        value: f32,
+        t_sec: Option<f64>,
+    ) -> Result<EngineSnapshotDto, String> {
+        let key = fader_id.trim().to_string();
+        if key.is_empty() {
+            return Err("Live fader id cannot be empty".to_string());
+        }
+        let is_group_dimmer = self
+            .plan
+            .load()
+            .live_faders
+            .iter()
+            .find(|f| f.id == key)
+            .map(|f| {
+                matches!(
+                    f.source,
+                    taktlight_engine::state::plan::CompiledLiveFaderSource::GroupDimmer { .. }
+                )
+            })
+            .unwrap_or(false);
+        let t_now = t_sec.unwrap_or_else(|| self.app_epoch.elapsed().as_secs_f64());
+        self.midi_soft_takeover
+            .lock()
+            .notify_software_value_changed(&format!("fader:{key}"));
+        self.update_runtime(|rt| rt.set_live_fader(key.clone(), value, is_group_dimmer, t_now));
+        self.refresh_midi_feedback();
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("live_fader_changed"));
+        Ok(self.snapshot())
+    }
+
+    pub fn upsert_live_fader(&self, mut fader: LiveFaderDef) -> Result<ShowSnapshotDto, String> {
+        fader.id = fader.id.trim().to_string();
+        fader.name = fader.name.trim().to_string();
+        if fader.id.is_empty() {
+            return Err("Live fader id cannot be empty".to_string());
+        }
+        if fader.name.is_empty() {
+            fader.name = fader.id.clone();
+        }
+        fader.priority = clamp_priority(fader.priority);
+        fader.color = fader
+            .color
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty());
+
+        let missing_universes: Vec<UniverseConfig> = {
+            let show = self.show_state.read();
+            match &mut fader.source {
+                LiveFaderSource::RawDmx { channels, .. } => {
+                    channels.retain(|c| c.universe >= 1 && (1..=512).contains(&c.channel));
+                    if channels.is_empty() {
+                        return Err(
+                            "Raw DMX fader must include at least one valid universe:channel (1..=512)"
+                                .to_string(),
+                        );
+                    }
+                    let mut needed: Vec<u16> = channels
+                        .iter()
+                        .map(|c| c.universe)
+                        .filter(|u| {
+                            !show
+                                .network_outputs
+                                .universes
+                                .iter()
+                                .any(|cfg| cfg.id == *u)
+                        })
+                        .collect();
+                    needed.sort_unstable();
+                    needed.dedup();
+                    let template = show
+                        .network_outputs
+                        .universes
+                        .iter()
+                        .max_by_key(|u| u.id)
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            UniverseConfig::new(
+                                1,
+                                taktlight_engine::state::plan::ProtocolKind::ArtNet {
+                                    mode:
+                                        taktlight_engine::state::plan::ArtNetOutputMode::Broadcast,
+                                    net: 0,
+                                    subnet: 0,
+                                    uni: 0,
+                                },
+                            )
+                        });
+                    needed
+                        .into_iter()
+                        .map(|u| taktlight_engine::show::patch::inherit_next_universe(&template, u))
+                        .collect()
+                }
+                LiveFaderSource::SceneIntensity { scene_id } => {
+                    *scene_id = scene_id.trim().to_string();
+                    if scene_id.is_empty() {
+                        return Err("Scene fader requires a scene_id".to_string());
+                    }
+                    if let Some(sc) = show.scenes.iter().find(|s| s.id == *scene_id) {
+                        fader.priority = clamp_priority(sc.priority);
+                    }
+                    Vec::new()
+                }
+                LiveFaderSource::GroupDimmer { group_id } => {
+                    *group_id = group_id.trim().to_string();
+                    if group_id.is_empty() {
+                        return Err("Group dimmer fader requires a group_id".to_string());
+                    }
+                    Vec::new()
+                }
+            }
+        };
+
+        let before = self
+            .show_state
+            .read()
+            .live_faders
+            .iter()
+            .find(|f| f.id == fader.id)
+            .cloned();
+        let cmd = if missing_universes.is_empty() {
+            ShowCommand::UpsertLiveFader {
+                before,
+                after: fader,
+            }
+        } else {
+            let mut commands: Vec<ShowCommand> = missing_universes
+                .into_iter()
+                .map(|u| ShowCommand::ConfigureUniverse {
+                    before: None,
+                    after: u,
+                })
+                .collect();
+            commands.push(ShowCommand::UpsertLiveFader {
+                before,
+                after: fader,
+            });
+            ShowCommand::Batch {
+                label: "Upsert live fader (auto-create universes)".to_string(),
+                commands,
+            }
+        };
+        self.execute_show_command(cmd, Some("Updated live fader".to_string()), false)
+    }
+
+    pub fn delete_live_fader(&self, fader_id: &str) -> Result<ShowSnapshotDto, String> {
+        let removed = self
+            .show_state
+            .read()
+            .live_faders
+            .iter()
+            .find(|f| f.id == fader_id)
+            .cloned()
+            .ok_or_else(|| format!("Live fader '{fader_id}' not found"))?;
+        self.update_runtime(|rt| rt.clear_live_fader(fader_id));
+        self.execute_show_command(
+            ShowCommand::DeleteLiveFader { removed },
+            Some("Removed live fader".to_string()),
+            false,
+        )
+    }
+
+    pub fn reorder_live_faders(&self, ordered_ids: Vec<String>) -> Result<ShowSnapshotDto, String> {
+        let before = self.show_state.read().live_faders.clone();
+        let mut after = Vec::with_capacity(before.len());
+        for id in &ordered_ids {
+            if let Some(f) = before.iter().find(|item| &item.id == id) {
+                if !after.iter().any(|item: &LiveFaderDef| item.id == f.id) {
+                    after.push(f.clone());
+                }
+            }
+        }
+        for f in &before {
+            if !after.iter().any(|item| item.id == f.id) {
+                after.push(f.clone());
+            }
+        }
+        self.execute_show_command(
+            ShowCommand::ReorderLiveFaders { before, after },
+            Some("Reordered live faders".to_string()),
+            false,
+        )
+    }
+
+    pub(crate) fn resolve_cue_list_steps_from_plan(
+        plan: &taktlight_engine::state::plan::RenderPlan,
+        scene_id: &str,
+    ) -> Option<(Vec<taktlight_engine::show::xml::SceneSequenceStepDef>, bool)> {
+        let scene = plan.scenes.iter().find(|s| s.id == scene_id)?;
+        for block_id in &scene.block_refs {
+            let Some(block) = plan.fx_blocks.iter().find(|b| &b.id == block_id) else {
+                continue;
+            };
+            for el in &block.elements {
+                if let taktlight_engine::show::xml::FxElementDef::SceneSequence {
+                    steps,
+                    clear_color_mix_on_go,
+                    ..
+                } = el
+                {
+                    return Some((steps.clone(), *clear_color_mix_on_go));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn set_live_color_var(&self, slot: &str, hex: String) -> Result<EngineSnapshotDto, String> {
+        let normalized = hex.trim().to_uppercase();
+        if normalized.is_empty() {
+            return Err("Color hex cannot be empty".to_string());
+        }
+        let is_accent = match slot.trim().to_ascii_lowercase().as_str() {
+            "accent" => true,
+            "main" => false,
+            other => {
+                return Err(format!(
+                    "Unknown color variable slot '{other}' (expected 'main' or 'accent')"
+                ))
+            }
+        };
+        // Update RuntimeControl immediately for zero-latency 44 Hz playback
+        self.update_runtime(|rt| rt.set_live_color_var(is_accent, normalized.clone()));
+        // Also persist on ShowState so saving .takt.xml preserves the active MAIN/ACCENT hex
+        {
+            let mut show = self.show_state.write();
+            if is_accent {
+                show.live_accent_color = normalized;
+            } else {
+                show.live_main_color = normalized;
+            }
+        }
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("color_mix_var_changed"));
+        Ok(self.snapshot())
+    }
+
+    pub fn set_color_mix_override(
+        &self,
+        target_group: String,
+        hex: String,
+        fade_sec: Option<f32>,
+    ) -> Result<EngineSnapshotDto, String> {
+        let target = target_group.trim().to_string();
+        let color = hex.trim().to_uppercase();
+        if target.is_empty() || color.is_empty() {
+            return Err("target_group and hex must be non-empty".to_string());
+        }
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let fade = fade_sec
+                .or(rt.live_fade_override_sec)
+                .unwrap_or(0.25)
+                .max(0.0);
+            rt.set_color_mix_override(&target, &color, fade, t_now);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("color_mix_override_set"));
+        Ok(self.snapshot())
+    }
+
+    pub fn release_color_mix_override(
+        &self,
+        target_group: String,
+        fade_sec: Option<f32>,
+    ) -> EngineSnapshotDto {
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let fade = fade_sec
+                .or(rt.live_fade_override_sec)
+                .unwrap_or(0.25)
+                .max(0.0);
+            rt.release_color_mix_override(&target_group, fade, t_now);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("color_mix_override_released"));
+        self.snapshot()
+    }
+
+    pub fn clear_color_mix_overrides(&self, fade_sec: Option<f32>) -> EngineSnapshotDto {
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let fade = fade_sec
+                .or(rt.live_fade_override_sec)
+                .unwrap_or(0.25)
+                .max(0.0);
+            rt.clear_all_color_mix_overrides(fade, t_now);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("color_mix_cleared"));
+        self.snapshot()
+    }
+
+    pub fn upsert_color_list(
+        &self,
+        mut list: taktlight_engine::show::xml::LiveColorListDef,
+    ) -> Result<ShowSnapshotDto, String> {
+        list.id = list.id.trim().to_string();
+        list.name = list.name.trim().to_string();
+        if list.id.is_empty() || list.name.is_empty() {
+            return Err("Color list id and name must be non-empty".to_string());
+        }
+        for sw in &mut list.swatches {
+            sw.hex = sw.hex.trim().to_uppercase();
+            sw.name = if sw.name.trim().is_empty() {
+                sw.hex.clone()
+            } else {
+                sw.name.trim().to_string()
+            };
+        }
+        list.swatches.retain(|sw| !sw.hex.is_empty());
+        let previous = self
+            .show_state
+            .read()
+            .color_lists
+            .iter()
+            .find(|l| l.id == list.id)
+            .cloned();
+        self.execute_show_command(
+            ShowCommand::UpsertColorList { previous, list },
+            Some("Saved color list".to_string()),
+            false,
+        )
+    }
+
+    pub fn delete_color_list(&self, list_id: &str) -> Result<ShowSnapshotDto, String> {
+        let (removed, prev_active_id) = {
+            let show = self.show_state.read();
+            let removed = show
+                .color_lists
+                .iter()
+                .find(|l| l.id == list_id)
+                .cloned()
+                .ok_or_else(|| format!("Color list '{list_id}' not found"))?;
+            (removed, show.active_color_list_id.clone())
+        };
+        self.execute_show_command(
+            ShowCommand::DeleteColorList {
+                removed,
+                prev_active_id,
+            },
+            Some("Deleted color list".to_string()),
+            false,
+        )
+    }
+
+    pub fn set_active_color_list(
+        &self,
+        list_id: Option<String>,
+    ) -> Result<ShowSnapshotDto, String> {
+        let normalized = list_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let (prev_main, prev_accent, prev_active_list_id) = {
+            let show = self.show_state.read();
+            (
+                show.live_main_color.clone(),
+                show.live_accent_color.clone(),
+                show.active_color_list_id.clone(),
+            )
+        };
+        self.execute_show_command(
+            ShowCommand::SetLiveColorMixConfig {
+                prev_main: prev_main.clone(),
+                prev_accent: prev_accent.clone(),
+                prev_active_list_id,
+                next_main: prev_main,
+                next_accent: prev_accent,
+                next_active_list_id: normalized,
+            },
+            Some("Switched color list".to_string()),
+            false,
+        )
+    }
+
+    pub fn cue_list_load(&self, scene_id: Option<String>) -> EngineSnapshotDto {
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let fade = rt.live_fade_override_sec.unwrap_or(0.25).max(0.0);
+            rt.cue_list.load(scene_id, t_now, fade);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("cue_list_loaded"));
+        self.snapshot()
+    }
+
+    pub fn cue_list_go(&self, fade_sec: Option<f32>) -> Result<EngineSnapshotDto, String> {
+        let plan = self.plan.load();
+        let loaded_id = self
+            .runtime
+            .load()
+            .cue_list
+            .loaded_scene_id
+            .clone()
+            .ok_or_else(|| "No Cue List loaded".to_string())?;
+        let (steps, clear_color_mix) = Self::resolve_cue_list_steps_from_plan(&plan, &loaded_id)
+            .ok_or_else(|| format!("Loaded Cue List '{loaded_id}' has no sequence steps"))?;
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let eff_fade = fade_sec.or(rt.live_fade_override_sec);
+            rt.cue_list.go(&steps, eff_fade, t_now);
+            if clear_color_mix {
+                let cm_fade = eff_fade.unwrap_or(0.25).max(0.0);
+                rt.clear_all_color_mix_overrides(cm_fade, t_now);
+            }
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("cue_list_go"));
+        Ok(self.snapshot())
+    }
+
+    pub fn cue_list_back(&self, fade_sec: Option<f32>) -> Result<EngineSnapshotDto, String> {
+        let plan = self.plan.load();
+        let loaded_id = self
+            .runtime
+            .load()
+            .cue_list
+            .loaded_scene_id
+            .clone()
+            .ok_or_else(|| "No Cue List loaded".to_string())?;
+        let (steps, _clear_color_mix) =
+            Self::resolve_cue_list_steps_from_plan(&plan, &loaded_id)
+                .ok_or_else(|| format!("Loaded Cue List '{loaded_id}' has no sequence steps"))?;
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let eff_fade = fade_sec.or(rt.live_fade_override_sec);
+            rt.cue_list.back(&steps, eff_fade, t_now);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("cue_list_back"));
+        Ok(self.snapshot())
+    }
+
+    pub fn cue_list_jump(
+        &self,
+        step_index: usize,
+        fade_sec: Option<f32>,
+    ) -> Result<EngineSnapshotDto, String> {
+        let plan = self.plan.load();
+        let loaded_id = self
+            .runtime
+            .load()
+            .cue_list
+            .loaded_scene_id
+            .clone()
+            .ok_or_else(|| "No Cue List loaded".to_string())?;
+        let (steps, clear_color_mix) = Self::resolve_cue_list_steps_from_plan(&plan, &loaded_id)
+            .ok_or_else(|| format!("Loaded Cue List '{loaded_id}' has no sequence steps"))?;
+        if step_index >= steps.len() {
+            return Err(format!("Cue step index {step_index} out of bounds"));
+        }
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let eff_fade = fade_sec.or(rt.live_fade_override_sec);
+            rt.cue_list.jump(step_index, &steps, eff_fade, t_now);
+            if clear_color_mix {
+                let cm_fade = eff_fade.unwrap_or(0.25).max(0.0);
+                rt.clear_all_color_mix_overrides(cm_fade, t_now);
+            }
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("cue_list_jump"));
+        Ok(self.snapshot())
+    }
+
+    pub fn cue_list_stop(&self, fade_sec: Option<f32>) -> EngineSnapshotDto {
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let fade = fade_sec
+                .or(rt.live_fade_override_sec)
+                .unwrap_or(0.25)
+                .max(0.0);
+            rt.cue_list.stop(t_now, fade);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("cue_list_stopped"));
+        self.snapshot()
+    }
+
+    pub fn upsert_live_tab(
+        &self,
+        mut tab: taktlight_engine::show::xml::LiveTabDef,
+    ) -> Result<ShowSnapshotDto, String> {
+        tab.id = tab.id.trim().to_string();
+        tab.name = tab.name.trim().to_string();
+        if tab.id.is_empty() || tab.name.is_empty() {
+            return Err("Live tab id and name must be non-empty".to_string());
+        }
+        let previous = self
+            .show_state
+            .read()
+            .live_tabs
+            .iter()
+            .find(|t| t.id == tab.id)
+            .cloned();
+        self.execute_show_command(
+            ShowCommand::UpsertLiveTab { previous, tab },
+            Some("Updated Custom Live Tab".to_string()),
+            false,
+        )
+    }
+
+    pub fn delete_live_tab(&self, tab_id: &str) -> Result<ShowSnapshotDto, String> {
+        let removed = self
+            .show_state
+            .read()
+            .live_tabs
+            .iter()
+            .find(|t| t.id == tab_id)
+            .cloned()
+            .ok_or_else(|| format!("Custom Live Tab '{tab_id}' not found"))?;
+        self.execute_show_command(
+            ShowCommand::DeleteLiveTab { removed },
+            Some("Deleted Custom Live Tab".to_string()),
+            false,
+        )
+    }
+
+    pub fn reorder_live_tabs(&self, ordered_ids: Vec<String>) -> Result<ShowSnapshotDto, String> {
+        let before = self.show_state.read().live_tabs.clone();
+        let mut after = Vec::with_capacity(before.len());
+        for id in &ordered_ids {
+            if let Some(t) = before.iter().find(|item| &item.id == id) {
+                if !after
+                    .iter()
+                    .any(|item: &taktlight_engine::show::xml::LiveTabDef| item.id == t.id)
+                {
+                    after.push(t.clone());
+                }
+            }
+        }
+        for t in &before {
+            if !after.iter().any(|item| item.id == t.id) {
+                after.push(t.clone());
+            }
+        }
+        self.execute_show_command(
+            ShowCommand::ReorderLiveTabs { before, after },
+            Some("Reordered Custom Live Tabs".to_string()),
+            false,
+        )
     }
 }

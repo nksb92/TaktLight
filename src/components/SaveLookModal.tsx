@@ -9,9 +9,16 @@ import { Modal, ScrollArea } from "./ui";
 interface SaveLookModalProps {
   open: boolean;
   onClose: () => void;
+  activePageName?: string;
+  onPlaceOnPage?: (sceneId: string) => void;
 }
 
-export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
+export function SaveLookModal({
+  open,
+  onClose,
+  activePageName,
+  onPlaceOnPage,
+}: SaveLookModalProps) {
   const showState = useTaktStore((s) => s.showState);
   const sceneBanks = useTaktStore((s) => s.sceneBanks);
   const activeScenes = useTaktStore((s) => s.activeScenes);
@@ -108,6 +115,7 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
     () => sceneBanks[0] ?? "Bank 1",
   );
   const [saveAndSwitch, setSaveAndSwitch] = useState(true);
+  const [placeOnCurrentPage, setPlaceOnCurrentPage] = useState(true);
   const [excludedScenes, setExcludedScenes] = useState<Record<string, boolean>>({});
   const [includeQuickColor, setIncludeQuickColor] = useState(true);
   const [includeGroupDimmers, setIncludeGroupDimmers] = useState(true);
@@ -121,6 +129,7 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
       setStackName(`Live Look ${showState.scenes.length + 1}`);
       setTargetBank(sceneBanks[0] ?? "Bank 1");
       setSaveAndSwitch(true);
+      setPlaceOnCurrentPage(true);
       setExcludedScenes({});
       setIncludeQuickColor(true);
       setIncludeGroupDimmers(true);
@@ -264,13 +273,16 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
         name: cleanName,
         bank: targetBank || "Bank 1",
         target_group: null,
-        priority: 1,
+        priority: 5,
         duration_value: 4,
         duration_unit: "beats",
         fade_in_sec: 0,
         fade_out_sec: 0,
         block_refs: [blkId],
       });
+      if (placeOnCurrentPage && onPlaceOnPage) {
+        onPlaceOnPage(savedSceneId);
+      }
     }
 
     if (saveAndSwitch) {
@@ -537,6 +549,20 @@ export function SaveLookModal({ open, onClose }: SaveLookModalProps) {
               onChange={setSaveAndSwitch}
             />
           </div>
+
+          {mode === "create" && onPlaceOnPage && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-mist text-xs">
+                Place tile on &ldquo;{activePageName || "current page"}&rdquo;
+              </span>
+              <Switch
+                testId="save-look-place-on-page-toggle"
+                ariaLabel="Place saved look on current Live page"
+                checked={placeOnCurrentPage}
+                onChange={setPlaceOnCurrentPage}
+              />
+            </div>
+          )}
       </ScrollArea>
     </Modal>
   );

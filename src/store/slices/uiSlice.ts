@@ -298,11 +298,25 @@ export function createUiSlice(
       : trimmedToken.length > 0
         ? true
         : get().localApiStatus.auth_required;
+    const allowLan = Boolean(config.allow_lan_bind);
+    if (config.enabled && allowLan && !authRequired) {
+      const msg =
+        "LAN Remote Access (0.0.0.0) requires a Bearer token or PIN (at least 4 characters) for venue network safety.";
+      set({
+        localApiStatus: { ...get().localApiStatus, last_error: msg },
+        patchToast: `Local API error: ${msg}`,
+      });
+      return null;
+    }
     const simulated = buildLocalApiStatus(
       config.port,
       config.enabled,
       config.enabled,
       authRequired,
+      0,
+      null,
+      allowLan,
+      allowLan ? "192.168.1.50" : null,
     );
     set({
       localApiStatus: simulated,

@@ -354,7 +354,10 @@ export function HazerSafetyPanel() {
           </div>
         )
       ) : (
-        <ScrollArea className="flex flex-col gap-2 max-h-60 pr-0.5">
+        <ScrollArea
+          className="max-h-60 pr-0.5"
+          contentClassName="flex flex-col gap-2"
+        >
           {lanes.map((lane) => {
             const rt = hazerRuntime[lane.id] ?? {
               armed: false,

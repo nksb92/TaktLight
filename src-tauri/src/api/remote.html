@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>TaktLight Touch Remote</title>
+<style>
+:root{
+  --void:#0A0F18;--pitch:#0D1117;--slate-dark:#111827;--ink:#1A2030;--slate:#1A2535;--steel:#4A5A6A;
+  --fog:#8898A8;--mist:#E8EEF6;--frost:#F2F6FB;--ember:#FF5500;--burnt:#D94400;--cobalt:#2255AA;
+  --plum:#8833AA;--pine:#1E6B35;--signal:#CC0000;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;}
+html,body{margin:0;padding:0;height:100%;background:var(--void);color:var(--frost);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;}
+body{display:flex;flex-direction:column;}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;}
+header{background:var(--pitch);border-bottom:1px solid var(--steel);padding:8px 10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-shrink:0;}
+.brand{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px;letter-spacing:.06em;}
+.dot{width:8px;height:8px;border-radius:99px;background:var(--steel);}
+.dot.ok{background:var(--pine);box-shadow:0 0 8px var(--pine);}
+.dot.err{background:var(--signal);}
+.top-controls{display:flex;align-items:center;gap:6px;flex:1;justify-content:flex-end;flex-wrap:wrap;}
+.gm-wrap{display:flex;align-items:center;gap:6px;background:var(--ink);border:1px solid var(--steel);border-radius:6px;padding:0 8px;height:40px;min-width:150px;flex:1;max-width:260px;}
+.gm-wrap input[type=range]{flex:1;accent-color:var(--ember);height:28px;}
+.btn{height:40px;min-width:44px;padding:0 12px;border-radius:6px;border:1px solid var(--steel);background:var(--ink);color:var(--mist);font-weight:600;font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;touch-action:manipulation;}
+.btn:active{transform:scale(.97);}
+.btn.ember{background:var(--ember);border-color:var(--ember);color:var(--frost);}
+.btn.pine{background:var(--pine);border-color:var(--pine);color:var(--frost);}
+.btn.signal{background:var(--signal);border-color:var(--signal);color:var(--frost);}
+.btn.cobalt{background:var(--cobalt);border-color:var(--cobalt);color:var(--frost);}
+nav.tabs{display:flex;gap:4px;padding:6px 10px;background:var(--slate-dark);border-bottom:1px solid var(--steel);overflow-x:auto;flex-shrink:0;}
+.tab{height:38px;padding:0 14px;border-radius:6px;border:1px solid var(--steel);background:var(--ink);color:var(--fog);font-weight:600;font-size:12px;white-space:nowrap;cursor:pointer;}
+.tab.active{background:var(--slate);border-color:var(--ember);color:var(--frost);}
+main{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px;display:flex;flex-direction:column;gap:12px;}
+.bank{background:var(--slate-dark);border:1px solid var(--steel);border-radius:8px;padding:10px;}
+.bank-title{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--fog);margin:0 0 8px;display:flex;align-items:center;justify-content:space-between;}
+.pad-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:8px;}
+.pad{min-height:66px;padding:10px;border-radius:8px;border:1px solid var(--steel);background:var(--ink);color:var(--mist);text-align:left;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;touch-action:manipulation;position:relative;overflow:hidden;}
+.pad.active{background:var(--slate);border-color:var(--ember);box-shadow:0 0 0 1px var(--ember),inset 0 0 18px rgba(255,85,0,.22);color:var(--frost);}
+.pad-name{font-size:13px;font-weight:600;line-height:1.2;word-break:break-word;}
+.pad-meta{font-size:10px;color:var(--fog);display:flex;justify-content:space-between;margin-top:6px;}
+.fader-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;}
+.fader-card{background:var(--slate-dark);border:1px solid var(--steel);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;}
+.fader-card input[type=range]{width:100%;height:34px;accent-color:var(--ember);}
+.matrix-table{width:100%;border-collapse:separate;border-spacing:6px;}
+.matrix-table th{font-size:11px;color:var(--fog);text-align:left;font-weight:600;}
+.swatch-btn{height:44px;min-width:48px;width:100%;border-radius:6px;border:2px solid var(--steel);cursor:pointer;}
+.swatch-btn.active{border-color:var(--frost);box-shadow:0 0 0 2px var(--ember);}
+.cue-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.cue-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:6px;border:1px solid var(--steel);background:var(--ink);margin-bottom:6px;cursor:pointer;}
+.cue-row.active{border-color:var(--ember);background:var(--slate);}
+#auth-overlay{position:fixed;inset:0;background:rgba(10,15,24,.95);display:none;align-items:center;justify-content:center;padding:16px;z-index:50;}
+#auth-overlay.show{display:flex;}
+.auth-box{width:100%;max-width:360px;background:var(--slate-dark);border:1px solid var(--steel);border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:12px;}
+.auth-box input{height:44px;border-radius:6px;border:1px solid var(--steel);background:var(--pitch);color:var(--frost);padding:0 12px;font-size:15px;}
+.empty{color:var(--fog);font-size:13px;padding:18px;text-align:center;border:1px dashed var(--steel);border-radius:8px;}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span id="conn-dot" class="dot"></span>
+    <span>TAKTLIGHT</span>
+    <span id="bpm-pill" class="mono" style="font-size:11px;color:var(--fog);">120 BPM</span>
+  </div>
+  <div class="top-controls">
+    <div class="gm-wrap">
+      <span class="mono" style="font-size:11px;color:var(--fog);">GM</span>
+      <input id="gm-slider" type="range" min="0" max="100" value="100" aria-label="Grand Master" />
+      <span id="gm-val" class="mono" style="font-size:11px;width:32px;text-align:right;">100%</span>
+    </div>
+    <button id="tap-btn" class="btn mono" type="button">TAP</button>
+    <button id="ap-btn" class="btn mono" type="button">AUTO</button>
+    <button id="bo-btn" class="btn mono" type="button">BLACKOUT</button>
+  </div>
+</header>
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-tab="scenes" type="button">Scenes</button>
+  <button class="tab" data-tab="tabs" type="button">Live Tabs</button>
+  <button class="tab" data-tab="faders" type="button">Faders</button>
+  <button class="tab" data-tab="colormix" type="button">Color Mix</button>
+  <button class="tab" data-tab="cuelist" type="button">Cue List</button>
+</nav>
+<main id="content"><div class="empty">Connecting to TaktLight…</div></main>
+
+<div id="auth-overlay">
+  <div class="auth-box">
+    <div style="font-weight:700;font-size:16px;">TaktLight Remote PIN / Token</div>
+    <div style="font-size:12px;color:var(--fog);">Enter the Bearer token or PIN configured in Settings → Automation &amp; API.</div>
+    <input id="token-input" type="password" autocomplete="off" placeholder="Bearer token / PIN" />
+    <div id="auth-err" style="font-size:12px;color:#ff6666;min-height:16px;"></div>
+    <button id="token-submit" class="btn ember" type="button">Connect</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const DEFAULT_SWATCHES = [
+    { name: "White", hex: "#FFFFFF" }, { name: "Warm", hex: "#FFB86C" },
+    { name: "Red", hex: "#FF0000" }, { name: "Orange", hex: "#FF5500" },
+    { name: "Amber", hex: "#FFB000" }, { name: "Green", hex: "#00D050" },
+    { name: "Cyan", hex: "#00D8FF" }, { name: "Blue", hex: "#0055FF" },
+    { name: "Magenta", hex: "#FF00CC" }, { name: "UV", hex: "#7700FF" }
+  ];
+
+  let token = "";
+  const hashMatch = window.location.hash.match(/token=([^&]+)/);
+  if (hashMatch) {
+    token = decodeURIComponent(hashMatch[1]);
+    try { sessionStorage.setItem("taktlight_remote_token", token); } catch {}
+    history.replaceState(null, "", window.location.pathname);
+  } else {
+    try { token = sessionStorage.getItem("taktlight_remote_token") || ""; } catch {}
+  }
+
+  let activeTab = "scenes";
+  let selectedCustomTabId = null;
+  let showData = null;
+  let rtData = null;
+  let ws = null;
+  let gmDebounce = null;
+
+  const $ = (id) => document.getElementById(id);
+  const contentEl = $("content");
+
+  function setConn(state) {
+    const dot = $("conn-dot");
+    dot.className = "dot" + (state === "ok" ? " ok" : state === "err" ? " err" : "");
+  }
+
+  function showAuth(msg) {
+    $("auth-err").textContent = msg || "";
+    $("auth-overlay").classList.add("show");
+  }
+  function hideAuth() {
+    $("auth-overlay").classList.remove("show");
+  }
+
+  async function apiFetch(path, method = "GET", body = null) {
+    const headers = {};
+    if (token) headers["Authorization"] = "Bearer " + token;
+    if (body !== null) headers["Content-Type"] = "application/json";
+    const resp = await fetch(path, { method, headers, body: body !== null ? JSON.stringify(body) : undefined });
+    if (resp.status === 401) {
+      setConn("err");
+      showAuth("Authentication required or invalid token.");
+      throw new Error("unauthorized");
+    }
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    return resp.json();
+  }
+
+  async function refreshAll() {
+    try {
+      const [s, r] = await Promise.all([
+        apiFetch("/api/v1/show/snapshot"),
+        apiFetch("/api/v1/runtime/snapshot")
+      ]);
+      showData = s.show || s;
+      rtData = r;
+      hideAuth();
+      setConn("ok");
+      renderTop();
+      renderMain();
+    } catch (e) {
+      if (String(e.message) !== "unauthorized") setConn("err");
+    }
+  }
+
+  function connectWs() {
+    if (ws) { try { ws.close(); } catch {} }
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const q = token ? "?token=" + encodeURIComponent(token) : "";
+    ws = new WebSocket(`${proto}//${window.location.host}/api/v1/ws${q}`);
+    ws.onopen = () => setConn("ok");
+    ws.onmessage = () => { void refreshAll(); };
+    ws.onclose = () => {
+      setConn("err");
+      window.setTimeout(connectWs, 2000);
+    };
+  }
+
+  function activeSceneIds() {
+    const set = new Set();
+    for (const s of (rtData?.active_scenes || [])) {
+      if (!s.releasing) set.add(s.scene_id);
+    }
+    return set;
+  }
+
+  function renderTop() {
+    if (!rtData) return;
+    const gmPct = Math.round((rtData.grand_master ?? 1) * 100);
+    $("gm-slider").value = String(gmPct);
+    $("gm-val").textContent = gmPct + "%";
+    $("bpm-pill").textContent = Math.round(rtData.live_bpm || 120) + " BPM";
+    $("bo-btn").className = "btn mono" + (rtData.blackout ? " signal" : "");
+    const apOn = Boolean(rtData.autopilot_status?.enabled);
+    $("ap-btn").className = "btn mono" + (apOn ? " pine" : "");
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  }
+
+  function renderMain() {
+    if (!showData || !rtData) return;
+    const active = activeSceneIds();
+    if (activeTab === "scenes") {
+      const scenes = showData.scenes || [];
+      if (!scenes.length) { contentEl.innerHTML = '<div class="empty">No scenes in current show.</div>'; return; }
+      const banks = new Map();
+      for (const sc of scenes) {
+        const b = sc.bank || "Bank 1";
+        if (!banks.has(b)) banks.set(b, []);
+        banks.get(b).push(sc);
+      }
+      let html = "";
+      for (const [bank, list] of banks.entries()) {
+        html += `<section class="bank"><div class="bank-title"><span>${escapeHtml(bank)}</span><span class="mono">${list.length}</span></div><div class="pad-grid">`;
+        for (const sc of list) {
+          const isOn = active.has(sc.id);
+          const mode = sc.flash_mode ? "FLASH" : "LATCH";
+          html += `<button class="pad${isOn ? " active" : ""}" data-scene-id="${escapeHtml(sc.id)}" data-flash="${sc.flash_mode ? "1" : "0"}">
+            <span class="pad-name">${escapeHtml(sc.name)}</span>
+            <span class="pad-meta mono"><span>${mode}</span><span>P${sc.priority ?? 5}</span></span>
+          </button>`;
+        }
+        html += `</div></section>`;
+      }
+      contentEl.innerHTML = html;
+      return;
+    }
+
+    if (activeTab === "tabs") {
+      const tabs = showData.live_tabs || [];
+      if (!tabs.length) { contentEl.innerHTML = '<div class="empty">No Custom Live Tabs created yet.</div>'; return; }
+      if (!selectedCustomTabId || !tabs.some(t => t.id === selectedCustomTabId)) selectedCustomTabId = tabs[0].id;
+      const cur = tabs.find(t => t.id === selectedCustomTabId) || tabs[0];
+      const sceneMap = new Map((showData.scenes || []).map(s => [s.id, s]));
+      let html = `<div style="display:flex;gap:6px;flex-wrap:wrap;">`;
+      for (const t of tabs) {
+        html += `<button class="btn${t.id === cur.id ? " ember" : ""}" data-custom-tab="${escapeHtml(t.id)}">${escapeHtml(t.name)}</button>`;
+      }
+      html += `</div>`;
+      const items = cur.items || [];
+      if (!items.length) {
+        html += '<div class="empty">Empty tab.</div>';
+      } else {
+        html += `<section class="bank"><div class="pad-grid">`;
+        for (const it of items) {
+          const sc = sceneMap.get(it.scene_id);
+          if (!sc) continue;
+          const isFlash = it.trigger_mode === "flash" || (it.trigger_mode === "inherit" && sc.flash_mode);
+          const isOn = active.has(sc.id);
+          html += `<button class="pad${isOn ? " active" : ""}" data-scene-id="${escapeHtml(sc.id)}" data-flash="${isFlash ? "1" : "0"}">
+            <span class="pad-name">${escapeHtml(it.label || sc.name)}</span>
+            <span class="pad-meta mono"><span>${isFlash ? "FLASH" : "LATCH"}</span></span>
+          </button>`;
+        }
+        html += `</div></section>`;
+      }
+      contentEl.innerHTML = html;
+      return;
+    }
+
+    if (activeTab === "faders") {
+      const faders = showData.live_faders || [];
+      if (!faders.length) { contentEl.innerHTML = '<div class="empty">No Live Faders configured.</div>'; return; }
+      const vals = rtData.live_fader_values || {};
+      let html = `<div class="fader-list">`;
+      for (const f of faders) {
+        const pct = Math.round((vals[f.id] ?? 0) * 100);
+        html += `<div class="fader-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>${escapeHtml(f.name)}</strong>
+            <span class="mono" style="color:var(--ember);">${pct}%</span>
+          </div>
+          <input type="range" min="0" max="100" value="${pct}" data-fader-id="${escapeHtml(f.id)}" />
+          <div style="display:flex;justify-content:flex-end;">
+            <button class="btn mono" style="height:32px;" data-fader-rel="${escapeHtml(f.id)}">Release 0%</button>
+          </div>
+        </div>`;
+      }
+      html += `</div>`;
+      contentEl.innerHTML = html;
+      return;
+    }
+
+    if (activeTab === "colormix") {
+      const lists = showData.live_color_lists || [];
+      const swatches = (lists[0]?.swatches?.length ? lists[0].swatches : DEFAULT_SWATCHES);
+      const groups = [{ id: "all", name: "ALL" }, ...(showData.groups || [])];
+      const ovMap = new Map((rtData.color_mix_overrides || []).filter(o => !o.releasing).map(o => [o.target_group, o.hex]));
+      let html = `<section class="bank"><div class="bank-title"><span>FX Color Variables</span></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <span class="mono" style="font-size:12px;">MAIN: <strong style="color:${escapeHtml(rtData.live_main_color || "#FF5500")}">${escapeHtml(rtData.live_main_color || "#FF5500")}</strong></span>
+          <span class="mono" style="font-size:12px;">ACCENT: <strong style="color:${escapeHtml(rtData.live_accent_color || "#00A8FF")}">${escapeHtml(rtData.live_accent_color || "#00A8FF")}</strong></span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">`;
+      for (const sw of swatches.slice(0, 8)) {
+        html += `<button class="btn" style="border-color:${escapeHtml(sw.hex)};background:${escapeHtml(sw.hex)}33;" data-cm-var="main" data-hex="${escapeHtml(sw.hex)}">M:${escapeHtml(sw.name)}</button>`;
+      }
+      html += `</div></section><section class="bank"><div class="bank-title"><span>Group × Color Matrix</span><button class="btn mono" style="height:30px;" data-cm-clear="1">Release All</button></div><table class="matrix-table">`;
+      for (const g of groups) {
+        const curHex = ovMap.get(g.id);
+        html += `<tr><th style="width:96px;">${escapeHtml(g.name)}</th>`;
+        for (const sw of swatches.slice(0, 8)) {
+          const isAct = curHex && curHex.toUpperCase() === sw.hex.toUpperCase();
+          html += `<td><button class="swatch-btn${isAct ? " active" : ""}" style="background:${escapeHtml(sw.hex)}" title="${escapeHtml(sw.name)}" data-cm-group="${escapeHtml(g.id)}" data-hex="${escapeHtml(sw.hex)}"></button></td>`;
+        }
+        html += `<td><button class="btn mono" style="height:44px;" data-cm-rel="${escapeHtml(g.id)}">Rel</button></td></tr>`;
+      }
+      html += `</table></section>`;
+      contentEl.innerHTML = html;
+      return;
+    }
+
+    if (activeTab === "cuelist") {
+      const cl = rtData.cue_list || {};
+      const activeIdx = cl.current_step_index ?? -1;
+      const cueSeqs = (showData.fx_library || []).filter(b => (b.elements || []).some(e => e.type === "scene_sequence" && e.playback_mode === "manual_go"));
+      let html = `<section class="bank"><div class="cue-bar">
+        <button class="btn ember mono" style="flex:1;min-height:48px;font-size:15px;" data-cue-cmd="go">GO (NEXT)</button>
+        <button class="btn mono" style="min-height:48px;" data-cue-cmd="back">BACK</button>
+        <button class="btn signal mono" style="min-height:48px;" data-cue-cmd="stop">STOP</button>
+      </div></section>`;
+      const block = cueSeqs.find(b => b.id === cl.sequence_block_id) || cueSeqs[0];
+      if (!block) {
+        html += '<div class="empty">No Manual Cue List (GO) sequence in current show.</div>';
+      } else {
+        const seqEl = (block.elements || []).find(e => e.type === "scene_sequence");
+        const steps = seqEl?.steps || [];
+        const sceneMap = new Map((showData.scenes || []).map(s => [s.id, s.name]));
+        html += `<section class="bank"><div class="bank-title"><span>${escapeHtml(block.name || block.id)}</span><span class="mono">${steps.length} cues</span></div>`;
+        steps.forEach((st, i) => {
+          const isCur = cl.sequence_block_id === block.id && activeIdx === i;
+          html += `<div class="cue-row${isCur ? " active" : ""}" data-cue-jump="${i}" data-cue-block="${escapeHtml(block.id)}">
+            <div><strong class="mono">#${i + 1}</strong> ${escapeHtml(sceneMap.get(st.scene_id) || st.scene_id)}${st.note ? ` <span style="color:var(--fog);font-size:12px;">· ${escapeHtml(st.note)}</span>` : ""}</div>
+            <span class="mono" style="font-size:11px;color:var(--fog);">${st.fade_sec ?? 0}s</span>
+          </div>`;
+        });
+        html += `</section>`;
+      }
+      contentEl.innerHTML = html;
+    }
+  }
+
+  // Top bar interactions
+  $("gm-slider").addEventListener("input", (e) => {
+    const pct = Number(e.target.value);
+    $("gm-val").textContent = pct + "%";
+    clearTimeout(gmDebounce);
+    gmDebounce = setTimeout(() => { void apiFetch("/api/v1/runtime/grand-master", "POST", { value: pct / 100 }); }, 40);
+  });
+  $("bo-btn").addEventListener("click", () => {
+    void apiFetch("/api/v1/runtime/blackout", "POST", { active: !rtData?.blackout }).then(refreshAll);
+  });
+  $("tap-btn").addEventListener("click", () => {
+    void apiFetch("/api/v1/runtime/tempo/tap", "POST", {}).then(refreshAll);
+  });
+  $("ap-btn").addEventListener("click", () => {
+    const cur = rtData?.autopilot_status || {};
+    void apiFetch("/api/v1/runtime/autopilot", "POST", { enabled: !cur.enabled }).then(refreshAll);
+  });
+
+  // Tab navigation
+  document.querySelectorAll("nav.tabs .tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeTab = btn.dataset.tab;
+      document.querySelectorAll("nav.tabs .tab").forEach((b) => b.classList.toggle("active", b === btn));
+      renderMain();
+    });
+  });
+
+  // Delegated touch interactions
+  contentEl.addEventListener("pointerdown", (e) => {
+    const pad = e.target.closest(".pad[data-scene-id]");
+    if (pad && pad.dataset.flash === "1") {
+      e.preventDefault();
+      void apiFetch(`/api/v1/runtime/scenes/${encodeURIComponent(pad.dataset.sceneId)}/trigger`, "POST", {}).then(refreshAll);
+    }
+  });
+  contentEl.addEventListener("pointerup", (e) => {
+    const pad = e.target.closest(".pad[data-scene-id]");
+    if (pad && pad.dataset.flash === "1") {
+      void apiFetch(`/api/v1/runtime/scenes/${encodeURIComponent(pad.dataset.sceneId)}/release`, "POST", {}).then(refreshAll);
+    }
+  });
+  contentEl.addEventListener("click", (e) => {
+    const pad = e.target.closest(".pad[data-scene-id]");
+    if (pad && pad.dataset.flash !== "1") {
+      const sid = pad.dataset.sceneId;
+      const isOn = activeSceneIds().has(sid);
+      const action = isOn ? "release" : "trigger";
+      void apiFetch(`/api/v1/runtime/scenes/${encodeURIComponent(sid)}/${action}`, "POST", {}).then(refreshAll);
+      return;
+    }
+    const ctab = e.target.closest("[data-custom-tab]");
+    if (ctab) { selectedCustomTabId = ctab.dataset.customTab; renderMain(); return; }
+    const frel = e.target.closest("[data-fader-rel]");
+    if (frel) {
+      void apiFetch(`/api/v1/runtime/live-faders/${encodeURIComponent(frel.dataset.faderRel)}`, "POST", { value: 0 }).then(refreshAll);
+      return;
+    }
+    const cmVar = e.target.closest("[data-cm-var]");
+    if (cmVar) {
+      void apiFetch("/api/v1/runtime/color-mix/var", "POST", { slot: cmVar.dataset.cmVar, hex: cmVar.dataset.hex }).then(refreshAll);
+      return;
+    }
+    const cmGrp = e.target.closest("[data-cm-group]");
+    if (cmGrp) {
+      void apiFetch("/api/v1/runtime/color-mix/override", "POST", { target_group: cmGrp.dataset.cmGroup, hex: cmGrp.dataset.hex }).then(refreshAll);
+      return;
+    }
+    const cmRel = e.target.closest("[data-cm-rel]");
+    if (cmRel) {
+      void apiFetch("/api/v1/runtime/color-mix/release", "POST", { target_group: cmRel.dataset.cmRel }).then(refreshAll);
+      return;
+    }
+    if (e.target.closest("[data-cm-clear]")) {
+      void apiFetch("/api/v1/runtime/color-mix/release", "POST", {}).then(refreshAll);
+      return;
+    }
+    const cueCmd = e.target.closest("[data-cue-cmd]");
+    if (cueCmd) {
+      void apiFetch(`/api/v1/runtime/cue-list/${cueCmd.dataset.cueCmd}`, "POST", {}).then(refreshAll);
+      return;
+    }
+    const cueRow = e.target.closest("[data-cue-jump]");
+    if (cueRow) {
+      const blockId = cueRow.dataset.cueBlock;
+      const idx = Number(cueRow.dataset.cueJump);
+      const loaded = rtData?.cue_list?.sequence_block_id === blockId;
+      const p = loaded
+        ? apiFetch("/api/v1/runtime/cue-list/jump", "POST", { step_index: idx })
+        : apiFetch("/api/v1/runtime/cue-list/load", "POST", { sequence_block_id: blockId }).then(() =>
+            apiFetch("/api/v1/runtime/cue-list/jump", "POST", { step_index: idx })
+          );
+      void p.then(refreshAll);
+    }
+  });
+
+  contentEl.addEventListener("input", (e) => {
+    const inp = e.target.closest("input[data-fader-id]");
+    if (!inp) return;
+    const val = Number(inp.value) / 100;
+    void apiFetch(`/api/v1/runtime/live-faders/${encodeURIComponent(inp.dataset.faderId)}`, "POST", { value: val });
+  });
+
+  $("token-submit").addEventListener("click", () => {
+    token = $("token-input").value.trim();
+    try { sessionStorage.setItem("taktlight_remote_token", token); } catch {}
+    void refreshAll().then(() => connectWs());
+  });
+
+  void refreshAll().then(() => connectWs());
+})();
+</script>
+</body>
+</html>

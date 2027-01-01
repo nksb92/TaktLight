@@ -2,15 +2,18 @@ import {
   Check,
   Copy,
   KeyRound,
+  QrCode,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   Terminal,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   generateRandomBearerToken,
   validateApiPort,
 } from "../lib/automationEcosystemLogic";
+import { buildQrSvgPath, encodeQrMatrix } from "../lib/qrCodeSvg";
 import { useTaktStore } from "../store/useTaktStore";
 import { HelpTooltip } from "./HelpTooltip";
 import { Switch } from "./Switch";
@@ -22,16 +25,20 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
   const configureLocalApi = useTaktStore((s) => s.configureLocalApi);
 
   const [enabledDraft, setEnabledDraft] = useState(apiStatus.enabled);
+  const [allowLanDraft, setAllowLanDraft] = useState(apiStatus.allow_lan_bind);
   const [portDraft, setPortDraft] = useState(String(apiStatus.port));
   const [tokenDraft, setTokenDraft] = useState("");
+  const [lastAppliedToken, setLastAppliedToken] = useState<string | null>(null);
+  const [showQr, setShowQr] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!active) return;
     setEnabledDraft(apiStatus.enabled);
+    setAllowLanDraft(apiStatus.allow_lan_bind);
     setPortDraft(String(apiStatus.port));
-  }, [active, apiStatus.enabled, apiStatus.port]);
+  }, [active, apiStatus.enabled, apiStatus.allow_lan_bind, apiStatus.port]);
 
   const parsedPort = Number.parseInt(portDraft.trim(), 10);
   const portError = validateApiPort(parsedPort);
@@ -39,6 +46,21 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
   const restBaseUrl = apiStatus.running
     ? apiStatus.base_url
     : `http://127.0.0.1:${displayPort}`;
+  const remoteUrl = apiStatus.running
+    ? apiStatus.remote_url
+    : `http://${allowLanDraft && apiStatus.lan_ipv4 ? apiStatus.lan_ipv4 : "127.0.0.1"}:${displayPort}/remote`;
+  const qrTargetUrl = useMemo(() => {
+    const tok = tokenDraft.trim() || lastAppliedToken;
+    return tok ? `${remoteUrl}#token=${encodeURIComponent(tok)}` : remoteUrl;
+  }, [remoteUrl, tokenDraft, lastAppliedToken]);
+  const qrSvg = useMemo(() => {
+    if (!showQr) return null;
+    try {
+      return buildQrSvgPath(encodeQrMatrix(qrTargetUrl));
+    } catch {
+      return null;
+    }
+  }, [showQr, qrTargetUrl]);
   const mcpUrl = apiStatus.running ? apiStatus.mcp_url : `${restBaseUrl}/mcp`;
   const openApiUrl = apiStatus.running
     ? apiStatus.openapi_url
@@ -62,6 +84,7 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
   const applyApiSettings = async (
     nextEnabled?: boolean,
     clearBearerToken = false,
+    nextAllowLan?: boolean,
   ) => {
     const portNum = Number.parseInt(portDraft.trim(), 10);
     if (validateApiPort(portNum)) return;
@@ -74,8 +97,13 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
         bearer_token:
           !clearBearerToken && trimmedToken.length > 0 ? trimmedToken : null,
         clear_bearer_token: clearBearerToken,
+        allow_lan_bind: nextAllowLan ?? allowLanDraft,
       });
-      if (clearBearerToken || trimmedToken.length > 0) {
+      if (clearBearerToken) {
+        setTokenDraft("");
+        setLastAppliedToken(null);
+      } else if (trimmedToken.length > 0) {
+        setLastAppliedToken(trimmedToken);
         setTokenDraft("");
       }
     } finally {
@@ -139,7 +167,7 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
                 data-testid="local-api-port-input"
                 value={portDraft}
                 onChange={(e) => setPortDraft(e.target.value)}
-                className="h-8 px-2.5 rounded bg-pitch border border-steel text-frost focus:outline-none focus:border-ember"
+                className="h-8 px-2.5 rounded bg-pitch border border-steel text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               />
               {portError && (
                 <span className="text-[11px] text-signal">{portError}</span>
@@ -162,7 +190,7 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
                   }
                   value={tokenDraft}
                   onChange={(e) => setTokenDraft(e.target.value)}
-                  className="flex-1 min-w-0 h-8 px-2.5 rounded bg-pitch border border-steel text-frost focus:outline-none focus:border-ember"
+                  className="flex-1 min-w-0 h-8 px-2.5 rounded bg-pitch border border-steel text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 />
                 <button
                   type="button"
@@ -209,7 +237,7 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
               Status:{" "}
               <strong className={apiStatus.running ? "text-pine" : "text-mist"}>
                 {apiStatus.running
-                  ? `LISTENING 127.0.0.1:${apiStatus.port}`
+                  ? `LISTENING ${apiStatus.bind_address}:${apiStatus.port}`
                   : "STOPPED"}
               </strong>
               {" · "}WS:{" "}
@@ -230,6 +258,114 @@ export function AutomationSettingsContent({ active }: { active: boolean }) {
           {apiStatus.last_error && (
             <div className="rounded border border-signal/70 bg-signal/15 px-2.5 py-1.5 font-mono text-[11px] text-frost">
               {apiStatus.last_error}
+            </div>
+          )}
+        </div>
+
+        {/* Tablet & Phone Touch Web Remote + Opt-In LAN + Offline QR Code */}
+        <div
+          data-testid="touch-remote-card"
+          className="rounded-md border border-steel bg-slate-dark p-3.5 flex flex-col gap-3"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Smartphone className="w-4 h-4 text-ember shrink-0" />
+              <span className="font-sans text-xs font-semibold text-frost flex items-center gap-1.5">
+                <span>Touch Web Remote &amp; Opt-In LAN Access</span>
+                <HelpTooltip text="Opt-in 0.0.0.0 bind for tablets/phones on your venue Wi-Fi. Requires a Bearer token or PIN (4+ chars) and serves /remote offline." />
+              </span>
+            </div>
+            <Switch
+              checked={allowLanDraft}
+              disabled={busy || portError !== null}
+              testId="local-api-lan-toggle"
+              ariaLabel="Allow LAN Remote Access"
+              size="md"
+              accent="ember"
+              onChange={(next) => {
+                setAllowLanDraft(next);
+                if (enabledDraft) {
+                  void applyApiSettings(undefined, false, next);
+                }
+              }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 bg-pitch px-2.5 py-1.5 rounded border border-steel/60 font-mono text-xs">
+            <span className="text-fog w-28 shrink-0">Touch Remote</span>
+            <span
+              data-testid="endpoint-url-remote"
+              className="text-mist truncate flex-1 select-all"
+            >
+              {remoteUrl}
+            </span>
+            <button
+              type="button"
+              data-testid="toggle-remote-qr-btn"
+              onClick={() => setShowQr((v) => !v)}
+              className={`h-7 px-2 rounded border text-[11px] inline-flex items-center gap-1 shrink-0 ${
+                showQr
+                  ? "border-ember bg-ember/20 text-frost"
+                  : "border-steel bg-ink text-mist hover:border-fog"
+              }`}
+            >
+              <QrCode className="w-3 h-3" />
+              <span>{showQr ? "Hide QR" : "QR Code"}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="copy-endpoint-remote"
+              onClick={() => void copyText("remote", remoteUrl)}
+              className="h-7 px-2 rounded border border-steel bg-ink text-[11px] text-mist hover:border-fog inline-flex items-center gap-1 shrink-0"
+            >
+              {copiedKey === "remote" ? (
+                <>
+                  <Check className="w-3 h-3 text-pine" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {showQr && qrSvg && (
+            <div
+              data-testid="remote-qr-panel"
+              className="flex flex-col sm:flex-row items-center gap-4 rounded border border-steel/70 bg-pitch p-3"
+            >
+              <div className="p-2 rounded bg-frost shrink-0">
+                <svg
+                  data-testid="remote-qr-svg"
+                  width={156}
+                  height={156}
+                  viewBox={`0 0 ${qrSvg.viewBoxSize} ${qrSvg.viewBoxSize}`}
+                  shapeRendering="crispEdges"
+                  role="img"
+                  aria-label="Touch Web Remote QR Code"
+                >
+                  <rect
+                    width={qrSvg.viewBoxSize}
+                    height={qrSvg.viewBoxSize}
+                    fill="#F2F6FB"
+                  />
+                  <path d={qrSvg.path} fill="#0A0F18" />
+                </svg>
+              </div>
+              <div className="flex flex-col gap-1.5 font-mono text-[11px] text-fog min-w-0">
+                <div className="text-frost font-semibold">
+                  Scan on Tablet or Phone
+                </div>
+                <div className="text-mist break-all">{remoteUrl}</div>
+                <div>
+                  {apiStatus.allow_lan_bind
+                    ? "LAN access enabled with mandatory token authentication."
+                    : "Loopback only (127.0.0.1). Set a PIN/Token and enable LAN Access for phone/tablet Wi-Fi."}
+                </div>
+              </div>
             </div>
           )}
         </div>

@@ -10,6 +10,12 @@ type LastBundleActivity,
 type LocalApiStatusDto,
 type McpClientConfigsBundleDto
 } from "../lib/automationEcosystemLogic";
+import {
+DEFAULT_EXTERNAL_CONTROL_CONFIGS,
+DEFAULT_EXTERNAL_CONTROL_STATUS,
+type ExternalControlConfigsDto,
+type ExternalControlStatusDto
+} from "./slices/externalControlSlice";
 import { reportError } from "../lib/errorReporting";
 import {
 loadFavoriteFixtureIds,
@@ -23,10 +29,14 @@ DMX_UNIVERSE_CHANNELS
 } from "../lib/frameDecoder";
 import {
 type AudioInputDeviceInfo,
+type ColorMixOverride,
+type CueListRuntime,
 DEFAULT_AUTOPILOT_STATUS,
 DEFAULT_EXTERNAL_SYNC_STATUS,
+DEFAULT_LIVE_ACCENT_COLOR,
 DEFAULT_LIVE_AUDIO_CONFIG,
 DEFAULT_LIVE_AUDIO_METRICS,
+DEFAULT_LIVE_MAIN_COLOR,
 DEFAULT_MIDI_STATUS,
 type EnergyAutoPilotStatus,
 type EnergyTier,
@@ -415,7 +425,7 @@ export function createInitialShowState(): ShowStateDto {
         name: "New Scene",
         bank: "Bank 1",
         target_group: null,
-        priority: 10,
+        priority: 5,
         fade_in_sec: 0,
         fade_out_sec: 0,
         duration_value: 4,
@@ -427,7 +437,7 @@ export function createInitialShowState(): ShowStateDto {
         name: "Cyber Intro",
         bank: "Bank 1",
         target_group: null,
-        priority: 10,
+        priority: 5,
         fade_in_sec: 0,
         fade_out_sec: 0,
         duration_value: 16,
@@ -577,6 +587,17 @@ export function createInitialState() {
     quickColorOverrideHex: null as string | null,
     fohShowLock: false,
     groupDimmerOverrides: {} as Record<string, number>,
+    liveFaderValues: {} as Record<string, number>,
+    liveMainColor: DEFAULT_LIVE_MAIN_COLOR,
+    liveAccentColor: DEFAULT_LIVE_ACCENT_COLOR,
+    colorMixOverrides: [] as ColorMixOverride[],
+    cueList: {
+      loaded_scene_id: null,
+      current_step_index: null,
+      active_steps: [],
+      next_trigger_order: 0n,
+    } as CueListRuntime,
+    openPopoutPanels: [] as string[],
     midiStatus: { ...DEFAULT_MIDI_STATUS } as MidiDeviceStatus,
     midiLearnTarget: null as MidiTarget | null,
     liveAudioConfig: { ...DEFAULT_LIVE_AUDIO_CONFIG } as LiveAudioConfig,
@@ -596,6 +617,12 @@ export function createInitialState() {
     gettingStartedOpen: false,
     gettingStartedDismissed: loadGettingStartedDismissed(),
     localApiStatus: { ...DEFAULT_LOCAL_API_STATUS } as LocalApiStatusDto,
+    externalControlStatus: {
+      ...DEFAULT_EXTERNAL_CONTROL_STATUS,
+    } as ExternalControlStatusDto,
+    externalControlConfigs: {
+      ...DEFAULT_EXTERNAL_CONTROL_CONFIGS,
+    } as ExternalControlConfigsDto,
     mcpClientConfigs: buildFallbackMcpClientConfigs(
       DEFAULT_LOCAL_API_STATUS.port,
       false,

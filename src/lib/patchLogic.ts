@@ -3,6 +3,9 @@ import type {
   EnergyProfileDef,
   EnergyTier,
   HazerLaneDef,
+  LiveColorListDef,
+  LiveFaderDef,
+  LiveTabDef,
   MidiBindingDef,
 } from "./liveControlLogic";
 import type {
@@ -199,6 +202,12 @@ export interface ShowStateDto {
   midi_mappings?: MidiBindingDef[];
   energy_profiles?: EnergyProfileDef[];
   hazer_lanes?: HazerLaneDef[];
+  live_faders?: LiveFaderDef[];
+  color_lists?: LiveColorListDef[];
+  live_main_color?: string;
+  live_accent_color?: string;
+  active_color_list_id?: string | null;
+  live_tabs?: LiveTabDef[];
 }
 
 export interface UniverseSegment {

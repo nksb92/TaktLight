@@ -7,6 +7,7 @@ pub mod patch;
 pub mod spatial;
 pub mod targets;
 pub mod undo;
+pub mod undo_history;
 pub mod undo_refs;
 pub mod xml;
 

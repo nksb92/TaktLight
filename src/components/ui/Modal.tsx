@@ -13,6 +13,7 @@ export interface ModalProps {
   testId?: string;
   closeAriaLabel?: string;
   maxWidthClassName?: string;
+  bodyClassName?: string;
   backdropClose?: boolean;
   children: ReactNode;
 }
@@ -28,6 +29,7 @@ export function Modal({
   testId,
   closeAriaLabel,
   maxWidthClassName = "max-w-md",
+  bodyClassName = "p-4",
   backdropClose = true,
   children,
 }: ModalProps) {
@@ -61,15 +63,15 @@ export function Modal({
               type="button"
               aria-label={closeAriaLabel ?? `Close ${title}`}
               onClick={onClose}
-              className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost"
+              className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-ink text-fog hover:text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
-        {children}
+        <div className={bodyClassName}>{children}</div>
         {footer && (
-          <div className="flex items-center justify-end gap-2 px-4 py-2.5 bg-slate border-t border-steel">
+          <div className="flex items-center justify-end gap-2 px-4 py-3 bg-slate border-t border-steel">
             {footer}
           </div>
         )}

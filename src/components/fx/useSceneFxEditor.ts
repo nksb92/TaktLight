@@ -66,6 +66,8 @@ export function useSceneFxEditor(props: {
     setFxSeqPlaybackMode,
     fxSeqRandomNextScene,
     setFxSeqRandomNextScene,
+    fxSeqClearColorMixOnGo,
+    setFxSeqClearColorMixOnGo,
     fxSeqSteps,
     setFxSeqSteps,
     setSeqDropNotice,
@@ -459,6 +461,7 @@ export function useSceneFxEditor(props: {
     nextMode: SequencePlaybackMode = fxSeqPlaybackMode,
     explicitBlockId?: string,
     nextRandomNext: boolean = fxSeqRandomNextScene,
+    nextClearColorMixOnGo: boolean = fxSeqClearColorMixOnGo,
   ) => {
     const targetBlock = explicitBlockId
       ? showState.fx_library.find((b) => b.id === explicitBlockId) ??
@@ -467,12 +470,14 @@ export function useSceneFxEditor(props: {
     setFxSeqSteps(nextSteps);
     setFxSeqPlaybackMode(nextMode);
     setFxSeqRandomNextScene(nextRandomNext);
+    setFxSeqClearColorMixOnGo(nextClearColorMixOnGo);
     if (!targetBlock) {
       await syncSelectedSceneBlock({
         kind: "scene_sequence",
         sequencePlaybackMode: nextMode,
         sequenceSteps: nextSteps,
         sequenceRandomNextScene: nextRandomNext,
+        sequenceClearColorMixOnGo: nextClearColorMixOnGo,
       });
       return;
     }
@@ -485,6 +490,7 @@ export function useSceneFxEditor(props: {
       playback_mode: nextMode,
       steps: nextSteps,
       ...(nextRandomNext ? { random_next_scene: true } : {}),
+      ...(nextClearColorMixOnGo ? { clear_color_mix_on_go: true } : {}),
     };
     const seqIdx = existingProc.findIndex((el) => el.kind === "scene_sequence");
     const nextProc =

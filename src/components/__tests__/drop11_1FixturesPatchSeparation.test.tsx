@@ -42,6 +42,7 @@ describe("Drop 11.1 — Fixtures & Patch Clean Separation", () => {
       `catalog-item-${TEST_TUBE_8SEG_ID}`,
     );
     fireEvent.click(customItem);
+    fireEvent.contextMenu(customItem);
 
     await waitFor(() => {
       expect(screen.getByTestId("fixture-detail-edit-template-btn")).toHaveTextContent(
@@ -63,10 +64,11 @@ describe("Drop 11.1 — Fixtures & Patch Clean Separation", () => {
         .fixtureSummaries.some((s) => s.id === TEST_TUBE_8SEG_ID),
     ).toBe(false);
 
-    // Standard profile shows Edit as Template and hides Delete
+    // Standard profile shows Edit as Template and hides Delete in right-click menu
     fireEvent.click(screen.getByTestId("fixture-source-filter-standard"));
     const stdItem = await screen.findByTestId("catalog-item-standard/rlcv3.json");
     fireEvent.click(stdItem);
+    fireEvent.contextMenu(stdItem);
     await waitFor(() => {
       expect(screen.getByTestId("fixture-detail-edit-template-btn")).toHaveTextContent(
         /Edit as Template/i,

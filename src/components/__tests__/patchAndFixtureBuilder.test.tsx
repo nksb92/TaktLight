@@ -47,7 +47,9 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
     expect(afterCollisionPatch).toHaveLength(4);
     expect(afterCollisionPatch[3].address).toBe(103);
 
-    // Unpatch first fixture and Undo restores it
+    // Unpatch first fixture via row right-click menu and Undo restores it
+    const firstId = useTaktStore.getState().showState.patch[0].id;
+    fireEvent.contextMenu(screen.getByTestId(`patch-block-${firstId}`));
     await act(async () => {
       fireEvent.click(screen.getByLabelText("Unpatch Stage Tube 1"));
       await Promise.resolve();
@@ -117,7 +119,13 @@ describe("PatchView & FixtureBuilder Normal Usage", () => {
     expect(saved).toBeDefined();
     expect(saved!.modes.length).toBeGreaterThanOrEqual(2);
 
-    // Delete the custom user fixture cleanly (confirmed via ConfirmModal)
+    // Delete the custom user fixture cleanly via right-click (confirmed via ConfirmModal)
+    await waitFor(() => {
+      expect(screen.getByTestId("fixture-details-column")).toHaveTextContent(
+        "Custom Dual Mode Bar",
+      );
+    });
+    fireEvent.contextMenu(screen.getByTestId("fixture-details-column"));
     await act(async () => {
       fireEvent.click(screen.getByLabelText("Delete Custom Dual Mode Bar"));
       await Promise.resolve();

@@ -231,3 +231,34 @@ TaktLight supports **Art-Net 4 RDM** (`ArtTodRequest` `0x8000`, `ArtTodData` `0x
 * **Operating Mode / Personality:** Select a personality from the **Operating Mode** dropdown to send `SET_COMMAND` (`PID 0x00E0`) and switch channel footprint remotely.
 * **Identify Device:** Click **Identify** to toggle the fixture's physical beacon/locate mode (`PID 0x1000`) while verifying truss positions.
 * **RDM Hardware Requirements:** Every splitter/optocoupler between your Art-Net node and fixtures must be **RDM-bidirectional**; standard unidirectional DMX splitters drop RDM responses.
+
+---
+
+## External Control: Stream Deck USB, UDP OSC & DMX Input Merge (Drop 12)
+
+Configure all external control bridges in **Settings (`Ctrl+,`) → External Control** (persisted per machine in `live_io_config.json` without dirtying `.takt.xml`).
+
+### 1. Direct Elgato Stream Deck USB
+TaktLight includes a zero-C-dependency native USB HID driver (`protocol/streamdeck.rs`) supporting **Stream Deck Mini**, **Original**, **MK.2**, **XL**, and **Stream Deck+** (including rotary dial rotate/press for Grand Master, BPM, Live Faders, Blackout, Tap Tempo, and Cue GO/BACK) with no Bitfocus Companion middleman required.
+* **Linux udev Permissions (`/dev/hidraw*`):** Grant non-root HID access to Elgato VID `0x0FD9`:
+  ```bash
+  echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0fd9", MODE="0666", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/50-elgato-streamdeck.rules
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  ```
+
+### 2. Native UDP OSC In / Out (`UDP 9000` / `9001`)
+Enable **UDP OSC In / Out** for TouchOSC, Lemur, Bitfocus Companion, DAWs, and VJ software (Resolume / TouchDesigner). Both single OSC messages and `#bundle` packets are supported:
+* `/taktlight/gm` (`float 0..1`) — Grand Master
+* `/taktlight/blackout` (`0|1`) — Blackout
+* `/taktlight/tap` (`1`) / `/taktlight/bpm` (`float 20..300`) — Tap Tempo / BPM
+* `/taktlight/autopilot` (`0|1`) / `/taktlight/flash` (`0|1`) — Energy Auto-Pilot / Flash
+* `/taktlight/scene/<scene_id>` (`1` trigger, `0` release) — Scene trigger/release
+* `/taktlight/fader/<fader_id>` (`float 0..1`) — Live Fader level (`0.0` releases Raw DMX / Scene faders)
+* `/taktlight/cue/go`, `/taktlight/cue/back`, `/taktlight/cue/stop` — Manual Cue List transport
+* `/taktlight/colormix/main`, `/taktlight/colormix/accent`, `/taktlight/colormix/group/<group_id>` (`string "#RRGGBB"` or `""` to release) — Live Color Mix
+
+### 3. Art-Net & sACN DMX Input + `HTP` / `LTP` Merge
+Listen for incoming **Art-Net** (`UDP 6454`) or **sACN** (`UDP 5568`) universes from an external fader wing or house desk:
+* **Self-Loop Prevention:** TaktLight automatically ignores its own sACN `CID` and local NIC IP addresses so concurrent DMX output and DMX input on the same machine never feedback-loop.
+* **Per-Universe Merge (`HTP` / `LTP`):** Merged in Stage 4 below `Blackout`, `Hazer Safety`, and `Channel Park`.
+* **DMX Channel Triggers:** Map individual incoming universe/channels to `Grand Master`, `Blackout`, `Cue GO`, `Cue BACK`, `Scene`, `Live Fader`, or `Group Dimmer`.

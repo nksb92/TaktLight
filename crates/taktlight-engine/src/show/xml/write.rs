@@ -235,7 +235,7 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
             name: s.name.clone(),
             bank: s.bank.clone(),
             target_group: s.target_group.clone(),
-            priority: s.priority,
+            priority: clamp_priority(s.priority),
             fade_in_sec: s.fade_in_sec,
             fade_out_sec: s.fade_out_sec,
             duration_value: s.duration_value,
@@ -565,6 +565,11 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                         MidiTarget::HazerLevel { lane_id } => {
                             ("hazer_level", Some(lane_id.clone()), None)
                         }
+                        MidiTarget::LiveFader { fader_id } => {
+                            ("live_fader", Some(fader_id.clone()), None)
+                        }
+                        MidiTarget::CueGo => ("cue_go", None, None),
+                        MidiTarget::CueBack => ("cue_back", None, None),
                     };
                     MidiBindingXml {
                         id: b.id.clone(),
@@ -644,6 +649,154 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                     max_burst_sec: h.max_burst_sec.clamp(1.0, 60.0),
                     cooldown_sec: h.cooldown_sec.clamp(0.0, 120.0),
                     fixture_id: h.fixture_id.clone(),
+                })
+                .collect(),
+        },
+        live_faders: LiveFadersXml {
+            entries: show
+                .live_faders
+                .iter()
+                .map(|f| {
+                    let (kind, channels, merge_mode, scene_id, group_id) = match &f.source {
+                        LiveFaderSource::RawDmx {
+                            channels,
+                            merge_mode,
+                        } => {
+                            let ch_str = channels
+                                .iter()
+                                .map(|c| format!("{}:{}", c.universe, c.channel))
+                                .collect::<Vec<_>>()
+                                .join(",");
+                            let mm = match merge_mode {
+                                RawDmxMergeMode::Htp => "htp",
+                                RawDmxMergeMode::Ltp => "ltp",
+                            };
+                            (
+                                "raw_dmx".to_string(),
+                                Some(ch_str),
+                                Some(mm.to_string()),
+                                None,
+                                None,
+                            )
+                        }
+                        LiveFaderSource::SceneIntensity { scene_id } => (
+                            "scene_intensity".to_string(),
+                            None,
+                            None,
+                            Some(scene_id.clone()),
+                            None,
+                        ),
+                        LiveFaderSource::GroupDimmer { group_id } => (
+                            "group_dimmer".to_string(),
+                            None,
+                            None,
+                            None,
+                            Some(group_id.clone()),
+                        ),
+                    };
+                    LiveFaderXml {
+                        id: f.id.clone(),
+                        name: f.name.clone(),
+                        kind,
+                        channels,
+                        merge_mode,
+                        scene_id,
+                        group_id,
+                        priority: clamp_priority(f.priority),
+                        color: f.color.clone(),
+                    }
+                })
+                .collect(),
+        },
+        live_color_mix: if show.color_lists.is_empty()
+            && show.active_color_list_id.is_none()
+            && show
+                .live_main_color
+                .eq_ignore_ascii_case(&default_live_main_color())
+            && show
+                .live_accent_color
+                .eq_ignore_ascii_case(&default_live_accent_color())
+        {
+            None
+        } else {
+            Some(LiveColorMixXml {
+                main_color: Some(show.live_main_color.clone()),
+                accent_color: Some(show.live_accent_color.clone()),
+                active_list_id: show.active_color_list_id.clone(),
+                color_lists: show
+                    .color_lists
+                    .iter()
+                    .map(|l| LiveColorListXml {
+                        id: l.id.clone(),
+                        name: l.name.clone(),
+                        swatches: l
+                            .swatches
+                            .iter()
+                            .map(|sw| LiveColorSwatchXml {
+                                name: sw.name.clone(),
+                                hex: sw.hex.clone(),
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            })
+        },
+        live_tabs: LiveTabsXml {
+            entries: show
+                .live_tabs
+                .iter()
+                .map(|t| LiveTabXml {
+                    id: t.id.clone(),
+                    name: t.name.clone(),
+                    color: t.color.clone(),
+                    auto_append_scenes: t.auto_append_scenes,
+                    sections: t
+                        .sections
+                        .iter()
+                        .map(|s| LiveTabSectionXml {
+                            id: s.id.clone(),
+                            name: s.name.clone(),
+                            color: s.color.clone(),
+                        })
+                        .collect(),
+                    items: t
+                        .items
+                        .iter()
+                        .map(|it| LiveTabItemXml {
+                            id: it.id.clone(),
+                            kind: match it.kind {
+                                LiveTabItemKind::Scene => None,
+                                LiveTabItemKind::Label => Some("label".to_string()),
+                                LiveTabItemKind::Fader => Some("fader".to_string()),
+                            },
+                            scene_id: it.scene_id.clone(),
+                            fader_id: it.fader_id.clone(),
+                            label: it.label.clone(),
+                            color: it.color.clone(),
+                            bg_color: it.bg_color.clone(),
+                            font_size: it.font_size.map(|fs| match fs {
+                                LiveLabelFontSize::Sm => "sm".to_string(),
+                                LiveLabelFontSize::Md => "md".to_string(),
+                                LiveLabelFontSize::Lg => "lg".to_string(),
+                            }),
+                            align: it.align.map(|al| match al {
+                                LiveLabelAlign::Left => "left".to_string(),
+                                LiveLabelAlign::Center => "center".to_string(),
+                                LiveLabelAlign::Right => "right".to_string(),
+                            }),
+                            trigger_mode: match it.trigger_mode {
+                                LiveTabTriggerMode::Inherit => None,
+                                LiveTabTriggerMode::Latch => Some("latch".to_string()),
+                                LiveTabTriggerMode::Flash => Some("flash".to_string()),
+                            },
+                            hotkey: it.hotkey.clone(),
+                            section_id: it.section_id.clone(),
+                            col: it.col,
+                            row: it.row,
+                            col_span: it.col_span,
+                            row_span: it.row_span,
+                        })
+                        .collect(),
                 })
                 .collect(),
         },

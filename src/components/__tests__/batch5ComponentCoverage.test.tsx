@@ -429,12 +429,9 @@ describe("Batch 5 Component Coverage", () => {
     expect(reqSpy).toHaveBeenCalledWith({ type: "import_bundle" });
   });
 
-  it("LiveControlView covers Flash/Strobe keyboard, pointerCancel, blur, and Group Dimmer sliders", () => {
-    const flashSpy = vi
-      .spyOn(useTaktStore.getState(), "setFlashStrobe")
-      .mockResolvedValue();
-    const grpDimSpy = vi
-      .spyOn(useTaktStore.getState(), "setGroupDimmerOverride")
+  it("LiveControlView covers Live Fader Bank keyboard, double-click reset, and Group Dimmer faders", () => {
+    const faderSpy = vi
+      .spyOn(useTaktStore.getState(), "setLiveFader")
       .mockResolvedValue();
 
     useTaktStore.setState((s) => ({
@@ -448,28 +445,27 @@ describe("Batch 5 Component Coverage", () => {
             targets: [],
           },
         ],
+        live_faders: [
+          {
+            id: "fdr_wash",
+            name: "Wash Front",
+            source: { kind: "group_dimmer", group_id: "grp_wash" },
+            priority: 5,
+            color: null,
+          },
+        ],
       },
     }));
 
     render(<LiveControlView />);
 
-    const flashBtn = screen.getByRole("button", { name: /FLASH \/ STROBE/i });
-    fireEvent.keyDown(flashBtn, { key: " " });
-    expect(flashSpy).toHaveBeenCalledWith(true);
-    fireEvent.keyUp(flashBtn, { key: " " });
-    expect(flashSpy).toHaveBeenCalledWith(false);
-
-    fireEvent.keyDown(flashBtn, { key: "Enter" });
-    fireEvent.pointerCancel(flashBtn);
-    expect(flashSpy).toHaveBeenLastCalledWith(false);
-
-    fireEvent.keyDown(flashBtn, { key: "Enter" });
-    fireEvent.blur(flashBtn);
-    expect(flashSpy).toHaveBeenLastCalledWith(false);
-
-    const grpSlider = screen.getByLabelText("Group Dimmer Wash Front");
-    fireEvent.change(grpSlider, { target: { value: "0.4" } });
-    expect(grpDimSpy).toHaveBeenCalledWith("grp_wash", 0.4);
+    const faderTrack = screen.getByTestId("live-fader-track-fdr_wash");
+    fireEvent.keyDown(faderTrack, { key: "ArrowDown" });
+    expect(faderSpy).toHaveBeenCalled();
+    fireEvent.keyDown(faderTrack, { key: "End" });
+    expect(faderSpy).toHaveBeenCalledWith("fdr_wash", 0);
+    fireEvent.doubleClick(faderTrack);
+    expect(faderSpy).toHaveBeenCalledWith("fdr_wash", 1);
   });
 
   it("EnergyAutoPilotPanel covers active role scenes and active role color scene chips", () => {

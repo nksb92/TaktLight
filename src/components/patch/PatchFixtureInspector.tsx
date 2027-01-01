@@ -113,7 +113,7 @@ export function PatchFixtureInspector({
       aria-label="Fixture Inspector"
       data-testid="patch-inspector-pane"
       style={{ width: `${rightPx}px` }}
-      className="w-full lg:w-auto lg:shrink-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
+      className="w-full lg:w-auto lg:shrink-0 min-h-0 bg-slate-dark border border-steel rounded-panel flex flex-col overflow-hidden"
     >
       <div className="px-3 py-2 border-b border-steel bg-ink flex items-center justify-between gap-2 shrink-0">
         <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-frost truncate">
@@ -162,7 +162,7 @@ export function PatchFixtureInspector({
                   if (raw === "__noop") return;
                   onBatchRoleChange(raw ? (raw as FixtureRole) : null);
                 }}
-                className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               >
                 <option value="__noop">Choose category to apply…</option>
                 <option value="">Unassigned (Global)</option>
@@ -310,7 +310,7 @@ export function PatchFixtureInspector({
                     if (e.key === "Enter") onCommitInspectorName();
                     if (e.key === "Escape") onCancelInspectorName();
                   }}
-                  className="h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost focus:outline-none focus:border-ember"
+                  className="h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 />
                 <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                   <button
@@ -391,7 +391,7 @@ export function PatchFixtureInspector({
                       onKeyDown={(e) => {
                         if (e.key === "Enter") onCommitInspectorMove();
                       }}
-                      className="h-7 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                      className="h-7 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                     />
                   </label>
                   <label className="flex flex-col gap-0.5">
@@ -408,7 +408,7 @@ export function PatchFixtureInspector({
                       onKeyDown={(e) => {
                         if (e.key === "Enter") onCommitInspectorMove();
                       }}
-                      className="h-7 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                      className="h-7 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                     />
                   </label>
                   <button
@@ -456,7 +456,7 @@ export function PatchFixtureInspector({
                   data-testid="inspector-dmx-mode-select"
                   value={selectedFixture.mode}
                   onChange={(e) => onRequestModeSwitch(e.target.value)}
-                  className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                  className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 >
                   {(selectedDetail?.expanded_modes ?? []).length > 0 ? (
                     (selectedDetail?.expanded_modes ?? []).map((m) => (
@@ -550,7 +550,7 @@ export function PatchFixtureInspector({
                       raw ? (raw as FixtureRole) : null,
                     );
                   }}
-                  className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                  className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                 >
                   <option value="">Unassigned (Global)</option>
                   {FIXTURE_ROLES.map((r) => (
@@ -619,7 +619,7 @@ export function PatchFixtureInspector({
                         white_mode: e.target.value as WhiteMode,
                       })
                     }
-                    className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+                    className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                   >
                     <option value="replace">replace</option>
                     <option value="add">add</option>

@@ -1,7 +1,12 @@
-import { Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { DimmerPaletteDef } from "../../lib/mixerLogic";
 import { useTaktStore } from "../../store/useTaktStore";
+import {
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuSeparator,
+} from "../ui";
 
 function slugId(prefix: string, name: string, existingIds: string[]): string {
   const clean = name
@@ -34,6 +39,11 @@ export function DimmerPalettesStrip({
   const [dimmerName, setDimmerName] = useState("Studio 75%");
   const [dimmerStart, setDimmerStart] = useState(0.75);
   const [dimmerEnd, setDimmerEnd] = useState(0.75);
+  const [ctxMenu, setCtxMenu] = useState<{
+    palette: DimmerPaletteDef;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const handleSave = async () => {
     const id = slugId(
@@ -60,32 +70,25 @@ export function DimmerPalettesStrip({
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {dimmerPalettes.map((dim) => (
-              <div
+              <button
                 key={dim.id}
-                className="inline-flex items-center rounded border border-steel bg-ink overflow-hidden"
+                type="button"
+                data-testid={`recall-dimmer-palette-${dim.id}`}
+                onClick={() => onApplyPalette(dim)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setCtxMenu({ palette: dim, x: e.clientX, y: e.clientY });
+                }}
+                className="h-6 px-2 rounded border border-steel bg-ink text-frost hover:border-ember hover:bg-ember/20 inline-flex items-center gap-1 transition-colors"
+                title={`Apply ${dim.name} (${Math.round(dim.value_start * 100)}%–${Math.round(dim.value_end * 100)}%) · Right-click to Edit or Delete`}
               >
-                <button
-                  type="button"
-                  data-testid={`recall-dimmer-palette-${dim.id}`}
-                  onClick={() => onApplyPalette(dim)}
-                  className="h-6 px-2 text-frost hover:bg-ember/20 inline-flex items-center gap-1"
-                  title={`Apply ${dim.name} (${Math.round(dim.value_start * 100)}%–${Math.round(dim.value_end * 100)}%)`}
-                >
-                  <span>{dim.name}</span>
-                  <span className="text-fog text-[9px]">
-                    {Math.round(dim.value_start * 100)}–
-                    {Math.round(dim.value_end * 100)}%
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Delete dimmer ${dim.name}`}
-                  onClick={() => void deleteDimmerPalette(dim.id)}
-                  className="h-6 px-1.5 border-l border-steel/60 text-fog hover:text-signal inline-flex items-center justify-center"
-                >
-                  <Trash2 className="w-2.5 h-2.5" />
-                </button>
-              </div>
+                <span>{dim.name}</span>
+                <span className="text-fog text-[9px]">
+                  {Math.round(dim.value_start * 100)}–
+                  {Math.round(dim.value_end * 100)}%
+                </span>
+              </button>
             ))}
           </div>
         )}
@@ -134,6 +137,48 @@ export function DimmerPalettesStrip({
           Save Dimmer Palette
         </button>
       </div>
+
+      {ctxMenu && (
+        <ContextMenu
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          testId={`dimmer-palette-context-menu-${ctxMenu.palette.id}`}
+          onClose={() => setCtxMenu(null)}
+        >
+          <ContextMenuItem
+            onClick={() => {
+              onApplyPalette(ctxMenu.palette);
+              setCtxMenu(null);
+            }}
+          >
+            Apply "{ctxMenu.palette.name}"
+          </ContextMenuItem>
+          <ContextMenuItem
+            icon={<Pencil className="w-3.5 h-3.5" />}
+            onClick={() => {
+              setDimmerName(ctxMenu.palette.name);
+              setDimmerStart(ctxMenu.palette.value_start);
+              setDimmerEnd(ctxMenu.palette.value_end);
+              setCtxMenu(null);
+            }}
+          >
+            Load into Editor
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            ariaLabel={`Delete dimmer ${ctxMenu.palette.name}`}
+            icon={<Trash2 className="w-3.5 h-3.5" />}
+            danger
+            onClick={() => {
+              const id = ctxMenu.palette.id;
+              setCtxMenu(null);
+              void deleteDimmerPalette(id);
+            }}
+          >
+            Delete Palette
+          </ContextMenuItem>
+        </ContextMenu>
+      )}
     </div>
   );
 }

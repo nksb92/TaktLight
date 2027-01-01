@@ -1,3 +1,4 @@
+import { Pause } from "lucide-react";
 import {
 ENERGY_TIERS,
 formatEnergyTierShortLabel
@@ -5,6 +6,11 @@ formatEnergyTierShortLabel
 import { ColorPaletteBuilderModal } from "../ColorPaletteBuilderModal";
 import { ConfirmModal } from "../ConfirmModal";
 import { Switch } from "../Switch";
+import {
+ContextMenu,
+ContextMenuItem,
+ContextMenuSeparator,
+} from "../ui";
 import {
 BANK_COLOR_PRESETS,
 BANK_COLOR_ROLE_BADGE,
@@ -22,7 +28,9 @@ export function SceneBankOverlays({ editor }: { editor: SceneFxEditorApi }) {
     autopilotColorBanks,
     flashSceneIds,
     deleteScene,
+    upsertScene,
     deleteSceneBank,
+    releaseBankScenes,
     toggleBankStackable,
     setBankColor,
     setBankAutoPilotRole,
@@ -48,21 +56,34 @@ export function SceneBankOverlays({ editor }: { editor: SceneFxEditorApi }) {
 
   return (
     <>
-      {/* Right-Click Context Menu: Bank Options (Stackable / Rename / Delete) */}
+      {/* Right-Click Context Menu: Bank Options (Stop Active / Stackable / Rename / Role / Color / Delete) */}
       {bankContextMenu && (
-        <div
-          data-testid={`bank-context-menu-${bankContextMenu.bank}`}
-          onClick={(e) => e.stopPropagation()}
-          style={{ left: bankContextMenu.x, top: bankContextMenu.y }}
-          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[220px] font-mono text-xs"
+        <ContextMenu
+          x={bankContextMenu.x}
+          y={bankContextMenu.y}
+          testId={`bank-context-menu-${bankContextMenu.bank}`}
+          minWidthClassName="min-w-[225px]"
+          onClose={() => setBankContextMenu(null)}
         >
+          <ContextMenuItem
+            testId={`bank-ctx-stop-${bankContextMenu.bank}`}
+            title={`Stop active scenes in ${bankContextMenu.bank}`}
+            icon={<Pause className="w-3.5 h-3.5" />}
+            onClick={() => {
+              void releaseBankScenes(bankContextMenu.bank);
+              setBankContextMenu(null);
+            }}
+          >
+            Stop Active Scenes
+          </ContextMenuItem>
+          <ContextMenuSeparator />
           <div
             data-testid={`bank-ctx-stackable-${bankContextMenu.bank}`}
             onClick={() => {
               toggleBankStackable(bankContextMenu.bank);
               setBankContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 text-mist hover:bg-ink cursor-pointer"
+            className="h-7 w-full px-3 text-left flex items-center justify-between gap-2 text-mist hover:bg-ink cursor-pointer"
           >
             <span>Allow Multiple / Stackable</span>
             <Switch
@@ -74,17 +95,15 @@ export function SceneBankOverlays({ editor }: { editor: SceneFxEditorApi }) {
               }}
             />
           </div>
-          <button
-            type="button"
+          <ContextMenuItem
             onClick={() => {
               setRenamingBank(bankContextMenu.bank);
               setRenameBankValue(bankContextMenu.bank);
               setBankContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
           >
             Rename Bank
-          </button>
+          </ContextMenuItem>
           <div className="px-3 py-1.5 border-t border-steel/50 flex flex-col gap-1.5">
             <span className="text-[10px] text-fog">
               Auto-Pilot Role (FX Tier or Color)
@@ -203,9 +222,10 @@ export function SceneBankOverlays({ editor }: { editor: SceneFxEditorApi }) {
               </label>
             </div>
           </div>
-          <button
-            type="button"
-            data-testid={`delete-bank-${bankContextMenu.bank}`}
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            testId={`delete-bank-${bankContextMenu.bank}`}
+            danger
             onClick={() => {
               const targetBank = bankContextMenu.bank;
               setBankContextMenu(null);
@@ -218,23 +238,21 @@ export function SceneBankOverlays({ editor }: { editor: SceneFxEditorApi }) {
                 void deleteSceneBank(targetBank);
               }
             }}
-            className="w-full px-3 py-1.5 text-left text-signal hover:bg-ink border-t border-steel/50"
           >
             Delete Bank
-          </button>
-        </div>
+          </ContextMenuItem>
+        </ContextMenu>
       )}
 
       {/* Right-Click Context Menu: Scene Options */}
       {sceneContextMenu && (
-        <div
-          data-testid={`scene-context-menu-${sceneContextMenu.sceneId}`}
-          onClick={(e) => e.stopPropagation()}
-          style={{ left: sceneContextMenu.x, top: sceneContextMenu.y }}
-          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[180px] font-mono text-xs"
+        <ContextMenu
+          x={sceneContextMenu.x}
+          y={sceneContextMenu.y}
+          testId={`scene-context-menu-${sceneContextMenu.sceneId}`}
+          onClose={() => setSceneContextMenu(null)}
         >
-          <button
-            type="button"
+          <ContextMenuItem
             onClick={() => {
               const target = showState.scenes.find(
                 (s) => s.id === sceneContextMenu.sceneId,
@@ -245,44 +263,67 @@ export function SceneBankOverlays({ editor }: { editor: SceneFxEditorApi }) {
               }
               setSceneContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
           >
             Rename Scene
-          </button>
-          <button
-            type="button"
+          </ContextMenuItem>
+          <ContextMenuItem
+            shortcut={
+              <span className="text-ember">
+                {flashSceneIds[sceneContextMenu.sceneId] ? "ON" : "OFF"}
+              </span>
+            }
             onClick={() => {
               toggleSceneFlashMode(sceneContextMenu.sceneId);
               setSceneContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center justify-between text-mist hover:bg-ink"
           >
-            <span>Momentary Flash</span>
-            <span className="text-[10px] text-amber-400">
-              {flashSceneIds[sceneContextMenu.sceneId] ? "ON" : "OFF"}
-            </span>
-          </button>
-          <button
-            type="button"
+            Momentary Flash
+          </ContextMenuItem>
+          {(() => {
+            const target = showState.scenes.find(
+              (s) => s.id === sceneContextMenu.sceneId,
+            );
+            if (!target) return null;
+            const isOverride = (target.priority ?? 5) >= 8;
+            return (
+              <ContextMenuItem
+                testId={`scene-ctx-override-${target.id}`}
+                shortcut={
+                  <span className="text-ember">
+                    {isOverride ? `P${target.priority}` : "OFF"}
+                  </span>
+                }
+                onClick={() => {
+                  void upsertScene({
+                    ...target,
+                    priority: isOverride ? 5 : 8,
+                  });
+                  setSceneContextMenu(null);
+                }}
+              >
+                Override Priority (P8)
+              </ContextMenuItem>
+            );
+          })()}
+          <ContextMenuItem
             onClick={() => {
               void duplicateScene(sceneContextMenu.sceneId);
               setSceneContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-mist hover:bg-ink"
           >
             Duplicate Scene
-          </button>
-          <button
-            type="button"
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            danger
             onClick={() => {
               void deleteScene(sceneContextMenu.sceneId);
               setSceneContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-signal hover:bg-ink border-t border-steel/50"
           >
             Delete Scene
-          </button>
-        </div>
+          </ContextMenuItem>
+        </ContextMenu>
       )}
 
       <ColorPaletteBuilderModal

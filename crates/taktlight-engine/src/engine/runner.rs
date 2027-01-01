@@ -268,6 +268,16 @@ fn universe_has_active_output(
     if has_hazer_lane {
         return true;
     }
+    let has_raw_fader = plan.live_faders.iter().any(|f| {
+        if let crate::state::plan::CompiledLiveFaderSource::RawDmx { ref channels, .. } = f.source {
+            channels.iter().any(|c| c.universe_index == Some(uni_idx))
+        } else {
+            false
+        }
+    });
+    if has_raw_fader {
+        return true;
+    }
     let has_base_dmx = plan
         .base_dmx
         .get(uni_idx)

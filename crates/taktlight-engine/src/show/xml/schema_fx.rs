@@ -285,6 +285,12 @@ pub(super) enum FxElementXml {
             skip_serializing_if = "Option::is_none"
         )]
         random_next_scene: Option<bool>,
+        #[serde(
+            rename = "@clear_color_mix_on_go",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        clear_color_mix_on_go: Option<bool>,
         #[serde(rename = "Step", default)]
         steps: Vec<SceneSequenceStepXml>,
     },
@@ -530,6 +536,8 @@ pub(super) struct SceneSequenceStepXml {
     pub(super) duration_unit: Option<String>,
     #[serde(rename = "@fade_sec", default)]
     pub(super) fade_sec: f32,
+    #[serde(rename = "@note", default, skip_serializing_if = "Option::is_none")]
+    pub(super) note: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -552,7 +560,7 @@ pub(super) struct SceneXml {
         skip_serializing_if = "Option::is_none"
     )]
     pub(super) target_group: Option<String>,
-    #[serde(rename = "@priority", default)]
+    #[serde(rename = "@priority", default = "default_scene_priority")]
     pub(super) priority: i32,
     #[serde(rename = "@fade_in_sec", default)]
     pub(super) fade_in_sec: f32,

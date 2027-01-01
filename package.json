@@ -1,7 +1,7 @@
 {
   "name": "taktlight-ui",
   "private": true,
-  "version": "2027.1.1",
+  "version": "2027.1.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,7 @@
     "lint": "biome lint src",
     "format:check": "biome format src",
     "check:file-sizes": "node scripts/check-file-sizes.mjs",
+    "check:ui-uniformity": "node scripts/check-ui-uniformity.mjs",
     "tauri": "tauri",
     "version:sync": "node scripts/sync-version.mjs",
     "test": "vitest",

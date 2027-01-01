@@ -338,3 +338,18 @@ Choose the right persistence format depending on whether you are iterating local
 * **Self-Contained Venue Package (`.takt.zip` via `File → Export Bundle (.takt.zip)...`):** Packages `show.takt.xml`, referenced custom OFL `.json` profiles, deduplicated timeline audio tracks, and a SHA-256 `manifest.json` into a single verified archive. Import on Windows or Linux via **`File → Import Bundle (.takt.zip)...`** — zero manual audio or fixture path fixing required.
 * **Automatic Crash Recovery:** Leave **`Settings → Project & Safety → Autosave`** enabled (`ON` by default). TaktLight writes `.autosave` snapshots every 20 edits or 60 seconds and prompts for one-click recovery if the machine loses power unexpectedly.
 * **Relinking Moved Assets:** If you open a bare `.takt.xml` on another machine, TaktLight's **Missing Fixture** (with live 2,221-profile catalog search, JSON import, or clean instance removal) and **Missing Audio** (native folder scan by SHA-256 hash) dialogs recover missing assets cleanly.
+
+---
+
+## Live Console Authoring: Unified Priority, Color Mix, Cue Lists & Custom Tabs (Drop 12)
+
+* **Unified `Priority (0–10)` & Pass 2 Override Tier (`8–10`):**
+  * Every Scene and Live Fader shares a single **`Priority` (`0–10`, default `5`)** scale. Same-bank scenes of equal priority auto-release; higher-priority scenes overlay without releasing lower-priority scenes underneath.
+  * Priorities **`8–10`** evaluate in **Pass 2** above `Color Mix`, Group Dimmers, and Audio-Mod (ideal for Front Key Wash `P8`, Blinder/Strobe `P9`, and Emergency House Full `P10`). Only `Grand Master`, `Blackout`, `Hazer Safety`, and `Channel Park` sit higher.
+* **Live Color Mix (`var:main` & `var:accent`):**
+  * Reference `"var:main"` or `"var:accent"` in scenes/FX to re-color effects dynamically from the **`Live → Color Mix`** tab, or tap the **`Group × Color Matrix`** for smooth LTP per-group color overrides (warm-white and dimmer-only fixtures are automatically protected).
+* **Manual Cue List (`GO` Mode):**
+  * In Studio, create a **`SEQUENCE`** scene and set Playback Mode to **`Manual Cue List (GO)`**, add optional per-step cue notes and **`Clear Color Mix overrides on GO`**, then drive smooth phase-preserving crossfades from **`Live → Cue List`** via **`Space`** (`GO`), **`BACK`**, MIDI, or OSC.
+* **Custom Live Tabs & 1-Click `KEY` / `MIDI` Quick-Mapping:**
+  * Click **`+`** in the Live header to build custom performance decks with flat grids or colored sections (`Edit Mode` is gated under FOH Lock), or right-click any pad on `Scenes` and choose **`Send to Tab`**.
+  * Toggle **`KEY`** or **`MIDI`** directly in the Live or Studio header to map Scene Pads, Live Faders, `GO`/`BACK`, and Color Mix cells in one click (`Delete`/`Backspace` clears the selected key binding).

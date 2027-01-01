@@ -164,16 +164,21 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
         if (el.kind === "scene_sequence") {
           const pm = el.playback_mode ? ` playback_mode="${escFn(el.playback_mode)}"` : "";
           const rn = el.random_next_scene ? ` random_next_scene="true"` : "";
+          const cm = el.clear_color_mix_on_go
+            ? ` clear_color_mix_on_go="true"`
+            : "";
           if (el.steps.length === 0) {
-            return `${indent}<SceneSequence${pm}${rn} />`;
+            return `${indent}<SceneSequence${pm}${rn}${cm} />`;
           }
           const stepLines = el.steps
-            .map(
-              (st) =>
-                `${indent}  <Step scene_id="${escFn(st.scene_id)}" duration_value="${st.duration_value}" duration_unit="${escFn(st.duration_unit)}" fade_sec="${st.fade_sec}" />`,
-            )
+            .map((st) => {
+              const noteAttr = st.note?.trim()
+                ? ` note="${escFn(st.note.trim())}"`
+                : "";
+              return `${indent}  <Step scene_id="${escFn(st.scene_id)}" duration_value="${st.duration_value}" duration_unit="${escFn(st.duration_unit)}" fade_sec="${st.fade_sec}"${noteAttr} />`;
+            })
             .join("\n");
-          return `${indent}<SceneSequence${pm}${rn}>\n${stepLines}\n${indent}</SceneSequence>`;
+          return `${indent}<SceneSequence${pm}${rn}${cm}>\n${stepLines}\n${indent}</SceneSequence>`;
         }
         if (el.kind === "motion_2d") {
           const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";
@@ -574,6 +579,8 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
               b.target.type === "hazer_level"
             ) {
               attrs.push(`target_ref="${esc(b.target.lane_id)}"`);
+            } else if (b.target.type === "live_fader") {
+              attrs.push(`target_ref="${esc(b.target.fader_id)}"`);
             }
             if (b.bank !== undefined && b.bank !== null) {
               attrs.push(`bank="${Math.max(0, Math.min(7, Math.round(b.bank)))}"`);
@@ -633,6 +640,142 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
           .join("\n")}\n  </HazerLanes>`
       : "";
 
+  const liveFaders = show.live_faders ?? [];
+  const liveFadersBlock =
+    liveFaders.length > 0
+      ? `\n  <LiveFaders>\n${liveFaders
+          .map((f) => {
+            const attrs: string[] = [
+              `id="${esc(f.id)}"`,
+              `name="${esc(f.name)}"`,
+              `kind="${esc(f.source.kind)}"`,
+            ];
+            if (f.source.kind === "raw_dmx") {
+              attrs.push(
+                `channels="${esc(f.source.channels.map((c) => `${c.universe}:${c.channel}`).join(","))}"`,
+              );
+              attrs.push(`merge_mode="${esc(f.source.merge_mode || "htp")}"`);
+            } else if (f.source.kind === "scene_intensity") {
+              attrs.push(`scene_id="${esc(f.source.scene_id)}"`);
+            } else if (f.source.kind === "group_dimmer") {
+              attrs.push(`group_id="${esc(f.source.group_id)}"`);
+            }
+            attrs.push(
+              `priority="${Math.max(0, Math.min(10, Math.round(f.priority ?? 5)))}"`,
+            );
+            if (f.color) {
+              attrs.push(`color="${esc(f.color)}"`);
+            }
+            return `    <LiveFader ${attrs.join(" ")} />`;
+          })
+          .join("\n")}\n  </LiveFaders>`
+      : "";
+
+  const colorLists = show.color_lists ?? [];
+  const hasCustomColorMix =
+    colorLists.length > 0 ||
+    Boolean(show.active_color_list_id) ||
+    (show.live_main_color && show.live_main_color.toUpperCase() !== "#FF5500") ||
+    (show.live_accent_color &&
+      show.live_accent_color.toUpperCase() !== "#00CCFF");
+  const liveColorMixBlock = hasCustomColorMix
+    ? (() => {
+        const attrs = [
+          `main_color="${esc(show.live_main_color ?? "#FF5500")}"`,
+          `accent_color="${esc(show.live_accent_color ?? "#00CCFF")}"`,
+        ];
+        if (show.active_color_list_id) {
+          attrs.push(`active_list_id="${esc(show.active_color_list_id)}"`);
+        }
+        if (colorLists.length === 0) {
+          return `\n  <LiveColorMix ${attrs.join(" ")} />`;
+        }
+        const listLines = colorLists
+          .map((list) => {
+            const swLines = list.swatches
+              .map(
+                (sw) =>
+                  `      <Swatch name="${esc(sw.name)}" hex="${esc(sw.hex)}" />`,
+              )
+              .join("\n");
+            return swLines
+              ? `    <ColorList id="${esc(list.id)}" name="${esc(list.name)}">\n${swLines}\n    </ColorList>`
+              : `    <ColorList id="${esc(list.id)}" name="${esc(list.name)}" />`;
+          })
+          .join("\n");
+        return `\n  <LiveColorMix ${attrs.join(" ")}>\n${listLines}\n  </LiveColorMix>`;
+      })()
+    : "";
+
+  const liveTabs = show.live_tabs ?? [];
+  const liveTabsBlock =
+    liveTabs.length > 0
+      ? `\n  <LiveTabs>\n${liveTabs
+          .map((t) => {
+            const tColor = t.color ? ` color="${esc(t.color)}"` : "";
+            const tAuto = t.auto_append_scenes
+              ? ` auto_append_scenes="true"`
+              : "";
+            const children: string[] = [];
+            for (const sec of t.sections ?? []) {
+              const sColor = sec.color ? ` color="${esc(sec.color)}"` : "";
+              children.push(
+                `      <Section id="${esc(sec.id)}" name="${esc(sec.name)}"${sColor} />`,
+              );
+            }
+            for (const it of t.items ?? []) {
+              const attrs = [`id="${esc(it.id)}"`];
+              if (it.kind && it.kind !== "scene") {
+                attrs.push(`kind="${esc(it.kind)}"`);
+              }
+              if (it.scene_id) attrs.push(`scene_id="${esc(it.scene_id)}"`);
+              if (it.fader_id) attrs.push(`fader_id="${esc(it.fader_id)}"`);
+              if (it.label) attrs.push(`label="${esc(it.label)}"`);
+              if (it.color) attrs.push(`color="${esc(it.color)}"`);
+              if (it.bg_color) attrs.push(`bg_color="${esc(it.bg_color)}"`);
+              if (it.font_size) attrs.push(`font_size="${esc(it.font_size)}"`);
+              if (it.align) attrs.push(`align="${esc(it.align)}"`);
+              if (it.trigger_mode && it.trigger_mode !== "inherit") {
+                attrs.push(`trigger_mode="${esc(it.trigger_mode)}"`);
+              }
+              if (it.hotkey) attrs.push(`hotkey="${esc(it.hotkey)}"`);
+              if (it.section_id) {
+                attrs.push(`section_id="${esc(it.section_id)}"`);
+              }
+              if (it.col !== undefined && it.col !== null) {
+                attrs.push(`col="${it.col}"`);
+              }
+              if (it.row !== undefined && it.row !== null) {
+                attrs.push(`row="${it.row}"`);
+              }
+              if (it.col_span !== undefined && it.col_span !== null) {
+                attrs.push(`col_span="${it.col_span}"`);
+              }
+              if (it.row_span !== undefined && it.row_span !== null) {
+                attrs.push(`row_span="${it.row_span}"`);
+              }
+              children.push(`      <Item ${attrs.join(" ")} />`);
+            }
+            return children.length > 0
+              ? `    <LiveTab id="${esc(t.id)}" name="${esc(t.name)}"${tColor}${tAuto}>\n${children.join("\n")}\n    </LiveTab>`
+              : `    <LiveTab id="${esc(t.id)}" name="${esc(t.name)}"${tColor}${tAuto} />`;
+          })
+          .join("\n")}\n  </LiveTabs>`
+      : "";
+
+  const hasV17Features =
+    liveFaders.length > 0 ||
+    hasCustomColorMix ||
+    liveTabs.length > 0 ||
+    show.fx_library.some((b) =>
+      b.elements.some(
+        (el) =>
+          el.kind === "scene_sequence" &&
+          (el.playback_mode === "manual_go" ||
+            Boolean(el.clear_color_mix_on_go) ||
+            el.steps.some((st) => Boolean(st.note?.trim()))),
+      ),
+    );
   const hasV15Features =
     (show.position_palettes?.length ?? 0) > 0 ||
     (show.beam_palettes?.length ?? 0) > 0 ||
@@ -655,18 +798,20 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
           trk.clips.some((c) => Boolean(c.ref_scene) || Boolean(c.palette_override)),
       ),
   );
-  const outVersion = hasV15Features
-    ? "1.5"
-    : hasV14Features
-      ? "1.4"
-      : hasV13Features
-        ? "1.3"
-        : energyProfiles.length > 0 ||
-            bankEnergyEntries.length > 0 ||
-            colorBankEntries.length > 0 ||
-            midiMappings.length > 0
-          ? "1.2"
-          : "1.1";
+  const outVersion = hasV17Features
+    ? "1.7"
+    : hasV15Features
+      ? "1.5"
+      : hasV14Features
+        ? "1.4"
+        : hasV13Features
+          ? "1.3"
+          : energyProfiles.length > 0 ||
+              bankEnergyEntries.length > 0 ||
+              colorBankEntries.length > 0 ||
+              midiMappings.length > 0
+            ? "1.2"
+            : "1.1";
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <TaktLightShow version="${outVersion}" name="${esc(show.name)}" bpm="${show.bpm}">
@@ -690,7 +835,7 @@ ${sceneLines}
   </Scenes>
   <Timelines>
 ${timelineLines}
-  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}${hazerLanesBlock}
+  </Timelines>${bankColorsBlock}${bankEnergyBlock}${colorBanksBlock}${keyBindingsBlock}${groupMixerBlock}${midiMappingsBlock}${energyProfilesBlock}${hazerLanesBlock}${liveFadersBlock}${liveColorMixBlock}${liveTabsBlock}
 </TaktLightShow>
 `;
 }

@@ -204,6 +204,7 @@ pub(super) fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
         FxElementXml::SceneSequence {
             playback_mode,
             random_next_scene,
+            clear_color_mix_on_go,
             steps,
         } => {
             let mode = match playback_mode
@@ -215,6 +216,7 @@ pub(super) fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
                 Some("one_shot") | Some("oneshot") => SequencePlaybackMode::OneShot,
                 Some("bounce") => SequencePlaybackMode::Bounce,
                 Some("random") => SequencePlaybackMode::Random,
+                Some("manual_go") | Some("manual") | Some("go") => SequencePlaybackMode::ManualGo,
                 _ => SequencePlaybackMode::Loop,
             };
             let converted_steps = steps
@@ -235,6 +237,7 @@ pub(super) fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
                         duration_value: st.duration_value.max(0.05),
                         duration_unit: unit,
                         fade_sec: st.fade_sec.max(0.0),
+                        note: st.note.unwrap_or_default().trim().to_string(),
                     }
                 })
                 .collect();
@@ -242,6 +245,7 @@ pub(super) fn fx_from_xml(el: FxElementXml) -> Result<FxElementDef, ShowError> {
                 playback_mode: mode,
                 steps: converted_steps,
                 random_next_scene: random_next_scene.unwrap_or(false),
+                clear_color_mix_on_go: clear_color_mix_on_go.unwrap_or(false),
             })
         }
         FxElementXml::Motion2D {
@@ -538,14 +542,21 @@ pub(super) fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
             playback_mode,
             steps,
             random_next_scene,
+            clear_color_mix_on_go,
         } => FxElementXml::SceneSequence {
             playback_mode: Some(match playback_mode {
                 SequencePlaybackMode::Loop => "loop".to_string(),
                 SequencePlaybackMode::OneShot => "one_shot".to_string(),
                 SequencePlaybackMode::Bounce => "bounce".to_string(),
                 SequencePlaybackMode::Random => "random".to_string(),
+                SequencePlaybackMode::ManualGo => "manual_go".to_string(),
             }),
             random_next_scene: if *random_next_scene { Some(true) } else { None },
+            clear_color_mix_on_go: if *clear_color_mix_on_go {
+                Some(true)
+            } else {
+                None
+            },
             steps: steps
                 .iter()
                 .map(|st| SceneSequenceStepXml {
@@ -556,6 +567,11 @@ pub(super) fn fx_to_xml(el: &FxElementDef) -> FxElementXml {
                         DurationUnit::Seconds => "seconds".to_string(),
                     }),
                     fade_sec: st.fade_sec,
+                    note: if st.note.trim().is_empty() {
+                        None
+                    } else {
+                        Some(st.note.trim().to_string())
+                    },
                 })
                 .collect(),
         },

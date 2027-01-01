@@ -162,7 +162,11 @@ impl AppState {
             port: initial_live_io.api_port,
             bearer_token: initial_live_io.api_bearer_token.clone(),
             clear_bearer_token: false,
+            allow_lan_bind: initial_live_io.api_allow_lan_bind,
         };
+        let initial_osc_cfg = initial_live_io.osc_config.clone();
+        let initial_dmx_in_cfg = initial_live_io.dmx_input_config.clone();
+        let initial_streamdeck_cfg = initial_live_io.streamdeck_config.clone();
         let (api_events_tx, _) = tokio::sync::broadcast::channel::<ApiEvent>(128);
         let external_sync_source = Arc::new(RwLock::new(initial_sync_source));
         let initial_usb_pref = UsbDmxPreference {
@@ -329,7 +333,11 @@ impl AppState {
                 port: initial_api_cfg.port,
                 bearer_token: initial_api_cfg.bearer_token.clone(),
                 clear_bearer_token: false,
+                allow_lan_bind: initial_api_cfg.allow_lan_bind,
             })),
+            external_control: external_control::ExternalControlHub::new(
+                uuid::Uuid::new_v4().into_bytes(),
+            ),
         }));
         state.sync_midi_bindings_cache();
         if start_engine_thread {
@@ -337,6 +345,19 @@ impl AppState {
                 if let Err(err) = state.configure_local_api(initial_api_cfg) {
                     logging::log_warn(&format!("Startup Local API restore warning: {err}"));
                 }
+            }
+            if initial_osc_cfg.enabled {
+                if let Err(err) = state.configure_osc(initial_osc_cfg) {
+                    logging::log_warn(&format!("Startup OSC restore warning: {err}"));
+                }
+            }
+            if initial_dmx_in_cfg.enabled {
+                if let Err(err) = state.configure_dmx_input(initial_dmx_in_cfg) {
+                    logging::log_warn(&format!("Startup DMX-In restore warning: {err}"));
+                }
+            }
+            if initial_streamdeck_cfg.enabled {
+                let _ = state.configure_streamdeck(initial_streamdeck_cfg);
             }
             if initial_sync_source == ExternalSyncSource::AbletonLink {
                 if let Err(err) = state.set_external_sync_source(ExternalSyncSource::AbletonLink) {
@@ -673,6 +694,7 @@ impl AppState {
             io_cfg.api_enabled = status.enabled;
             io_cfg.api_port = effective_cfg.port;
             io_cfg.api_bearer_token = effective_cfg.bearer_token;
+            io_cfg.api_allow_lan_bind = effective_cfg.allow_lan_bind;
             if let Some(ref path) = file {
                 save_local_live_io_config(path, &io_cfg);
             }
@@ -868,6 +890,24 @@ impl AppState {
             live_fade_override_sec: rt.live_fade_override_sec,
             quick_color_override_hex: rt.quick_color_override_hex.clone(),
             group_dimmer_overrides: rt.group_dimmer_overrides.clone(),
+            live_fader_values: rt.live_fader_values.clone(),
+            live_main_color: rt
+                .effective_main_color_hex(&plan.live_main_color)
+                .to_string(),
+            live_accent_color: rt
+                .effective_accent_color_hex(&plan.live_accent_color)
+                .to_string(),
+            color_mix_overrides: rt
+                .color_mix_overrides
+                .iter()
+                .filter(|ov| !ov.is_finished(t_now))
+                .cloned()
+                .collect(),
+            cue_list: {
+                let mut cl = rt.cue_list.clone();
+                cl.prune_finished(t_now);
+                cl
+            },
             active_timeline_id: rt.active_timeline_id.clone(),
             timeline_playing: rt.timeline_playing,
             timeline_playhead_sec: if external_sync.source == ExternalSyncSource::ArtTimeCode {
@@ -912,6 +952,7 @@ impl AppState {
             show_revision: self.undo_history.lock().revision(),
             fixture_library_revision: self.fixture_library_revision.load(Ordering::Acquire),
             local_api: self.api_server.lock().status(),
+            external_control: self.external_control.status(),
             hazer_runtime: plan
                 .hazer_lanes
                 .iter()

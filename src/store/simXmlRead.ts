@@ -1,11 +1,9 @@
 import {
-createDefaultEnergyProfile,
-type EnergyProfileDef,
-type EnergyTier,
-type HazerLaneDef,
-type MidiBindingDef,
-type MidiTarget
+  createDefaultEnergyProfile,
+  type EnergyProfileDef,
+  type EnergyTier,
 } from "../lib/liveControlLogic";
+import { parseLiveConsoleXml } from "./simXmlLive";
 import {
 type AudioTrackDef,
 type AutomationCurveDef,
@@ -451,14 +449,19 @@ export function parseShowXmlLocally(
               ? "bounce"
               : pmRaw === "random"
                 ? "random"
-                : "loop";
+                : pmRaw === "manual_go" || pmRaw === "manual" || pmRaw === "go"
+                  ? "manual_go"
+                  : "loop";
         const random_next_scene =
           child.getAttribute("random_next_scene") === "true";
+        const clear_color_mix_on_go =
+          child.getAttribute("clear_color_mix_on_go") === "true";
         const steps: Array<{
           scene_id: string;
           duration_value: number;
           duration_unit: "beats" | "seconds";
           fade_sec: number;
+          note?: string;
         }> = [];
         Array.from(child.children).forEach((stepEl) => {
           if (stepEl.tagName !== "Step") return;
@@ -471,6 +474,7 @@ export function parseShowXmlLocally(
             unitRaw === "seconds" || unitRaw === "sec" || unitRaw === "s"
               ? "seconds"
               : "beats";
+          const note = stepEl.getAttribute("note")?.trim() || undefined;
           steps.push({
             scene_id,
             duration_value: Math.max(
@@ -479,6 +483,7 @@ export function parseShowXmlLocally(
             ),
             duration_unit,
             fade_sec: Math.max(0, Number(stepEl.getAttribute("fade_sec") ?? 0)),
+            ...(note ? { note } : {}),
           });
         });
         elements.push({
@@ -486,6 +491,7 @@ export function parseShowXmlLocally(
           playback_mode,
           steps,
           ...(random_next_scene ? { random_next_scene: true } : {}),
+          ...(clear_color_mix_on_go ? { clear_color_mix_on_go: true } : {}),
         });
       } else if (tag === "Motion2D") {
         const shapeRaw = (child.getAttribute("shape") ?? "circle")
@@ -648,12 +654,28 @@ export function parseShowXmlLocally(
       rawUnit === "seconds" || rawUnit === "sec" || rawUnit === "s"
         ? "seconds"
         : "beats";
+    const rawPriority = Number(el.getAttribute("priority") ?? 5);
+    const verParts = version.split(".").map((n) => Number.parseInt(n, 10) || 0);
+    const isPreV17 =
+      (verParts[0] ?? 1) < 1 ||
+      ((verParts[0] ?? 1) === 1 && (verParts[1] ?? 0) < 7);
+    const priority = isPreV17
+      ? (() => {
+          const rounded = Math.round(rawPriority);
+          if (rounded <= 0) return 5;
+          if (rounded <= 3) return rounded;
+          if (rounded <= 7) return 4;
+          if (rounded <= 11) return 5;
+          if (rounded <= 17) return 6;
+          return 7;
+        })()
+      : Math.max(0, Math.min(10, Math.round(rawPriority)));
     scenes.push({
       id: el.getAttribute("id") ?? `sc_${scenes.length + 1}`,
       name: el.getAttribute("name") ?? "Scene",
       bank: el.getAttribute("bank"),
       target_group: el.getAttribute("target_group"),
-      priority: Number(el.getAttribute("priority") ?? 10),
+      priority,
       fade_in_sec: Number(el.getAttribute("fade_in_sec") ?? 0),
       fade_out_sec: Number(el.getAttribute("fade_out_sec") ?? 0),
       duration_value: Number(el.getAttribute("duration_value") ?? 4),
@@ -1052,168 +1074,16 @@ export function parseShowXmlLocally(
     energy_profiles.push(prof);
   });
 
-  const midi_mappings: MidiBindingDef[] = [];
-  doc
-    .querySelectorAll("MidiMappings > Binding, MidiMappings > MidiBinding")
-    .forEach((el) => {
-      const kindRaw = (el.getAttribute("kind") || "note").trim().toLowerCase();
-      const kind: MidiBindingDef["kind"] =
-        kindRaw === "control_change" || kindRaw === "cc"
-          ? "control_change"
-          : "note";
-      const targetType = (el.getAttribute("target_type") || "")
-        .trim()
-        .toLowerCase();
-      const targetRef = (el.getAttribute("target_ref") || "").trim();
-      const multRaw = Number.parseFloat(el.getAttribute("multiplier") || "");
-      let target: MidiTarget | null = null;
-      switch (targetType) {
-        case "grand_master":
-          target = { type: "grand_master" };
-          break;
-        case "blackout":
-          target = { type: "blackout" };
-          break;
-        case "tap_tempo":
-          target = { type: "tap_tempo" };
-          break;
-        case "flash_strobe":
-          target = { type: "flash_strobe" };
-          break;
-        case "speed_multiplier":
-          target = {
-            type: "speed_multiplier",
-            multiplier: Number.isFinite(multRaw)
-              ? Math.max(0, Math.min(8, multRaw))
-              : 1.0,
-          };
-          break;
-        case "speed_freeze":
-          target = { type: "speed_freeze" };
-          break;
-        case "group_dimmer":
-          if (targetRef) {
-            target = { type: "group_dimmer", group_id: targetRef };
-          }
-          break;
-        case "scene_trigger":
-          if (targetRef) {
-            target = { type: "scene_trigger", scene_id: targetRef };
-          }
-          break;
-        case "autopilot_toggle":
-          target = { type: "autopilot_toggle" };
-          break;
-        case "autopilot_lock_tier":
-          target = { type: "autopilot_lock_tier" };
-          break;
-        case "autopilot_next_scene":
-          target = { type: "autopilot_next_scene" };
-          break;
-        case "autopilot_next_color":
-          target = { type: "autopilot_next_color" };
-          break;
-        case "midi_bank_prev":
-          target = { type: "midi_bank_prev" };
-          break;
-        case "midi_bank_next":
-          target = { type: "midi_bank_next" };
-          break;
-        case "midi_bank_select": {
-          const bk = Number.parseInt(targetRef, 10);
-          if (Number.isFinite(bk)) {
-            target = { type: "midi_bank_select", bank: Math.max(0, Math.min(7, bk)) };
-          }
-          break;
-        }
-        case "hazer_arm":
-          if (targetRef) target = { type: "hazer_arm", lane_id: targetRef };
-          break;
-        case "hazer_burst":
-          if (targetRef) target = { type: "hazer_burst", lane_id: targetRef };
-          break;
-        case "hazer_level":
-          if (targetRef) target = { type: "hazer_level", lane_id: targetRef };
-          break;
-      }
-      if (!target) return;
-      const chRaw = Number.parseInt(el.getAttribute("channel") || "", 10);
-      const channel = Number.isFinite(chRaw)
-        ? Math.max(0, Math.min(255, chRaw))
-        : 255;
-      const numRaw = Number.parseInt(el.getAttribute("number") || "", 10);
-      const number = Number.isFinite(numRaw) ? numRaw & 0x7f : 0;
-      const bankRaw = el.getAttribute("bank");
-      const parsedBank =
-        bankRaw !== null && bankRaw !== ""
-          ? Number.parseInt(bankRaw, 10)
-          : Number.NaN;
-      const bank = Number.isFinite(parsedBank)
-        ? Math.max(0, Math.min(7, parsedBank))
-        : undefined;
-      const fbAttr = el.getAttribute("feedback");
-      const feedback_enabled = fbAttr === null ? true : fbAttr !== "false";
-      const fbOnRaw = Number.parseInt(el.getAttribute("feedback_on") || "", 10);
-      const feedback_on_value = Number.isFinite(fbOnRaw) ? fbOnRaw & 0x7f : 127;
-      const fbOffRaw = Number.parseInt(el.getAttribute("feedback_off") || "", 10);
-      const feedback_off_value = Number.isFinite(fbOffRaw) ? fbOffRaw & 0x7f : 0;
-      const fbIdleAttr = el.getAttribute("feedback_idle");
-      const fbIdleRaw = fbIdleAttr !== null ? Number.parseInt(fbIdleAttr, 10) : Number.NaN;
-      const feedback_idle_value = Number.isFinite(fbIdleRaw) ? fbIdleRaw & 0x7f : undefined;
-      const fbChAttr = el.getAttribute("feedback_channel");
-      const fbChRaw = fbChAttr !== null ? Number.parseInt(fbChAttr, 10) : Number.NaN;
-      const feedback_channel = Number.isFinite(fbChRaw) ? fbChRaw & 0x0f : undefined;
-      const rawId = (el.getAttribute("id") || "").trim();
-      midi_mappings.push({
-        id: rawId || `midi_${midi_mappings.length + 1}`,
-        channel,
-        kind,
-        number,
-        target,
-        ...(bank !== undefined ? { bank } : {}),
-        feedback_enabled,
-        feedback_on_value,
-        feedback_off_value,
-        ...(feedback_idle_value !== undefined ? { feedback_idle_value } : {}),
-        ...(feedback_channel !== undefined ? { feedback_channel } : {}),
-      });
-    });
-
-  const hazer_lanes: HazerLaneDef[] = [];
-  doc.querySelectorAll("HazerLanes > HazerLane").forEach((el) => {
-    const id = (el.getAttribute("id") || "").trim();
-    const name = (el.getAttribute("name") || id || "Hazer").trim();
-    const universe = Number.parseInt(el.getAttribute("universe") || "1", 10);
-    const output_channel = Number.parseInt(
-      el.getAttribute("output_channel") || "0",
-      10,
-    );
-    if (!id || !Number.isFinite(universe) || universe < 1) return;
-    if (!Number.isFinite(output_channel) || output_channel < 1 || output_channel > 512) return;
-    const fanRaw = Number.parseInt(el.getAttribute("fan_channel") || "", 10);
-    const maxDmxRaw = Number.parseInt(el.getAttribute("max_output_dmx") || "255", 10);
-    const maxBurstRaw = Number.parseFloat(el.getAttribute("max_burst_sec") || "10");
-    const cooldownRaw = Number.parseFloat(el.getAttribute("cooldown_sec") || "0");
-    const fixture_id = el.getAttribute("fixture_id")?.trim() || null;
-    hazer_lanes.push({
-      id,
-      name,
-      universe,
-      output_channel,
-      fan_channel:
-        Number.isFinite(fanRaw) && fanRaw >= 1 && fanRaw <= 512 ? fanRaw : null,
-      max_output_dmx: Number.isFinite(maxDmxRaw)
-        ? Math.max(1, Math.min(255, maxDmxRaw))
-        : 255,
-      max_burst_sec: Number.isFinite(maxBurstRaw)
-        ? Math.max(1, Math.min(60, maxBurstRaw))
-        : 10,
-      cooldown_sec: Number.isFinite(cooldownRaw)
-        ? Math.max(0, Math.min(120, cooldownRaw))
-        : 0,
-      fixture_id,
-    });
-  });
+  const {
+    midi_mappings,
+    hazer_lanes,
+    live_faders,
+    color_lists,
+    live_main_color,
+    live_accent_color,
+    active_color_list_id,
+    live_tabs,
+  } = parseLiveConsoleXml(doc);
 
   return {
     version,
@@ -1245,5 +1115,11 @@ export function parseShowXmlLocally(
     midi_mappings,
     energy_profiles,
     hazer_lanes,
+    live_faders,
+    color_lists,
+    ...(live_main_color ? { live_main_color } : {}),
+    ...(live_accent_color ? { live_accent_color } : {}),
+    ...(active_color_list_id ? { active_color_list_id } : {}),
+    live_tabs,
   };
 }

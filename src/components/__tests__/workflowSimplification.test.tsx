@@ -362,7 +362,10 @@ describe("Workflow Simplification & Control Deduplication", () => {
     expect(screen.getByTestId("live-learn-mode-banner")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId(`live-scene-pad-${sceneId}`));
     fireEvent.keyDown(window, { key: "z" });
-    expect(useTaktStore.getState().keyBindings[sceneId]).toBe("Z");
+    const boundTile = useTaktStore
+      .getState()
+      .showState.live_tabs?.[0]?.items.find((it) => it.scene_id === sceneId);
+    expect(boundTile?.hotkey).toBe("Z");
     fireEvent.keyDown(window, { key: "Escape" });
 
     fireEvent.click(screen.getByTestId("live-toggle-midi-learn-btn"));
@@ -528,7 +531,14 @@ describe("Workflow Simplification & Control Deduplication", () => {
     ]);
     unmountStudio();
 
-    // 4. LiveControlView surface MIDI Learn across pad, speed, freeze, flash, group dimmer + Moving tab
+    // 4. LiveControlView surface MIDI Learn across pad, speed, freeze, live fader + Moving tab
+    await useTaktStore.getState().upsertLiveFader({
+      id: "fdr_rig",
+      name: "Rig Fader",
+      source: { kind: "group_dimmer", group_id: "grp_rig" },
+      priority: 5,
+      color: null,
+    });
     const sceneId = useTaktStore.getState().showState.scenes[0].id;
     const { unmount: unmountLive } = render(<LiveControlView />);
     fireEvent.click(screen.getByTestId("live-toggle-midi-learn-btn"));
@@ -546,16 +556,10 @@ describe("Workflow Simplification & Control Deduplication", () => {
     expect(useTaktStore.getState().midiLearnTarget).toEqual({
       type: "speed_freeze",
     });
-    fireEvent.pointerDown(screen.getByTestId("live-flash-strobe-btn"), {
-      button: 0,
-    });
+    fireEvent.click(screen.getByTestId("live-fader-strip-fdr_rig"));
     expect(useTaktStore.getState().midiLearnTarget).toEqual({
-      type: "flash_strobe",
-    });
-    fireEvent.click(screen.getByText("Rig Group"));
-    expect(useTaktStore.getState().midiLearnTarget).toEqual({
-      type: "group_dimmer",
-      group_id: "grp_rig",
+      type: "live_fader",
+      fader_id: "fdr_rig",
     });
     fireEvent.keyDown(window, { key: "Escape" });
 

@@ -75,10 +75,18 @@ describe("Drop 11.5 Phase 3 — Scene Stack & WYSIWYG Live Save Look", () => {
     expect(screen.getByTestId("scene-stack-entry-1")).toBeInTheDocument();
     expect(screen.getByTestId("scene-stack-overlap-0")).toBeInTheDocument();
 
-    // Reorder, mute, weight, remove, and edit jump
+    // Reorder, mute, weight, remove, and edit jump via context menu
+    fireEvent.contextMenu(screen.getByTestId("scene-stack-entry-1"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("scene-stack-up-1"));
+      await Promise.resolve();
+    });
+    fireEvent.contextMenu(screen.getByTestId("scene-stack-entry-0"));
+    await act(async () => {
       fireEvent.click(screen.getByTestId("scene-stack-down-0"));
+      await Promise.resolve();
+    });
+    await act(async () => {
       fireEvent.click(screen.getByTestId("scene-stack-mute-0"));
       fireEvent.change(screen.getByLabelText("Stack Entry 2 Weight"), {
         target: { value: "60" },
@@ -86,11 +94,13 @@ describe("Drop 11.5 Phase 3 — Scene Stack & WYSIWYG Live Save Look", () => {
       await Promise.resolve();
     });
 
+    fireEvent.contextMenu(screen.getByTestId("scene-stack-entry-1"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("scene-stack-remove-1"));
       await Promise.resolve();
     });
 
+    fireEvent.contextMenu(screen.getByTestId("scene-stack-entry-0"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("scene-stack-edit-0"));
       await Promise.resolve();

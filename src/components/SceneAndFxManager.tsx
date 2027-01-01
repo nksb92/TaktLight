@@ -7,8 +7,9 @@ Play,
 Plus,
 Sparkles,
 Square,
-X
+Trash2
 } from "lucide-react";
+import { useState } from "react";
 import {
 computeTargetGizmoBounds,
 type FxElementDef
@@ -36,7 +37,12 @@ classifySceneMode,
 describeElementShort,
 } from "./fx/sceneFxHelpers";
 import { useSceneFxEditor } from "./fx/useSceneFxEditor";
-import { ScrollArea } from "./ui";
+import {
+ContextMenu,
+ContextMenuItem,
+ContextMenuSeparator,
+ScrollArea,
+} from "./ui";
 
 export { classifySceneMode };
 
@@ -52,6 +58,11 @@ export function SceneAndFxManager({
   showInspector?: boolean;
 }) {
   const editor = useSceneFxEditor({ liveBuskingMode, showInspector });
+  const [fxTabCtxMenu, setFxTabCtxMenu] = useState<{
+    idx: number;
+    x: number;
+    y: number;
+  } | null>(null);
   const {
     showState,
     fixtureDetailsCache,
@@ -121,13 +132,13 @@ export function SceneAndFxManager({
               style={{
                 ["--inspector-w" as string]: `${studioLayout.inspectorWidthPx}px`,
               }}
-              className="w-full xl:w-[var(--inspector-w)] shrink-0 bg-slate-dark border border-steel rounded flex min-h-0 overflow-hidden"
+              className="w-full xl:w-[var(--inspector-w)] shrink-0 bg-slate-dark border border-steel rounded-panel flex min-h-0 overflow-hidden"
             >
             {/* Inspector Main Body */}
             <div className="flex-1 min-w-0 flex flex-col min-h-0">
               {/* Inspector Top Scene Header */}
-              <div className="shrink-0 bg-slate border-b border-steel px-2.5 py-1.5 flex items-center justify-between gap-2">
-                <span className="font-sans text-xs font-semibold text-amber-400 truncate">
+              <div className="h-8 shrink-0 bg-slate border-b border-steel px-2.5 flex items-center justify-between gap-2">
+                <span className="font-sans text-xs font-semibold text-frost truncate">
                   {selectedScene ? selectedScene.name : "No Scene Selected"}
                 </span>
 
@@ -167,7 +178,7 @@ export function SceneAndFxManager({
                         className="h-6 w-6 inline-flex items-center justify-center rounded bg-ink border border-steel text-mist hover:border-ember"
                       >
                         {isRun ? (
-                          <Square className="w-3 h-3 text-signal" />
+                          <Square className="w-3 h-3 text-ember" />
                         ) : (
                           <Play className="w-3 h-3" />
                         )}
@@ -242,7 +253,7 @@ export function SceneAndFxManager({
                         data-testid="scene-target-select"
                         value={effectiveSceneTarget}
                         onChange={(e) => applySceneTarget(e.target.value)}
-                        className={`flex-1 min-w-0 h-6 bg-ink border rounded px-1.5 text-[10px] text-frost focus:outline-none focus:border-ember ${
+                        className={`flex-1 min-w-0 h-6 bg-ink border rounded px-1.5 text-[10px] text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember ${
                           selectionDiffers
                             ? "border-ember ring-1 ring-ember/50"
                             : "border-steel"
@@ -497,43 +508,53 @@ export function SceneAndFxManager({
                       <FxPickerGrid editor={editor} />
                     ) : (
                       <>
-                        {/* Sub-header: Procedural FX Stack Tabs + Choice Matrix Return */}
-                        <div className="flex items-center justify-between gap-1 border-b border-steel/60 pb-1.5">
-                          <div className="flex items-center gap-1 overflow-x-auto">
-                            {selectedScenePrimaryBlock &&
-                              proceduralElements.map((el, idx) => (
-                                <button
-                                  key={`${el.kind}-${"trait" in el ? el.trait : "seq"}-${idx}`}
-                                  type="button"
-                                  data-testid={`fx-stack-tab-${idx}`}
-                                  onClick={() => {
-                                    setActiveElementIdx(idx);
-                                    loadElementIntoEditor(
-                                      selectedScenePrimaryBlock,
-                                      idx,
-                                    );
-                                    setFxPickerMode(false);
-                                  }}
-                                  className={`h-6 inline-flex items-center justify-center px-2 rounded font-mono text-[10px] border shrink-0 ${
-                                    activeElementIdx === idx
-                                      ? "bg-ink border-ember text-frost font-semibold"
-                                      : "bg-pitch border-steel text-fog hover:text-mist"
-                                  }`}
-                                >
-                                  {describeElementShort(el)}
-                                </button>
-                              ))}
-                          </div>
+                        {/* Sub-header: Procedural FX Stack Tabs + Add Layer (+); right-click tab to Move / Remove */}
+                        <div className="flex items-center gap-1 border-b border-steel/60 pb-1.5 overflow-x-auto">
+                          {selectedScenePrimaryBlock &&
+                            proceduralElements.map((el, idx) => (
+                              <button
+                                key={`${el.kind}-${"trait" in el ? el.trait : "seq"}-${idx}`}
+                                type="button"
+                                data-testid={`fx-stack-tab-${idx}`}
+                                title="Click to inspect · Right-click to Move or Remove FX Layer"
+                                onClick={() => {
+                                  setActiveElementIdx(idx);
+                                  loadElementIntoEditor(
+                                    selectedScenePrimaryBlock,
+                                    idx,
+                                  );
+                                  setFxPickerMode(false);
+                                }}
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setFxTabCtxMenu({
+                                    idx,
+                                    x: e.clientX,
+                                    y: e.clientY,
+                                  });
+                                }}
+                                className={`h-6 inline-flex items-center justify-center px-2 rounded font-mono text-[10px] border shrink-0 ${
+                                  activeElementIdx === idx
+                                    ? "bg-ink border-ember text-frost font-semibold"
+                                    : "bg-pitch border-steel text-fog hover:text-mist"
+                                }`}
+                              >
+                                {describeElementShort(el)}
+                              </button>
+                            ))}
 
                           <button
                             type="button"
-                            data-testid="toggle-fx-picker-btn"
-                            aria-label="Remove FX Layer"
-                            onClick={() => void removeActiveFxElement()}
-                            title="Remove active FX layer"
-                            className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-signal hover:bg-ink shrink-0"
+                            data-testid="add-fx-layer-btn"
+                            onClick={() => {
+                              setFxAppendMode(true);
+                              setFxPickerMode(true);
+                            }}
+                            title="Add FX Layer to Scene"
+                            className="h-6 w-6 inline-flex items-center justify-center rounded border border-steel bg-pitch text-fog hover:text-frost hover:border-ember shrink-0"
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <Plus className="w-3 h-3" />
                           </button>
                         </div>
 
@@ -556,37 +577,64 @@ export function SceneAndFxManager({
                 </div>
               </ScrollArea>
 
-              {/* Daslight Bottom FX Rack Footer (+, Move Down, Move Up — active FX delete lives on top × button) */}
-              {selectedScene && inspectorRailTab === "fx" && !fxPickerMode && (
-                <div className="shrink-0 bg-slate border-t border-steel px-2 py-1 flex items-center justify-end gap-1">
-                  <button
-                    type="button"
+              {fxTabCtxMenu && (
+                <ContextMenu
+                  x={fxTabCtxMenu.x}
+                  y={fxTabCtxMenu.y}
+                  testId={`fx-layer-context-menu-${fxTabCtxMenu.idx}`}
+                  onClose={() => setFxTabCtxMenu(null)}
+                >
+                  <ContextMenuItem
+                    icon={<Plus className="w-3.5 h-3.5" />}
                     onClick={() => {
+                      setFxTabCtxMenu(null);
                       setFxAppendMode(true);
                       setFxPickerMode(true);
                     }}
-                    title="Add FX Layer to Scene"
-                    className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void moveActiveFxElement(1)}
-                    title="Move FX Down"
-                    className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void moveActiveFxElement(-1)}
+                    Add FX Layer…
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    testId="fx-layer-ctx-move-up"
                     title="Move FX Up"
-                    className="h-6 w-6 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink"
+                    icon={<ArrowUp className="w-3.5 h-3.5" />}
+                    disabled={fxTabCtxMenu.idx <= 0}
+                    onClick={() => {
+                      const i = fxTabCtxMenu.idx;
+                      setFxTabCtxMenu(null);
+                      void moveActiveFxElement(-1, i);
+                    }}
                   >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                    Move Layer Earlier
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    testId="fx-layer-ctx-move-down"
+                    title="Move FX Down"
+                    icon={<ArrowDown className="w-3.5 h-3.5" />}
+                    disabled={fxTabCtxMenu.idx >= proceduralElements.length - 1}
+                    onClick={() => {
+                      const i = fxTabCtxMenu.idx;
+                      setFxTabCtxMenu(null);
+                      void moveActiveFxElement(1, i);
+                    }}
+                  >
+                    Move Layer Later
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem
+                    testId="toggle-fx-picker-btn"
+                    ariaLabel="Remove FX Layer"
+                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                    danger
+                    onClick={() => {
+                      const i = fxTabCtxMenu.idx;
+                      setFxTabCtxMenu(null);
+                      void removeActiveFxElement(i);
+                    }}
+                  >
+                    Remove FX Layer
+                  </ContextMenuItem>
+                </ContextMenu>
               )}
             </div>
 

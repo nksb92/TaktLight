@@ -256,10 +256,16 @@ impl BeatClockAnchor {
     }
 }
 
+fn default_active_scene_priority() -> i32 {
+    crate::show::xml::DEFAULT_SCENE_PRIORITY
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct ActiveSceneInstance {
     pub scene_id: String,
     pub bank: Option<String>,
+    #[serde(default = "default_active_scene_priority")]
+    pub priority: i32,
     pub trigger_t_sec: f64,
     pub trigger_beat: f64,
     pub trigger_order: u64,

@@ -240,3 +240,111 @@ pub(crate) fn parse_file_uri_to_path(uri: &str) -> Option<String> {
         Some(decoded)
     }
 }
+
+pub(crate) fn popout_label_for_panel(panel: &str) -> Result<String, String> {
+    let trimmed = panel.trim();
+    if trimmed.is_empty() {
+        return Err("Pop-out panel identifier cannot be empty".to_string());
+    }
+    let slug: String = trimmed
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let clean = slug.trim_matches('-');
+    if clean.is_empty() {
+        return Err("Invalid pop-out panel identifier".to_string());
+    }
+    Ok(format!("popout-{clean}"))
+}
+
+fn collect_open_popout_labels(app: &tauri::AppHandle) -> Vec<String> {
+    let mut labels: Vec<String> = app
+        .webview_windows()
+        .keys()
+        .filter(|lbl| lbl.starts_with("popout-"))
+        .cloned()
+        .collect();
+    labels.sort();
+    labels
+}
+
+#[tauri::command]
+pub(crate) async fn open_popout_window_command(
+    app: tauri::AppHandle,
+    panel: String,
+    title: Option<String>,
+    width: Option<f64>,
+    height: Option<f64>,
+) -> Result<Vec<String>, String> {
+    let label = popout_label_for_panel(&panel)?;
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(collect_open_popout_labels(&app));
+    }
+    let win_title = title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("TaktLight — {s}"))
+        .unwrap_or_else(|| format!("TaktLight — {panel}"));
+    let encoded_panel: String = panel
+        .trim()
+        .bytes()
+        .flat_map(|b| {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':') {
+                vec![b as char]
+            } else {
+                format!("%{b:02X}").chars().collect()
+            }
+        })
+        .collect();
+    let url = tauri::WebviewUrl::App(PathBuf::from(format!("index.html?popout={encoded_panel}")));
+    let w = width.unwrap_or(960.0).clamp(420.0, 3840.0);
+    let h = height.unwrap_or(640.0).clamp(320.0, 2160.0);
+    let win = tauri::WebviewWindowBuilder::new(&app, &label, url)
+        .title(&win_title)
+        .inner_size(w, h)
+        .min_inner_size(420.0, 320.0)
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Failed to open pop-out window '{label}': {e}"))?;
+
+    let app_for_close = app.clone();
+    win.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            let open = collect_open_popout_labels(&app_for_close);
+            let _ = app_for_close.emit("taktlight:popout-windows-changed", &open);
+        }
+    });
+
+    let open = collect_open_popout_labels(&app);
+    let _ = app.emit("taktlight:popout-windows-changed", &open);
+    Ok(open)
+}
+
+#[tauri::command]
+pub(crate) async fn close_popout_window_command(
+    app: tauri::AppHandle,
+    panel: String,
+) -> Result<Vec<String>, String> {
+    let label = popout_label_for_panel(&panel)?;
+    if let Some(win) = app.get_webview_window(&label) {
+        let _ = win.close();
+    }
+    let open = collect_open_popout_labels(&app);
+    let _ = app.emit("taktlight:popout-windows-changed", &open);
+    Ok(open)
+}
+
+#[tauri::command]
+pub(crate) fn list_popout_windows_command(app: tauri::AppHandle) -> Vec<String> {
+    collect_open_popout_labels(&app)
+}

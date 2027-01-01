@@ -216,7 +216,7 @@ export function MissingFixtureModal() {
             placeholder="Search offline catalog (brand, model, channel count)…"
             value={catalogQuery}
             onChange={(e) => setCatalogQuery(e.target.value)}
-            className="w-full h-8 pl-8 pr-2.5 rounded border border-steel bg-ink font-mono text-xs text-frost focus:outline-none focus:border-ember"
+            className="w-full h-8 pl-8 pr-2.5 rounded border border-steel bg-ink font-mono text-xs text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
           />
         </div>
 
@@ -229,7 +229,10 @@ export function MissingFixtureModal() {
           </div>
         )}
 
-        <ScrollArea className="flex-1 min-h-0 flex flex-col gap-2.5 pr-1">
+        <ScrollArea
+          className="flex-1 min-h-0 pr-1"
+          contentClassName="flex flex-col gap-2.5"
+        >
           {missingFixtures.map((item) => {
             const key = `${item.profile}::${item.mode}`;
             const desiredChCount = getDesiredChannelCount(item.fixture_ids);

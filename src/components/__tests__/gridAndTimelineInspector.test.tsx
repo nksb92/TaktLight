@@ -57,6 +57,7 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
       await Promise.resolve();
     });
     expect(useTaktStore.getState().showState.patch[0].grid_pos.rotation).toBeCloseTo(60, 1);
+    fireEvent.contextMenu(screen.getByTestId("fixture-grid-canvas"));
     fireEvent.click(screen.getByTestId("reset-rotation-scale-btn"));
     expect(useTaktStore.getState().showState.patch[0].grid_pos.rotation).toBe(0);
   });
@@ -262,5 +263,29 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
       await Promise.resolve();
     });
     expect(useTaktStore.getState().canRedo).toBe(false);
+  });
+
+  it("keeps Auto Timeline inspector scrollable both standalone and embedded without flex/overflow-hidden traps", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
+    fireEvent.click(screen.getByTestId("scene-play-zone-sc_tl_cyber_intro"));
+
+    // Docked timeline container must be a flex column so TimelineEditor height stays bounded
+    const dock = screen.getByTestId("daslight-timeline-dock");
+    expect(dock.className).toContain("flex");
+    expect(dock.className).toContain("flex-col");
+
+    // 1. Embedded Auto Timeline inside TimelineRightInspector uses outer ScrollArea without nested overflow-hidden
+    fireEvent.click(screen.getByTestId("timeline-inspector-tab-auto"));
+    const embeddedPanel = screen.getByTestId("auto-timeline-panel");
+    expect(embeddedPanel.className).not.toContain("overflow-hidden");
+    expect(screen.getByTestId("auto-timeline-body")).toBeInTheDocument();
+
+    // 2. Standalone Auto Timeline sidebar (opened via timeline toolbar button) has bounded flex-1 min-h-0 ScrollArea
+    fireEvent.click(screen.getByTestId("timeline-auto-panel-toggle"));
+    const scrollContainers = screen.getAllByTestId("auto-timeline-scroll");
+    expect(scrollContainers.length).toBeGreaterThanOrEqual(1);
+    expect(scrollContainers[0].className).toContain("overflow-y-auto");
+    expect(scrollContainers[0].className).toContain("min-h-0");
   });
 });

@@ -46,7 +46,7 @@ use super::ApiRouterState;
 const EXPLORER_HTML: &str = include_str!("explorer.html");
 
 pub fn build_api_router(ctx: ApiRouterState) -> Router {
-    Router::new()
+    let router = Router::new()
         // System, OpenAPI 3.1, Schemas, Offline Interactive Explorer
         .route("/api/v1/health", get(health_handler))
         .route("/openapi.json", get(openapi_handler))
@@ -311,8 +311,8 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
         .route("/api/v1/show/hazers/:id", delete(delete_hazer_lane_handler))
         // MCP Streamable HTTP & Client Config Snippets
         .route("/mcp", post(mcp_http_handler).delete(mcp_delete_handler))
-        .route("/api/v1/mcp/configs", get(mcp_configs_handler))
-        .with_state(ctx)
+        .route("/api/v1/mcp/configs", get(mcp_configs_handler));
+    super::live_console_routes::attach_live_console_routes(router).with_state(ctx)
 }
 
 // ---------- System & Documentation ----------

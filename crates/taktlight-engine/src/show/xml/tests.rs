@@ -322,18 +322,21 @@ fn round_trips_scene_sequence_xml_steps_and_playback_mode() {
         elements: vec![FxElementDef::SceneSequence {
             playback_mode: SequencePlaybackMode::Bounce,
             random_next_scene: false,
+            clear_color_mix_on_go: false,
             steps: vec![
                 SceneSequenceStepDef {
                     scene_id: "sc_a".into(),
                     duration_value: 2.0,
                     duration_unit: DurationUnit::Beats,
                     fade_sec: 0.25,
+                    note: String::new(),
                 },
                 SceneSequenceStepDef {
                     scene_id: "sc_b".into(),
                     duration_value: 1.5,
                     duration_unit: DurationUnit::Seconds,
                     fade_sec: 0.5,
+                    note: String::new(),
                 },
             ],
         }],
@@ -1008,11 +1011,13 @@ fn phase3_step_chase_colors_and_sequence_random_roundtrip_xml() {
             FxElementDef::SceneSequence {
                 playback_mode: SequencePlaybackMode::Random,
                 random_next_scene: true,
+                clear_color_mix_on_go: false,
                 steps: vec![SceneSequenceStepDef {
                     scene_id: "sc_a".into(),
                     duration_value: 2.0,
                     duration_unit: DurationUnit::Beats,
                     fade_sec: 0.5,
+                    note: String::new(),
                 }],
             },
         ],
@@ -1057,7 +1062,7 @@ fn phase3_step_chase_colors_and_sequence_random_roundtrip_xml() {
 #[test]
 fn drop11_5_phase1_xml_v1_6_roundtrip_and_v1_5_compat() {
     let mut show = ShowState::default();
-    assert_eq!(show.version, "1.6");
+    assert_eq!(show.version, CURRENT_SHOW_SCHEMA_VERSION);
     show.fx_library.push(FxBlockDef {
         id: "blk_d115_p1".into(),
         name: "Club FX".into(),
@@ -1113,7 +1118,7 @@ fn drop11_5_phase1_xml_v1_6_roundtrip_and_v1_5_compat() {
     });
 
     let xml = serialize_show_xml(&show).expect("serialize v1.6");
-    assert!(xml.contains("version=\"1.6\""));
+    assert!(xml.contains(&format!("version=\"{CURRENT_SHOW_SCHEMA_VERSION}\"")));
     assert!(xml.contains("shutter_mode=\"strobe_hz\""));
     assert!(xml.contains("chase_colors=\"#FF0000,#00FF00,#0088FF\""));
     assert!(xml.contains("color_mode=\"random_fixture\""));
@@ -1364,4 +1369,373 @@ fn drop11_5_phase3_scene_stack_xml_roundtrip() {
         }
         other => panic!("expected SceneStack, got {other:?}"),
     }
+}
+
+#[test]
+fn drop12_phase1_v1_7_live_faders_midi_targets_and_priority_migration() {
+    let legacy_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<TaktLightShow version="1.6" name="Legacy Priority" bpm="120">
+  <NetworkOutputs frame_rate_hz="44" adapter="auto" offline_fallback="true" artsync="true">
+    <Universe id="1" protocol="artnet" mode="broadcast" net="0" subnet="0" uni="0"/>
+  </NetworkOutputs>
+  <Scenes>
+    <Scene id="sc_zero" name="Zero Default" priority="0" fade_in_sec="0" fade_out_sec="0"/>
+    <Scene id="sc_high" name="Legacy 25" priority="25" fade_in_sec="0" fade_out_sec="0"/>
+    <Scene id="sc_mid" name="Legacy 7" priority="7" fade_in_sec="0" fade_out_sec="0"/>
+  </Scenes>
+</TaktLightShow>"#;
+    let migrated = deserialize_show_xml(legacy_xml).expect("migrate legacy v1.6");
+    assert_eq!(migrated.version, CURRENT_SHOW_SCHEMA_VERSION);
+    assert_eq!(migrated.scenes[0].priority, 5);
+    assert_eq!(migrated.scenes[1].priority, 7);
+    assert_eq!(migrated.scenes[2].priority, 4);
+
+    let mut show = ShowState::default();
+    show.scenes.push(SceneDef {
+        id: "sc_0".into(),
+        name: "Explicit Zero".into(),
+        bank: Some("Bank 1".into()),
+        target_group: None,
+        priority: 0,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec![],
+        timeline_ref: None,
+        flash_mode: false,
+    });
+    show.live_faders = vec![
+        LiveFaderDef {
+            id: "fdr_raw".into(),
+            name: "Mirrorball".into(),
+            source: LiveFaderSource::RawDmx {
+                channels: vec![
+                    DmxChannelRef {
+                        universe: 1,
+                        channel: 5,
+                    },
+                    DmxChannelRef {
+                        universe: 1,
+                        channel: 12,
+                    },
+                ],
+                merge_mode: RawDmxMergeMode::Ltp,
+            },
+            priority: 9,
+            color: Some("#FF5500".into()),
+        },
+        LiveFaderDef {
+            id: "fdr_scene".into(),
+            name: "Front Wash".into(),
+            source: LiveFaderSource::SceneIntensity {
+                scene_id: "sc_0".into(),
+            },
+            priority: 5,
+            color: None,
+        },
+        LiveFaderDef {
+            id: "fdr_grp".into(),
+            name: "Back Bars".into(),
+            source: LiveFaderSource::GroupDimmer {
+                group_id: "grp_back".into(),
+            },
+            priority: 5,
+            color: None,
+        },
+    ];
+    show.midi_mappings.push(crate::midi::MidiBindingDef {
+        id: "m_fdr".into(),
+        channel: 0,
+        kind: crate::midi::MidiMessageKind::ControlChange,
+        number: 48,
+        target: crate::midi::MidiTarget::LiveFader {
+            fader_id: "fdr_raw".into(),
+        },
+        bank: Some(0),
+        feedback_enabled: true,
+        feedback_on_value: 127,
+        feedback_off_value: 0,
+        feedback_idle_value: None,
+        feedback_channel: None,
+    });
+    show.midi_mappings.push(crate::midi::MidiBindingDef {
+        id: "m_go".into(),
+        channel: 0,
+        kind: crate::midi::MidiMessageKind::Note,
+        number: 60,
+        target: crate::midi::MidiTarget::CueGo,
+        bank: None,
+        feedback_enabled: true,
+        feedback_on_value: 127,
+        feedback_off_value: 0,
+        feedback_idle_value: None,
+        feedback_channel: None,
+    });
+
+    let xml = serialize_show_xml(&show).expect("serialize v1.7");
+    assert!(xml.contains("<LiveFaders>"));
+    assert!(xml.contains("kind=\"raw_dmx\""));
+    assert!(xml.contains("channels=\"1:5,1:12\""));
+    assert!(xml.contains("target_type=\"live_fader\""));
+    assert!(xml.contains("target_type=\"cue_go\""));
+
+    let parsed = deserialize_show_xml(&xml).expect("deserialize v1.7");
+    // v1.7 preserves explicit priority 0 without remapping to 5
+    assert_eq!(parsed.scenes[0].priority, 0);
+    assert_eq!(parsed.live_faders, show.live_faders);
+    assert_eq!(parsed.midi_mappings.len(), 2);
+}
+
+#[test]
+fn drop12_phase2_v1_7_color_mix_lists_and_manual_go_cue_list_xml_roundtrip() {
+    let mut show = ShowState::default();
+    show.live_main_color = "#FF2288".into();
+    show.live_accent_color = "#22FFAA".into();
+    show.active_color_list_id = Some("cl_custom".into());
+    show.color_lists.push(LiveColorListDef {
+        id: "cl_custom".into(),
+        name: "Festival Set".into(),
+        swatches: vec![
+            LiveColorSwatchDef {
+                name: "Neon Pink".into(),
+                hex: "#FF2288".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Mint".into(),
+                hex: "#22FFAA".into(),
+            },
+        ],
+    });
+    show.fx_library.push(FxBlockDef {
+        id: "blk_cues".into(),
+        name: "Main Cue List".into(),
+        target_group: Some("all".into()),
+        duration_beats: 4.0,
+        duration_sec: None,
+        loop_block: true,
+        elements: vec![FxElementDef::SceneSequence {
+            playback_mode: SequencePlaybackMode::ManualGo,
+            random_next_scene: false,
+            clear_color_mix_on_go: true,
+            steps: vec![SceneSequenceStepDef {
+                scene_id: "sc_intro".into(),
+                duration_value: 4.0,
+                duration_unit: DurationUnit::Beats,
+                fade_sec: 1.5,
+                note: "Intro Walk-in".into(),
+            }],
+        }],
+    });
+
+    let xml = serialize_show_xml(&show).expect("serialize phase2");
+    assert!(xml.contains("<LiveColorMix"));
+    assert!(xml.contains("main_color=\"#FF2288\""));
+    assert!(xml.contains("playback_mode=\"manual_go\""));
+    assert!(xml.contains("clear_color_mix_on_go=\"true\""));
+    assert!(xml.contains("note=\"Intro Walk-in\""));
+
+    let parsed = deserialize_show_xml(&xml).expect("deserialize phase2");
+    assert_eq!(parsed.live_main_color, "#FF2288");
+    assert_eq!(parsed.live_accent_color, "#22FFAA");
+    assert_eq!(parsed.active_color_list_id.as_deref(), Some("cl_custom"));
+    assert_eq!(parsed.color_lists, show.color_lists);
+    match &parsed.fx_library[0].elements[0] {
+        FxElementDef::SceneSequence {
+            playback_mode,
+            clear_color_mix_on_go,
+            steps,
+            ..
+        } => {
+            assert_eq!(*playback_mode, SequencePlaybackMode::ManualGo);
+            assert!(*clear_color_mix_on_go);
+            assert_eq!(steps[0].note, "Intro Walk-in");
+        }
+        other => panic!("expected SceneSequence, got {other:?}"),
+    }
+}
+
+#[test]
+fn drop12_phase3_v1_7_custom_live_tabs_xml_roundtrip_and_scene_delete_unlink() {
+    let mut show = ShowState::default();
+    show.scenes.push(SceneDef {
+        id: "sc_a".into(),
+        name: "Scene A".into(),
+        bank: Some("Main".into()),
+        target_group: None,
+        priority: 5,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec![],
+        timeline_ref: None,
+        flash_mode: false,
+    });
+    show.live_tabs.push(LiveTabDef {
+        id: "tab_dj".into(),
+        name: "DJ Busk".into(),
+        color: Some("#FF5500".into()),
+        auto_append_scenes: true,
+        sections: vec![LiveTabSectionDef {
+            id: "sec_drops".into(),
+            name: "Drops".into(),
+            color: Some("#2255AA".into()),
+        }],
+        items: vec![
+            LiveTabItemDef {
+                id: "item_1".into(),
+                kind: LiveTabItemKind::Scene,
+                scene_id: "sc_a".into(),
+                fader_id: None,
+                label: Some("Big Drop".into()),
+                color: Some("#CC0000".into()),
+                bg_color: None,
+                font_size: None,
+                align: None,
+                trigger_mode: LiveTabTriggerMode::Flash,
+                hotkey: Some("Q".into()),
+                section_id: Some("sec_drops".into()),
+                col: Some(0),
+                row: Some(1),
+                col_span: Some(2),
+                row_span: Some(2),
+            },
+            LiveTabItemDef {
+                id: "lbl_1".into(),
+                kind: LiveTabItemKind::Label,
+                scene_id: String::new(),
+                fader_id: None,
+                label: Some("DROPS".into()),
+                color: Some("#FF5500".into()),
+                bg_color: Some("#1A2030".into()),
+                font_size: Some(LiveLabelFontSize::Lg),
+                align: Some(LiveLabelAlign::Center),
+                trigger_mode: LiveTabTriggerMode::Inherit,
+                hotkey: None,
+                section_id: None,
+                col: Some(0),
+                row: Some(0),
+                col_span: Some(4),
+                row_span: Some(1),
+            },
+            LiveTabItemDef {
+                id: "fdr_tile_1".into(),
+                kind: LiveTabItemKind::Fader,
+                scene_id: String::new(),
+                fader_id: Some("fdr_1".into()),
+                label: None,
+                color: None,
+                bg_color: None,
+                font_size: None,
+                align: None,
+                trigger_mode: LiveTabTriggerMode::Inherit,
+                hotkey: None,
+                section_id: None,
+                col: Some(4),
+                row: Some(0),
+                col_span: Some(1),
+                row_span: Some(4),
+            },
+        ],
+    });
+    show.live_faders.push(LiveFaderDef {
+        id: "fdr_1".into(),
+        name: "Haze".into(),
+        source: LiveFaderSource::RawDmx {
+            channels: vec![DmxChannelRef {
+                universe: 1,
+                channel: 10,
+            }],
+            merge_mode: RawDmxMergeMode::Htp,
+        },
+        priority: 5,
+        color: None,
+    });
+
+    let xml = serialize_show_xml(&show).expect("serialize live_tabs");
+    assert!(xml.contains("<LiveTabs>"));
+    assert!(xml.contains("auto_append_scenes=\"true\""));
+    assert!(xml.contains("trigger_mode=\"flash\""));
+    assert!(xml.contains("kind=\"label\""));
+    assert!(xml.contains("kind=\"fader\""));
+    assert!(xml.contains("fader_id=\"fdr_1\""));
+    assert!(xml.contains("hotkey=\"Q\""));
+
+    let mut parsed = deserialize_show_xml(&xml).expect("deserialize live_tabs");
+    assert_eq!(parsed.live_tabs, show.live_tabs);
+
+    // Atomic DeleteScene cleanup removes referencing scene item (preserving label & unrelated fader) and undo restores it
+    let mut hist = crate::show::undo::UndoHistory::default();
+    hist.execute(
+        &mut parsed,
+        crate::show::undo::ShowCommand::DeleteScene {
+            removed: show.scenes[0].clone(),
+        },
+    )
+    .expect("delete scene");
+    assert_eq!(parsed.live_tabs[0].items.len(), 2);
+    assert!(parsed.live_tabs[0]
+        .items
+        .iter()
+        .all(|it| it.kind != LiveTabItemKind::Scene));
+    hist.undo(&mut parsed).expect("undo delete scene");
+    assert_eq!(parsed.live_tabs[0].items.len(), 3);
+
+    // Atomic DeleteLiveFader cleanup removes referencing fader tile and undo restores both
+    hist.execute(
+        &mut parsed,
+        crate::show::undo::ShowCommand::DeleteLiveFader {
+            removed: show.live_faders[0].clone(),
+        },
+    )
+    .expect("delete fader");
+    assert_eq!(parsed.live_tabs[0].items.len(), 2);
+    hist.undo(&mut parsed).expect("undo delete fader");
+    assert_eq!(parsed.live_tabs[0].items.len(), 3);
+    assert_eq!(parsed.live_faders.len(), 1);
+
+    // Creating a new scene auto-appends a 2x2 tile onto pages with auto_append_scenes=true, and undo reverts it cleanly
+    let new_scene = SceneDef {
+        id: "sc_new".into(),
+        name: "Strobe Hit".into(),
+        bank: Some("FX".into()),
+        target_group: None,
+        priority: 8,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec![],
+        timeline_ref: None,
+        flash_mode: true,
+    };
+    hist.execute(
+        &mut parsed,
+        crate::show::undo::ShowCommand::UpsertScene {
+            before: None,
+            after: new_scene.clone(),
+        },
+    )
+    .expect("upsert new scene");
+    let appended = parsed.live_tabs[0]
+        .items
+        .iter()
+        .find(|it| it.kind == LiveTabItemKind::Scene && it.scene_id == "sc_new")
+        .expect("auto-appended tile");
+    assert_eq!(appended.col_span, Some(3));
+    assert_eq!(appended.row_span, Some(2));
+    // Must not collide with label (0,0,4,1), scene (0,1,2,2), or fader (4,0,1,4)
+    assert!(appended.col.unwrap() >= 2 || appended.row.unwrap() >= 3);
+
+    hist.undo(&mut parsed).expect("undo upsert new scene");
+    assert!(parsed.live_tabs[0]
+        .items
+        .iter()
+        .all(|it| it.scene_id != "sc_new"));
+    hist.redo(&mut parsed).expect("redo upsert new scene");
+    assert!(parsed.live_tabs[0]
+        .items
+        .iter()
+        .any(|it| it.scene_id == "sc_new"));
 }

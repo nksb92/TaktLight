@@ -1,6 +1,15 @@
 import {
 type DecodedAudioAsset
 } from "../lib/audioEngine";
+import type {
+  DmxInputConfig,
+  OscConfig,
+  StreamDeckConfig,
+} from "../types/generated";
+import type {
+  ExternalControlConfigsDto,
+  ExternalControlStatusDto,
+} from "./slices/externalControlSlice";
 import {
 type BundleExportResponseDto,
 type BundleImportResponseDto,
@@ -22,6 +31,8 @@ import {
 type AudioInputDeviceInfo,
 type AutoPilotNextKind,
 type BankAutoPilotRole,
+type ColorMixOverride,
+type CueListRuntime,
 type EnergyAutoPilotConfig,
 type EnergyAutoPilotStatus,
 type EnergyProfileDef,
@@ -32,6 +43,8 @@ type HazerLaneDef,
 type HazerLaneRuntimeDto,
 type LiveAudioConfig,
 type LiveAudioMetrics,
+type LiveColorListDef,
+type LiveTabDef,
 type MidiBindingDef,
 type MidiControllerPresetId,
 type MidiDeviceStatus,
@@ -158,6 +171,7 @@ export type SettingsTabId =
   | "io"
   | "autopilot"
   | "automation"
+  | "external"
   | "updates";
 
 
@@ -301,6 +315,11 @@ export interface EngineSnapshotDto {
   live_fade_override_sec?: number | null;
   quick_color_override_hex?: string | null;
   group_dimmer_overrides?: Record<string, number>;
+  live_fader_values?: Record<string, number>;
+  live_main_color?: string;
+  live_accent_color?: string;
+  color_mix_overrides?: ColorMixOverride[];
+  cue_list?: CueListRuntime;
   active_timeline_id: string | null;
   timeline_playing: boolean;
   timeline_playhead_sec: number;
@@ -332,6 +351,7 @@ export interface EngineSnapshotDto {
   show_revision?: number;
   fixture_library_revision?: number;
   local_api?: LocalApiStatusDto;
+  external_control?: ExternalControlStatusDto;
   hazer_runtime?: Record<string, HazerLaneRuntimeDto>;
   live_position_overrides?: Record<string, LivePositionOverride>;
   live_beam_overrides?: Record<string, LiveBeamOverride>;
@@ -442,6 +462,12 @@ export interface TaktStoreState {
   quickColorOverrideHex: string | null;
   fohShowLock: boolean;
   groupDimmerOverrides: Record<string, number>;
+  liveFaderValues: Record<string, number>;
+  liveMainColor: string;
+  liveAccentColor: string;
+  colorMixOverrides: ColorMixOverride[];
+  cueList: CueListRuntime;
+  openPopoutPanels: string[];
   midiStatus: MidiDeviceStatus;
   midiLearnTarget: MidiTarget | null;
   liveAudioConfig: LiveAudioConfig;
@@ -461,6 +487,8 @@ export interface TaktStoreState {
   gettingStartedOpen: boolean;
   gettingStartedDismissed: boolean;
   localApiStatus: LocalApiStatusDto;
+  externalControlStatus: ExternalControlStatusDto;
+  externalControlConfigs: ExternalControlConfigsDto;
   mcpClientConfigs: McpClientConfigsBundleDto | null;
   settingsModalOpen: boolean;
   settingsModalTab: SettingsTabId;
@@ -582,6 +610,10 @@ export interface TaktStoreState {
   openReleasesPage: (url?: string) => Promise<boolean>;
   refreshLocalApiStatus: () => Promise<void>;
   configureLocalApi: (config: LocalApiConfigDto) => Promise<LocalApiStatusDto | null>;
+  refreshExternalControl: () => Promise<void>;
+  configureOsc: (config: OscConfig) => Promise<void>;
+  configureDmxInput: (config: DmxInputConfig) => Promise<void>;
+  configureStreamdeck: (config: StreamDeckConfig) => Promise<void>;
   exportShowBundle: () => Promise<BundleExportResponseDto | null>;
   importShowBundle: () => Promise<BundleImportResponseDto | null>;
   setStudioLayout: (patch: Partial<StudioLayoutState>) => void;
@@ -797,6 +829,42 @@ export interface TaktStoreState {
   setSpeedFrozen: (frozen: boolean, tSec?: number) => Promise<void>;
   setFlashStrobe: (active: boolean) => Promise<void>;
   setGroupDimmerOverride: (groupId: string, value: number | null) => Promise<void>;
+  setLiveFader: (faderId: string, value: number, tSec?: number) => Promise<void>;
+  upsertLiveFader: (
+    fader: import("../lib/liveControlLogic").LiveFaderDef,
+  ) => Promise<void>;
+  deleteLiveFader: (faderId: string) => Promise<void>;
+  reorderLiveFaders: (orderedIds: string[]) => Promise<void>;
+  setLiveColorVar: (slot: "main" | "accent", hex: string) => Promise<void>;
+  setColorMixOverride: (
+    targetGroup: string,
+    hex: string,
+    fadeSec?: number | null,
+  ) => Promise<void>;
+  releaseColorMixOverride: (
+    targetGroup: string,
+    fadeSec?: number | null,
+  ) => Promise<void>;
+  clearColorMixOverrides: (fadeSec?: number | null) => Promise<void>;
+  upsertColorList: (list: LiveColorListDef) => Promise<void>;
+  deleteColorList: (listId: string) => Promise<void>;
+  setActiveColorList: (listId: string | null) => Promise<void>;
+  cueListLoad: (sceneId: string | null) => Promise<void>;
+  cueListGo: (fadeSec?: number | null) => Promise<void>;
+  cueListBack: (fadeSec?: number | null) => Promise<void>;
+  cueListJump: (stepIndex: number, fadeSec?: number | null) => Promise<void>;
+  cueListStop: (fadeSec?: number | null) => Promise<void>;
+  upsertLiveTab: (tab: LiveTabDef) => Promise<void>;
+  deleteLiveTab: (tabId: string) => Promise<void>;
+  reorderLiveTabs: (orderedIds: string[]) => Promise<void>;
+  openPopoutWindow: (
+    panel: string,
+    title?: string,
+    width?: number,
+    height?: number,
+  ) => Promise<void>;
+  closePopoutWindow: (panel: string) => Promise<void>;
+  setOpenPopoutPanels: (labels: string[]) => void;
   refreshMidiPorts: () => Promise<void>;
   connectMidiInput: (portName: string | null) => Promise<void>;
   connectMidiOutput: (portName: string | null) => Promise<void>;

@@ -1,9 +1,10 @@
 import {
-ChevronDown,
+Keyboard,
 Layers,
-Pause,
-Plus
+Plus,
+Radio
 } from "lucide-react";
+import { useTaktStore } from "../../store/useTaktStore";
 import {
 ENERGY_TIERS,
 type EnergyTier,
@@ -17,6 +18,63 @@ BANK_ENERGY_BADGE
 import { useSceneTileRenderer } from "./SceneTile";
 import type { SceneFxEditorApi } from "./useSceneFxEditor";
 
+function StudioQuickMapButtons() {
+  const fohShowLock = useTaktStore((s) => s.fohShowLock);
+  const mappingOverlayMode = useTaktStore((s) => s.mappingOverlayMode);
+  const setMappingOverlayMode = useTaktStore((s) => s.setMappingOverlayMode);
+  const setSelectedMappingTarget = useTaktStore(
+    (s) => s.setSelectedMappingTarget,
+  );
+  const setMidiLearnTarget = useTaktStore((s) => s.setMidiLearnTarget);
+
+  return (
+    <div className="ml-auto inline-flex items-center gap-1">
+      <button
+        type="button"
+        data-testid="studio-key-map-btn"
+        disabled={fohShowLock}
+        aria-pressed={mappingOverlayMode === "key"}
+        onClick={() => {
+          const next = mappingOverlayMode === "key" ? "off" : "key";
+          setMappingOverlayMode(next);
+          setSelectedMappingTarget(null);
+          if (next === "key") void setMidiLearnTarget(null);
+        }}
+        title="1-click Key Quick-Mapping (click any Scene, press a key; Delete/Backspace clears; Esc exits)"
+        className={`h-6 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] font-semibold transition-colors disabled:opacity-40 ${
+          mappingOverlayMode === "key"
+            ? "bg-ember/25 border-ember text-frost"
+            : "bg-ink border-steel text-fog hover:text-mist hover:border-fog"
+        }`}
+      >
+        <Keyboard className="w-3 h-3" />
+        KEY
+      </button>
+      <button
+        type="button"
+        data-testid="studio-midi-map-btn"
+        disabled={fohShowLock}
+        aria-pressed={mappingOverlayMode === "midi"}
+        onClick={() => {
+          const next = mappingOverlayMode === "midi" ? "off" : "midi";
+          setMappingOverlayMode(next);
+          setSelectedMappingTarget(null);
+          if (next === "off") void setMidiLearnTarget(null);
+        }}
+        title="1-click MIDI Quick-Mapping (click any Scene, move a MIDI pad/control; Esc exits)"
+        className={`h-6 inline-flex items-center justify-center gap-1 px-2 rounded border font-mono text-[10px] font-semibold transition-colors disabled:opacity-40 ${
+          mappingOverlayMode === "midi"
+            ? "bg-ember/25 border-ember text-frost"
+            : "bg-ink border-steel text-fog hover:text-mist hover:border-fog"
+        }`}
+      >
+        <Radio className="w-3 h-3" />
+        MIDI
+      </button>
+    </div>
+  );
+}
+
 export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
   const {
     multiSelectedSceneIds,
@@ -27,7 +85,6 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
     draggingSceneId,
     studioBlindMode,
     setStudioBlindMode,
-    releaseBankScenes,
     createQuickSceneInBank,
     createSceneBank,
     reorderSceneBanks,
@@ -88,7 +145,7 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
               void handleStudioAudioFileDrop(null, droppedPaths[0]);
             }
           }}
-          className={`flex-1 min-w-0 bg-slate-dark border rounded flex flex-col min-h-0 overflow-hidden transition-colors ${
+          className={`flex-1 min-w-0 bg-slate-dark border rounded-panel flex flex-col min-h-0 overflow-hidden transition-colors ${
             studioAudioDragOver ? "border-cobalt ring-2 ring-inset ring-cobalt/60" : "border-steel"
           }`}
         >
@@ -101,7 +158,7 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
                 onClick={() => setSelectedBankFilter("all")}
                 className={`h-6 inline-flex items-center justify-center px-2 rounded border transition-colors ${
                   selectedBankFilter === "all"
-                    ? "bg-ink text-frost border-amber-400/80 font-semibold"
+                    ? "bg-slate text-frost border-frost font-semibold"
                     : "bg-slate-dark text-fog border-steel hover:text-mist"
                 }`}
               >
@@ -187,7 +244,7 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
                   }
                   className={`h-6 px-2.5 rounded border transition-colors inline-flex items-center justify-center gap-1.5 cursor-grab active:cursor-grabbing ${
                     selectedBankFilter === b
-                      ? "bg-ink text-frost border-amber-400 font-semibold"
+                      ? "bg-slate text-frost border-frost font-semibold"
                       : "bg-slate-dark text-mist border-steel hover:border-fog"
                   } ${
                     (dragOverBank === b && draggingBank !== b) ||
@@ -225,6 +282,9 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
                 <Plus className="w-3 h-3" />
               </button>
 
+              {/* Ableton-Style 1-Click KEY & MIDI Quick-Mapping Toggles (#82) */}
+              <StudioQuickMapButtons />
+
               {/* Studio BLIND Preview Toggle */}
               <button
                 type="button"
@@ -232,7 +292,7 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
                 aria-pressed={studioBlindMode}
                 onClick={() => setStudioBlindMode(!studioBlindMode)}
                 title="Studio BLIND Preview: auto-play clicked scenes locally even when TX output is ON"
-                className={`ml-auto h-6 inline-flex items-center justify-center px-2 rounded border font-mono text-[10px] font-semibold transition-colors ${
+                className={`h-6 inline-flex items-center justify-center px-2 rounded border font-mono text-[10px] font-semibold transition-colors ${
                   studioBlindMode
                     ? "bg-plum/25 border-plum text-frost"
                     : "bg-ink border-steel text-fog hover:text-mist hover:border-fog"
@@ -509,42 +569,13 @@ export function SceneBankGrid({ editor }: { editor: SceneFxEditorApi }) {
                       )}
                       <button
                         type="button"
-                        data-testid={`bank-menu-btn-${bName}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          setBankContextMenu({
-                            bank: bName,
-                            x: rect.left,
-                            y: rect.bottom + 4,
-                          });
-                        }}
-                        title="Bank Options (Recolor, Stackable, Rename, Delete)"
-                        className="h-5 w-5 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink shrink-0"
-                      >
-                        <ChevronDown className="w-3 h-3" />
-                      </button>
-                    </div>
-
-                    {/* Mini Bank Transport Strip: Pause/Stop All + Quick Add Scene */}
-                    <div className="flex items-center justify-between gap-1 pt-0.5 border-t border-steel/40">
-                      <button
-                        type="button"
-                        onClick={() => void releaseBankScenes(bName)}
-                        title={`Stop active scenes in ${bName}`}
-                        className="h-5 w-5 inline-flex items-center justify-center rounded text-fog hover:text-frost hover:bg-ink"
-                      >
-                        <Pause className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
                         data-testid={`quick-add-scene-${bName}`}
                         onClick={() => {
                           setInspectorRailTab("fx");
                           void createQuickSceneInBank(bName);
                         }}
                         title={`Add Scene to ${bName}`}
-                        className="h-5 w-5 inline-flex items-center justify-center rounded text-fog hover:text-ember hover:bg-ink"
+                        className="h-5 w-5 inline-flex items-center justify-center rounded text-fog hover:text-ember hover:bg-ink shrink-0"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>

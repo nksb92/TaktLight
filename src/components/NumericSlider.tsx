@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 
 export interface NumericSliderProps {
@@ -20,6 +20,7 @@ export interface NumericSliderProps {
   sliderClassName?: string;
   inputClassName?: string;
   ariaLabel?: string;
+  sliderTestId?: string;
   resetTitle?: string;
   onReset?: () => void;
   displayMultiplier?: number;
@@ -45,6 +46,7 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
   sliderClassName = "",
   inputClassName = "",
   ariaLabel,
+  sliderTestId,
   resetTitle,
   onReset,
   displayMultiplier = 1,
@@ -75,6 +77,8 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
 
   const [draft, setDraft] = useState<string>(() => formatDisplay(value));
   const [focused, setFocused] = useState(false);
+  const cancelRef = useRef(false);
+  const initialFocusValueRef = useRef(value);
 
   useEffect(() => {
     if (!focused) {
@@ -119,6 +123,36 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
     setDraft(formatDisplay(nextRaw));
   };
 
+  const handleInputFocus = () => {
+    cancelRef.current = false;
+    initialFocusValueRef.current = value;
+    setFocused(true);
+  };
+
+  const handleInputBlur = () => {
+    setFocused(false);
+    if (cancelRef.current) {
+      cancelRef.current = false;
+      const reverted = initialFocusValueRef.current;
+      setDraft(formatDisplay(reverted));
+      if (Math.abs(reverted - value) > 1e-6) {
+        onChange(reverted);
+      }
+      return;
+    }
+    commitDraft(draft);
+  };
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.currentTarget.blur();
+    } else if (e.key === "Escape") {
+      cancelRef.current = true;
+      setDraft(formatDisplay(initialFocusValueRef.current));
+      e.currentTarget.blur();
+    }
+  };
+
   const isAtDefault =
     Math.abs(value - defaultValue) <= Math.max(1e-4, step * 0.05) &&
     active !== true;
@@ -127,7 +161,7 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
     return (
       <div className={`flex flex-col items-center gap-1.5 ${className}`}>
         {label && (
-          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-fog">
             {label}
           </span>
         )}
@@ -140,7 +174,7 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
             step={displayStep}
             disabled={disabled}
             value={draft}
-            onFocus={() => setFocused(true)}
+            onFocus={handleInputFocus}
             onChange={(e) => {
               const nextStr = e.target.value;
               setDraft(nextStr);
@@ -150,31 +184,21 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
                 onChange(clampRaw(clampedDisplay / mult));
               }
             }}
-            onBlur={() => {
-              setFocused(false);
-              commitDraft(draft);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.currentTarget.blur();
-              } else if (e.key === "Escape") {
-                setDraft(formatDisplay(value));
-                e.currentTarget.blur();
-              }
-            }}
-            className={`no-spinner w-12 rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-center font-mono text-[10px] text-zinc-200 focus:border-amber-500 focus:outline-none ${inputClassName}`}
+            onBlur={handleInputBlur}
+            onKeyDown={handleInputKeyDown}
+            className={`no-spinner h-5 w-12 rounded border border-steel bg-ink px-1 text-center font-mono text-[10px] text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember ${inputClassName}`}
           />
-          {unit && <span className="text-[9px] text-zinc-500">{unit}</span>}
+          {unit && <span className="text-[9px] text-fog">{unit}</span>}
           <button
             type="button"
             disabled={disabled}
             onClick={handleTriggerReset}
             title={effectiveResetTitle}
             aria-label={effectiveResetTitle}
-            className={`rounded border border-zinc-800 p-0.5 transition ${
+            className={`h-5 w-5 inline-flex items-center justify-center rounded border border-steel bg-ink transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember ${
               isAtDefault
-                ? "text-zinc-600 hover:border-zinc-700 hover:text-zinc-400"
-                : "text-amber-400 hover:border-amber-500/60 hover:bg-amber-950/30"
+                ? "text-fog/60 hover:border-fog hover:text-mist"
+                : "text-ember border-ember/60 hover:border-ember hover:bg-ember/15"
             } disabled:opacity-40`}
           >
             <RotateCcw className="h-2.5 w-2.5" />
@@ -188,6 +212,7 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
         >
           <input
             type="range"
+            data-testid={sliderTestId}
             aria-label={ariaLabel ?? label ?? "Slider"}
             min={min}
             max={max}
@@ -201,7 +226,7 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
             onTouchEnd={(e) =>
               onCommit?.(clampRaw(Number((e.target as HTMLInputElement).value)))
             }
-            className={`w-28 -rotate-90 cursor-pointer accent-amber-500 ${sliderClassName}`}
+            className={`w-28 -rotate-90 cursor-pointer accent-ember focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember ${sliderClassName}`}
           />
         </div>
       </div>
@@ -211,6 +236,7 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
   const rangeEl = (
     <input
       type="range"
+      data-testid={sliderTestId}
       aria-label={ariaLabel ?? label ?? "Slider"}
       min={min}
       max={max}
@@ -226,7 +252,7 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
         onCommit?.(clampRaw(Number((e.target as HTMLInputElement).value)))
       }
       title="Drag to adjust, double-click to reset to default"
-      className={`${layout === "stacked" ? "w-full" : "min-w-0 flex-1"} accent-amber-500 ${sliderClassName}`}
+      className={`${layout === "stacked" ? "w-full" : "min-w-0 flex-1"} accent-ember focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember ${sliderClassName}`}
     />
   );
 
@@ -240,7 +266,7 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
         step={displayStep}
         disabled={disabled}
         value={draft}
-        onFocus={() => setFocused(true)}
+        onFocus={handleInputFocus}
         onChange={(e) => {
           const nextStr = e.target.value;
           setDraft(nextStr);
@@ -250,22 +276,12 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
             onChange(clampRaw(clampedDisplay / mult));
           }
         }}
-        onBlur={() => {
-          setFocused(false);
-          commitDraft(draft);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.currentTarget.blur();
-          } else if (e.key === "Escape") {
-            setDraft(formatDisplay(value));
-            e.currentTarget.blur();
-          }
-        }}
-        className={`no-spinner w-14 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-right font-mono text-[11px] text-zinc-200 focus:border-amber-500 focus:outline-none ${inputClassName}`}
+        onBlur={handleInputBlur}
+        onKeyDown={handleInputKeyDown}
+        className={`no-spinner h-6 w-14 rounded border border-steel bg-ink px-1.5 text-right font-mono text-[11px] text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember ${inputClassName}`}
       />
       {unit && (
-        <span className="text-[10px] font-mono text-zinc-400">{unit}</span>
+        <span className="text-[10px] font-mono text-fog">{unit}</span>
       )}
       <button
         type="button"
@@ -273,10 +289,10 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
         onClick={handleTriggerReset}
         title={effectiveResetTitle}
         aria-label={effectiveResetTitle}
-        className={`rounded border border-zinc-800 p-1 transition ${
+        className={`h-6 w-6 inline-flex items-center justify-center rounded border border-steel bg-ink transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember ${
           isAtDefault
-            ? "text-zinc-600 hover:border-zinc-700 hover:text-zinc-400"
-            : "text-amber-400 hover:border-amber-500/60 hover:bg-amber-950/30"
+            ? "text-fog/60 hover:border-fog hover:text-mist"
+            : "text-ember border-ember/60 hover:border-ember hover:bg-ember/15"
         } disabled:opacity-40`}
       >
         <RotateCcw className="h-3 w-3" />
@@ -290,7 +306,7 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-1.5">
             {label && (
-              <span className="truncate text-[10px] uppercase tracking-wider text-zinc-400">
+              <span className="truncate text-[10px] uppercase tracking-wider text-fog">
                 {label}
               </span>
             )}
@@ -306,7 +322,7 @@ export const NumericSlider: React.FC<NumericSliderProps> = ({
   return (
     <div className={`flex items-center gap-1.5 ${className}`}>
       {label && (
-        <span className="shrink-0 text-[10px] uppercase tracking-wider text-zinc-400">
+        <span className="shrink-0 text-[10px] uppercase tracking-wider text-fog">
           {label}
         </span>
       )}

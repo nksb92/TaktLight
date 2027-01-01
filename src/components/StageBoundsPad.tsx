@@ -83,6 +83,7 @@ export function StageBoundsOverlayLayer({
 
   const handlePointerDown =
     (handle: SafeZoneHandleKind) => (e: PointerEvent<HTMLButtonElement>) => {
+      if (e.button === 2) return;
       e.stopPropagation();
       e.preventDefault();
       activeHandleRef.current = handle;
@@ -360,6 +361,7 @@ export function StageBoundsPad({
       ref={padRef}
       data-testid="stage-bounds-xy-pad"
       onPointerDown={(e) => {
+        if (e.button === 2) return;
         if (!calibrating) return;
         joggingRef.current = true;
         if (typeof e.currentTarget.setPointerCapture === "function") {

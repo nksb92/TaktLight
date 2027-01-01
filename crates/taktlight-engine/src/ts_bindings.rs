@@ -5,13 +5,25 @@ use std::path::{Path, PathBuf};
 use ts_rs::TS;
 
 use crate::fx::scene::{ActiveSceneInstance, TapSyncMode};
+use crate::protocol::dmx_input::{
+    DmxInputConfig, DmxInputProtocol, DmxInputStatus, DmxInputTriggerRule, DmxInputTriggerTarget,
+    DmxInputUniverseRoute, DmxMergeMode,
+};
+use crate::protocol::streamdeck::{
+    StreamDeckConfig, StreamDeckDeviceInfo, StreamDeckModel, StreamDeckStatus,
+};
 use crate::show::xml::{
     AutomationCurveDef, AutomationKeyframeDef, AutomationTarget, BeamPaletteDef, ColorPaletteDef,
-    DimmerPaletteDef, DurationUnit, FixtureGroupDef, FxBlockDef, FxElementDef,
-    KeyframeInterpolation, PositionPaletteDef, SceneDef, SceneSequenceStepDef, SceneStackEntryDef,
-    SequencePlaybackMode, StepPhaserStepDef, TempoPointDef, TimelineMarkerDef, TrackType,
+    DimmerPaletteDef, DmxChannelRef, DurationUnit, FixtureGroupDef, FxBlockDef, FxElementDef,
+    KeyframeInterpolation, LiveColorListDef, LiveColorSwatchDef, LiveFaderDef, LiveFaderSource,
+    LiveLabelAlign, LiveLabelFontSize, LiveTabDef, LiveTabItemDef, LiveTabItemKind,
+    LiveTabSectionDef, LiveTabTriggerMode, PositionPaletteDef, RawDmxMergeMode, SceneDef,
+    SceneSequenceStepDef, SceneStackEntryDef, SequencePlaybackMode, StepPhaserStepDef,
+    TempoPointDef, TimelineMarkerDef, TrackType,
 };
+use crate::state::cue_list::{ActiveCueStep, ColorMixOverride, CueListRuntime};
 use crate::state::runtime::{CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride};
+use crate::sync::osc::{OscConfig, OscStatus};
 
 fn generated_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -37,6 +49,22 @@ fn export_all_pilot_types(dir: &Path) {
     FixtureGroupDef::export_all_to(dir).unwrap();
     FxBlockDef::export_all_to(dir).unwrap();
     SceneDef::export_all_to(dir).unwrap();
+    DmxChannelRef::export_all_to(dir).unwrap();
+    RawDmxMergeMode::export_all_to(dir).unwrap();
+    LiveFaderSource::export_all_to(dir).unwrap();
+    LiveFaderDef::export_all_to(dir).unwrap();
+    LiveColorSwatchDef::export_all_to(dir).unwrap();
+    LiveColorListDef::export_all_to(dir).unwrap();
+    LiveTabTriggerMode::export_all_to(dir).unwrap();
+    LiveTabItemKind::export_all_to(dir).unwrap();
+    LiveLabelFontSize::export_all_to(dir).unwrap();
+    LiveLabelAlign::export_all_to(dir).unwrap();
+    LiveTabSectionDef::export_all_to(dir).unwrap();
+    LiveTabItemDef::export_all_to(dir).unwrap();
+    LiveTabDef::export_all_to(dir).unwrap();
+    ColorMixOverride::export_all_to(dir).unwrap();
+    ActiveCueStep::export_all_to(dir).unwrap();
+    CueListRuntime::export_all_to(dir).unwrap();
     TempoPointDef::export_all_to(dir).unwrap();
     TrackType::export_all_to(dir).unwrap();
     AutomationTarget::export_all_to(dir).unwrap();
@@ -49,6 +77,19 @@ fn export_all_pilot_types(dir: &Path) {
     LivePositionOverride::export_all_to(dir).unwrap();
     LiveBeamOverride::export_all_to(dir).unwrap();
     CalibrationPreviewRuntime::export_all_to(dir).unwrap();
+    StreamDeckModel::export_all_to(dir).unwrap();
+    StreamDeckDeviceInfo::export_all_to(dir).unwrap();
+    StreamDeckConfig::export_all_to(dir).unwrap();
+    StreamDeckStatus::export_all_to(dir).unwrap();
+    OscConfig::export_all_to(dir).unwrap();
+    OscStatus::export_all_to(dir).unwrap();
+    DmxInputProtocol::export_all_to(dir).unwrap();
+    DmxMergeMode::export_all_to(dir).unwrap();
+    DmxInputUniverseRoute::export_all_to(dir).unwrap();
+    DmxInputTriggerTarget::export_all_to(dir).unwrap();
+    DmxInputTriggerRule::export_all_to(dir).unwrap();
+    DmxInputConfig::export_all_to(dir).unwrap();
+    DmxInputStatus::export_all_to(dir).unwrap();
 
     // Generate deterministic barrel index.ts
     let mut names: Vec<String> = fs::read_dir(dir)

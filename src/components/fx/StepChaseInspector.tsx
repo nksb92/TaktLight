@@ -508,7 +508,7 @@ export function StepChaseInspector({ editor }: { editor: SceneFxEditorApi }) {
                                   setFxOrder(ord);
                                   void syncSelectedSceneBlock({ order: ord });
                                 }}
-                                className="h-7 flex-1 min-w-0 max-w-[165px] bg-ink border border-steel rounded px-1.5 text-xs text-frost focus:outline-none focus:border-ember"
+                                className="h-7 flex-1 min-w-0 max-w-[165px] bg-ink border border-steel rounded px-1.5 text-xs text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
                               >
                                 <option value="linear">1→N Forward</option>
                                 <option value="reverse">N→1 Reverse</option>

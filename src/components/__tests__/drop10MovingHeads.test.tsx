@@ -121,8 +121,9 @@ describe("Drop 10 — Moving Heads UI, Stage Bounds, RDM & Fixture Builder", () 
     });
     expect(useTaktStore.getState().livePositionOverrides.all.pan).toBeCloseTo(0.76);
 
+    fireEvent.contextMenu(screen.getByTestId(`pos-palette-${firstPosId}`));
     await act(async () => {
-      fireEvent.click(screen.getAllByLabelText(/Delete position palette/i)[0]);
+      fireEvent.click(screen.getByRole("button", { name: /Delete position palette/i }));
       await Promise.resolve();
     });
     expect(useTaktStore.getState().showState.position_palettes?.length).toBe(1);
@@ -171,8 +172,9 @@ describe("Drop 10 — Moving Heads UI, Stage Bounds, RDM & Fixture Builder", () 
     });
     expect(useTaktStore.getState().liveBeamOverrides.all.gobo_slot).toBe(3);
 
+    fireEvent.contextMenu(screen.getByTestId(`beam-palette-${beamPal.id}`));
     await act(async () => {
-      fireEvent.click(screen.getByLabelText(/Delete beam palette/i));
+      fireEvent.click(screen.getByRole("button", { name: /Delete beam palette/i }));
       await Promise.resolve();
     });
     expect(useTaktStore.getState().showState.beam_palettes?.length).toBe(0);

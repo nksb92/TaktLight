@@ -142,7 +142,7 @@ export function HelpTooltip({
         <span
           tabIndex={!children ? 0 : undefined}
           aria-label={!children ? text : undefined}
-          className="inline-flex items-center justify-center cursor-help focus:outline-none"
+          className="inline-flex items-center justify-center cursor-help focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember rounded"
         >
           <HelpCircle className={iconClassName} />
         </span>

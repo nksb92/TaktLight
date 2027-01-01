@@ -110,6 +110,7 @@ describe("Drop 11.5 Phase 1 — Studio FX Pack UI & Static Shutter Dock", () => 
     });
     expect(screen.getByTestId("fx-modulated-badge-dimmer")).toBeInTheDocument();
 
+    fireEvent.contextMenu(screen.getByTestId("fx-stack-tab-0"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("toggle-fx-picker-btn"));
       await Promise.resolve();

@@ -20,10 +20,12 @@ use super::super::automation::{evaluate_automation_curve, CompiledClipPhaseLut};
 use super::block::fold_fx_block_into_states;
 use super::clock::{
     blend_trait_states, clip_alpha_with_overrides, effective_transition_sec,
-    integrate_tempo_map_beats, ActiveSceneInstance,
+    integrate_tempo_map_beats,
 };
-use super::helpers::{
-    blend_linear_rgb, compute_block_natural_duration_sec, ResolvedPaletteOverride,
+use super::helpers::{compute_block_natural_duration_sec, ResolvedPaletteOverride};
+use super::live_pass::{
+    apply_color_mix_overrides, apply_group_dimmer_faders, evaluate_cue_list_steps,
+    evaluate_live_entries, EvalLookups, LiveEntry,
 };
 
 pub fn evaluate_scenes_and_live_layers(
@@ -619,30 +621,63 @@ pub fn evaluate_scenes_and_live_layers_with_state(
         }
     }
 
-    // 2. Live Scene layers on top of Timeline: sorted bottom-to-top, with `__autopilot_color__`
-    // always underneath `__autopilot__` FX scenes so base color beds never overwrite FX dimmers or 2D shaders.
-    let mut active_with_def: Vec<(&ActiveSceneInstance, &SceneDef, f32)> = runtime
+    // 2. Live Scene & Scene Intensity Fader layers on top of Timeline (2-Pass evaluation):
+    // Pass 1 (Priorities 0..=7): normal scenes & Scene Faders -> Color Mix -> Group Dimmers -> Audio-Mod.
+    // Pass 2 (Priorities 8..=10): Override scenes & faders evaluated AFTER Color Mix / Group Dimmers / Audio-Mod.
+    let mut live_entries: Vec<LiveEntry<'_>> = runtime
         .active_scenes
         .iter()
         .filter_map(|inst| {
             let def = scene_map.get(inst.scene_id.as_str()).copied()?;
             let alpha = inst.alpha_at(clock.t_sec);
-            (alpha > 0.0).then_some((inst, def, alpha))
+            (alpha > 0.0).then_some(LiveEntry::Scene { inst, def, alpha })
         })
         .collect();
-    active_with_def.sort_by_key(|(inst, def, _)| {
-        let is_ap_color = RuntimeControl::is_autopilot_color_bank(inst.bank.as_deref());
-        let eff_prio = if is_ap_color {
-            i32::MIN / 2
-        } else {
-            def.priority
-        };
-        (eff_prio, inst.trigger_order)
-    });
+    for fader in &plan.live_faders {
+        if let crate::state::plan::CompiledLiveFaderSource::SceneIntensity { ref scene_id } =
+            fader.source
+        {
+            let level = runtime
+                .live_fader_values
+                .get(&fader.id)
+                .copied()
+                .unwrap_or(0.0);
+            if level > 1e-4 {
+                if let Some(def) = scene_map.get(scene_id.as_str()).copied() {
+                    let trigger_order = runtime
+                        .live_fader_trigger_order
+                        .get(&fader.id)
+                        .copied()
+                        .unwrap_or(0);
+                    let activation_t_sec = runtime
+                        .live_fader_activation_t_sec
+                        .get(&fader.id)
+                        .copied()
+                        .unwrap_or(clock.t_sec);
+                    let activation_beat = runtime
+                        .live_fader_activation_beat
+                        .get(&fader.id)
+                        .copied()
+                        .unwrap_or_else(|| runtime.beat_clock.beat_at(clock.t_sec));
+                    live_entries.push(LiveEntry::SceneFader {
+                        def,
+                        level: level.clamp(0.0, 1.0),
+                        trigger_order,
+                        activation_t_sec,
+                        activation_beat,
+                    });
+                }
+            }
+        }
+    }
+    live_entries.sort_by_key(|e| e.sort_key());
 
-    let has_active_autopilot_fx = active_with_def
-        .iter()
-        .any(|(inst, _, alpha)| *alpha > 0.0 && runtime.is_autopilot_fx_bank(inst.bank.as_deref()));
+    let has_active_autopilot_fx = live_entries.iter().any(|entry| match entry {
+        LiveEntry::Scene { inst, alpha, .. } => {
+            *alpha > 0.0 && runtime.is_autopilot_fx_bank(inst.bank.as_deref())
+        }
+        LiveEntry::SceneFader { .. } => false,
+    });
 
     let (min_x, span_x, min_y, span_y) = if plan.cells.is_empty() {
         (0.0f32, 0.0f32, 0.0f32, 0.0f32)
@@ -688,247 +723,60 @@ pub fn evaluate_scenes_and_live_layers_with_state(
             .map(|prev_b| (b_now - prev_b).clamp(0.0, 4.0))
             .unwrap_or(0.0);
         qs.audio_speed_last_b = Some(b_now);
-        // Prune scenes no longer active
         qs.audio_speed_scene_beats.retain(|sid, _| {
-            active_with_def
-                .iter()
-                .any(|(inst, _, _)| inst.scene_id == *sid)
+            live_entries.iter().any(|e| match e {
+                LiveEntry::Scene { inst, .. } => inst.scene_id == *sid,
+                LiveEntry::SceneFader { .. } => false,
+            })
         });
         Some(dt)
     } else {
         None
     };
 
-    for (inst, def, alpha) in active_with_def {
-        let t_local = (clock.t_sec - inst.trigger_t_sec).max(0.0);
-        let b_local =
-            if let (Some(dt_b), Some(qs)) = (dt_beats_audio, quantizer_state.as_deref_mut()) {
-                let entry = qs
-                    .audio_speed_scene_beats
-                    .entry(inst.scene_id.clone())
-                    .or_insert_with(|| (b_now - inst.trigger_beat).max(0.0));
-                *entry += dt_b * audio_fx_speed_scale;
-                *entry
-            } else {
-                (b_now - inst.trigger_beat).max(0.0) * audio_fx_speed_scale
-            };
-        let is_autopilot_color = RuntimeControl::is_autopilot_color_bank(inst.bank.as_deref());
+    let lookups = EvalLookups {
+        fixture_index_by_id: &fixture_index_by_id,
+        cell_to_fixture: &cell_to_fixture,
+        color_map: &color_map,
+        dimmer_map: &dimmer_map,
+        position_map: &position_map,
+        beam_map: &beam_map,
+        block_map: &block_map,
+        scene_map: &scene_map,
+        min_x,
+        span_x,
+        min_y,
+        span_y,
+    };
 
-        let resolved_palette_ov: Option<ResolvedPaletteOverride<'_>> =
-            runtime.palette_override.as_ref().and_then(|ov| {
-                let bank_match = ov.target_bank.as_deref().is_some_and(|b| {
-                    inst.bank.as_deref() == Some(b)
-                        || (runtime.is_autopilot_fx_bank(Some(b))
-                            && runtime.is_autopilot_fx_bank(inst.bank.as_deref()))
-                });
-                let scene_match = ov
-                    .target_scene_id
-                    .as_deref()
-                    .is_some_and(|sid| sid == inst.scene_id);
-                if !bank_match && !scene_match {
-                    return None;
-                }
-                let prev = ov
-                    .prev_palette_id
-                    .as_deref()
-                    .and_then(|id| color_map.get(id).copied());
-                let active = ov
-                    .active_palette_id
-                    .as_deref()
-                    .and_then(|id| color_map.get(id).copied());
-                if prev.is_none() && active.is_none() {
-                    return None;
-                }
-                let blend = if ov.fade_duration_sec <= 1e-4 {
-                    1.0
-                } else {
-                    ((clock.t_sec - ov.fade_start_t_sec) / (ov.fade_duration_sec as f64))
-                        .clamp(0.0, 1.0) as f32
-                };
-                if active.is_none() && blend >= 1.0 {
-                    return None;
-                }
-                Some(ResolvedPaletteOverride {
-                    prev,
-                    active,
-                    blend,
-                })
-            });
+    // Pass 1: Normal priority (0..=7) scenes, Scene Intensity Faders, and Manual Cue List steps
+    evaluate_live_entries(
+        &live_entries,
+        false,
+        plan,
+        clock,
+        runtime,
+        &lookups,
+        has_active_autopilot_fx,
+        b_now,
+        audio_fx_speed_scale,
+        dt_beats_audio,
+        quantizer_state.as_deref_mut(),
+        &mut fixture_states,
+        &mut cell_states,
+    );
+    evaluate_cue_list_steps(
+        false,
+        plan,
+        clock,
+        runtime,
+        &lookups,
+        b_now,
+        &mut fixture_states,
+        &mut cell_states,
+    );
 
-        let is_autopilot_scene = !is_autopilot_color
-            && (runtime.is_autopilot_fx_bank(inst.bank.as_deref())
-                || resolved_palette_ov.is_some());
-
-        let scene_dimmer_ceiling =
-            runtime
-                .autopilot_dimmer_ceiling
-                .as_ref()
-                .and_then(|(bank, cap)| {
-                    if inst.bank.as_deref() == Some(bank.as_str())
-                        || runtime.is_autopilot_fx_bank(inst.bank.as_deref())
-                        || is_autopilot_color
-                    {
-                        Some(cap.clamp(0.0, 1.0))
-                    } else {
-                        None
-                    }
-                });
-
-        // Strip dimmer traits from `__autopilot_color__` when an FX scene is active so
-        // static 100% dimmers on Studio Color scenes never clamp underlying FX dimmer chases.
-        let strip_color_dimmer = is_autopilot_color && has_active_autopilot_fx;
-        let saved_fx_dimmers: Vec<(f32, bool, bool)> = if strip_color_dimmer {
-            fixture_states
-                .iter()
-                .map(|fs| {
-                    (
-                        fs.master_dimmer,
-                        fs.master_dimmer_touched,
-                        fs.any_cell_dimmer_touched,
-                    )
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let saved_cell_dimmers: Vec<(f32, bool)> = if strip_color_dimmer {
-            cell_states
-                .iter()
-                .map(|cs| (cs.dimmer, cs.dimmer_touched))
-                .collect()
-        } else {
-            Vec::new()
-        };
-
-        for block_ref in &def.block_refs {
-            let Some(block) = block_map.get(block_ref.as_str()).copied() else {
-                continue;
-            };
-            let is_composite = block.elements.iter().any(|e| {
-                matches!(
-                    e,
-                    FxElementDef::SceneStack { .. } | FxElementDef::SceneSequence { .. }
-                )
-            });
-            let Some(target_group) = def
-                .target_group
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .or_else(|| {
-                    block
-                        .target_group
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                })
-                .or(if is_composite { Some("all") } else { None })
-            else {
-                continue;
-            };
-            fold_fx_block_into_states(
-                plan,
-                runtime,
-                block,
-                target_group,
-                Some((def.duration_value, def.duration_unit)),
-                alpha,
-                t_local,
-                b_local,
-                &block_map,
-                &scene_map,
-                &fixture_index_by_id,
-                &cell_to_fixture,
-                &color_map,
-                &dimmer_map,
-                &position_map,
-                &beam_map,
-                resolved_palette_ov.as_ref(),
-                &mut fixture_states,
-                &mut cell_states,
-                0,
-            );
-        }
-
-        if strip_color_dimmer {
-            for (fs, (md, mdt, acdt)) in fixture_states.iter_mut().zip(saved_fx_dimmers) {
-                fs.master_dimmer = md;
-                fs.master_dimmer_touched = mdt;
-                fs.any_cell_dimmer_touched = acdt;
-            }
-            for (cs, (dim, dt)) in cell_states.iter_mut().zip(saved_cell_dimmers) {
-                cs.dimmer = dim;
-                cs.dimmer_touched = dt;
-            }
-        }
-
-        // For Auto-Pilot managed scenes, bridge single-trait scenes seamlessly:
-        // 1) Dimmer-only scenes (e.g. Beat Step Chase) receive the active tier ColorPalette gradient.
-        // 2) Color-only scenes (e.g. 2D Plasma Wave) receive base dimmer so 1-click Auto-Pilot outputs light.
-        if is_autopilot_scene {
-            let total_cells = cell_states.len();
-            if let Some(ov) = resolved_palette_ov.as_ref() {
-                let denom = (total_cells.saturating_sub(1)).max(1) as f32;
-                for (cell_idx, cs) in cell_states.iter_mut().enumerate() {
-                    if cs.dimmer_touched && !cs.color_touched {
-                        let w = if let Some(cell) = plan.cells.get(cell_idx) {
-                            if span_x > 1e-4 {
-                                ((cell.canvas_xy[0] - min_x) / span_x).clamp(0.0, 1.0)
-                            } else if span_y > 1e-4 {
-                                ((cell.canvas_xy[1] - min_y) / span_y).clamp(0.0, 1.0)
-                            } else {
-                                (cell_idx as f32) / denom
-                            }
-                        } else {
-                            (cell_idx as f32) / denom
-                        };
-                        let prev_rgb = ov
-                            .prev
-                            .map(|p| p.sample_linear_rgb(w))
-                            .unwrap_or([1.0, 1.0, 1.0]);
-                        let next_rgb = ov
-                            .active
-                            .map(|p| p.sample_linear_rgb(w))
-                            .unwrap_or([1.0, 1.0, 1.0]);
-                        let rgb = blend_linear_rgb(prev_rgb, next_rgb, ov.blend);
-                        cs.color = rgb;
-                        cs.color_touched = true;
-                        if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
-                            fixture_states[fx_idx].any_cell_touched = true;
-                        }
-                    }
-                }
-            }
-            let base_dim = (alpha * scene_dimmer_ceiling.unwrap_or(1.0)).clamp(0.0, 1.0);
-            for (cell_idx, cs) in cell_states.iter_mut().enumerate() {
-                if cs.color_touched && !cs.dimmer_touched {
-                    cs.dimmer = cs.dimmer.max(base_dim);
-                    cs.dimmer_touched = true;
-                    if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
-                        fixture_states[fx_idx].any_cell_touched = true;
-                        fixture_states[fx_idx].any_cell_dimmer_touched = true;
-                    }
-                }
-            }
-        }
-
-        if let Some(cap) = scene_dimmer_ceiling {
-            if cap < 0.999 {
-                for fs in &mut fixture_states {
-                    if fs.master_dimmer_touched {
-                        fs.master_dimmer = fs.master_dimmer.min(cap);
-                    }
-                }
-                for cs in &mut cell_states {
-                    if cs.dimmer_touched {
-                        cs.dimmer = cs.dimmer.min(cap);
-                    }
-                }
-            }
-        }
-    }
-
-    // Live SmartControlLayer stack evaluates on top of scenes
+    // Live SmartControlLayer stack evaluates on top of Pass 1 scenes
     fold_layers_into_states(
         &plan.fixtures,
         &plan.groups,
@@ -998,18 +846,8 @@ pub fn evaluate_scenes_and_live_layers_with_state(
         }
     }
 
-    // Live Quick-Color Bar Override (RuntimeControl): tints active cells in linear sRGB
-    // without disturbing dimmer envelopes or procedural FX motion.
-    if let Some(hex) = runtime.quick_color_override_hex.as_deref() {
-        if let Some(rgb) = crate::mixer::color::parse_hex_to_linear_rgb(hex) {
-            for cs in &mut cell_states {
-                if cs.dimmer_touched || cs.color_touched {
-                    cs.color = rgb;
-                    cs.color_touched = true;
-                }
-            }
-        }
-    }
+    // Live Color Mix (LTP Group x Color Matrix + legacy quick-color) with WW/dimmer-only protection
+    apply_color_mix_overrides(plan, clock, runtime, &lookups, &mut cell_states);
 
     // Live Group Dimmer Overrides (MIDI / Busking faders): scale group fixtures/cells in-place
     if !runtime.group_dimmer_overrides.is_empty() {
@@ -1040,6 +878,16 @@ pub fn evaluate_scenes_and_live_layers_with_state(
             }
         }
     }
+
+    // Pass 1 Group Dimmer Faders (Priorities 0..=7)
+    apply_group_dimmer_faders(
+        plan,
+        runtime,
+        false,
+        &lookups,
+        &mut fixture_states,
+        &mut cell_states,
+    );
 
     // Live Audio-Reactive modulation (dimmer level modulation + kick-triggered flash)
     if runtime.audio_reactive.enabled {
@@ -1156,6 +1004,43 @@ pub fn evaluate_scenes_and_live_layers_with_state(
             cs.color_touched = true;
         }
     }
+
+    // Pass 2: Override Tier (Priorities 8..=10) scenes, Scene Intensity Faders, and Group Dimmer Faders.
+    // Evaluated AFTER Color Mix, Group Dimmers, and Audio-Mod (immune to tinting/dimming/kick-flash).
+    // Only Grand Master, Blackout, Hazer Safety, and Channel Park sit above Pass 2.
+    evaluate_live_entries(
+        &live_entries,
+        true,
+        plan,
+        clock,
+        runtime,
+        &lookups,
+        false,
+        b_now,
+        audio_fx_speed_scale,
+        dt_beats_audio,
+        quantizer_state.as_deref_mut(),
+        &mut fixture_states,
+        &mut cell_states,
+    );
+    evaluate_cue_list_steps(
+        true,
+        plan,
+        clock,
+        runtime,
+        &lookups,
+        b_now,
+        &mut fixture_states,
+        &mut cell_states,
+    );
+    apply_group_dimmer_faders(
+        plan,
+        runtime,
+        true,
+        &lookups,
+        &mut fixture_states,
+        &mut cell_states,
+    );
 
     for fx_state in &mut fixture_states {
         fx_state.finalize_fixture_state(runtime.grand_master, runtime.blackout);

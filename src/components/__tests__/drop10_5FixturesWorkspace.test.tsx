@@ -107,6 +107,7 @@ describe("Drop 10.5 — 3-Column Fixtures Workspace, Patch Handoff, AI Banner & 
       "catalog-item-standard/generic_rgb_3ch.json",
     );
     fireEvent.click(genericRow);
+    fireEvent.contextMenu(genericRow);
     await waitFor(() => {
       expect(
         screen.getByTestId("fixture-detail-edit-template-btn"),
@@ -320,12 +321,14 @@ describe("Drop 10.5 — 3-Column Fixtures Workspace, Patch Handoff, AI Banner & 
     fireEvent.dragLeave(ws);
     fireEvent.drop(ws, { dataTransfer: { files: [] } });
 
-    // Exercise Profile Inspector Export & Edit as Template on standard RLCV3
+    // Exercise Profile Inspector right-click Export & Edit as Template on standard RLCV3
     const rlcv3Row = await screen.findByTestId(
       "catalog-item-standard/rlcv3.json",
     );
     fireEvent.click(rlcv3Row);
+    fireEvent.contextMenu(rlcv3Row);
     fireEvent.click(await screen.findByTestId("fixture-detail-export-btn"));
+    fireEvent.contextMenu(rlcv3Row);
     await act(async () => {
       fireEvent.click(screen.getByTestId("fixture-detail-edit-template-btn"));
       await Promise.resolve();

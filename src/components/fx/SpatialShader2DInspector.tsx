@@ -325,9 +325,9 @@ export function SpatialShader2DInspector({ editor }: { editor: SceneFxEditorApi 
                                       rateCycles: nextRate,
                                     });
                                   }}
-                                  className={`px-1.5 py-0.5 rounded border text-[9px] font-mono shrink-0 ${
+                                  className={`h-5 inline-flex items-center justify-center px-1.5 rounded border text-[9px] font-mono shrink-0 ${
                                     fxRateCycles === 0
-                                      ? "bg-amber/20 border-amber text-amber"
+                                      ? "bg-ember/20 border-ember text-ember"
                                       : "bg-ink border-steel text-fog hover:text-frost"
                                   }`}
                                 >

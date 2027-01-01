@@ -153,6 +153,13 @@ export function createHazerNetworkSlice(
             : state.quickColorOverrideHex,
         groupDimmerOverrides:
           snapshot.group_dimmer_overrides ?? state.groupDimmerOverrides,
+        liveFaderValues:
+          snapshot.live_fader_values ?? state.liveFaderValues,
+        liveMainColor: snapshot.live_main_color ?? state.liveMainColor,
+        liveAccentColor: snapshot.live_accent_color ?? state.liveAccentColor,
+        colorMixOverrides:
+          snapshot.color_mix_overrides ?? state.colorMixOverrides,
+        cueList: snapshot.cue_list ?? state.cueList,
         ...(learnedCompleted ? { midiLearnTarget: null } : {}),
         midiStatus: snapshot.midi_status
           ? {
@@ -177,6 +184,8 @@ export function createHazerNetworkSlice(
         externalSync: snapshot.external_sync ?? state.externalSync,
         autopilotStatus: snapshot.autopilot_status ?? state.autopilotStatus,
         localApiStatus: snapshot.local_api ?? state.localApiStatus,
+        externalControlStatus:
+          snapshot.external_control ?? state.externalControlStatus,
         hazerRuntime: snapshot.hazer_runtime ?? state.hazerRuntime,
         discoveredRdmDevices:
           snapshot.discovered_rdm_devices ?? state.discoveredRdmDevices,

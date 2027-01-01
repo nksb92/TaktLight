@@ -106,7 +106,13 @@ describe("TaktLight Slice 1 Studio UI", () => {
       (await screen.findAllByText("Studio Neon Bar")).length,
     ).toBeGreaterThan(0);
 
-    // Re-open in Creator, switch to Raw OFL JSON, and introduce invalid JSON / schema error
+    // Re-open in Creator via right-click on Profile Inspector, switch to Raw OFL JSON, and introduce invalid JSON / schema error
+    await waitFor(() => {
+      expect(screen.getByTestId("fixture-details-column")).toHaveTextContent(
+        "Studio Neon Bar",
+      );
+    });
+    fireEvent.contextMenu(screen.getByTestId("fixture-details-column"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("fixture-detail-edit-template-btn"));
       await Promise.resolve();
@@ -268,6 +274,7 @@ describe("TaktLight Slice 3 Patch View & 2D Grid UI", () => {
     expect(pos.x).toBeCloseTo(0.35);
     expect(pos.rotation).toBeCloseTo(45);
 
+    fireEvent.contextMenu(screen.getByTestId("fixture-grid-canvas"));
     fireEvent.click(
       screen.getByRole("button", { name: /Rotate 90 Degrees/i }),
     );
@@ -485,7 +492,7 @@ describe("TaktLight Slice 5 Scenes & FX Engine UI", () => {
         name: "Boost Wash",
         bank: "Bank 1",
         target_group: null,
-        priority: 20,
+        priority: 5,
         fade_in_sec: 0,
         fade_out_sec: 0.5,
         duration_value: 4,
@@ -940,6 +947,7 @@ describe("TaktLight Daslight 5 Scene-First UX, Bank Management & 2D Multi-Select
     fireEvent.change(screen.getByLabelText("Grid Rotation"), {
       target: { value: "90" },
     });
+    fireEvent.contextMenu(screen.getByTestId("fixture-grid-canvas"));
     fireEvent.click(screen.getByTestId("reset-rotation-scale-btn"));
     expect(
       useTaktStore.getState().showState.patch[1].grid_pos.rotation,
@@ -1271,9 +1279,12 @@ describe("TaktLight Usage Notes Regressions (Items 1-18)", () => {
     expect(screen.queryByLabelText("Inspector Speed Mult")).not.toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByTestId("scene-duration-unit-seconds"));
-      fireEvent.change(screen.getByTestId("scene-duration-input"), {
+      const durInput = screen.getByTestId("scene-duration-input");
+      fireEvent.focus(durInput);
+      fireEvent.change(durInput, {
         target: { value: "2.5" },
       });
+      fireEvent.blur(durInput);
       await Promise.resolve();
     });
     const sc = useTaktStore.getState().showState.scenes.find((s) => s.id === "sc_new_1")!;

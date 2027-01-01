@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use super::cue_list::{ColorMixOverride, CueListRuntime};
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -219,6 +221,26 @@ pub struct RuntimeControl {
     pub live_fade_override_sec: Option<f32>,
     #[serde(default)]
     pub quick_color_override_hex: Option<String>,
+    #[serde(default)]
+    pub live_fader_values: BTreeMap<String, f32>,
+    #[serde(default)]
+    pub live_fader_trigger_order: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub live_fader_activation_t_sec: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub live_fader_activation_beat: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub live_main_color: Option<String>,
+    #[serde(default)]
+    pub live_accent_color: Option<String>,
+    #[serde(default)]
+    pub color_mix_overrides: Vec<ColorMixOverride>,
+    #[serde(default)]
+    pub color_mix_next_order: u64,
+    #[serde(default)]
+    pub cue_list: CueListRuntime,
+    #[serde(default)]
+    pub dmx_input_frames: BTreeMap<u16, crate::protocol::dmx_input::DmxInputMergeFrame>,
 }
 
 impl Default for RuntimeControl {
@@ -252,6 +274,16 @@ impl Default for RuntimeControl {
             calibration_preview: None,
             live_fade_override_sec: None,
             quick_color_override_hex: None,
+            live_fader_values: BTreeMap::new(),
+            live_fader_trigger_order: BTreeMap::new(),
+            live_fader_activation_t_sec: BTreeMap::new(),
+            live_fader_activation_beat: BTreeMap::new(),
+            live_main_color: None,
+            live_accent_color: None,
+            color_mix_overrides: Vec::new(),
+            color_mix_next_order: 1,
+            cue_list: CueListRuntime::default(),
+            dmx_input_frames: BTreeMap::new(),
         }
     }
 }
@@ -388,11 +420,13 @@ impl RuntimeControl {
             .filter(|s| !s.is_empty())
             .map(str::to_string);
 
+        let new_prio = crate::show::xml::clamp_priority(scene.priority);
         if let Some(ref bank_name) = norm_bank {
             for active in &mut self.active_scenes {
                 if active.scene_id != scene.id
                     && active.bank.as_deref() == Some(bank_name.as_str())
                     && active.release_t_sec.is_none()
+                    && crate::show::xml::clamp_priority(active.priority) == new_prio
                 {
                     let cur_alpha = active.alpha_at(t_now_sec);
                     active.release_start_alpha = cur_alpha;
@@ -420,6 +454,7 @@ impl RuntimeControl {
         self.active_scenes.push(ActiveSceneInstance {
             scene_id: scene.id.clone(),
             bank: norm_bank,
+            priority: new_prio,
             trigger_t_sec: t_now_sec,
             trigger_beat,
             trigger_order: order,
@@ -428,6 +463,50 @@ impl RuntimeControl {
             release_t_sec: None,
             release_start_alpha: 1.0,
         });
+    }
+
+    pub fn set_live_fader(
+        &mut self,
+        fader_id: String,
+        value: f32,
+        is_group_dimmer: bool,
+        t_now_sec: f64,
+    ) {
+        let key = fader_id.trim();
+        if key.is_empty() || !value.is_finite() {
+            return;
+        }
+        let clamped = value.clamp(0.0, 1.0);
+        let prev = self.live_fader_values.get(key).copied().unwrap_or(0.0);
+        if is_group_dimmer {
+            self.live_fader_values.insert(key.to_string(), clamped);
+            return;
+        }
+        if clamped <= 1e-4 {
+            self.live_fader_values.remove(key);
+            self.live_fader_trigger_order.remove(key);
+            self.live_fader_activation_t_sec.remove(key);
+            self.live_fader_activation_beat.remove(key);
+        } else {
+            if prev <= 1e-4 || !self.live_fader_trigger_order.contains_key(key) {
+                let order = self.next_scene_trigger_order.max(1);
+                self.next_scene_trigger_order = order.saturating_add(1);
+                self.live_fader_trigger_order.insert(key.to_string(), order);
+                self.live_fader_activation_t_sec
+                    .insert(key.to_string(), t_now_sec);
+                self.live_fader_activation_beat
+                    .insert(key.to_string(), self.beat_clock.beat_at(t_now_sec));
+            }
+            self.live_fader_values.insert(key.to_string(), clamped);
+        }
+    }
+
+    pub fn clear_live_fader(&mut self, fader_id: &str) {
+        let key = fader_id.trim();
+        self.live_fader_values.remove(key);
+        self.live_fader_trigger_order.remove(key);
+        self.live_fader_activation_t_sec.remove(key);
+        self.live_fader_activation_beat.remove(key);
     }
 
     pub fn release_bank_scenes(
@@ -830,6 +909,90 @@ impl RuntimeControl {
             self.timeline_playhead_sec
         };
         Some((base + self.latency_offset_ms / 1000.0).max(0.0))
+    }
+
+    pub fn effective_main_color_hex<'a>(&'a self, plan_default: &'a str) -> &'a str {
+        self.live_main_color.as_deref().unwrap_or(plan_default)
+    }
+
+    pub fn effective_accent_color_hex<'a>(&'a self, plan_default: &'a str) -> &'a str {
+        self.live_accent_color.as_deref().unwrap_or(plan_default)
+    }
+
+    pub fn set_live_color_var(&mut self, is_accent: bool, hex: String) {
+        let trimmed = hex.trim().to_uppercase();
+        if trimmed.is_empty() {
+            return;
+        }
+        if is_accent {
+            self.live_accent_color = Some(trimmed);
+        } else {
+            self.live_main_color = Some(trimmed);
+        }
+    }
+
+    pub fn set_color_mix_override(
+        &mut self,
+        target_group: &str,
+        hex: &str,
+        fade_sec: f32,
+        t_sec: f64,
+    ) {
+        let target = target_group.trim();
+        let color = hex.trim().to_uppercase();
+        if target.is_empty() || color.is_empty() {
+            return;
+        }
+        let fade = fade_sec.max(0.0);
+        // Smoothly release any previous active override on the exact same target group
+        for ov in &mut self.color_mix_overrides {
+            if ov.target_group == target && ov.release_t_sec.is_none() {
+                ov.release_start_alpha = ov.alpha_at(t_sec);
+                ov.release_t_sec = Some(t_sec);
+                ov.release_fade_sec = fade;
+            }
+        }
+        self.color_mix_next_order = self.color_mix_next_order.wrapping_add(1);
+        self.color_mix_overrides.push(ColorMixOverride {
+            target_group: target.to_string(),
+            hex: color,
+            trigger_order: self.color_mix_next_order,
+            activation_t_sec: t_sec,
+            fade_in_sec: fade,
+            release_t_sec: None,
+            release_fade_sec: fade,
+            release_start_alpha: 1.0,
+        });
+        self.prune_color_mix_overrides(t_sec);
+    }
+
+    pub fn release_color_mix_override(&mut self, target_group: &str, fade_sec: f32, t_sec: f64) {
+        let target = target_group.trim();
+        let fade = fade_sec.max(0.0);
+        for ov in &mut self.color_mix_overrides {
+            if ov.target_group == target && ov.release_t_sec.is_none() {
+                ov.release_start_alpha = ov.alpha_at(t_sec);
+                ov.release_t_sec = Some(t_sec);
+                ov.release_fade_sec = fade;
+            }
+        }
+        self.prune_color_mix_overrides(t_sec);
+    }
+
+    pub fn clear_all_color_mix_overrides(&mut self, fade_sec: f32, t_sec: f64) {
+        let fade = fade_sec.max(0.0);
+        for ov in &mut self.color_mix_overrides {
+            if ov.release_t_sec.is_none() {
+                ov.release_start_alpha = ov.alpha_at(t_sec);
+                ov.release_t_sec = Some(t_sec);
+                ov.release_fade_sec = fade;
+            }
+        }
+        self.prune_color_mix_overrides(t_sec);
+    }
+
+    pub fn prune_color_mix_overrides(&mut self, t_sec: f64) {
+        self.color_mix_overrides.retain(|ov| !ov.is_finished(t_sec));
     }
 }
 

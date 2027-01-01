@@ -46,9 +46,10 @@ jobs:
       - name: Run Rust tests
         run: cargo test
 
-      - name: Run file-size guardrail, Biome lint, TypeScript check, Vitest coverage, and Vite build
+      - name: Run file-size & UI uniformity guardrails, Biome lint, TypeScript check, Vitest coverage, and Vite build
         run: |
           npm run check:file-sizes
+          npm run check:ui-uniformity
           npm run lint
           npx tsc --noEmit
           npm run test:coverage
@@ -110,9 +111,10 @@ jobs:
       - name: Run Rust tests
         run: cargo test
 
-      - name: Run file-size guardrail, Biome lint, TypeScript check, Vitest coverage, and Vite build
+      - name: Run file-size & UI uniformity guardrails, Biome lint, TypeScript check, Vitest coverage, and Vite build
         run: |
           npm run check:file-sizes
+          npm run check:ui-uniformity
           npm run lint
           npx tsc --noEmit
           npm run test:coverage

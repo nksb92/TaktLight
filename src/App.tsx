@@ -1,9 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Suspense, useEffect } from "react";
 import { BottomNavBar } from "./components/BottomNavBar";
 import { GettingStartedTour } from "./components/GettingStartedTour";
 import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
+import { PopoutShell } from "./components/live/PopoutShell";
 import { MissingAudioModal } from "./components/MissingAudioModal";
 import { MissingFixtureModal } from "./components/MissingFixtureModal";
 import { SettingsModal } from "./components/SettingsModal";
@@ -19,6 +21,17 @@ import { useModalA11y } from "./lib/useModalA11y";
 import { isTauriEnvironment, useTaktStore } from "./store/useTaktStore";
 
 export function App() {
+  const popoutPanel =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("popout")
+      : null;
+  if (popoutPanel) {
+    return <PopoutShell panel={popoutPanel} />;
+  }
+  return <MainAppShell />;
+}
+
+function MainAppShell() {
   const activeTab = useTaktStore((s) => s.activeTab);
   const initEngineConnection = useTaktStore((s) => s.initEngineConnection);
   const closePromptOpen = useTaktStore((s) => s.closePromptOpen);
@@ -76,8 +89,15 @@ export function App() {
       const raf = requestAnimationFrame(() => {
         void invoke("close_splashscreen").catch(() => undefined);
       });
+      let unlistenPopout: (() => void) | null = null;
+      void listen<string[]>("taktlight:popout-windows-changed", (ev) => {
+        useTaktStore.getState().setOpenPopoutPanels(ev.payload ?? []);
+      }).then((fn) => {
+        unlistenPopout = fn;
+      });
       return () => {
         cancelAnimationFrame(raf);
+        if (unlistenPopout) unlistenPopout();
         disconnect();
       };
     }
