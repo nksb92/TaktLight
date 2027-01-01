@@ -17,6 +17,7 @@ sanitizeReleaseHtmlUrl
 import {
 nextWaveformRenderMode
 } from "../../lib/timelineLogic";
+import { synthesizeSimulationBuffer } from "../simRuntime";
 import {
 AUDIO_SEARCH_DIRS_STORAGE_KEY,
 clampStudioLayout,
@@ -42,7 +43,7 @@ TaktStoreState
 export function createUiSlice(
   set: StoreSet,
   get: StoreGet,
-): Pick<TaktStoreState, "setActiveTab" | "setClosePromptOpen" | "markShowSaved" | "setStudioLayout" | "resetStudioLayout" | "setGizmoAutoFit" | "setShaderGizmoActive" | "setLastAutoGizmoBlockId" | "setAutomationModalOpen" | "setReleaseCheckModalOpen" | "openSettingsModal" | "closeSettingsModal" | "setSettingsModalTab" | "setUiScalePct" | "stepUiScalePct" | "setShowHelpTooltips" | "setStudioBlindMode" | "setAutoCheckReleasesOnStartup" | "checkForNewRelease" | "openReleasesPage" | "refreshLocalApiStatus" | "configureLocalApi" | "setSelectedUniverse" | "setDisplayFormat" | "selectChannel" | "toggleHistogram" | "setWaveformRenderMode" | "cycleWaveformRenderMode" | "setShortcutsModalOpen" | "dismissToast" | "resetForTest"> {
+): Pick<TaktStoreState, "setActiveTab" | "setClosePromptOpen" | "markShowSaved" | "setStudioLayout" | "resetStudioLayout" | "setGizmoAutoFit" | "setShaderGizmoActive" | "setLastAutoGizmoBlockId" | "openSettingsModal" | "closeSettingsModal" | "setSettingsModalTab" | "setUiScalePct" | "stepUiScalePct" | "setShowHelpTooltips" | "setStudioBlindMode" | "setAutoCheckReleasesOnStartup" | "checkForNewRelease" | "openReleasesPage" | "refreshLocalApiStatus" | "configureLocalApi" | "setSelectedUniverse" | "setDisplayFormat" | "selectChannel" | "toggleHistogram" | "setWaveformRenderMode" | "cycleWaveformRenderMode" | "setShortcutsModalOpen" | "dismissToast" | "resetForTest"> {
   return {
   setActiveTab: (tab) =>
     set((state) => {
@@ -119,19 +120,6 @@ export function createUiSlice(
   setLastAutoGizmoBlockId: (blockId) => set({ lastAutoGizmoBlockId: blockId }),
 
 
-  setAutomationModalOpen: (open) => {
-    set({ automationModalOpen: open });
-    if (open) {
-      void get().refreshLocalApiStatus();
-    }
-  },
-
-
-  setReleaseCheckModalOpen: (open) => {
-    set({ releaseCheckModalOpen: open });
-  },
-
-
   openSettingsModal: (tab) => {
     const raw = tab ?? get().settingsModalTab ?? "appearance";
     const nextTab: SettingsTabId = raw === "workspace" ? "appearance" : raw;
@@ -177,7 +165,13 @@ export function createUiSlice(
 
 
   setStudioBlindMode: (enabled) => {
-    set({ studioBlindMode: enabled });
+    set({
+      studioBlindMode: enabled,
+      studioOutputMode: enabled ? "blind" : "live",
+    });
+    if (!isTauriEnvironment()) {
+      get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+    }
   },
 
 
@@ -317,7 +311,10 @@ export function createUiSlice(
   },
 
 
-  setSelectedUniverse: (universeId) => set({ selectedUniverseId: universeId }),
+  setSelectedUniverse: (universeId) => {
+    const nextUni = Math.max(1, universeId);
+    set({ selectedUniverseId: nextUni, focusedPatchUniverse: nextUni });
+  },
 
 
   setDisplayFormat: (format) => set({ displayFormat: format }),

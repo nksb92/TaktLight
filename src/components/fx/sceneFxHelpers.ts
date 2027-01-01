@@ -99,13 +99,7 @@ export function classifySceneMode(
 }
 
 export function isStaticDockElement(el: FxElementDef): boolean {
-  return (
-    el.kind === "static_trait" &&
-    (el.trait === "dimmer" ||
-      el.trait === "master_dimmer" ||
-      el.trait === "shutter" ||
-      el.trait === "color")
-  );
+  return el.kind === "static_trait";
 }
 
 export function classifyElementSubmenu(el: FxElementDef | undefined): DaslightFxSubmenu {
@@ -152,6 +146,22 @@ export function describeElementShort(el: FxElementDef | undefined): string {
   if (el.kind === "static_trait") {
     if (el.trait === "color") return "STATIC COLOR";
     if (el.trait === "shutter") return "SHUTTER";
+    if (el.trait === "position" || el.trait === "pan" || el.trait === "tilt") {
+      return "POSITION";
+    }
+    if (
+      el.trait === "beam" ||
+      el.trait === "zoom" ||
+      el.trait === "focus" ||
+      el.trait === "iris" ||
+      el.trait === "gobo_slot" ||
+      el.trait === "gobo_rotation" ||
+      el.trait === "prism" ||
+      el.trait === "prism_rotation" ||
+      el.trait === "frost"
+    ) {
+      return "BEAM";
+    }
     return "DIMMER";
   }
   if (el.kind === "motion_2d") {
@@ -338,7 +348,7 @@ export function buildElementFromForm(params: {
     case "static_trait":
       return {
         kind: "static_trait",
-        trait: params.trait === "color" ? "color" : "dimmer",
+        trait: params.trait || "dimmer",
         op: params.op,
         palette_ref: paletteRef,
         value_start: params.staticStart,

@@ -212,6 +212,7 @@ export function useSceneFxSync(state: SceneFxStateApi) {
       setFxMotionLissajousPhaseDeg(el.lissajous_phase_deg ?? 90);
       setFxPhaseDeg(el.phase_deg ?? 0);
       setFxPhaseSpreadDeg(el.phase_spread_deg);
+      setFxPaletteRef(el.palette_ref ?? "");
       setFxOrder(el.order ?? "linear");
       if (el.speed_hz && el.speed_hz > 0) {
         setFxTimingMode("hz");
@@ -697,10 +698,15 @@ export function useSceneFxSync(state: SceneFxStateApi) {
     };
 
     const isColorTarget = snap.trait === "color";
+    const keepPaletteRef =
+      isColorTarget ||
+      snap.kind === "static_trait" ||
+      snap.kind === "motion_2d" ||
+      snap.kind === "step_chase" ||
+      (snap.kind === "audio_meter" && snap.audioColorMode === "palette");
     const element = buildElementFromForm({
       ...snap,
-      paletteRef:
-        isColorTarget || snap.kind === "static_trait" ? snap.paletteRef : "",
+      paletteRef: keepPaletteRef ? snap.paletteRef : "",
       inlineColors: isColorTarget ? snap.inlineColors : [],
       valueStops: !isColorTarget ? snap.valueStops : [],
     });

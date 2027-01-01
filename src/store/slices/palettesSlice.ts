@@ -462,12 +462,44 @@ export function createPalettesSlice(
     }
     const state = get();
     const prevShow = structuredClone(state.showState);
+    const removedScene = prevShow.scenes.find((s) => s.id === id);
     const nextScenes = prevShow.scenes.filter((s) => s.id !== id);
+    const nextFxLibrary = prevShow.fx_library.map((blk) => ({
+      ...blk,
+      elements: blk.elements.map((el) => {
+        if (el.kind === "scene_sequence") {
+          return {
+            ...el,
+            steps: el.steps.filter((st) => st.scene_id !== id),
+          };
+        }
+        if (el.kind === "scene_stack") {
+          return {
+            ...el,
+            entries: el.entries.filter((en) => en.scene_id !== id),
+          };
+        }
+        return el;
+      }),
+    }));
+    const nextKeyBindings = Object.fromEntries(
+      Object.entries(prevShow.key_bindings ?? {}).filter(([, sid]) => sid !== id),
+    );
+    const nextFlashSceneIds = { ...state.flashSceneIds };
+    delete nextFlashSceneIds[id];
+    const stopTimeline =
+      Boolean(removedScene?.timeline_ref) &&
+      state.activeTimelineId === removedScene?.timeline_ref;
     set({
       showState: {
         ...prevShow,
         scenes: nextScenes,
+        fx_library: nextFxLibrary,
+        key_bindings: nextKeyBindings,
       },
+      activeScenes: state.activeScenes.filter((a) => a.scene_id !== id),
+      flashSceneIds: nextFlashSceneIds,
+      ...(stopTimeline ? { timelinePlaying: false, activeTimelineId: null } : {}),
       selectedSceneId:
         state.selectedSceneId === id
           ? (nextScenes[0]?.id ?? null)

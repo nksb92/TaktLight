@@ -281,10 +281,21 @@ export function parseShowXmlLocally(
       const op = (child.getAttribute("op") as MergeOp) ?? "htp";
       const palette_ref = child.getAttribute("palette_ref");
       if (tag === "StaticTrait") {
+        const target_group = child.getAttribute("target_group") || undefined;
+        const hex_start = child.getAttribute("hex_start") || undefined;
+        const hex_end = child.getAttribute("hex_end") || undefined;
+        const shutter_mode =
+          (child.getAttribute("shutter_mode") as
+            | "open"
+            | "closed"
+            | "strobe_hz"
+            | "random_strobe"
+            | null) || undefined;
         elements.push({
           kind: "static_trait",
           trait,
           op,
+          ...(target_group ? { target_group } : {}),
           palette_ref,
           value_start: child.getAttribute("value_start")
             ? Number(child.getAttribute("value_start"))
@@ -292,6 +303,9 @@ export function parseShowXmlLocally(
           value_end: child.getAttribute("value_end")
             ? Number(child.getAttribute("value_end"))
             : null,
+          ...(hex_start ? { hex_start } : {}),
+          ...(hex_end ? { hex_end } : {}),
+          ...(shutter_mode ? { shutter_mode } : {}),
           order: (child.getAttribute("order") as OrderRuleStr) ?? null,
         });
       } else if (tag === "Curve1D") {

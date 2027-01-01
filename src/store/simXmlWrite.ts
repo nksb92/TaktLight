@@ -114,12 +114,15 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
     elements
       .map((el) => {
         if (el.kind === "static_trait") {
+          const tg = el.target_group ? ` target_group="${escFn(el.target_group)}"` : "";
           const pr = el.palette_ref ? ` palette_ref="${escFn(el.palette_ref)}"` : "";
           const vs = el.value_start !== null ? ` value_start="${el.value_start}"` : "";
           const ve = el.value_end !== null ? ` value_end="${el.value_end}"` : "";
+          const hs = el.hex_start ? ` hex_start="${escFn(el.hex_start)}"` : "";
+          const he = el.hex_end ? ` hex_end="${escFn(el.hex_end)}"` : "";
           const sm = el.shutter_mode ? ` shutter_mode="${escFn(el.shutter_mode)}"` : "";
           const ord = el.order ? ` order="${escFn(el.order)}"` : "";
-          return `${indent}<StaticTrait trait="${escFn(el.trait)}" op="${escFn(el.op)}"${pr}${vs}${ve}${sm}${ord} />`;
+          return `${indent}<StaticTrait trait="${escFn(el.trait)}" op="${escFn(el.op)}"${tg}${pr}${vs}${ve}${hs}${he}${sm}${ord} />`;
         }
         if (el.kind === "curve_1d") {
           const rb = el.rate_beats !== null ? ` rate_beats="${el.rate_beats}"` : "";

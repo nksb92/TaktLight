@@ -31,7 +31,7 @@ export function createStudioSlice(
 ): Pick<TaktStoreState, "setStudioOutputMode" | "setStudioSubMode" | "selectSceneForEdit" | "setBankDefaultFade" | "createQuickSceneInBank" | "createSceneBank" | "reorderSceneBanks" | "renameSceneBank" | "deleteSceneBank" | "toggleBankStackable" | "setBankColor" | "setBankEnergyTier" | "setBankAutoPilotRole" | "releaseBankScenes" | "toggleSelectFixtureInstance" | "setSelectedFixtureIds" | "createGroupFromSelectedFixtures" | "duplicateScene" | "batchUpdateSelectedScenes" | "toggleSceneFlashMode" | "makeFxBlockUniqueForScene" | "updateGroupMixerStrip" | "captureLiveSnapshotToScene" | "setMappingOverlayMode" | "setSelectedMappingTarget" | "bindKeyToTarget" | "bindMidiToTarget" | "applyCellSelectionPattern" | "setSelectedCellIndices" | "toggleCellSelection" | "clearSelections" | "setActiveGroupFilterId" | "setCanvasOrderRule" | "setActiveShaderGizmoBlockId" | "setDraggingSceneId"> {
   return {
   setStudioOutputMode: (mode) => {
-    set({ studioOutputMode: mode });
+    set({ studioOutputMode: mode, studioBlindMode: mode === "blind" });
     if (!isTauriEnvironment()) {
       get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
     }
@@ -869,11 +869,13 @@ export function createStudioSlice(
     for (const layer of state.liveLayers) {
       if (!layer.enabled || layer.alpha <= 0) continue;
       const spec = layer.trait_spec;
+      const tg = layer.target && layer.target !== "all" ? layer.target : undefined;
       if (spec.trait_kind === "dimmer") {
         elementsFromLive.push({
           kind: "static_trait",
           trait: "dimmer",
           op: spec.op,
+          ...(tg ? { target_group: tg } : {}),
           palette_ref: spec.palette_ref,
           value_start: spec.value_start,
           value_end: spec.value_end,
@@ -884,9 +886,12 @@ export function createStudioSlice(
           kind: "static_trait",
           trait: "color",
           op: spec.op,
+          ...(tg ? { target_group: tg } : {}),
           palette_ref: spec.palette_ref,
           value_start: 0,
           value_end: 1,
+          ...(spec.hex_start ? { hex_start: spec.hex_start } : {}),
+          ...(spec.hex_end ? { hex_end: spec.hex_end } : {}),
           order: layer.order_override,
         });
       } else if (spec.trait_kind === "master_dimmer") {
@@ -894,9 +899,26 @@ export function createStudioSlice(
           kind: "static_trait",
           trait: "master_dimmer",
           op: spec.op,
+          ...(tg ? { target_group: tg } : {}),
           palette_ref: null,
           value_start: spec.value,
           value_end: spec.value,
+          order: layer.order_override,
+        });
+      } else if (spec.trait_kind === "shutter") {
+        const hz =
+          spec.state.kind === "strobe_hz" || spec.state.kind === "random_strobe"
+            ? spec.state.hz
+            : null;
+        elementsFromLive.push({
+          kind: "static_trait",
+          trait: "shutter",
+          op: "ltp",
+          ...(tg ? { target_group: tg } : {}),
+          palette_ref: null,
+          value_start: hz,
+          value_end: hz,
+          shutter_mode: spec.state.kind,
           order: layer.order_override,
         });
       }
