@@ -692,7 +692,32 @@ impl AppState {
                             next.set_live_fader(fader_id.clone(), v, is_group_dimmer, t_now);
                         }
                     }
-                    MidiAction::CueGo | MidiAction::CueBack => {}
+                    MidiAction::CueGo => {
+                        if let Some(loaded_id) = next.cue_list.loaded_scene_id.clone() {
+                            if let Some((steps, clear_cm)) =
+                                AppState::resolve_cue_list_steps_from_plan(&cur_plan, &loaded_id)
+                            {
+                                let eff_fade = next.live_fade_override_sec;
+                                next.cue_list.go(&steps, eff_fade, t_now);
+                                if clear_cm {
+                                    next.clear_all_color_mix_overrides(
+                                        eff_fade.unwrap_or(0.25).max(0.0),
+                                        t_now,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    MidiAction::CueBack => {
+                        if let Some(loaded_id) = next.cue_list.loaded_scene_id.clone() {
+                            if let Some((steps, _)) =
+                                AppState::resolve_cue_list_steps_from_plan(&cur_plan, &loaded_id)
+                            {
+                                let eff_fade = next.live_fade_override_sec;
+                                next.cue_list.back(&steps, eff_fade, t_now);
+                            }
+                        }
+                    }
                     MidiAction::ToggleScene { scene_id } => {
                         let is_active = next
                             .active_scenes

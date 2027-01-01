@@ -322,18 +322,21 @@ fn round_trips_scene_sequence_xml_steps_and_playback_mode() {
         elements: vec![FxElementDef::SceneSequence {
             playback_mode: SequencePlaybackMode::Bounce,
             random_next_scene: false,
+            clear_color_mix_on_go: false,
             steps: vec![
                 SceneSequenceStepDef {
                     scene_id: "sc_a".into(),
                     duration_value: 2.0,
                     duration_unit: DurationUnit::Beats,
                     fade_sec: 0.25,
+                    note: String::new(),
                 },
                 SceneSequenceStepDef {
                     scene_id: "sc_b".into(),
                     duration_value: 1.5,
                     duration_unit: DurationUnit::Seconds,
                     fade_sec: 0.5,
+                    note: String::new(),
                 },
             ],
         }],
@@ -1008,11 +1011,13 @@ fn phase3_step_chase_colors_and_sequence_random_roundtrip_xml() {
             FxElementDef::SceneSequence {
                 playback_mode: SequencePlaybackMode::Random,
                 random_next_scene: true,
+                clear_color_mix_on_go: false,
                 steps: vec![SceneSequenceStepDef {
                     scene_id: "sc_a".into(),
                     duration_value: 2.0,
                     duration_unit: DurationUnit::Beats,
                     fade_sec: 0.5,
+                    note: String::new(),
                 }],
             },
         ],
@@ -1480,4 +1485,72 @@ fn drop12_phase1_v1_7_live_faders_midi_targets_and_priority_migration() {
     assert_eq!(parsed.scenes[0].priority, 0);
     assert_eq!(parsed.live_faders, show.live_faders);
     assert_eq!(parsed.midi_mappings.len(), 2);
+}
+
+#[test]
+fn drop12_phase2_v1_7_color_mix_lists_and_manual_go_cue_list_xml_roundtrip() {
+    let mut show = ShowState::default();
+    show.live_main_color = "#FF2288".into();
+    show.live_accent_color = "#22FFAA".into();
+    show.active_color_list_id = Some("cl_custom".into());
+    show.color_lists.push(LiveColorListDef {
+        id: "cl_custom".into(),
+        name: "Festival Set".into(),
+        swatches: vec![
+            LiveColorSwatchDef {
+                name: "Neon Pink".into(),
+                hex: "#FF2288".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Mint".into(),
+                hex: "#22FFAA".into(),
+            },
+        ],
+    });
+    show.fx_library.push(FxBlockDef {
+        id: "blk_cues".into(),
+        name: "Main Cue List".into(),
+        target_group: Some("all".into()),
+        duration_beats: 4.0,
+        duration_sec: None,
+        loop_block: true,
+        elements: vec![FxElementDef::SceneSequence {
+            playback_mode: SequencePlaybackMode::ManualGo,
+            random_next_scene: false,
+            clear_color_mix_on_go: true,
+            steps: vec![SceneSequenceStepDef {
+                scene_id: "sc_intro".into(),
+                duration_value: 4.0,
+                duration_unit: DurationUnit::Beats,
+                fade_sec: 1.5,
+                note: "Intro Walk-in".into(),
+            }],
+        }],
+    });
+
+    let xml = serialize_show_xml(&show).expect("serialize phase2");
+    assert!(xml.contains("<LiveColorMix"));
+    assert!(xml.contains("main_color=\"#FF2288\""));
+    assert!(xml.contains("playback_mode=\"manual_go\""));
+    assert!(xml.contains("clear_color_mix_on_go=\"true\""));
+    assert!(xml.contains("note=\"Intro Walk-in\""));
+
+    let parsed = deserialize_show_xml(&xml).expect("deserialize phase2");
+    assert_eq!(parsed.live_main_color, "#FF2288");
+    assert_eq!(parsed.live_accent_color, "#22FFAA");
+    assert_eq!(parsed.active_color_list_id.as_deref(), Some("cl_custom"));
+    assert_eq!(parsed.color_lists, show.color_lists);
+    match &parsed.fx_library[0].elements[0] {
+        FxElementDef::SceneSequence {
+            playback_mode,
+            clear_color_mix_on_go,
+            steps,
+            ..
+        } => {
+            assert_eq!(*playback_mode, SequencePlaybackMode::ManualGo);
+            assert!(*clear_color_mix_on_go);
+            assert_eq!(steps[0].note, "Intro Walk-in");
+        }
+        other => panic!("expected SceneSequence, got {other:?}"),
+    }
 }

@@ -671,4 +671,308 @@ impl AppState {
             false,
         )
     }
+
+    pub(crate) fn resolve_cue_list_steps_from_plan(
+        plan: &taktlight_engine::state::plan::RenderPlan,
+        scene_id: &str,
+    ) -> Option<(Vec<taktlight_engine::show::xml::SceneSequenceStepDef>, bool)> {
+        let scene = plan.scenes.iter().find(|s| s.id == scene_id)?;
+        for block_id in &scene.block_refs {
+            let Some(block) = plan.fx_blocks.iter().find(|b| &b.id == block_id) else {
+                continue;
+            };
+            for el in &block.elements {
+                if let taktlight_engine::show::xml::FxElementDef::SceneSequence {
+                    steps,
+                    clear_color_mix_on_go,
+                    ..
+                } = el
+                {
+                    return Some((steps.clone(), *clear_color_mix_on_go));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn set_live_color_var(&self, slot: &str, hex: String) -> Result<EngineSnapshotDto, String> {
+        let normalized = hex.trim().to_uppercase();
+        if normalized.is_empty() {
+            return Err("Color hex cannot be empty".to_string());
+        }
+        let is_accent = match slot.trim().to_ascii_lowercase().as_str() {
+            "accent" => true,
+            "main" => false,
+            other => {
+                return Err(format!(
+                    "Unknown color variable slot '{other}' (expected 'main' or 'accent')"
+                ))
+            }
+        };
+        // Update RuntimeControl immediately for zero-latency 44 Hz playback
+        self.update_runtime(|rt| rt.set_live_color_var(is_accent, normalized.clone()));
+        // Also persist on ShowState so saving .takt.xml preserves the active MAIN/ACCENT hex
+        {
+            let mut show = self.show_state.write();
+            if is_accent {
+                show.live_accent_color = normalized;
+            } else {
+                show.live_main_color = normalized;
+            }
+        }
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("color_mix_var_changed"));
+        Ok(self.snapshot())
+    }
+
+    pub fn set_color_mix_override(
+        &self,
+        target_group: String,
+        hex: String,
+        fade_sec: Option<f32>,
+    ) -> Result<EngineSnapshotDto, String> {
+        let target = target_group.trim().to_string();
+        let color = hex.trim().to_uppercase();
+        if target.is_empty() || color.is_empty() {
+            return Err("target_group and hex must be non-empty".to_string());
+        }
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let fade = fade_sec
+                .or(rt.live_fade_override_sec)
+                .unwrap_or(0.25)
+                .max(0.0);
+            rt.set_color_mix_override(&target, &color, fade, t_now);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("color_mix_override_set"));
+        Ok(self.snapshot())
+    }
+
+    pub fn release_color_mix_override(
+        &self,
+        target_group: String,
+        fade_sec: Option<f32>,
+    ) -> EngineSnapshotDto {
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let fade = fade_sec
+                .or(rt.live_fade_override_sec)
+                .unwrap_or(0.25)
+                .max(0.0);
+            rt.release_color_mix_override(&target_group, fade, t_now);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("color_mix_override_released"));
+        self.snapshot()
+    }
+
+    pub fn clear_color_mix_overrides(&self, fade_sec: Option<f32>) -> EngineSnapshotDto {
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let fade = fade_sec
+                .or(rt.live_fade_override_sec)
+                .unwrap_or(0.25)
+                .max(0.0);
+            rt.clear_all_color_mix_overrides(fade, t_now);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("color_mix_cleared"));
+        self.snapshot()
+    }
+
+    pub fn upsert_color_list(
+        &self,
+        mut list: taktlight_engine::show::xml::LiveColorListDef,
+    ) -> Result<ShowSnapshotDto, String> {
+        list.id = list.id.trim().to_string();
+        list.name = list.name.trim().to_string();
+        if list.id.is_empty() || list.name.is_empty() {
+            return Err("Color list id and name must be non-empty".to_string());
+        }
+        for sw in &mut list.swatches {
+            sw.hex = sw.hex.trim().to_uppercase();
+            sw.name = if sw.name.trim().is_empty() {
+                sw.hex.clone()
+            } else {
+                sw.name.trim().to_string()
+            };
+        }
+        list.swatches.retain(|sw| !sw.hex.is_empty());
+        let previous = self
+            .show_state
+            .read()
+            .color_lists
+            .iter()
+            .find(|l| l.id == list.id)
+            .cloned();
+        self.execute_show_command(
+            ShowCommand::UpsertColorList { previous, list },
+            Some("Saved color list".to_string()),
+            false,
+        )
+    }
+
+    pub fn delete_color_list(&self, list_id: &str) -> Result<ShowSnapshotDto, String> {
+        let (removed, prev_active_id) = {
+            let show = self.show_state.read();
+            let removed = show
+                .color_lists
+                .iter()
+                .find(|l| l.id == list_id)
+                .cloned()
+                .ok_or_else(|| format!("Color list '{list_id}' not found"))?;
+            (removed, show.active_color_list_id.clone())
+        };
+        self.execute_show_command(
+            ShowCommand::DeleteColorList {
+                removed,
+                prev_active_id,
+            },
+            Some("Deleted color list".to_string()),
+            false,
+        )
+    }
+
+    pub fn set_active_color_list(
+        &self,
+        list_id: Option<String>,
+    ) -> Result<ShowSnapshotDto, String> {
+        let normalized = list_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let (prev_main, prev_accent, prev_active_list_id) = {
+            let show = self.show_state.read();
+            (
+                show.live_main_color.clone(),
+                show.live_accent_color.clone(),
+                show.active_color_list_id.clone(),
+            )
+        };
+        self.execute_show_command(
+            ShowCommand::SetLiveColorMixConfig {
+                prev_main: prev_main.clone(),
+                prev_accent: prev_accent.clone(),
+                prev_active_list_id,
+                next_main: prev_main,
+                next_accent: prev_accent,
+                next_active_list_id: normalized,
+            },
+            Some("Switched color list".to_string()),
+            false,
+        )
+    }
+
+    pub fn cue_list_load(&self, scene_id: Option<String>) -> EngineSnapshotDto {
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let fade = rt.live_fade_override_sec.unwrap_or(0.25).max(0.0);
+            rt.cue_list.load(scene_id, t_now, fade);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("cue_list_loaded"));
+        self.snapshot()
+    }
+
+    pub fn cue_list_go(&self, fade_sec: Option<f32>) -> Result<EngineSnapshotDto, String> {
+        let plan = self.plan.load();
+        let loaded_id = self
+            .runtime
+            .load()
+            .cue_list
+            .loaded_scene_id
+            .clone()
+            .ok_or_else(|| "No Cue List loaded".to_string())?;
+        let (steps, clear_color_mix) = Self::resolve_cue_list_steps_from_plan(&plan, &loaded_id)
+            .ok_or_else(|| format!("Loaded Cue List '{loaded_id}' has no sequence steps"))?;
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let eff_fade = fade_sec.or(rt.live_fade_override_sec);
+            rt.cue_list.go(&steps, eff_fade, t_now);
+            if clear_color_mix {
+                let cm_fade = eff_fade.unwrap_or(0.25).max(0.0);
+                rt.clear_all_color_mix_overrides(cm_fade, t_now);
+            }
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("cue_list_go"));
+        Ok(self.snapshot())
+    }
+
+    pub fn cue_list_back(&self, fade_sec: Option<f32>) -> Result<EngineSnapshotDto, String> {
+        let plan = self.plan.load();
+        let loaded_id = self
+            .runtime
+            .load()
+            .cue_list
+            .loaded_scene_id
+            .clone()
+            .ok_or_else(|| "No Cue List loaded".to_string())?;
+        let (steps, _clear_color_mix) =
+            Self::resolve_cue_list_steps_from_plan(&plan, &loaded_id)
+                .ok_or_else(|| format!("Loaded Cue List '{loaded_id}' has no sequence steps"))?;
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let eff_fade = fade_sec.or(rt.live_fade_override_sec);
+            rt.cue_list.back(&steps, eff_fade, t_now);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("cue_list_back"));
+        Ok(self.snapshot())
+    }
+
+    pub fn cue_list_jump(
+        &self,
+        step_index: usize,
+        fade_sec: Option<f32>,
+    ) -> Result<EngineSnapshotDto, String> {
+        let plan = self.plan.load();
+        let loaded_id = self
+            .runtime
+            .load()
+            .cue_list
+            .loaded_scene_id
+            .clone()
+            .ok_or_else(|| "No Cue List loaded".to_string())?;
+        let (steps, clear_color_mix) = Self::resolve_cue_list_steps_from_plan(&plan, &loaded_id)
+            .ok_or_else(|| format!("Loaded Cue List '{loaded_id}' has no sequence steps"))?;
+        if step_index >= steps.len() {
+            return Err(format!("Cue step index {step_index} out of bounds"));
+        }
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let eff_fade = fade_sec.or(rt.live_fade_override_sec);
+            rt.cue_list.jump(step_index, &steps, eff_fade, t_now);
+            if clear_color_mix {
+                let cm_fade = eff_fade.unwrap_or(0.25).max(0.0);
+                rt.clear_all_color_mix_overrides(cm_fade, t_now);
+            }
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("cue_list_jump"));
+        Ok(self.snapshot())
+    }
+
+    pub fn cue_list_stop(&self, fade_sec: Option<f32>) -> EngineSnapshotDto {
+        let t_now = self.app_epoch.elapsed().as_secs_f64();
+        self.update_runtime(|rt| {
+            let fade = fade_sec
+                .or(rt.live_fade_override_sec)
+                .unwrap_or(0.25)
+                .max(0.0);
+            rt.cue_list.stop(t_now, fade);
+        });
+        let _ = self
+            .api_events_tx
+            .send(ApiEvent::runtime_updated("cue_list_stopped"));
+        self.snapshot()
+    }
 }

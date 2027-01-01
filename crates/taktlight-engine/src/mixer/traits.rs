@@ -733,6 +733,7 @@ mod tests {
             has_fixture_white: false,
             has_pan_tilt: false,
             has_cmy_mixing: false,
+            has_color_mixing_or_wheel: true,
             has_optical_traits: false,
             cell_has_dedicated_intensity: vec![false; cell_count as usize],
             cell_has_white: vec![false; cell_count as usize],

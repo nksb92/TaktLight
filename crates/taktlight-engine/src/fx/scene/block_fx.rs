@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::str::FromStr;
 
 use crate::mixer::color::{
-    parse_hex_to_linear_rgb, CompiledBeamPalette, CompiledColorPalette, CompiledPositionPalette,
+    parse_hex_or_var_to_linear_rgb, CompiledBeamPalette, CompiledColorPalette,
+    CompiledPositionPalette,
 };
 use crate::mixer::traits::{
     resolve_target_cells_and_fixtures, CellTraitDelta, CellTraitState, FixtureTraitDelta,
@@ -125,7 +126,11 @@ pub(super) fn fold_extended_fx_element(
         } => {
             let parsed_op = MergeOp::from_str(op).unwrap_or(MergeOp::Ltp);
             let async_random = mode.eq_ignore_ascii_case("async_random");
-            let flash_rgb = flash_color_hex.as_deref().and_then(parse_hex_to_linear_rgb);
+            let main_hex = runtime.effective_main_color_hex(&plan.live_main_color);
+            let accent_hex = runtime.effective_accent_color_hex(&plan.live_accent_color);
+            let flash_rgb = flash_color_hex
+                .as_deref()
+                .and_then(|h| parse_hex_or_var_to_linear_rgb(h, main_hex, accent_hex));
             let (target_cells, target_fixtures) = resolve_target_cells_and_fixtures(
                 effective_target_group,
                 *order,
@@ -315,9 +320,11 @@ pub(super) fn fold_extended_fx_element(
                 (0.0, 0.0, 0.0, 0.0, [0.0; 24])
             };
 
+            let main_hex = runtime.effective_main_color_hex(&plan.live_main_color);
+            let accent_hex = runtime.effective_accent_color_hex(&plan.live_accent_color);
             let single_rgb = color_hex
                 .as_deref()
-                .and_then(parse_hex_to_linear_rgb)
+                .and_then(|h| parse_hex_or_var_to_linear_rgb(h, main_hex, accent_hex))
                 .unwrap_or([0.0, 1.0, 0.35]);
             let classic_vu_rgb = |pos: f32| -> [f32; 3] {
                 if pos >= 0.85 {
@@ -370,6 +377,8 @@ pub(super) fn fold_extended_fx_element(
                         palette_ref.as_deref(),
                         color_pos,
                         palette_override,
+                        main_hex,
+                        accent_hex,
                     )
                 } else {
                     classic_vu_rgb(color_pos)
@@ -423,19 +432,10 @@ pub(super) fn fold_extended_fx_element(
                 .map(|s| (s.width, s.hold, s.transition.as_str()))
                 .collect();
 
+            let main_hex = runtime.effective_main_color_hex(&plan.live_main_color);
+            let accent_hex = runtime.effective_accent_color_hex(&plan.live_accent_color);
             let resolve_step_color = |c_str: &str| -> Option<[f32; 3]> {
-                let trimmed = c_str.trim();
-                if trimmed.eq_ignore_ascii_case("var:main") {
-                    let hex = runtime
-                        .quick_color_override_hex
-                        .as_deref()
-                        .unwrap_or("#FF5500");
-                    parse_hex_to_linear_rgb(hex)
-                } else if trimmed.eq_ignore_ascii_case("var:accent") {
-                    parse_hex_to_linear_rgb("#00AAFF")
-                } else {
-                    parse_hex_to_linear_rgb(trimmed)
-                }
+                parse_hex_or_var_to_linear_rgb(c_str, main_hex, accent_hex)
             };
             let resolve_step_pos =
                 |st: &crate::show::xml::StepPhaserStepDef| -> Option<(f32, f32)> {

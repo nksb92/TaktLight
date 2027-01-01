@@ -223,24 +223,28 @@ fn build_two_fixture_sequence_show(
         elements: vec![FxElementDef::SceneSequence {
             playback_mode: mode,
             random_next_scene: false,
+            clear_color_mix_on_go: false,
             steps: vec![
                 SceneSequenceStepDef {
                     scene_id: "sc_1".into(),
                     duration_value: 2.0, // 1.0s at 120 BPM
                     duration_unit: DurationUnit::Beats,
                     fade_sec,
+                    note: String::new(),
                 },
                 SceneSequenceStepDef {
                     scene_id: "sc_2".into(),
                     duration_value: 1.0, // 1.0s
                     duration_unit: DurationUnit::Seconds,
                     fade_sec,
+                    note: String::new(),
                 },
                 SceneSequenceStepDef {
                     scene_id: "sc_3".into(),
                     duration_value: 1.0, // 1.0s
                     duration_unit: DurationUnit::Seconds,
                     fade_sec,
+                    note: String::new(),
                 },
             ],
         }],
@@ -387,11 +391,13 @@ fn scene_sequence_evaluates_steps_crossfade_modes_and_cycle_guard() {
         blk.elements = vec![FxElementDef::SceneSequence {
             playback_mode: SequencePlaybackMode::Loop,
             random_next_scene: false,
+            clear_color_mix_on_go: false,
             steps: vec![SceneSequenceStepDef {
                 scene_id: "sc_seq".into(),
                 duration_value: 1.0,
                 duration_unit: DurationUnit::Seconds,
                 fade_sec: 0.0,
+                note: String::new(),
             }],
         }];
     }
@@ -1298,6 +1304,7 @@ fn spatial_shader_2d_mirror_x_uses_custom_box_half_x() {
         has_fixture_white: false,
         has_pan_tilt: false,
         has_cmy_mixing: false,
+        has_color_mixing_or_wheel: true,
         has_optical_traits: false,
         stage_bounds: Default::default(),
         cell_has_dedicated_intensity: Vec::new(),
@@ -1439,6 +1446,7 @@ fn scene_stack_inline_scale_override_scales_targeted_group_without_blackout() {
             has_fixture_white: false,
             has_pan_tilt: false,
             has_cmy_mixing: false,
+            has_color_mixing_or_wheel: true,
             has_optical_traits: false,
             stage_bounds: Default::default(),
             cell_has_dedicated_intensity: vec![true],
@@ -1828,4 +1836,285 @@ fn drop12_phase1_unified_priority_two_pass_override_and_scene_raw_faders() {
         &mut qs,
     );
     assert_eq!(frame_bo.universes[0].dmx[39], 0);
+}
+
+#[test]
+fn drop12_phase2_color_mix_vars_ltp_matrix_ww_protection_and_manual_cue_list() {
+    let mut plan = RenderPlan::default();
+    plan.cell_count = 8;
+    for fx_i in 0..2 {
+        let fid = format!("fx_{}", fx_i + 1);
+        for c in 0..4u16 {
+            plan.cells.push(crate::state::plan::CompiledCell {
+                fixture_index: fx_i,
+                fixture_id: fid.clone(),
+                cell_index: c,
+                pixel_key: format!("{}", c + 1),
+                canvas_xy: [0.1 + 0.1 * (fx_i * 4 + c as usize) as f32, 0.5],
+            });
+        }
+        plan.fixtures.push(crate::state::plan::CompiledFixture {
+            id: fid,
+            name: format!("Fix {}", fx_i + 1),
+            profile: "test".into(),
+            mode: "test".into(),
+            calibration: crate::show::patch::FixtureCalibration::default(),
+            role: None,
+            cell_start: fx_i * 4,
+            cell_count: 4,
+            channels: Vec::new(),
+            has_hardware_shutter: false,
+            fixture_has_master_intensity: true,
+            has_fixture_white: false,
+            has_pan_tilt: false,
+            has_cmy_mixing: false,
+            has_color_mixing_or_wheel: fx_i == 0,
+            has_optical_traits: false,
+            stage_bounds: Default::default(),
+            cell_has_dedicated_intensity: vec![true; 4],
+            cell_has_white: vec![false; 4],
+        });
+    }
+    plan.groups.push(crate::state::plan::CompiledGroup {
+        id: "grp_front".into(),
+        name: "Front".into(),
+        order: OrderRule::Linear,
+        cells: vec![(0, 0.0), (1, 0.33), (2, 0.66), (3, 1.0)],
+    });
+    plan.live_main_color = "#FF0000".into();
+    plan.live_accent_color = "#0000FF".into();
+
+    // Block using var:main / var:accent
+    plan.fx_blocks.push(FxBlockDef {
+        id: "blk_var".into(),
+        name: "Var Main Block".into(),
+        target_group: Some("all".into()),
+        duration_beats: 4.0,
+        duration_sec: None,
+        loop_block: true,
+        elements: vec![
+            FxElementDef::StaticTrait {
+                trait_name: "dimmer".into(),
+                op: "htp".into(),
+                palette_ref: None,
+                value_start: Some(1.0),
+                value_end: Some(1.0),
+                hex_start: None,
+                hex_end: None,
+                shutter_mode: None,
+                order: None,
+                target_group: None,
+            },
+            FxElementDef::StaticTrait {
+                trait_name: "color".into(),
+                op: "ltp".into(),
+                palette_ref: None,
+                value_start: Some(0.0),
+                value_end: Some(1.0),
+                hex_start: Some("var:main".into()),
+                hex_end: Some("var:accent".into()),
+                shutter_mode: None,
+                order: None,
+                target_group: None,
+            },
+        ],
+    });
+    // Second scene (green) for Cue List step 2
+    plan.fx_blocks.push(FxBlockDef {
+        id: "blk_green".into(),
+        name: "Green".into(),
+        target_group: Some("all".into()),
+        duration_beats: 4.0,
+        duration_sec: None,
+        loop_block: true,
+        elements: vec![
+            FxElementDef::StaticTrait {
+                trait_name: "dimmer".into(),
+                op: "htp".into(),
+                palette_ref: None,
+                value_start: Some(1.0),
+                value_end: Some(1.0),
+                hex_start: None,
+                hex_end: None,
+                shutter_mode: None,
+                order: None,
+                target_group: None,
+            },
+            FxElementDef::StaticTrait {
+                trait_name: "color".into(),
+                op: "ltp".into(),
+                palette_ref: None,
+                value_start: Some(0.0),
+                value_end: Some(1.0),
+                hex_start: Some("#00FF00".into()),
+                hex_end: Some("#00FF00".into()),
+                shutter_mode: None,
+                order: None,
+                target_group: None,
+            },
+        ],
+    });
+    let sc_var = SceneDef {
+        id: "sc_var".into(),
+        name: "Var Scene".into(),
+        bank: Some("Main".into()),
+        target_group: Some("all".into()),
+        priority: 5,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec!["blk_var".into()],
+        timeline_ref: None,
+        flash_mode: false,
+    };
+    let sc_green = SceneDef {
+        id: "sc_green".into(),
+        name: "Green Scene".into(),
+        bank: Some("Main".into()),
+        target_group: Some("all".into()),
+        priority: 5,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec!["blk_green".into()],
+        timeline_ref: None,
+        flash_mode: false,
+    };
+    let steps = vec![
+        SceneSequenceStepDef {
+            scene_id: "sc_var".into(),
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            fade_sec: 1.0,
+            note: "Cue 1".into(),
+        },
+        SceneSequenceStepDef {
+            scene_id: "sc_green".into(),
+            duration_value: 4.0,
+            duration_unit: DurationUnit::Beats,
+            fade_sec: 1.0,
+            note: "Cue 2".into(),
+        },
+    ];
+    plan.fx_blocks.push(FxBlockDef {
+        id: "blk_cuelist".into(),
+        name: "Show Cue List".into(),
+        target_group: Some("all".into()),
+        duration_beats: 8.0,
+        duration_sec: None,
+        loop_block: true,
+        elements: vec![FxElementDef::SceneSequence {
+            playback_mode: SequencePlaybackMode::ManualGo,
+            steps: steps.clone(),
+            random_next_scene: false,
+            clear_color_mix_on_go: true,
+        }],
+    });
+    let sc_cuelist = SceneDef {
+        id: "sc_cuelist".into(),
+        name: "Show Cue List".into(),
+        bank: Some("Cues".into()),
+        target_group: Some("all".into()),
+        priority: 5,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 8.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec!["blk_cuelist".into()],
+        timeline_ref: None,
+        flash_mode: false,
+    };
+    plan.scenes.extend([sc_var.clone(), sc_green, sc_cuelist]);
+
+    // 1. Live var:main & var:accent resolution
+    let mut rt = RuntimeControl::default();
+    rt.trigger_scene(&sc_var, 0.0);
+    let (_, cells0) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 1.0,
+            frame_index: 1,
+        },
+        &rt,
+    );
+    // Cell 0 (u=0) = var:main (#FF0000), Cell 7 (u=1) = var:accent (#0000FF)
+    assert!(cells0[0].color[0] > 0.95 && cells0[0].color[2] < 0.05);
+    assert!(cells0[7].color[2] > 0.95 && cells0[7].color[0] < 0.05);
+
+    // Changing runtime live_main_color immediately changes cell 0 without recompiling RenderPlan
+    rt.set_live_color_var(false, "#00FF00".into());
+    let (_, cells1) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 1.1,
+            frame_index: 2,
+        },
+        &rt,
+    );
+    assert!(cells1[0].color[1] > 0.95 && cells1[0].color[0] < 0.05);
+
+    // 2. LTP Color Mix matrix + WW/dimmer-only fixture protection + smooth Rel [x] fade-out
+    rt.set_color_mix_override("all", "#0000FF", 0.0, 2.0);
+    rt.set_color_mix_override("grp_front", "#FF0000", 0.0, 2.1);
+    let (_, cells_mix) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 2.2,
+            frame_index: 3,
+        },
+        &rt,
+    );
+    // Front RGB fixture (cells 0..4) overridden by later LTP grp_front -> Red
+    assert!(cells_mix[0].color[0] > 0.95 && cells_mix[0].color[2] < 0.05);
+    // Fixture 1 (cells 4..8) has_color_mixing_or_wheel = false -> NOT touched by Color Mix!
+    assert_eq!(cells_mix[7].color, cells1[7].color);
+
+    // Release grp_front with 1.0s fade -> at t=2.7s (50% fade out), cell 0 blends between Blue (ALL) and Red (releasing grp_front)
+    rt.release_color_mix_override("grp_front", 1.0, 2.2);
+    let (_, cells_rel) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 2.7,
+            frame_index: 4,
+        },
+        &rt,
+    );
+    assert!(cells_rel[0].color[0] > 0.35 && cells_rel[0].color[0] < 0.65);
+    assert!(cells_rel[0].color[2] > 0.35 && cells_rel[0].color[2] < 0.65);
+
+    // 3. Manual Cue List (GO / BACK / smooth crossfade + Clear Color Mix on GO)
+    rt.release_all_scenes(3.0);
+    rt.cue_list.load(Some("sc_cuelist".into()), 3.0, 0.0);
+    assert_eq!(rt.cue_list.go(&steps, Some(0.0), 3.0), Some(0));
+    assert_eq!(rt.cue_list.current_step_index, Some(0));
+    // Trigger GO to step 1 (Green) with 1.0s fade at t=4.0s
+    assert_eq!(rt.cue_list.go(&steps, Some(1.0), 4.0), Some(1));
+    rt.clear_all_color_mix_overrides(0.0, 4.0);
+    let (_, cells_mid) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 4.5,
+            frame_index: 5,
+        },
+        &rt,
+    );
+    // Mid-crossfade into Green scene (cell 7 was Blue in step 0, Green in step 1 -> blended)
+    assert!(cells_mid[7].color[1] > 0.25);
+    let (_, cells_done) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 5.5,
+            frame_index: 6,
+        },
+        &rt,
+    );
+    assert!(cells_done[7].color[1] > 0.95);
+
+    // BACK steps cleanly back to step 0
+    assert_eq!(rt.cue_list.back(&steps, Some(0.0), 6.0), Some(0));
+    assert_eq!(rt.cue_list.current_step_index, Some(0));
+    rt.cue_list.stop(7.0, 0.0);
+    assert_eq!(rt.cue_list.current_step_index, None);
 }

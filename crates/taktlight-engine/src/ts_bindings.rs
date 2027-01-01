@@ -8,10 +8,11 @@ use crate::fx::scene::{ActiveSceneInstance, TapSyncMode};
 use crate::show::xml::{
     AutomationCurveDef, AutomationKeyframeDef, AutomationTarget, BeamPaletteDef, ColorPaletteDef,
     DimmerPaletteDef, DmxChannelRef, DurationUnit, FixtureGroupDef, FxBlockDef, FxElementDef,
-    KeyframeInterpolation, LiveFaderDef, LiveFaderSource, PositionPaletteDef, RawDmxMergeMode,
-    SceneDef, SceneSequenceStepDef, SceneStackEntryDef, SequencePlaybackMode, StepPhaserStepDef,
-    TempoPointDef, TimelineMarkerDef, TrackType,
+    KeyframeInterpolation, LiveColorListDef, LiveColorSwatchDef, LiveFaderDef, LiveFaderSource,
+    PositionPaletteDef, RawDmxMergeMode, SceneDef, SceneSequenceStepDef, SceneStackEntryDef,
+    SequencePlaybackMode, StepPhaserStepDef, TempoPointDef, TimelineMarkerDef, TrackType,
 };
+use crate::state::cue_list::{ActiveCueStep, ColorMixOverride, CueListRuntime};
 use crate::state::runtime::{CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride};
 
 fn generated_dir() -> PathBuf {
@@ -42,6 +43,11 @@ fn export_all_pilot_types(dir: &Path) {
     RawDmxMergeMode::export_all_to(dir).unwrap();
     LiveFaderSource::export_all_to(dir).unwrap();
     LiveFaderDef::export_all_to(dir).unwrap();
+    LiveColorSwatchDef::export_all_to(dir).unwrap();
+    LiveColorListDef::export_all_to(dir).unwrap();
+    ColorMixOverride::export_all_to(dir).unwrap();
+    ActiveCueStep::export_all_to(dir).unwrap();
+    CueListRuntime::export_all_to(dir).unwrap();
     TempoPointDef::export_all_to(dir).unwrap();
     TrackType::export_all_to(dir).unwrap();
     AutomationTarget::export_all_to(dir).unwrap();

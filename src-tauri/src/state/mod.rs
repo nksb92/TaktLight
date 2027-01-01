@@ -93,6 +93,7 @@ use taktlight_engine::show::xml::{
     DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef,
     PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
+use taktlight_engine::state::cue_list::{ColorMixOverride, CueListRuntime};
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
     AudioReactiveRuntime, CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride,
@@ -138,6 +139,10 @@ pub struct EngineSnapshotDto {
     pub quick_color_override_hex: Option<String>,
     pub group_dimmer_overrides: BTreeMap<String, f32>,
     pub live_fader_values: BTreeMap<String, f32>,
+    pub live_main_color: String,
+    pub live_accent_color: String,
+    pub color_mix_overrides: Vec<ColorMixOverride>,
+    pub cue_list: CueListRuntime,
     pub active_timeline_id: Option<String>,
     pub timeline_playing: bool,
     pub timeline_playhead_sec: f64,

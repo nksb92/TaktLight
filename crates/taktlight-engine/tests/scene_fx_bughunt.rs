@@ -305,18 +305,21 @@ fn bug4_scene_sequence_crossfade_preserves_beam_and_shutter_traits() {
         elements: vec![FxElementDef::SceneSequence {
             playback_mode: SequencePlaybackMode::Loop,
             random_next_scene: false,
+            clear_color_mix_on_go: false,
             steps: vec![
                 SceneSequenceStepDef {
                     scene_id: "sc_s1".to_string(),
                     duration_value: 1.0,
                     duration_unit: DurationUnit::Seconds,
                     fade_sec: 0.5,
+                    note: String::new(),
                 },
                 SceneSequenceStepDef {
                     scene_id: "sc_s2".to_string(),
                     duration_value: 1.0,
                     duration_unit: DurationUnit::Seconds,
                     fade_sec: 0.5,
+                    note: String::new(),
                 },
             ],
         }],

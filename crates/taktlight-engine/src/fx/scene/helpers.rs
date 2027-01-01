@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
-use crate::mixer::color::{sample_hex_stops_linear, CompiledColorPalette};
+use crate::mixer::color::{
+    is_live_color_var, sample_hex_or_var_stops_linear, CompiledColorPalette,
+};
 use crate::mixer::traits::{
     CellTraitDelta, CellTraitState, FixtureTraitDelta, FixtureTraitState, MergeOp, ShutterState,
 };
@@ -27,27 +29,38 @@ pub(super) fn sample_color_palette_linear(
     palette_ref: Option<&str>,
     w: f32,
     palette_override: Option<&ResolvedPaletteOverride<'_>>,
+    main_hex: &str,
+    accent_hex: &str,
 ) -> [f32; 3] {
     let clamped = w.clamp(0.0, 1.0);
-    let base_rgb = if let Some(pal) = palette_ref.and_then(|id| color_map.get(id).copied()) {
-        pal.sample_linear_rgb(clamped)
+    let pal_opt = palette_ref.and_then(|id| color_map.get(id).copied());
+    let uses_vars = pal_opt.is_some_and(|p| p.uses_live_color_vars);
+    let base_rgb = if let Some(pal) = pal_opt {
+        pal.sample_linear_rgb_with_vars(clamped, 1.0, false, false, main_hex, accent_hex)
     } else {
         [clamped, clamped, clamped]
     };
-    if let Some(ov) = palette_override {
-        let prev_rgb = ov
-            .prev
-            .map(|p| p.sample_linear_rgb(clamped))
-            .unwrap_or(base_rgb);
-        let next_rgb = ov
-            .active
-            .map(|p| p.sample_linear_rgb(clamped))
-            .unwrap_or(base_rgb);
-        return blend_linear_rgb(prev_rgb, next_rgb, ov.blend);
+    if !uses_vars {
+        if let Some(ov) = palette_override {
+            let prev_rgb = ov
+                .prev
+                .map(|p| {
+                    p.sample_linear_rgb_with_vars(clamped, 1.0, false, false, main_hex, accent_hex)
+                })
+                .unwrap_or(base_rgb);
+            let next_rgb = ov
+                .active
+                .map(|p| {
+                    p.sample_linear_rgb_with_vars(clamped, 1.0, false, false, main_hex, accent_hex)
+                })
+                .unwrap_or(base_rgb);
+            return blend_linear_rgb(prev_rgb, next_rgb, ov.blend);
+        }
     }
     base_rgb
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sample_color_element_linear(
     color_map: &HashMap<&str, &CompiledColorPalette>,
     palette_ref: Option<&str>,
@@ -57,11 +70,24 @@ pub(super) fn sample_color_element_linear(
     grayscale: bool,
     cyclic: bool,
     palette_override: Option<&ResolvedPaletteOverride<'_>>,
+    main_hex: &str,
+    accent_hex: &str,
 ) -> [f32; 3] {
+    let pal_opt = palette_ref.and_then(|id| color_map.get(id).copied());
+    let inline_uses_vars = inline_colors.iter().any(|h| is_live_color_var(h));
+    let pal_uses_vars = inline_colors.is_empty() && pal_opt.is_some_and(|p| p.uses_live_color_vars);
     let base_rgb = if !inline_colors.is_empty() {
-        sample_hex_stops_linear(inline_colors, w, gradient, grayscale, cyclic)
-    } else if let Some(pal) = palette_ref.and_then(|id| color_map.get(id).copied()) {
-        pal.sample_linear_rgb_ex(w, gradient, grayscale, cyclic)
+        sample_hex_or_var_stops_linear(
+            inline_colors,
+            w,
+            gradient,
+            grayscale,
+            cyclic,
+            main_hex,
+            accent_hex,
+        )
+    } else if let Some(pal) = pal_opt {
+        pal.sample_linear_rgb_with_vars(w, gradient, grayscale, cyclic, main_hex, accent_hex)
     } else {
         let clamped = if cyclic {
             w.rem_euclid(1.0)
@@ -70,17 +96,27 @@ pub(super) fn sample_color_element_linear(
         };
         [clamped, clamped, clamped]
     };
-    if let Some(ov) = palette_override {
-        if !grayscale && (palette_ref.is_some() || inline_colors.is_empty()) {
-            let prev_rgb = ov
-                .prev
-                .map(|p| p.sample_linear_rgb_ex(w, gradient, grayscale, cyclic))
-                .unwrap_or(base_rgb);
-            let next_rgb = ov
-                .active
-                .map(|p| p.sample_linear_rgb_ex(w, gradient, grayscale, cyclic))
-                .unwrap_or(base_rgb);
-            return blend_linear_rgb(prev_rgb, next_rgb, ov.blend);
+    if !inline_uses_vars && !pal_uses_vars {
+        if let Some(ov) = palette_override {
+            if !grayscale && (palette_ref.is_some() || inline_colors.is_empty()) {
+                let prev_rgb = ov
+                    .prev
+                    .map(|p| {
+                        p.sample_linear_rgb_with_vars(
+                            w, gradient, grayscale, cyclic, main_hex, accent_hex,
+                        )
+                    })
+                    .unwrap_or(base_rgb);
+                let next_rgb = ov
+                    .active
+                    .map(|p| {
+                        p.sample_linear_rgb_with_vars(
+                            w, gradient, grayscale, cyclic, main_hex, accent_hex,
+                        )
+                    })
+                    .unwrap_or(base_rgb);
+                return blend_linear_rgb(prev_rgb, next_rgb, ov.blend);
+            }
         }
     }
     base_rgb

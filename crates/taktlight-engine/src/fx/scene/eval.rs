@@ -23,7 +23,10 @@ use super::clock::{
     integrate_tempo_map_beats,
 };
 use super::helpers::{compute_block_natural_duration_sec, ResolvedPaletteOverride};
-use super::live_pass::{apply_group_dimmer_faders, evaluate_live_entries, EvalLookups, LiveEntry};
+use super::live_pass::{
+    apply_color_mix_overrides, apply_group_dimmer_faders, evaluate_cue_list_steps,
+    evaluate_live_entries, EvalLookups, LiveEntry,
+};
 
 pub fn evaluate_scenes_and_live_layers(
     plan: &RenderPlan,
@@ -746,7 +749,7 @@ pub fn evaluate_scenes_and_live_layers_with_state(
         span_y,
     };
 
-    // Pass 1: Normal priority (0..=7) scenes and Scene Intensity Faders
+    // Pass 1: Normal priority (0..=7) scenes, Scene Intensity Faders, and Manual Cue List steps
     evaluate_live_entries(
         &live_entries,
         false,
@@ -759,6 +762,16 @@ pub fn evaluate_scenes_and_live_layers_with_state(
         audio_fx_speed_scale,
         dt_beats_audio,
         quantizer_state.as_deref_mut(),
+        &mut fixture_states,
+        &mut cell_states,
+    );
+    evaluate_cue_list_steps(
+        false,
+        plan,
+        clock,
+        runtime,
+        &lookups,
+        b_now,
         &mut fixture_states,
         &mut cell_states,
     );
@@ -833,18 +846,8 @@ pub fn evaluate_scenes_and_live_layers_with_state(
         }
     }
 
-    // Live Quick-Color Bar Override (RuntimeControl): tints active cells in linear sRGB
-    // without disturbing dimmer envelopes or procedural FX motion.
-    if let Some(hex) = runtime.quick_color_override_hex.as_deref() {
-        if let Some(rgb) = crate::mixer::color::parse_hex_to_linear_rgb(hex) {
-            for cs in &mut cell_states {
-                if cs.dimmer_touched || cs.color_touched {
-                    cs.color = rgb;
-                    cs.color_touched = true;
-                }
-            }
-        }
-    }
+    // Live Color Mix (LTP Group x Color Matrix + legacy quick-color) with WW/dimmer-only protection
+    apply_color_mix_overrides(plan, clock, runtime, &lookups, &mut cell_states);
 
     // Live Group Dimmer Overrides (MIDI / Busking faders): scale group fixtures/cells in-place
     if !runtime.group_dimmer_overrides.is_empty() {
@@ -1017,6 +1020,16 @@ pub fn evaluate_scenes_and_live_layers_with_state(
         audio_fx_speed_scale,
         dt_beats_audio,
         quantizer_state.as_deref_mut(),
+        &mut fixture_states,
+        &mut cell_states,
+    );
+    evaluate_cue_list_steps(
+        true,
+        plan,
+        clock,
+        runtime,
+        &lookups,
+        b_now,
         &mut fixture_states,
         &mut cell_states,
     );

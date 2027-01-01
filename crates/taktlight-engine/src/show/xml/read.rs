@@ -922,6 +922,59 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 })
             })
             .collect(),
+        color_lists: parsed
+            .live_color_mix
+            .as_ref()
+            .map(|cm| {
+                cm.color_lists
+                    .iter()
+                    .filter_map(|list| {
+                        let id = list.id.trim().to_string();
+                        let name = list.name.trim().to_string();
+                        if id.is_empty() || name.is_empty() {
+                            return None;
+                        }
+                        let swatches = list
+                            .swatches
+                            .iter()
+                            .filter_map(|sw| {
+                                let hex = sw.hex.trim().to_uppercase();
+                                if hex.is_empty() {
+                                    return None;
+                                }
+                                let sname = if sw.name.trim().is_empty() {
+                                    hex.clone()
+                                } else {
+                                    sw.name.trim().to_string()
+                                };
+                                Some(LiveColorSwatchDef { name: sname, hex })
+                            })
+                            .collect();
+                        Some(LiveColorListDef { id, name, swatches })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        live_main_color: parsed
+            .live_color_mix
+            .as_ref()
+            .and_then(|cm| cm.main_color.as_deref())
+            .map(|s| s.trim().to_uppercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(default_live_main_color),
+        live_accent_color: parsed
+            .live_color_mix
+            .as_ref()
+            .and_then(|cm| cm.accent_color.as_deref())
+            .map(|s| s.trim().to_uppercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(default_live_accent_color),
+        active_color_list_id: parsed
+            .live_color_mix
+            .as_ref()
+            .and_then(|cm| cm.active_list_id.as_deref())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
     })
 }
 

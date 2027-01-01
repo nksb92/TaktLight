@@ -708,6 +708,39 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                 })
                 .collect(),
         },
+        live_color_mix: if show.color_lists.is_empty()
+            && show.active_color_list_id.is_none()
+            && show
+                .live_main_color
+                .eq_ignore_ascii_case(&default_live_main_color())
+            && show
+                .live_accent_color
+                .eq_ignore_ascii_case(&default_live_accent_color())
+        {
+            None
+        } else {
+            Some(LiveColorMixXml {
+                main_color: Some(show.live_main_color.clone()),
+                accent_color: Some(show.live_accent_color.clone()),
+                active_list_id: show.active_color_list_id.clone(),
+                color_lists: show
+                    .color_lists
+                    .iter()
+                    .map(|l| LiveColorListXml {
+                        id: l.id.clone(),
+                        name: l.name.clone(),
+                        swatches: l
+                            .swatches
+                            .iter()
+                            .map(|sw| LiveColorSwatchXml {
+                                name: sw.name.clone(),
+                                hex: sw.hex.clone(),
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            })
+        },
     };
 
     let mut buffer = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");

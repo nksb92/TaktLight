@@ -62,6 +62,7 @@ pub enum SequencePlaybackMode {
     OneShot,
     Bounce,
     Random,
+    ManualGo,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -73,6 +74,81 @@ pub struct SceneSequenceStepDef {
     pub duration_unit: DurationUnit,
     #[serde(default)]
     pub fade_sec: f32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+pub fn default_live_main_color() -> String {
+    "#FF5500".to_string()
+}
+
+pub fn default_live_accent_color() -> String {
+    "#00CCFF".to_string()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LiveColorSwatchDef {
+    pub name: String,
+    pub hex: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LiveColorListDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub swatches: Vec<LiveColorSwatchDef>,
+}
+
+pub fn default_club_color_list() -> LiveColorListDef {
+    LiveColorListDef {
+        id: "club_standard".to_string(),
+        name: "Club Standard".to_string(),
+        swatches: vec![
+            LiveColorSwatchDef {
+                name: "White".into(),
+                hex: "#FFFFFF".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Warm White".into(),
+                hex: "#FFE4B5".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Red".into(),
+                hex: "#FF0000".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Orange".into(),
+                hex: "#FF5500".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Amber".into(),
+                hex: "#FFB000".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Yellow".into(),
+                hex: "#FFD000".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Green".into(),
+                hex: "#00FF00".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Cyan".into(),
+                hex: "#00CCFF".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Blue".into(),
+                hex: "#0044FF".into(),
+            },
+            LiveColorSwatchDef {
+                name: "Magenta".into(),
+                hex: "#FF00FF".into(),
+            },
+        ],
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -313,6 +389,8 @@ pub enum FxElementDef {
         steps: Vec<SceneSequenceStepDef>,
         #[serde(default)]
         random_next_scene: bool,
+        #[serde(default)]
+        clear_color_mix_on_go: bool,
     },
     #[serde(rename = "motion_2d")]
     Motion2D {
@@ -911,6 +989,14 @@ pub struct ShowState {
     pub hazer_lanes: Vec<HazerLaneDef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub live_faders: Vec<LiveFaderDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_lists: Vec<LiveColorListDef>,
+    #[serde(default = "default_live_main_color")]
+    pub live_main_color: String,
+    #[serde(default = "default_live_accent_color")]
+    pub live_accent_color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_color_list_id: Option<String>,
 }
 
 impl Default for ShowState {
@@ -940,6 +1026,10 @@ impl Default for ShowState {
             energy_profiles: Vec::new(),
             hazer_lanes: Vec::new(),
             live_faders: Vec::new(),
+            color_lists: Vec::new(),
+            live_main_color: default_live_main_color(),
+            live_accent_color: default_live_accent_color(),
+            active_color_list_id: None,
         }
     }
 }

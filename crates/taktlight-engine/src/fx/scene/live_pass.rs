@@ -760,3 +760,167 @@ pub(super) fn apply_group_dimmer_faders(
         }
     }
 }
+
+/// Evaluates active Manual Cue List (`GO` mode) steps with smooth multi-step crossfades.
+/// Uses global `b_now` so shared child scenes keep continuous phase across consecutive cues.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn evaluate_cue_list_steps(
+    override_pass: bool,
+    plan: &RenderPlan,
+    clock: &ClockInput,
+    runtime: &RuntimeControl,
+    lookups: &EvalLookups<'_>,
+    b_now: f64,
+    fixture_states: &mut [FixtureTraitState],
+    cell_states: &mut [CellTraitState],
+) {
+    if runtime.cue_list.active_steps.is_empty() {
+        return;
+    }
+    let loaded_priority = runtime
+        .cue_list
+        .loaded_scene_id
+        .as_deref()
+        .and_then(|sid| lookups.scene_map.get(sid).copied())
+        .map(|s| clamp_priority(s.priority))
+        .unwrap_or(crate::show::xml::DEFAULT_SCENE_PRIORITY);
+    let is_override = loaded_priority >= crate::show::xml::OVERRIDE_PRIORITY_THRESHOLD;
+    if is_override != override_pass {
+        return;
+    }
+
+    let mut steps: Vec<&crate::state::cue_list::ActiveCueStep> =
+        runtime.cue_list.active_steps.iter().collect();
+    steps.sort_by_key(|s| s.trigger_order);
+
+    let fx_len = fixture_states.len();
+    let cell_len = cell_states.len();
+    for step in steps {
+        let alpha = step.alpha_at(clock.t_sec);
+        if alpha <= 1e-4 {
+            continue;
+        }
+        let Some(def) = lookups.scene_map.get(step.scene_id.as_str()).copied() else {
+            continue;
+        };
+        let t_local = (clock.t_sec - step.activation_t_sec).max(0.0);
+        // Preserve global `b_now` on shared child scenes so moving head / chase phases never snap to 0
+        if override_pass {
+            let mut scratch_fx = vec![FixtureTraitState::default(); fx_len];
+            let mut scratch_cells = vec![CellTraitState::default(); cell_len];
+            eval_scene_blocks(
+                plan,
+                runtime,
+                def,
+                1.0,
+                t_local,
+                b_now,
+                None,
+                lookups,
+                &mut scratch_fx,
+                &mut scratch_cells,
+            );
+            apply_override_scratch_ltp(
+                &scratch_fx,
+                &scratch_cells,
+                lookups.cell_to_fixture,
+                alpha,
+                false,
+                fixture_states,
+                cell_states,
+            );
+        } else {
+            eval_scene_blocks(
+                plan,
+                runtime,
+                def,
+                alpha,
+                t_local,
+                b_now,
+                None,
+                lookups,
+                fixture_states,
+                cell_states,
+            );
+        }
+    }
+}
+
+/// Applies Live `Color Mix` (`Group x Color Matrix`) overrides sorted by `trigger_order` (LTP)
+/// with smooth fade-in and fade-out alpha crossfading. Skips fixtures without RGB/CMY/color-wheel
+/// traits so warm-white blinders and dimmer-only fixtures are never blacked out by color tints.
+pub(super) fn apply_color_mix_overrides(
+    plan: &RenderPlan,
+    clock: &ClockInput,
+    runtime: &RuntimeControl,
+    lookups: &EvalLookups<'_>,
+    cell_states: &mut [CellTraitState],
+) {
+    let cell_count = cell_states.len();
+    let main_hex = runtime.effective_main_color_hex(&plan.live_main_color);
+    let accent_hex = runtime.effective_accent_color_hex(&plan.live_accent_color);
+
+    // Legacy quick_color_override_hex compatibility (also respects has_color_mixing_or_wheel)
+    if let Some(hex) = runtime.quick_color_override_hex.as_deref() {
+        if let Some(rgb) =
+            crate::mixer::color::parse_hex_or_var_to_linear_rgb(hex, main_hex, accent_hex)
+        {
+            for (cell_idx, cs) in cell_states.iter_mut().enumerate() {
+                let supports_color = lookups
+                    .cell_to_fixture
+                    .get(cell_idx)
+                    .and_then(|&fx_idx| plan.fixtures.get(fx_idx))
+                    .is_some_and(|fx| fx.has_color_mixing_or_wheel);
+                if supports_color && (cs.dimmer_touched || cs.color_touched) {
+                    cs.color = rgb;
+                    cs.color_touched = true;
+                }
+            }
+        }
+    }
+
+    if runtime.color_mix_overrides.is_empty() {
+        return;
+    }
+
+    let mut ordered: Vec<&crate::state::cue_list::ColorMixOverride> =
+        runtime.color_mix_overrides.iter().collect();
+    ordered.sort_by_key(|ov| ov.trigger_order);
+
+    for ov in ordered {
+        let alpha = ov.alpha_at(clock.t_sec);
+        if alpha <= 1e-4 {
+            continue;
+        }
+        let Some(rgb) =
+            crate::mixer::color::parse_hex_or_var_to_linear_rgb(&ov.hex, main_hex, accent_hex)
+        else {
+            continue;
+        };
+        let (cells, _fixtures) = resolve_target_cells_and_fixtures(
+            &ov.target_group,
+            None,
+            &plan.fixtures,
+            lookups.fixture_index_by_id,
+            lookups.cell_to_fixture,
+            &plan.groups,
+            cell_count,
+        );
+        for (cell_idx, _w) in cells {
+            let supports_color = lookups
+                .cell_to_fixture
+                .get(cell_idx)
+                .and_then(|&fx_idx| plan.fixtures.get(fx_idx))
+                .is_some_and(|fx| fx.has_color_mixing_or_wheel);
+            if !supports_color {
+                continue;
+            }
+            if let Some(cs) = cell_states.get_mut(cell_idx) {
+                if cs.dimmer_touched || cs.color_touched {
+                    cs.color = blend_linear_rgb(cs.color, rgb, alpha);
+                    cs.color_touched = true;
+                }
+            }
+        }
+    }
+}

@@ -179,6 +179,11 @@ pub(super) fn fold_scene_sequence_into_states(
                 (found_idx, prev, local_t)
             }
         }
+        SequencePlaybackMode::ManualGo => {
+            // Standalone preview / timeline fallback: hold step 0 cleanly.
+            // Live manual GO/BACK/Jump execution is handled by `CueListRuntime`.
+            (0, None, t_clamped)
+        }
     };
 
     let honor_step_targets = effective_target_group.trim().is_empty()

@@ -124,6 +124,8 @@ pub struct CompiledFixture {
     #[serde(default)]
     pub has_cmy_mixing: bool,
     #[serde(default)]
+    pub has_color_mixing_or_wheel: bool,
+    #[serde(default)]
     pub has_optical_traits: bool,
     #[serde(default)]
     pub cell_has_dedicated_intensity: Vec<bool>,
@@ -185,7 +187,12 @@ impl CompiledFixture {
                 }
             )
         });
+        let has_color_wheel = self
+            .channels
+            .iter()
+            .any(|c| matches!(c.role, ChannelRole::WheelSlot { .. }));
         self.has_cmy_mixing = has_cyan && has_magenta && has_yellow && !has_rgb;
+        self.has_color_mixing_or_wheel = has_rgb || self.has_cmy_mixing || has_color_wheel;
         self.has_optical_traits = self.channels.iter().any(|c| {
             matches!(
                 c.role,
@@ -296,6 +303,8 @@ pub struct RenderPlan {
     pub clip_phase_luts: Vec<Vec<Vec<Option<CompiledClipPhaseLut>>>>,
     pub hazer_lanes: Vec<CompiledHazerLane>,
     pub live_faders: Vec<CompiledLiveFader>,
+    pub live_main_color: String,
+    pub live_accent_color: String,
 }
 
 impl Default for RenderPlan {
@@ -346,6 +355,8 @@ impl RenderPlan {
             clip_phase_luts: Vec::new(),
             hazer_lanes: Vec::new(),
             live_faders: Vec::new(),
+            live_main_color: crate::show::xml::default_live_main_color(),
+            live_accent_color: crate::show::xml::default_live_accent_color(),
         }
     }
 

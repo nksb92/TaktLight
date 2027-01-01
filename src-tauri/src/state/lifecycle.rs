@@ -869,6 +869,23 @@ impl AppState {
             quick_color_override_hex: rt.quick_color_override_hex.clone(),
             group_dimmer_overrides: rt.group_dimmer_overrides.clone(),
             live_fader_values: rt.live_fader_values.clone(),
+            live_main_color: rt
+                .effective_main_color_hex(&plan.live_main_color)
+                .to_string(),
+            live_accent_color: rt
+                .effective_accent_color_hex(&plan.live_accent_color)
+                .to_string(),
+            color_mix_overrides: rt
+                .color_mix_overrides
+                .iter()
+                .filter(|ov| !ov.is_finished(t_now))
+                .cloned()
+                .collect(),
+            cue_list: {
+                let mut cl = rt.cue_list.clone();
+                cl.prune_finished(t_now);
+                cl
+            },
             active_timeline_id: rt.active_timeline_id.clone(),
             timeline_playing: rt.timeline_playing,
             timeline_playhead_sec: if external_sync.source == ExternalSyncSource::ArtTimeCode {

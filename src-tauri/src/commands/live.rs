@@ -350,6 +350,107 @@ pub(crate) fn reorder_live_faders_command(
 }
 
 #[tauri::command]
+pub(crate) fn set_live_color_var_command(
+    state: State<'_, AppState>,
+    slot: String,
+    hex: String,
+) -> Result<EngineSnapshotDto, String> {
+    state.set_live_color_var(&slot, hex)
+}
+
+#[tauri::command]
+pub(crate) fn set_color_mix_override_command(
+    state: State<'_, AppState>,
+    target_group: String,
+    hex: String,
+    fade_sec: Option<f32>,
+) -> Result<EngineSnapshotDto, String> {
+    state.set_color_mix_override(target_group, hex, fade_sec)
+}
+
+#[tauri::command]
+pub(crate) fn release_color_mix_override_command(
+    state: State<'_, AppState>,
+    target_group: String,
+    fade_sec: Option<f32>,
+) -> EngineSnapshotDto {
+    state.release_color_mix_override(target_group, fade_sec)
+}
+
+#[tauri::command]
+pub(crate) fn clear_color_mix_overrides_command(
+    state: State<'_, AppState>,
+    fade_sec: Option<f32>,
+) -> EngineSnapshotDto {
+    state.clear_color_mix_overrides(fade_sec)
+}
+
+#[tauri::command]
+pub(crate) fn upsert_color_list_command(
+    state: State<'_, AppState>,
+    list: taktlight_engine::show::xml::LiveColorListDef,
+) -> Result<ShowSnapshotDto, String> {
+    state.upsert_color_list(list)
+}
+
+#[tauri::command]
+pub(crate) fn delete_color_list_command(
+    state: State<'_, AppState>,
+    list_id: String,
+) -> Result<ShowSnapshotDto, String> {
+    state.delete_color_list(&list_id)
+}
+
+#[tauri::command]
+pub(crate) fn set_active_color_list_command(
+    state: State<'_, AppState>,
+    list_id: Option<String>,
+) -> Result<ShowSnapshotDto, String> {
+    state.set_active_color_list(list_id)
+}
+
+#[tauri::command]
+pub(crate) fn cue_list_load_command(
+    state: State<'_, AppState>,
+    scene_id: Option<String>,
+) -> EngineSnapshotDto {
+    state.cue_list_load(scene_id)
+}
+
+#[tauri::command]
+pub(crate) fn cue_list_go_command(
+    state: State<'_, AppState>,
+    fade_sec: Option<f32>,
+) -> Result<EngineSnapshotDto, String> {
+    state.cue_list_go(fade_sec)
+}
+
+#[tauri::command]
+pub(crate) fn cue_list_back_command(
+    state: State<'_, AppState>,
+    fade_sec: Option<f32>,
+) -> Result<EngineSnapshotDto, String> {
+    state.cue_list_back(fade_sec)
+}
+
+#[tauri::command]
+pub(crate) fn cue_list_jump_command(
+    state: State<'_, AppState>,
+    step_index: usize,
+    fade_sec: Option<f32>,
+) -> Result<EngineSnapshotDto, String> {
+    state.cue_list_jump(step_index, fade_sec)
+}
+
+#[tauri::command]
+pub(crate) fn cue_list_stop_command(
+    state: State<'_, AppState>,
+    fade_sec: Option<f32>,
+) -> EngineSnapshotDto {
+    state.cue_list_stop(fade_sec)
+}
+
+#[tauri::command]
 pub(crate) fn set_identified_fixture_command(
     state: State<'_, AppState>,
     fixture_id: Option<String>,

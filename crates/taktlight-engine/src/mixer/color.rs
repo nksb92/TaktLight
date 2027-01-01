@@ -2,6 +2,37 @@ use serde::{Deserialize, Serialize};
 
 use crate::show::xml::{BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef, PositionPaletteDef};
 
+pub const COLOR_VAR_MAIN: &str = "var:main";
+pub const COLOR_VAR_ACCENT: &str = "var:accent";
+
+pub fn is_live_color_var(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.eq_ignore_ascii_case(COLOR_VAR_MAIN) || trimmed.eq_ignore_ascii_case(COLOR_VAR_ACCENT)
+}
+
+pub fn resolve_color_hex<'a>(raw: &'a str, main_hex: &'a str, accent_hex: &'a str) -> &'a str {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case(COLOR_VAR_MAIN) {
+        main_hex
+    } else if trimmed.eq_ignore_ascii_case(COLOR_VAR_ACCENT) {
+        accent_hex
+    } else {
+        trimmed
+    }
+}
+
+pub fn parse_hex_or_var_to_linear_rgb(
+    raw: &str,
+    main_hex: &str,
+    accent_hex: &str,
+) -> Option<[f32; 3]> {
+    parse_hex_to_linear_rgb(resolve_color_hex(raw, main_hex, accent_hex))
+}
+
+pub fn parse_hex_or_var_to_oklab(raw: &str, main_hex: &str, accent_hex: &str) -> Option<[f32; 3]> {
+    parse_hex_to_oklab(resolve_color_hex(raw, main_hex, accent_hex))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompiledColorPalette {
     pub id: String,
@@ -16,6 +47,8 @@ pub struct CompiledColorPalette {
     pub oklab_end: [f32; 3],
     #[serde(default)]
     pub oklab_stops: Vec<[f32; 3]>,
+    #[serde(default)]
+    pub uses_live_color_vars: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -332,6 +365,33 @@ pub fn sample_hex_stops_linear(
     sample_oklab_stops_linear(&oklab_stops, w, gradient, grayscale, cyclic)
 }
 
+pub fn sample_hex_or_var_stops_linear(
+    hex_stops: &[String],
+    w: f32,
+    gradient: f32,
+    grayscale: bool,
+    cyclic: bool,
+    main_hex: &str,
+    accent_hex: &str,
+) -> [f32; 3] {
+    if hex_stops.len() <= 16 {
+        let mut stack_stops = [[0.0f32; 3]; 16];
+        let mut count = 0usize;
+        for h in hex_stops {
+            if let Some(lab) = parse_hex_or_var_to_oklab(h, main_hex, accent_hex) {
+                stack_stops[count] = lab;
+                count += 1;
+            }
+        }
+        return sample_oklab_stops_linear(&stack_stops[..count], w, gradient, grayscale, cyclic);
+    }
+    let oklab_stops: Vec<[f32; 3]> = hex_stops
+        .iter()
+        .filter_map(|h| parse_hex_or_var_to_oklab(h, main_hex, accent_hex))
+        .collect();
+    sample_oklab_stops_linear(&oklab_stops, w, gradient, grayscale, cyclic)
+}
+
 pub fn sample_value_stops(stops: &[f32], w: f32, gradient: f32, cyclic: bool) -> f32 {
     if stops.is_empty() {
         return 0.0;
@@ -393,6 +453,7 @@ impl CompiledColorPalette {
         if oklab_stops.is_empty() {
             oklab_stops = vec![oklab_start, oklab_end];
         }
+        let uses_live_color_vars = raw_colors.iter().any(|h| is_live_color_var(h));
         Self {
             id: def.id.clone(),
             name: def.name.clone(),
@@ -404,6 +465,7 @@ impl CompiledColorPalette {
             oklab_start,
             oklab_end,
             oklab_stops,
+            uses_live_color_vars,
         }
     }
 
@@ -419,6 +481,30 @@ impl CompiledColorPalette {
         cyclic: bool,
     ) -> [f32; 3] {
         sample_oklab_stops_linear(&self.oklab_stops, w, gradient, grayscale, cyclic)
+    }
+
+    pub fn sample_linear_rgb_with_vars(
+        &self,
+        w: f32,
+        gradient: f32,
+        grayscale: bool,
+        cyclic: bool,
+        main_hex: &str,
+        accent_hex: &str,
+    ) -> [f32; 3] {
+        if !self.uses_live_color_vars {
+            return sample_oklab_stops_linear(&self.oklab_stops, w, gradient, grayscale, cyclic);
+        }
+        let resolved_stops: Vec<[f32; 3]> = self
+            .colors
+            .iter()
+            .filter_map(|h| parse_hex_or_var_to_oklab(h, main_hex, accent_hex))
+            .collect();
+        if resolved_stops.is_empty() {
+            sample_oklab_stops_linear(&self.oklab_stops, w, gradient, grayscale, cyclic)
+        } else {
+            sample_oklab_stops_linear(&resolved_stops, w, gradient, grayscale, cyclic)
+        }
     }
 }
 

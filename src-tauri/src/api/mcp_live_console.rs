@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use taktlight_engine::show::xml::LiveFaderDef;
+use taktlight_engine::show::xml::{LiveColorListDef, LiveFaderDef};
 
 use crate::AppState;
 
@@ -45,6 +45,115 @@ pub(crate) fn extra_mcp_tool_definitions() -> Vec<Value> {
                     "fader_id": { "type": "string" },
                     "value": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
                 }
+            }
+        }),
+        json!({
+            "name": "set_color_mix_var",
+            "description": "Set live MAIN or ACCENT FX color variable (resolved by var:main and var:accent in scenes/FX).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["slot", "hex"],
+                "properties": {
+                    "slot": { "type": "string", "enum": ["main", "accent"] },
+                    "hex": { "type": "string" }
+                }
+            }
+        }),
+        json!({
+            "name": "set_color_mix_override",
+            "description": "Set an LTP Color Mix override on 'all' or a fixture group (smoothly faded; protects WW/dimmer-only fixtures).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["target_group", "hex"],
+                "properties": {
+                    "target_group": { "type": "string" },
+                    "hex": { "type": "string" },
+                    "fade_sec": { "type": "number", "minimum": 0.0 }
+                }
+            }
+        }),
+        json!({
+            "name": "release_color_mix_override",
+            "description": "Smoothly release a Color Mix override for a target group (or omit target_group to release all).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "target_group": { "type": "string" },
+                    "fade_sec": { "type": "number", "minimum": 0.0 }
+                }
+            }
+        }),
+        json!({
+            "name": "upsert_color_list",
+            "description": "Create or update a named Live Color Mix swatch list.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id", "name", "swatches"],
+                "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "swatches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["name", "hex"],
+                            "properties": { "name": { "type": "string" }, "hex": { "type": "string" } }
+                        }
+                    }
+                }
+            }
+        }),
+        json!({
+            "name": "delete_color_list",
+            "description": "Delete a user Live Color Mix swatch list.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["list_id"],
+                "properties": { "list_id": { "type": "string" } }
+            }
+        }),
+        json!({
+            "name": "cue_list_load",
+            "description": "Load a Manual Cue List scene into the Live Cue List player (or null to unload).",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "scene_id": { "type": ["string", "null"] } }
+            }
+        }),
+        json!({
+            "name": "cue_list_go",
+            "description": "Trigger GO to smoothly crossfade to the next cue in the loaded Manual Cue List.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "fade_sec": { "type": "number", "minimum": 0.0 } }
+            }
+        }),
+        json!({
+            "name": "cue_list_back",
+            "description": "Step BACK to the previous cue in the loaded Manual Cue List.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "fade_sec": { "type": "number", "minimum": 0.0 } }
+            }
+        }),
+        json!({
+            "name": "cue_list_jump",
+            "description": "Jump directly to a specific cue index in the loaded Manual Cue List.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["step_index"],
+                "properties": {
+                    "step_index": { "type": "integer", "minimum": 0 },
+                    "fade_sec": { "type": "number", "minimum": 0.0 }
+                }
+            }
+        }),
+        json!({
+            "name": "cue_list_stop",
+            "description": "Smoothly stop all active steps in the loaded Manual Cue List.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "fade_sec": { "type": "number", "minimum": 0.0 } }
             }
         }),
     ]
@@ -106,6 +215,125 @@ pub(crate) fn try_dispatch_extra_mcp_tool(
                     Err(e) => err(e),
                 },
             )
+        }
+        "set_color_mix_var" => {
+            let slot = args.get("slot").and_then(Value::as_str).unwrap_or("main");
+            let hex = args.get("hex").and_then(Value::as_str).unwrap_or("");
+            Some(match app.set_live_color_var(slot, hex.to_string()) {
+                Ok(snap) => ok(json!({
+                    "live_main_color": snap.live_main_color,
+                    "live_accent_color": snap.live_accent_color
+                })),
+                Err(e) => err(e),
+            })
+        }
+        "set_color_mix_override" => {
+            let target_group = args
+                .get("target_group")
+                .and_then(Value::as_str)
+                .unwrap_or("all");
+            let hex = args.get("hex").and_then(Value::as_str).unwrap_or("");
+            let fade_sec = args
+                .get("fade_sec")
+                .and_then(Value::as_f64)
+                .map(|v| v as f32);
+            Some(
+                match app.set_color_mix_override(
+                    target_group.to_string(),
+                    hex.to_string(),
+                    fade_sec,
+                ) {
+                    Ok(snap) => ok(json!({ "color_mix_overrides": snap.color_mix_overrides })),
+                    Err(e) => err(e),
+                },
+            )
+        }
+        "release_color_mix_override" => {
+            let target_group = args.get("target_group").and_then(Value::as_str);
+            let fade_sec = args
+                .get("fade_sec")
+                .and_then(Value::as_f64)
+                .map(|v| v as f32);
+            let snap = match target_group {
+                Some(grp) if !grp.trim().is_empty() => {
+                    app.release_color_mix_override(grp.to_string(), fade_sec)
+                }
+                _ => app.clear_color_mix_overrides(fade_sec),
+            };
+            Some(ok(
+                json!({ "color_mix_overrides": snap.color_mix_overrides }),
+            ))
+        }
+        "upsert_color_list" => Some(match serde_json::from_value::<LiveColorListDef>(args) {
+            Ok(list) => match app.upsert_color_list(list) {
+                Ok(snap) => ok(json!({
+                    "revision": snap.revision,
+                    "color_lists": snap.show.color_lists
+                })),
+                Err(e) => err(e),
+            },
+            Err(e) => err(format!("Invalid color list payload: {e}")),
+        }),
+        "delete_color_list" => {
+            let list_id = args.get("list_id").and_then(Value::as_str).unwrap_or("");
+            Some(match app.delete_color_list(list_id) {
+                Ok(snap) => ok(json!({
+                    "revision": snap.revision,
+                    "color_lists": snap.show.color_lists
+                })),
+                Err(e) => err(e),
+            })
+        }
+        "cue_list_load" => {
+            let scene_id = args
+                .get("scene_id")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let snap = app.cue_list_load(scene_id);
+            Some(ok(json!({ "cue_list": snap.cue_list })))
+        }
+        "cue_list_go" => {
+            let fade_sec = args
+                .get("fade_sec")
+                .and_then(Value::as_f64)
+                .map(|v| v as f32);
+            Some(match app.cue_list_go(fade_sec) {
+                Ok(snap) => ok(json!({ "cue_list": snap.cue_list })),
+                Err(e) => err(e),
+            })
+        }
+        "cue_list_back" => {
+            let fade_sec = args
+                .get("fade_sec")
+                .and_then(Value::as_f64)
+                .map(|v| v as f32);
+            Some(match app.cue_list_back(fade_sec) {
+                Ok(snap) => ok(json!({ "cue_list": snap.cue_list })),
+                Err(e) => err(e),
+            })
+        }
+        "cue_list_jump" => {
+            let step_index = args
+                .get("step_index")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .unwrap_or(0);
+            let fade_sec = args
+                .get("fade_sec")
+                .and_then(Value::as_f64)
+                .map(|v| v as f32);
+            Some(match app.cue_list_jump(step_index, fade_sec) {
+                Ok(snap) => ok(json!({ "cue_list": snap.cue_list })),
+                Err(e) => err(e),
+            })
+        }
+        "cue_list_stop" => {
+            let fade_sec = args
+                .get("fade_sec")
+                .and_then(Value::as_f64)
+                .map(|v| v as f32);
+            let snap = app.cue_list_stop(fade_sec);
+            Some(ok(json!({ "cue_list": snap.cue_list })))
         }
         _ => None,
     }

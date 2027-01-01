@@ -109,6 +109,7 @@ pub fn compile_render_plan(
             has_fixture_white: false,
             has_pan_tilt: false,
             has_cmy_mixing: false,
+            has_color_mixing_or_wheel: false,
             has_optical_traits: false,
             cell_has_dedicated_intensity: Vec::new(),
             cell_has_white: Vec::new(),
@@ -455,6 +456,8 @@ pub fn compile_render_plan(
         clip_phase_luts,
         hazer_lanes: compiled_hazer_lanes,
         live_faders: compiled_live_faders,
+        live_main_color: show.live_main_color.clone(),
+        live_accent_color: show.live_accent_color.clone(),
     })
 }
 
@@ -652,9 +655,11 @@ mod tests {
                     duration_value: 4.0,
                     duration_unit: DurationUnit::Beats,
                     fade_sec: 0.0,
+                    note: String::new(),
                 }],
                 playback_mode: SequencePlaybackMode::Loop,
                 random_next_scene: false,
+                clear_color_mix_on_go: false,
             }],
         });
         show.scenes.push(SceneDef {

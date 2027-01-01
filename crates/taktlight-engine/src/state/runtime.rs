@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use super::cue_list::{ColorMixOverride, CueListRuntime};
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -227,6 +229,16 @@ pub struct RuntimeControl {
     pub live_fader_activation_t_sec: BTreeMap<String, f64>,
     #[serde(default)]
     pub live_fader_activation_beat: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub live_main_color: Option<String>,
+    #[serde(default)]
+    pub live_accent_color: Option<String>,
+    #[serde(default)]
+    pub color_mix_overrides: Vec<ColorMixOverride>,
+    #[serde(default)]
+    pub color_mix_next_order: u64,
+    #[serde(default)]
+    pub cue_list: CueListRuntime,
 }
 
 impl Default for RuntimeControl {
@@ -264,6 +276,11 @@ impl Default for RuntimeControl {
             live_fader_trigger_order: BTreeMap::new(),
             live_fader_activation_t_sec: BTreeMap::new(),
             live_fader_activation_beat: BTreeMap::new(),
+            live_main_color: None,
+            live_accent_color: None,
+            color_mix_overrides: Vec::new(),
+            color_mix_next_order: 1,
+            cue_list: CueListRuntime::default(),
         }
     }
 }
@@ -889,6 +906,90 @@ impl RuntimeControl {
             self.timeline_playhead_sec
         };
         Some((base + self.latency_offset_ms / 1000.0).max(0.0))
+    }
+
+    pub fn effective_main_color_hex<'a>(&'a self, plan_default: &'a str) -> &'a str {
+        self.live_main_color.as_deref().unwrap_or(plan_default)
+    }
+
+    pub fn effective_accent_color_hex<'a>(&'a self, plan_default: &'a str) -> &'a str {
+        self.live_accent_color.as_deref().unwrap_or(plan_default)
+    }
+
+    pub fn set_live_color_var(&mut self, is_accent: bool, hex: String) {
+        let trimmed = hex.trim().to_uppercase();
+        if trimmed.is_empty() {
+            return;
+        }
+        if is_accent {
+            self.live_accent_color = Some(trimmed);
+        } else {
+            self.live_main_color = Some(trimmed);
+        }
+    }
+
+    pub fn set_color_mix_override(
+        &mut self,
+        target_group: &str,
+        hex: &str,
+        fade_sec: f32,
+        t_sec: f64,
+    ) {
+        let target = target_group.trim();
+        let color = hex.trim().to_uppercase();
+        if target.is_empty() || color.is_empty() {
+            return;
+        }
+        let fade = fade_sec.max(0.0);
+        // Smoothly release any previous active override on the exact same target group
+        for ov in &mut self.color_mix_overrides {
+            if ov.target_group == target && ov.release_t_sec.is_none() {
+                ov.release_start_alpha = ov.alpha_at(t_sec);
+                ov.release_t_sec = Some(t_sec);
+                ov.release_fade_sec = fade;
+            }
+        }
+        self.color_mix_next_order = self.color_mix_next_order.wrapping_add(1);
+        self.color_mix_overrides.push(ColorMixOverride {
+            target_group: target.to_string(),
+            hex: color,
+            trigger_order: self.color_mix_next_order,
+            activation_t_sec: t_sec,
+            fade_in_sec: fade,
+            release_t_sec: None,
+            release_fade_sec: fade,
+            release_start_alpha: 1.0,
+        });
+        self.prune_color_mix_overrides(t_sec);
+    }
+
+    pub fn release_color_mix_override(&mut self, target_group: &str, fade_sec: f32, t_sec: f64) {
+        let target = target_group.trim();
+        let fade = fade_sec.max(0.0);
+        for ov in &mut self.color_mix_overrides {
+            if ov.target_group == target && ov.release_t_sec.is_none() {
+                ov.release_start_alpha = ov.alpha_at(t_sec);
+                ov.release_t_sec = Some(t_sec);
+                ov.release_fade_sec = fade;
+            }
+        }
+        self.prune_color_mix_overrides(t_sec);
+    }
+
+    pub fn clear_all_color_mix_overrides(&mut self, fade_sec: f32, t_sec: f64) {
+        let fade = fade_sec.max(0.0);
+        for ov in &mut self.color_mix_overrides {
+            if ov.release_t_sec.is_none() {
+                ov.release_start_alpha = ov.alpha_at(t_sec);
+                ov.release_t_sec = Some(t_sec);
+                ov.release_fade_sec = fade;
+            }
+        }
+        self.prune_color_mix_overrides(t_sec);
+    }
+
+    pub fn prune_color_mix_overrides(&mut self, t_sec: f64) {
+        self.color_mix_overrides.retain(|ov| !ov.is_finished(t_sec));
     }
 }
 

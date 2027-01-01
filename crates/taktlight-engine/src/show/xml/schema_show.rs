@@ -87,6 +87,12 @@ pub(super) struct TaktLightShowXml {
         skip_serializing_if = "LiveFadersXml::is_empty"
     )]
     pub(super) live_faders: LiveFadersXml,
+    #[serde(
+        rename = "LiveColorMix",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) live_color_mix: Option<LiveColorMixXml>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -347,6 +353,48 @@ pub(super) struct LiveFaderXml {
     pub(super) priority: i32,
     #[serde(rename = "@color", default, skip_serializing_if = "Option::is_none")]
     pub(super) color: Option<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(super) struct LiveColorMixXml {
+    #[serde(
+        rename = "@main_color",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) main_color: Option<String>,
+    #[serde(
+        rename = "@accent_color",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) accent_color: Option<String>,
+    #[serde(
+        rename = "@active_list_id",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) active_list_id: Option<String>,
+    #[serde(rename = "ColorList", default)]
+    pub(super) color_lists: Vec<LiveColorListXml>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct LiveColorListXml {
+    #[serde(rename = "@id")]
+    pub(super) id: String,
+    #[serde(rename = "@name")]
+    pub(super) name: String,
+    #[serde(rename = "Swatch", default)]
+    pub(super) swatches: Vec<LiveColorSwatchXml>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct LiveColorSwatchXml {
+    #[serde(rename = "@name")]
+    pub(super) name: String,
+    #[serde(rename = "@hex")]
+    pub(super) hex: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

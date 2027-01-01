@@ -2,8 +2,9 @@ use std::collections::HashMap;
 use std::str::FromStr;
 
 use crate::mixer::color::{
-    linear_rgb_to_oklab, oklab_to_linear_rgb, parse_hex_to_linear_rgb, sample_value_stops,
-    CompiledBeamPalette, CompiledColorPalette, CompiledDimmerPalette, CompiledPositionPalette,
+    is_live_color_var, linear_rgb_to_oklab, oklab_to_linear_rgb, parse_hex_or_var_to_linear_rgb,
+    sample_value_stops, CompiledBeamPalette, CompiledColorPalette, CompiledDimmerPalette,
+    CompiledPositionPalette,
 };
 use crate::mixer::traits::{
     resolve_target_cells_and_fixtures, CellTraitDelta, CellTraitState, FixtureTraitDelta,
@@ -50,6 +51,8 @@ pub(super) fn fold_fx_block_into_states(
     depth: u8,
 ) {
     let cell_count = plan.cell_count as usize;
+    let main_hex = runtime.effective_main_color_hex(&plan.live_main_color);
+    let accent_hex = runtime.effective_accent_color_hex(&plan.live_accent_color);
     let dur_beats = match scene_duration {
         Some((val, DurationUnit::Beats)) => (val as f64).max(0.05),
         _ => (block.duration_beats as f64).max(0.05),
@@ -217,15 +220,26 @@ pub(super) fn fold_fx_block_into_states(
                 } else if trait_name == "color" {
                     let v0 = value_start.unwrap_or(0.0);
                     let v1 = value_end.unwrap_or(1.0);
-                    let inline_start = hex_start.as_deref().and_then(parse_hex_to_linear_rgb);
+                    let inline_uses_vars = hex_start.as_deref().is_some_and(is_live_color_var)
+                        || hex_end.as_deref().is_some_and(is_live_color_var);
+                    let inline_start = hex_start
+                        .as_deref()
+                        .and_then(|h| parse_hex_or_var_to_linear_rgb(h, main_hex, accent_hex));
                     let inline_end = hex_end
                         .as_deref()
-                        .and_then(parse_hex_to_linear_rgb)
+                        .and_then(|h| parse_hex_or_var_to_linear_rgb(h, main_hex, accent_hex))
                         .or(inline_start);
                     for (cell_idx, u) in target_cells {
                         let w = v0 + u * (v1 - v0);
                         let base_rgb = if palette_ref.is_some() {
-                            sample_color_palette_linear(color_map, palette_ref.as_deref(), w, None)
+                            sample_color_palette_linear(
+                                color_map,
+                                palette_ref.as_deref(),
+                                w,
+                                None,
+                                main_hex,
+                                accent_hex,
+                            )
                         } else if let (Some(c0), Some(c1)) = (inline_start, inline_end) {
                             let lab0 = linear_rgb_to_oklab(c0);
                             let lab1 = linear_rgb_to_oklab(c1);
@@ -236,18 +250,35 @@ pub(super) fn fold_fx_block_into_states(
                                 lab0[2] + t * (lab1[2] - lab0[2]),
                             ])
                         } else {
-                            sample_color_palette_linear(color_map, None, w, None)
+                            sample_color_palette_linear(
+                                color_map, None, w, None, main_hex, accent_hex,
+                            )
                         };
+                        let pal_uses_vars = palette_ref
+                            .as_deref()
+                            .and_then(|id| color_map.get(id))
+                            .is_some_and(|p| p.uses_live_color_vars);
                         let rgb = if let Some(ov) = palette_override {
-                            if palette_ref.is_some() || inline_start.is_none() {
+                            if !inline_uses_vars
+                                && !pal_uses_vars
+                                && (palette_ref.is_some() || inline_start.is_none())
+                            {
                                 let clamped = w.clamp(0.0, 1.0);
                                 let prev_rgb = ov
                                     .prev
-                                    .map(|p| p.sample_linear_rgb(clamped))
+                                    .map(|p| {
+                                        p.sample_linear_rgb_with_vars(
+                                            clamped, 1.0, false, false, main_hex, accent_hex,
+                                        )
+                                    })
                                     .unwrap_or(base_rgb);
                                 let next_rgb = ov
                                     .active
-                                    .map(|p| p.sample_linear_rgb(clamped))
+                                    .map(|p| {
+                                        p.sample_linear_rgb_with_vars(
+                                            clamped, 1.0, false, false, main_hex, accent_hex,
+                                        )
+                                    })
                                     .unwrap_or(base_rgb);
                                 blend_linear_rgb(prev_rgb, next_rgb, ov.blend)
                             } else {
@@ -427,6 +458,8 @@ pub(super) fn fold_fx_block_into_states(
                                 *grayscale,
                                 true,
                                 palette_override,
+                                main_hex,
+                                accent_hex,
                             )
                         } else {
                             let w = evaluate_curve_1d_phase(
@@ -449,6 +482,8 @@ pub(super) fn fold_fx_block_into_states(
                                 *grayscale,
                                 false,
                                 palette_override,
+                                main_hex,
+                                accent_hex,
                             )
                         };
                         let delta = CellTraitDelta {
@@ -583,18 +618,21 @@ pub(super) fn fold_fx_block_into_states(
                     let total = target_cells.len();
                     let parsed_chase_list: Vec<[f32; 3]> = chase_colors
                         .iter()
-                        .filter_map(|hex| crate::mixer::color::parse_hex_to_linear_rgb(hex))
+                        .filter_map(|hex| parse_hex_or_var_to_linear_rgb(hex, main_hex, accent_hex))
                         .collect();
+                    let chase_uses_vars = chase_colors.iter().any(|h| is_live_color_var(h))
+                        || chase_color_hex.as_deref().is_some_and(is_live_color_var)
+                        || bg_color_hex.as_deref().is_some_and(is_live_color_var);
                     let use_multi_color = trait_name == "color" && !parsed_chase_list.is_empty();
                     let use_trait_color_mode = trait_name == "color"
                         && (use_multi_color || chase_color_hex.is_some() || bg_color_hex.is_some());
                     let chase_rgb = chase_color_hex
                         .as_deref()
-                        .and_then(crate::mixer::color::parse_hex_to_linear_rgb)
+                        .and_then(|h| parse_hex_or_var_to_linear_rgb(h, main_hex, accent_hex))
                         .unwrap_or([1.0, 1.0, 1.0]);
                     let bg_rgb = bg_color_hex
                         .as_deref()
-                        .and_then(crate::mixer::color::parse_hex_to_linear_rgb)
+                        .and_then(|h| parse_hex_or_var_to_linear_rgb(h, main_hex, accent_hex))
                         .unwrap_or([0.0, 0.0, 0.0]);
                     let step_idx_linear = (base_phase * (total.max(1) as f64)).floor() as i64;
                     let cmode = color_mode.as_deref().unwrap_or("cycle");
@@ -630,12 +668,14 @@ pub(super) fn fold_fx_block_into_states(
                         };
                         if trait_name == "color" {
                             let (rgb, dim_opt) = if use_trait_color_mode {
-                                let fg = if palette_override.is_some() {
+                                let fg = if palette_override.is_some() && !chase_uses_vars {
                                     sample_color_palette_linear(
                                         color_map,
                                         palette_ref.as_deref(),
                                         u,
                                         palette_override,
+                                        main_hex,
+                                        accent_hex,
                                     )
                                 } else if use_multi_color {
                                     let len = parsed_chase_list.len();
@@ -673,6 +713,8 @@ pub(super) fn fold_fx_block_into_states(
                                         palette_ref.as_deref(),
                                         val,
                                         palette_override,
+                                        main_hex,
+                                        accent_hex,
                                     ),
                                     None,
                                 )
@@ -784,6 +826,8 @@ pub(super) fn fold_fx_block_into_states(
                             *grayscale,
                             true,
                             palette_override,
+                            main_hex,
+                            accent_hex,
                         );
                         let delta = CellTraitDelta {
                             dimmer: None,
@@ -832,6 +876,7 @@ pub(super) fn fold_fx_block_into_states(
                 playback_mode,
                 steps,
                 random_next_scene,
+                clear_color_mix_on_go: _,
             } => {
                 fold_scene_sequence_into_states(
                     plan,
