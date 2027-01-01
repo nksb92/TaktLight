@@ -371,6 +371,107 @@ pub(super) fn fold_scene_sequence_into_states(
                         };
                         fixture_states[i].apply_fixture_delta(&delta, scene_alpha);
                     }
+                    let mut beam_delta = FixtureTraitDelta::default();
+                    let mut any_beam = false;
+                    if p.zoom_touched || c.zoom_touched {
+                        let pv = if p.zoom_touched { p.zoom } else { c.zoom };
+                        let cv = if c.zoom_touched { c.zoom } else { p.zoom };
+                        beam_delta.zoom = Some((MergeOp::Ltp, pv * prev_weight + cv * cur_weight));
+                        any_beam = true;
+                    }
+                    if p.focus_touched || c.focus_touched {
+                        let pv = if p.focus_touched { p.focus } else { c.focus };
+                        let cv = if c.focus_touched { c.focus } else { p.focus };
+                        beam_delta.focus = Some((MergeOp::Ltp, pv * prev_weight + cv * cur_weight));
+                        any_beam = true;
+                    }
+                    if p.iris_touched || c.iris_touched {
+                        let pv = if p.iris_touched { p.iris } else { c.iris };
+                        let cv = if c.iris_touched { c.iris } else { p.iris };
+                        beam_delta.iris = Some((MergeOp::Ltp, pv * prev_weight + cv * cur_weight));
+                        any_beam = true;
+                    }
+                    if p.gobo_rotation_touched || c.gobo_rotation_touched {
+                        let pv = if p.gobo_rotation_touched {
+                            p.gobo_rotation
+                        } else {
+                            c.gobo_rotation
+                        };
+                        let cv = if c.gobo_rotation_touched {
+                            c.gobo_rotation
+                        } else {
+                            p.gobo_rotation
+                        };
+                        beam_delta.gobo_rotation =
+                            Some((MergeOp::Ltp, pv * prev_weight + cv * cur_weight));
+                        any_beam = true;
+                    }
+                    if p.prism_touched || c.prism_touched {
+                        let pv = if p.prism_touched { p.prism } else { c.prism };
+                        let cv = if c.prism_touched { c.prism } else { p.prism };
+                        beam_delta.prism = Some((MergeOp::Ltp, pv * prev_weight + cv * cur_weight));
+                        any_beam = true;
+                    }
+                    if p.prism_rotation_touched || c.prism_rotation_touched {
+                        let pv = if p.prism_rotation_touched {
+                            p.prism_rotation
+                        } else {
+                            c.prism_rotation
+                        };
+                        let cv = if c.prism_rotation_touched {
+                            c.prism_rotation
+                        } else {
+                            p.prism_rotation
+                        };
+                        beam_delta.prism_rotation =
+                            Some((MergeOp::Ltp, pv * prev_weight + cv * cur_weight));
+                        any_beam = true;
+                    }
+                    if p.frost_touched || c.frost_touched {
+                        let pv = if p.frost_touched { p.frost } else { c.frost };
+                        let cv = if c.frost_touched { c.frost } else { p.frost };
+                        beam_delta.frost = Some((MergeOp::Ltp, pv * prev_weight + cv * cur_weight));
+                        any_beam = true;
+                    }
+                    if p.shutter_touched || c.shutter_touched {
+                        let chosen = match (p.shutter_touched, c.shutter_touched) {
+                            (true, true) => {
+                                if cur_weight >= 0.5 {
+                                    Some(c.shutter)
+                                } else {
+                                    Some(p.shutter)
+                                }
+                            }
+                            (true, false) if prev_weight > 0.5 => Some(p.shutter),
+                            (false, true) if cur_weight >= 0.5 => Some(c.shutter),
+                            _ => None,
+                        };
+                        if let Some(sh) = chosen {
+                            beam_delta.shutter = Some(sh);
+                            any_beam = true;
+                        }
+                    }
+                    if p.gobo_slot_touched || c.gobo_slot_touched {
+                        let chosen = match (p.gobo_slot_touched, c.gobo_slot_touched) {
+                            (true, true) => {
+                                if cur_weight >= 0.5 {
+                                    Some(c.gobo_slot)
+                                } else {
+                                    Some(p.gobo_slot)
+                                }
+                            }
+                            (true, false) if prev_weight > 0.5 => Some(p.gobo_slot),
+                            (false, true) if cur_weight >= 0.5 => Some(c.gobo_slot),
+                            _ => None,
+                        };
+                        if let Some(slot) = chosen {
+                            beam_delta.gobo_slot = Some(slot);
+                            any_beam = true;
+                        }
+                    }
+                    if any_beam {
+                        fixture_states[i].apply_fixture_delta(&beam_delta, scene_alpha);
+                    }
                     if p.any_cell_touched || c.any_cell_touched {
                         fixture_states[i].any_cell_touched = true;
                     }
@@ -486,11 +587,24 @@ pub(super) fn fold_scene_stack_into_states(
                 continue;
             }
             if let Some(child_blk) = block_map.get(bref.as_str()).copied() {
-                let tg = child_scene
+                let parent_is_specific = !effective_target_group.is_empty()
+                    && !effective_target_group.eq_ignore_ascii_case("all");
+                let child_tg = child_scene
                     .target_group
                     .as_deref()
-                    .or(child_blk.target_group.as_deref())
-                    .unwrap_or(effective_target_group);
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| {
+                        child_blk
+                            .target_group
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                    });
+                let tg = match child_tg {
+                    Some(t) if !(parent_is_specific && t.eq_ignore_ascii_case("all")) => t,
+                    _ => effective_target_group,
+                };
                 fold_fx_block_into_states(
                     plan,
                     runtime,

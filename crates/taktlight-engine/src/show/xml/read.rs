@@ -847,9 +847,19 @@ fn validate_fx_palette_ref(
         | FxElementDef::SpatialShader2D { palette_ref, .. }
         | FxElementDef::Motion2D { palette_ref, .. }
         | FxElementDef::AudioMeter { palette_ref, .. } => palette_ref.as_deref(),
-        FxElementDef::SceneSequence { .. }
-        | FxElementDef::Strobe { .. }
-        | FxElementDef::StepPhaser { .. } => None,
+        FxElementDef::SceneSequence { .. } | FxElementDef::Strobe { .. } => None,
+        FxElementDef::StepPhaser { steps, .. } => {
+            for step in steps {
+                if let Some(id) = step.position_palette_ref.as_deref() {
+                    if !palette_ids.contains(id) {
+                        return Err(ShowError::Xml(format!(
+                            "StepPhaser step references unknown position palette '{id}'"
+                        )));
+                    }
+                }
+            }
+            None
+        }
         FxElementDef::SceneStack {
             inline_overrides, ..
         } => {

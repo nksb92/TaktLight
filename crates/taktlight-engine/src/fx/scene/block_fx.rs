@@ -382,6 +382,7 @@ pub(super) fn fold_extended_fx_element(
                 if cell_states[cell_idx].apply_cell_delta(&delta, scene_alpha) {
                     if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
                         fixture_states[fx_idx].any_cell_touched = true;
+                        fixture_states[fx_idx].any_cell_dimmer_touched = true;
                     }
                 }
             }
@@ -547,6 +548,9 @@ pub(super) fn fold_extended_fx_element(
                     if cell_states[cell_idx].apply_cell_delta(&delta, scene_alpha) {
                         if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
                             fixture_states[fx_idx].any_cell_touched = true;
+                            if dimmer.is_some() {
+                                fixture_states[fx_idx].any_cell_dimmer_touched = true;
+                            }
                         }
                     }
                 }

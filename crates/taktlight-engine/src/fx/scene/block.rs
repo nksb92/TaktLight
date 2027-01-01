@@ -684,6 +684,9 @@ pub(super) fn fold_fx_block_into_states(
                             if cell_states[cell_idx].apply_cell_delta(&delta, scene_alpha) {
                                 if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
                                     fixture_states[fx_idx].any_cell_touched = true;
+                                    if dim_opt.is_some() {
+                                        fixture_states[fx_idx].any_cell_dimmer_touched = true;
+                                    }
                                 }
                             }
                         } else {

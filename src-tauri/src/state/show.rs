@@ -826,14 +826,26 @@ impl AppState {
             .cloned()
             .ok_or_else(|| format!("scene '{id}' not found"))?;
         let label = removed.name.clone();
+        let removed_timeline_ref = removed.timeline_ref.clone();
         let res = self.execute_show_command(
             ShowCommand::DeleteScene { removed },
             Some(format!("Deleted scene {label}")),
             false,
         )?;
+        let mut stopped_timeline = false;
         self.update_runtime(|rt| {
             rt.active_scenes.retain(|s| s.scene_id != id);
+            if let Some(tl_id) = removed_timeline_ref.as_deref() {
+                if rt.active_timeline_id.as_deref() == Some(tl_id) {
+                    rt.timeline_playing = false;
+                    rt.active_timeline_id = None;
+                    stopped_timeline = true;
+                }
+            }
         });
+        if stopped_timeline {
+            self.audio_clock.publish(None);
+        }
         self.sync_running_autopilot_with_profile();
         Ok(res)
     }
