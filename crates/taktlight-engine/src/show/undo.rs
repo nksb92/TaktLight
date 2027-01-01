@@ -220,8 +220,9 @@ pub enum ShowCommand {
 }
 
 pub use super::undo_refs::{
-    unlink_fx_block_references, unlink_group_references, unlink_palette_references,
-    unlink_scene_references,
+    auto_append_scene_to_live_tabs, revert_auto_appended_scene_from_live_tabs,
+    unlink_fader_references, unlink_fx_block_references, unlink_group_references,
+    unlink_palette_references, unlink_scene_references,
 };
 
 impl ShowCommand {
@@ -580,11 +581,14 @@ impl ShowCommand {
                 unlink_fx_block_references(state, &removed.id);
                 Ok(())
             }
-            Self::UpsertScene { after, .. } => {
+            Self::UpsertScene { before, after } => {
                 if let Some(existing) = state.scenes.iter_mut().find(|s| s.id == after.id) {
                     *existing = after.clone();
                 } else {
                     state.scenes.push(after.clone());
+                }
+                if before.is_none() {
+                    auto_append_scene_to_live_tabs(state, &after.id);
                 }
                 Ok(())
             }
@@ -640,6 +644,7 @@ impl ShowCommand {
             }
             Self::DeleteLiveFader { removed } => {
                 state.live_faders.retain(|f| f.id != removed.id);
+                unlink_fader_references(state, &removed.id);
                 Ok(())
             }
             Self::ReorderLiveFaders { after, .. } => {
@@ -1013,6 +1018,7 @@ impl ShowCommand {
                     }
                 } else {
                     state.scenes.retain(|s| s.id != after.id);
+                    revert_auto_appended_scene_from_live_tabs(state, &after.id);
                 }
                 Ok(())
             }

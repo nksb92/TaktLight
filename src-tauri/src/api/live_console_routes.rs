@@ -592,13 +592,13 @@ pub(crate) fn live_console_openapi_paths() -> serde_json::Map<String, serde_json
             "get": {
                 "tags": ["Show Authoring"],
                 "operationId": "listLiveTabs",
-                "summary": "List Custom Live Tabs",
+                "summary": "List Live Grid Pages",
                 "responses": ok("LiveTabDef array")
             },
             "put": {
                 "tags": ["Show Authoring"],
                 "operationId": "upsertLiveTab",
-                "summary": "Create or update a Custom Live Tab",
+                "summary": "Create or update a Live Grid Page (2D scene, label, and fader tiles)",
                 "responses": ok("Updated ShowSnapshotDto")
             }
         }),

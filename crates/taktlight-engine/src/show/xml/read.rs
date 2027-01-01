@@ -1009,9 +1009,28 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                     .into_iter()
                     .filter_map(|it| {
                         let iid = it.id.trim().to_string();
-                        let scene_id = it.scene_id.trim().to_string();
-                        if iid.is_empty() || scene_id.is_empty() {
+                        if iid.is_empty() {
                             return None;
+                        }
+                        let kind = match it
+                            .kind
+                            .as_deref()
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .as_deref()
+                        {
+                            Some("label") => LiveTabItemKind::Label,
+                            Some("fader") => LiveTabItemKind::Fader,
+                            _ => LiveTabItemKind::Scene,
+                        };
+                        let scene_id = it.scene_id.trim().to_string();
+                        let fader_id = it
+                            .fader_id
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty());
+                        match kind {
+                            LiveTabItemKind::Scene if scene_id.is_empty() => return None,
+                            LiveTabItemKind::Fader if fader_id.is_none() => return None,
+                            _ => {}
                         }
                         let trigger_mode = match it
                             .trigger_mode
@@ -1023,9 +1042,31 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                             Some("flash") => LiveTabTriggerMode::Flash,
                             _ => LiveTabTriggerMode::Inherit,
                         };
+                        let font_size = it
+                            .font_size
+                            .as_deref()
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .and_then(|s| match s.as_str() {
+                                "sm" => Some(LiveLabelFontSize::Sm),
+                                "md" => Some(LiveLabelFontSize::Md),
+                                "lg" => Some(LiveLabelFontSize::Lg),
+                                _ => None,
+                            });
+                        let align = it
+                            .align
+                            .as_deref()
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .and_then(|s| match s.as_str() {
+                                "left" => Some(LiveLabelAlign::Left),
+                                "center" => Some(LiveLabelAlign::Center),
+                                "right" => Some(LiveLabelAlign::Right),
+                                _ => None,
+                            });
                         Some(LiveTabItemDef {
                             id: iid,
+                            kind,
                             scene_id,
+                            fader_id,
                             label: it
                                 .label
                                 .map(|s| s.trim().to_string())
@@ -1034,6 +1075,12 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                                 .color
                                 .map(|s| s.trim().to_string())
                                 .filter(|s| !s.is_empty()),
+                            bg_color: it
+                                .bg_color
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty()),
+                            font_size,
+                            align,
                             trigger_mode,
                             hotkey: it
                                 .hotkey
@@ -1043,6 +1090,10 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                                 .section_id
                                 .map(|s| s.trim().to_string())
                                 .filter(|s| !s.is_empty()),
+                            col: it.col,
+                            row: it.row,
+                            col_span: it.col_span.filter(|&v| v > 0),
+                            row_span: it.row_span.filter(|&v| v > 0),
                         })
                     })
                     .collect();
@@ -1053,6 +1104,7 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                         .color
                         .map(|c| c.trim().to_string())
                         .filter(|c| !c.is_empty()),
+                    auto_append_scenes: t.auto_append_scenes,
                     sections,
                     items,
                 })

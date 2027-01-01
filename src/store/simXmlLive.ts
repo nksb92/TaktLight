@@ -3,8 +3,11 @@ import type {
   LiveColorListDef,
   LiveColorSwatchDef,
   LiveFaderDef,
+  LiveLabelAlign,
+  LiveLabelFontSize,
   LiveTabDef,
   LiveTabItemDef,
+  LiveTabItemKind,
   LiveTabSectionDef,
   LiveTabTriggerMode,
   MidiBindingDef,
@@ -315,6 +318,9 @@ export function parseLiveConsoleXml(doc: Document): {
     const name = (tabEl.getAttribute("name") || "").trim();
     if (!id || !name) return;
     const color = tabEl.getAttribute("color")?.trim() || null;
+    const auto_append_scenes =
+      (tabEl.getAttribute("auto_append_scenes") || "").trim().toLowerCase() ===
+      "true";
     const sections: LiveTabSectionDef[] = [];
     tabEl.querySelectorAll(":scope > Section").forEach((secEl) => {
       const sid = (secEl.getAttribute("id") || "").trim();
@@ -326,11 +332,28 @@ export function parseLiveConsoleXml(doc: Document): {
         color: secEl.getAttribute("color")?.trim() || null,
       });
     });
+    const parseOptUint = (attr: string | null): number | undefined => {
+      if (attr === null || attr === "") return undefined;
+      const n = Number.parseInt(attr, 10);
+      return Number.isFinite(n) && n >= 0 ? n : undefined;
+    };
     const items: LiveTabItemDef[] = [];
     tabEl.querySelectorAll(":scope > Item").forEach((itEl) => {
       const iid = (itEl.getAttribute("id") || "").trim();
+      if (!iid) return;
+      const kindRaw = (itEl.getAttribute("kind") || "scene")
+        .trim()
+        .toLowerCase();
+      const kind: LiveTabItemKind =
+        kindRaw === "label"
+          ? "label"
+          : kindRaw === "fader"
+            ? "fader"
+            : "scene";
       const scene_id = (itEl.getAttribute("scene_id") || "").trim();
-      if (!iid || !scene_id) return;
+      const fader_id = itEl.getAttribute("fader_id")?.trim() || undefined;
+      if (kind === "scene" && !scene_id) return;
+      if (kind === "fader" && !fader_id) return;
       const tmRaw = (itEl.getAttribute("trigger_mode") || "inherit")
         .trim()
         .toLowerCase();
@@ -340,17 +363,39 @@ export function parseLiveConsoleXml(doc: Document): {
           : tmRaw === "flash"
             ? "flash"
             : "inherit";
+      const fsRaw = (itEl.getAttribute("font_size") || "").trim().toLowerCase();
+      const font_size: LiveLabelFontSize | undefined =
+        fsRaw === "sm" || fsRaw === "md" || fsRaw === "lg" ? fsRaw : undefined;
+      const alignRaw = (itEl.getAttribute("align") || "").trim().toLowerCase();
+      const align: LiveLabelAlign | undefined =
+        alignRaw === "left" || alignRaw === "center" || alignRaw === "right"
+          ? alignRaw
+          : undefined;
+      const col = parseOptUint(itEl.getAttribute("col"));
+      const row = parseOptUint(itEl.getAttribute("row"));
+      const col_span = parseOptUint(itEl.getAttribute("col_span"));
+      const row_span = parseOptUint(itEl.getAttribute("row_span"));
+      const bg_color = itEl.getAttribute("bg_color")?.trim() || undefined;
       items.push({
         id: iid,
+        kind,
         scene_id,
+        ...(fader_id ? { fader_id } : {}),
         label: itEl.getAttribute("label")?.trim() || null,
         color: itEl.getAttribute("color")?.trim() || null,
+        ...(bg_color ? { bg_color } : {}),
+        ...(font_size ? { font_size } : {}),
+        ...(align ? { align } : {}),
         trigger_mode,
         hotkey: itEl.getAttribute("hotkey")?.trim() || null,
         section_id: itEl.getAttribute("section_id")?.trim() || null,
+        ...(col !== undefined ? { col } : {}),
+        ...(row !== undefined ? { row } : {}),
+        ...(col_span && col_span > 0 ? { col_span } : {}),
+        ...(row_span && row_span > 0 ? { row_span } : {}),
       });
     });
-    live_tabs.push({ id, name, color, sections, items });
+    live_tabs.push({ id, name, color, auto_append_scenes, sections, items });
   });
 
   return {

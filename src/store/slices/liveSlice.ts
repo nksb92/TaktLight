@@ -696,9 +696,19 @@ export function createLiveSlice(
       const nextFaders = (state.showState.live_faders ?? []).filter(
         (f) => f.id !== faderId,
       );
+      const nextTabs = (state.showState.live_tabs ?? []).map((tab) => ({
+        ...tab,
+        items: tab.items.filter(
+          (it) => !((it.kind ?? "scene") === "fader" && it.fader_id === faderId),
+        ),
+      }));
       const nextVals = { ...state.liveFaderValues };
       delete nextVals[faderId];
-      const nextShow = { ...state.showState, live_faders: nextFaders };
+      const nextShow = {
+        ...state.showState,
+        live_faders: nextFaders,
+        live_tabs: nextTabs,
+      };
       return {
         showState: nextShow,
         liveFaderValues: nextVals,

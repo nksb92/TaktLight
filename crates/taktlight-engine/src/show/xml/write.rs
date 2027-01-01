@@ -749,6 +749,7 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                     id: t.id.clone(),
                     name: t.name.clone(),
                     color: t.color.clone(),
+                    auto_append_scenes: t.auto_append_scenes,
                     sections: t
                         .sections
                         .iter()
@@ -763,9 +764,26 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                         .iter()
                         .map(|it| LiveTabItemXml {
                             id: it.id.clone(),
+                            kind: match it.kind {
+                                LiveTabItemKind::Scene => None,
+                                LiveTabItemKind::Label => Some("label".to_string()),
+                                LiveTabItemKind::Fader => Some("fader".to_string()),
+                            },
                             scene_id: it.scene_id.clone(),
+                            fader_id: it.fader_id.clone(),
                             label: it.label.clone(),
                             color: it.color.clone(),
+                            bg_color: it.bg_color.clone(),
+                            font_size: it.font_size.map(|fs| match fs {
+                                LiveLabelFontSize::Sm => "sm".to_string(),
+                                LiveLabelFontSize::Md => "md".to_string(),
+                                LiveLabelFontSize::Lg => "lg".to_string(),
+                            }),
+                            align: it.align.map(|al| match al {
+                                LiveLabelAlign::Left => "left".to_string(),
+                                LiveLabelAlign::Center => "center".to_string(),
+                                LiveLabelAlign::Right => "right".to_string(),
+                            }),
                             trigger_mode: match it.trigger_mode {
                                 LiveTabTriggerMode::Inherit => None,
                                 LiveTabTriggerMode::Latch => Some("latch".to_string()),
@@ -773,6 +791,10 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
                             },
                             hotkey: it.hotkey.clone(),
                             section_id: it.section_id.clone(),
+                            col: it.col,
+                            row: it.row,
+                            col_span: it.col_span,
+                            row_span: it.row_span,
                         })
                         .collect(),
                 })

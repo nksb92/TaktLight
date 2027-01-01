@@ -2,4 +2,4 @@
 import type { LiveTabItemDef } from "./LiveTabItemDef";
 import type { LiveTabSectionDef } from "./LiveTabSectionDef";
 
-export type LiveTabDef = { id: string, name: string, color: string | null, sections: Array<LiveTabSectionDef>, items: Array<LiveTabItemDef>, };
+export type LiveTabDef = { id: string, name: string, color: string | null, auto_append_scenes: boolean, sections: Array<LiveTabSectionDef>, items: Array<LiveTabItemDef>, };

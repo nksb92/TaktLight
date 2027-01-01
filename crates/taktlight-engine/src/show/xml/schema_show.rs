@@ -423,6 +423,12 @@ pub(super) struct LiveTabXml {
     pub(super) name: String,
     #[serde(rename = "@color", default, skip_serializing_if = "Option::is_none")]
     pub(super) color: Option<String>,
+    #[serde(
+        rename = "@auto_append_scenes",
+        default,
+        skip_serializing_if = "is_false"
+    )]
+    pub(super) auto_append_scenes: bool,
     #[serde(rename = "Section", default)]
     pub(super) sections: Vec<LiveTabSectionXml>,
     #[serde(rename = "Item", default)]
@@ -443,12 +449,30 @@ pub(super) struct LiveTabSectionXml {
 pub(super) struct LiveTabItemXml {
     #[serde(rename = "@id")]
     pub(super) id: String,
-    #[serde(rename = "@scene_id")]
+    #[serde(rename = "@kind", default, skip_serializing_if = "Option::is_none")]
+    pub(super) kind: Option<String>,
+    #[serde(
+        rename = "@scene_id",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub(super) scene_id: String,
+    #[serde(rename = "@fader_id", default, skip_serializing_if = "Option::is_none")]
+    pub(super) fader_id: Option<String>,
     #[serde(rename = "@label", default, skip_serializing_if = "Option::is_none")]
     pub(super) label: Option<String>,
     #[serde(rename = "@color", default, skip_serializing_if = "Option::is_none")]
     pub(super) color: Option<String>,
+    #[serde(rename = "@bg_color", default, skip_serializing_if = "Option::is_none")]
+    pub(super) bg_color: Option<String>,
+    #[serde(
+        rename = "@font_size",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) font_size: Option<String>,
+    #[serde(rename = "@align", default, skip_serializing_if = "Option::is_none")]
+    pub(super) align: Option<String>,
     #[serde(
         rename = "@trigger_mode",
         default,
@@ -463,6 +487,14 @@ pub(super) struct LiveTabItemXml {
         skip_serializing_if = "Option::is_none"
     )]
     pub(super) section_id: Option<String>,
+    #[serde(rename = "@col", default, skip_serializing_if = "Option::is_none")]
+    pub(super) col: Option<u16>,
+    #[serde(rename = "@row", default, skip_serializing_if = "Option::is_none")]
+    pub(super) row: Option<u16>,
+    #[serde(rename = "@col_span", default, skip_serializing_if = "Option::is_none")]
+    pub(super) col_span: Option<u16>,
+    #[serde(rename = "@row_span", default, skip_serializing_if = "Option::is_none")]
+    pub(super) row_span: Option<u16>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

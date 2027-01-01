@@ -161,7 +161,7 @@ pub(crate) fn extra_mcp_tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "upsert_live_tab",
-            "description": "Create or update a Custom Live Tab with flat items and optional named sections.",
+            "description": "Create or update a Live Grid Page with 2D-positioned Scene, Label, and Fader tiles.",
             "inputSchema": {
                 "type": "object",
                 "required": ["id", "name"],
@@ -169,8 +169,12 @@ pub(crate) fn extra_mcp_tool_definitions() -> Vec<Value> {
                     "id": { "type": "string" },
                     "name": { "type": "string" },
                     "color": { "type": "string" },
+                    "auto_append_scenes": { "type": "boolean", "default": false },
                     "sections": { "type": "array" },
-                    "items": { "type": "array" }
+                    "items": {
+                        "type": "array",
+                        "description": "Grid tiles: {id, kind:'scene'|'label'|'fader', scene_id?, fader_id?, label?, color?, bg_color?, font_size?:'sm'|'md'|'lg', align?:'left'|'center'|'right', trigger_mode?:'inherit'|'latch'|'flash', hotkey?, col?, row?, col_span?, row_span?}"
+                    }
                 }
             }
         }),

@@ -1576,31 +1576,96 @@ fn drop12_phase3_v1_7_custom_live_tabs_xml_roundtrip_and_scene_delete_unlink() {
         id: "tab_dj".into(),
         name: "DJ Busk".into(),
         color: Some("#FF5500".into()),
+        auto_append_scenes: true,
         sections: vec![LiveTabSectionDef {
             id: "sec_drops".into(),
             name: "Drops".into(),
             color: Some("#2255AA".into()),
         }],
-        items: vec![LiveTabItemDef {
-            id: "item_1".into(),
-            scene_id: "sc_a".into(),
-            label: Some("Big Drop".into()),
-            color: Some("#CC0000".into()),
-            trigger_mode: LiveTabTriggerMode::Flash,
-            hotkey: Some("Q".into()),
-            section_id: Some("sec_drops".into()),
-        }],
+        items: vec![
+            LiveTabItemDef {
+                id: "item_1".into(),
+                kind: LiveTabItemKind::Scene,
+                scene_id: "sc_a".into(),
+                fader_id: None,
+                label: Some("Big Drop".into()),
+                color: Some("#CC0000".into()),
+                bg_color: None,
+                font_size: None,
+                align: None,
+                trigger_mode: LiveTabTriggerMode::Flash,
+                hotkey: Some("Q".into()),
+                section_id: Some("sec_drops".into()),
+                col: Some(0),
+                row: Some(1),
+                col_span: Some(2),
+                row_span: Some(2),
+            },
+            LiveTabItemDef {
+                id: "lbl_1".into(),
+                kind: LiveTabItemKind::Label,
+                scene_id: String::new(),
+                fader_id: None,
+                label: Some("DROPS".into()),
+                color: Some("#FF5500".into()),
+                bg_color: Some("#1A2030".into()),
+                font_size: Some(LiveLabelFontSize::Lg),
+                align: Some(LiveLabelAlign::Center),
+                trigger_mode: LiveTabTriggerMode::Inherit,
+                hotkey: None,
+                section_id: None,
+                col: Some(0),
+                row: Some(0),
+                col_span: Some(4),
+                row_span: Some(1),
+            },
+            LiveTabItemDef {
+                id: "fdr_tile_1".into(),
+                kind: LiveTabItemKind::Fader,
+                scene_id: String::new(),
+                fader_id: Some("fdr_1".into()),
+                label: None,
+                color: None,
+                bg_color: None,
+                font_size: None,
+                align: None,
+                trigger_mode: LiveTabTriggerMode::Inherit,
+                hotkey: None,
+                section_id: None,
+                col: Some(4),
+                row: Some(0),
+                col_span: Some(1),
+                row_span: Some(4),
+            },
+        ],
+    });
+    show.live_faders.push(LiveFaderDef {
+        id: "fdr_1".into(),
+        name: "Haze".into(),
+        source: LiveFaderSource::RawDmx {
+            channels: vec![DmxChannelRef {
+                universe: 1,
+                channel: 10,
+            }],
+            merge_mode: RawDmxMergeMode::Htp,
+        },
+        priority: 5,
+        color: None,
     });
 
     let xml = serialize_show_xml(&show).expect("serialize live_tabs");
     assert!(xml.contains("<LiveTabs>"));
+    assert!(xml.contains("auto_append_scenes=\"true\""));
     assert!(xml.contains("trigger_mode=\"flash\""));
+    assert!(xml.contains("kind=\"label\""));
+    assert!(xml.contains("kind=\"fader\""));
+    assert!(xml.contains("fader_id=\"fdr_1\""));
     assert!(xml.contains("hotkey=\"Q\""));
 
     let mut parsed = deserialize_show_xml(&xml).expect("deserialize live_tabs");
     assert_eq!(parsed.live_tabs, show.live_tabs);
 
-    // Atomic DeleteScene cleanup removes referencing item and undo restores it
+    // Atomic DeleteScene cleanup removes referencing scene item (preserving label & unrelated fader) and undo restores it
     let mut hist = crate::show::undo::UndoHistory::default();
     hist.execute(
         &mut parsed,
@@ -1609,8 +1674,68 @@ fn drop12_phase3_v1_7_custom_live_tabs_xml_roundtrip_and_scene_delete_unlink() {
         },
     )
     .expect("delete scene");
-    assert!(parsed.live_tabs[0].items.is_empty());
+    assert_eq!(parsed.live_tabs[0].items.len(), 2);
+    assert!(parsed.live_tabs[0]
+        .items
+        .iter()
+        .all(|it| it.kind != LiveTabItemKind::Scene));
     hist.undo(&mut parsed).expect("undo delete scene");
-    assert_eq!(parsed.live_tabs[0].items.len(), 1);
-    assert_eq!(parsed.live_tabs[0].items[0].scene_id, "sc_a");
+    assert_eq!(parsed.live_tabs[0].items.len(), 3);
+
+    // Atomic DeleteLiveFader cleanup removes referencing fader tile and undo restores both
+    hist.execute(
+        &mut parsed,
+        crate::show::undo::ShowCommand::DeleteLiveFader {
+            removed: show.live_faders[0].clone(),
+        },
+    )
+    .expect("delete fader");
+    assert_eq!(parsed.live_tabs[0].items.len(), 2);
+    hist.undo(&mut parsed).expect("undo delete fader");
+    assert_eq!(parsed.live_tabs[0].items.len(), 3);
+    assert_eq!(parsed.live_faders.len(), 1);
+
+    // Creating a new scene auto-appends a 2x2 tile onto pages with auto_append_scenes=true, and undo reverts it cleanly
+    let new_scene = SceneDef {
+        id: "sc_new".into(),
+        name: "Strobe Hit".into(),
+        bank: Some("FX".into()),
+        target_group: None,
+        priority: 8,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec![],
+        timeline_ref: None,
+        flash_mode: true,
+    };
+    hist.execute(
+        &mut parsed,
+        crate::show::undo::ShowCommand::UpsertScene {
+            before: None,
+            after: new_scene.clone(),
+        },
+    )
+    .expect("upsert new scene");
+    let appended = parsed.live_tabs[0]
+        .items
+        .iter()
+        .find(|it| it.kind == LiveTabItemKind::Scene && it.scene_id == "sc_new")
+        .expect("auto-appended tile");
+    assert_eq!(appended.col_span, Some(3));
+    assert_eq!(appended.row_span, Some(2));
+    // Must not collide with label (0,0,4,1), scene (0,1,2,2), or fader (4,0,1,4)
+    assert!(appended.col.unwrap() >= 2 || appended.row.unwrap() >= 3);
+
+    hist.undo(&mut parsed).expect("undo upsert new scene");
+    assert!(parsed.live_tabs[0]
+        .items
+        .iter()
+        .all(|it| it.scene_id != "sc_new"));
+    hist.redo(&mut parsed).expect("redo upsert new scene");
+    assert!(parsed.live_tabs[0]
+        .items
+        .iter()
+        .any(|it| it.scene_id == "sc_new"));
 }

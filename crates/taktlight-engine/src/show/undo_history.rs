@@ -101,6 +101,7 @@ impl UndoHistory {
                 | ShowCommand::DeleteFxBlock { .. }
                 | ShowCommand::DeleteScene { .. }
                 | ShowCommand::DeleteGroup { .. }
+                | ShowCommand::DeleteLiveFader { .. }
         ) {
             ShowCommand::ReplaceShowState {
                 before: Box::new(prev_state),

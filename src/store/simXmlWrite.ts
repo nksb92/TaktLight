@@ -713,6 +713,9 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
       ? `\n  <LiveTabs>\n${liveTabs
           .map((t) => {
             const tColor = t.color ? ` color="${esc(t.color)}"` : "";
+            const tAuto = t.auto_append_scenes
+              ? ` auto_append_scenes="true"`
+              : "";
             const children: string[] = [];
             for (const sec of t.sections ?? []) {
               const sColor = sec.color ? ` color="${esc(sec.color)}"` : "";
@@ -721,12 +724,17 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
               );
             }
             for (const it of t.items ?? []) {
-              const attrs = [
-                `id="${esc(it.id)}"`,
-                `scene_id="${esc(it.scene_id)}"`,
-              ];
+              const attrs = [`id="${esc(it.id)}"`];
+              if (it.kind && it.kind !== "scene") {
+                attrs.push(`kind="${esc(it.kind)}"`);
+              }
+              if (it.scene_id) attrs.push(`scene_id="${esc(it.scene_id)}"`);
+              if (it.fader_id) attrs.push(`fader_id="${esc(it.fader_id)}"`);
               if (it.label) attrs.push(`label="${esc(it.label)}"`);
               if (it.color) attrs.push(`color="${esc(it.color)}"`);
+              if (it.bg_color) attrs.push(`bg_color="${esc(it.bg_color)}"`);
+              if (it.font_size) attrs.push(`font_size="${esc(it.font_size)}"`);
+              if (it.align) attrs.push(`align="${esc(it.align)}"`);
               if (it.trigger_mode && it.trigger_mode !== "inherit") {
                 attrs.push(`trigger_mode="${esc(it.trigger_mode)}"`);
               }
@@ -734,11 +742,23 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
               if (it.section_id) {
                 attrs.push(`section_id="${esc(it.section_id)}"`);
               }
+              if (it.col !== undefined && it.col !== null) {
+                attrs.push(`col="${it.col}"`);
+              }
+              if (it.row !== undefined && it.row !== null) {
+                attrs.push(`row="${it.row}"`);
+              }
+              if (it.col_span !== undefined && it.col_span !== null) {
+                attrs.push(`col_span="${it.col_span}"`);
+              }
+              if (it.row_span !== undefined && it.row_span !== null) {
+                attrs.push(`row_span="${it.row_span}"`);
+              }
               children.push(`      <Item ${attrs.join(" ")} />`);
             }
             return children.length > 0
-              ? `    <LiveTab id="${esc(t.id)}" name="${esc(t.name)}"${tColor}>\n${children.join("\n")}\n    </LiveTab>`
-              : `    <LiveTab id="${esc(t.id)}" name="${esc(t.name)}"${tColor} />`;
+              ? `    <LiveTab id="${esc(t.id)}" name="${esc(t.name)}"${tColor}${tAuto}>\n${children.join("\n")}\n    </LiveTab>`
+              : `    <LiveTab id="${esc(t.id)}" name="${esc(t.name)}"${tColor}${tAuto} />`;
           })
           .join("\n")}\n  </LiveTabs>`
       : "";

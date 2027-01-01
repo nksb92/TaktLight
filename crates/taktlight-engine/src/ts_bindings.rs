@@ -16,9 +16,10 @@ use crate::show::xml::{
     AutomationCurveDef, AutomationKeyframeDef, AutomationTarget, BeamPaletteDef, ColorPaletteDef,
     DimmerPaletteDef, DmxChannelRef, DurationUnit, FixtureGroupDef, FxBlockDef, FxElementDef,
     KeyframeInterpolation, LiveColorListDef, LiveColorSwatchDef, LiveFaderDef, LiveFaderSource,
-    LiveTabDef, LiveTabItemDef, LiveTabSectionDef, LiveTabTriggerMode, PositionPaletteDef,
-    RawDmxMergeMode, SceneDef, SceneSequenceStepDef, SceneStackEntryDef, SequencePlaybackMode,
-    StepPhaserStepDef, TempoPointDef, TimelineMarkerDef, TrackType,
+    LiveLabelAlign, LiveLabelFontSize, LiveTabDef, LiveTabItemDef, LiveTabItemKind,
+    LiveTabSectionDef, LiveTabTriggerMode, PositionPaletteDef, RawDmxMergeMode, SceneDef,
+    SceneSequenceStepDef, SceneStackEntryDef, SequencePlaybackMode, StepPhaserStepDef,
+    TempoPointDef, TimelineMarkerDef, TrackType,
 };
 use crate::state::cue_list::{ActiveCueStep, ColorMixOverride, CueListRuntime};
 use crate::state::runtime::{CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride};
@@ -55,6 +56,9 @@ fn export_all_pilot_types(dir: &Path) {
     LiveColorSwatchDef::export_all_to(dir).unwrap();
     LiveColorListDef::export_all_to(dir).unwrap();
     LiveTabTriggerMode::export_all_to(dir).unwrap();
+    LiveTabItemKind::export_all_to(dir).unwrap();
+    LiveLabelFontSize::export_all_to(dir).unwrap();
+    LiveLabelAlign::export_all_to(dir).unwrap();
     LiveTabSectionDef::export_all_to(dir).unwrap();
     LiveTabItemDef::export_all_to(dir).unwrap();
     LiveTabDef::export_all_to(dir).unwrap();
