@@ -1,6 +1,15 @@
 import {
 type DecodedAudioAsset
 } from "../lib/audioEngine";
+import type {
+  DmxInputConfig,
+  OscConfig,
+  StreamDeckConfig,
+} from "../types/generated";
+import type {
+  ExternalControlConfigsDto,
+  ExternalControlStatusDto,
+} from "./slices/externalControlSlice";
 import {
 type BundleExportResponseDto,
 type BundleImportResponseDto,
@@ -162,6 +171,7 @@ export type SettingsTabId =
   | "io"
   | "autopilot"
   | "automation"
+  | "external"
   | "updates";
 
 
@@ -341,6 +351,7 @@ export interface EngineSnapshotDto {
   show_revision?: number;
   fixture_library_revision?: number;
   local_api?: LocalApiStatusDto;
+  external_control?: ExternalControlStatusDto;
   hazer_runtime?: Record<string, HazerLaneRuntimeDto>;
   live_position_overrides?: Record<string, LivePositionOverride>;
   live_beam_overrides?: Record<string, LiveBeamOverride>;
@@ -476,6 +487,8 @@ export interface TaktStoreState {
   gettingStartedOpen: boolean;
   gettingStartedDismissed: boolean;
   localApiStatus: LocalApiStatusDto;
+  externalControlStatus: ExternalControlStatusDto;
+  externalControlConfigs: ExternalControlConfigsDto;
   mcpClientConfigs: McpClientConfigsBundleDto | null;
   settingsModalOpen: boolean;
   settingsModalTab: SettingsTabId;
@@ -597,6 +610,10 @@ export interface TaktStoreState {
   openReleasesPage: (url?: string) => Promise<boolean>;
   refreshLocalApiStatus: () => Promise<void>;
   configureLocalApi: (config: LocalApiConfigDto) => Promise<LocalApiStatusDto | null>;
+  refreshExternalControl: () => Promise<void>;
+  configureOsc: (config: OscConfig) => Promise<void>;
+  configureDmxInput: (config: DmxInputConfig) => Promise<void>;
+  configureStreamdeck: (config: StreamDeckConfig) => Promise<void>;
   exportShowBundle: () => Promise<BundleExportResponseDto | null>;
   importShowBundle: () => Promise<BundleImportResponseDto | null>;
   setStudioLayout: (patch: Partial<StudioLayoutState>) => void;

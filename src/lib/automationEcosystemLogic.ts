@@ -3,14 +3,18 @@ export interface LocalApiConfigDto {
   port: number;
   bearer_token: string | null;
   clear_bearer_token?: boolean;
+  allow_lan_bind?: boolean;
 }
 
 export interface LocalApiStatusDto {
   enabled: boolean;
   running: boolean;
   bind_address: string;
+  allow_lan_bind: boolean;
   port: number;
   base_url: string;
+  remote_url: string;
+  lan_ipv4: string | null;
   ws_url: string;
   openapi_url: string;
   docs_url: string;
@@ -85,15 +89,21 @@ export function buildLocalApiStatus(
   authRequired: boolean,
   wsClients = 0,
   lastError: string | null = null,
+  allowLanBind = false,
+  lanIpv4: string | null = null,
 ): LocalApiStatusDto {
   const safePort = Number.isFinite(port) ? Math.round(port) : DEFAULT_LOCAL_API_PORT;
   const baseUrl = `http://127.0.0.1:${safePort}`;
+  const remoteHost = allowLanBind && lanIpv4 ? lanIpv4 : "127.0.0.1";
   return {
     enabled,
     running,
-    bind_address: "127.0.0.1",
+    bind_address: allowLanBind ? "0.0.0.0" : "127.0.0.1",
+    allow_lan_bind: allowLanBind,
     port: safePort,
     base_url: baseUrl,
+    remote_url: `http://${remoteHost}:${safePort}/remote`,
+    lan_ipv4: lanIpv4,
     ws_url: `ws://127.0.0.1:${safePort}/api/v1/ws`,
     openapi_url: `${baseUrl}/openapi.json`,
     docs_url: `${baseUrl}/docs`,

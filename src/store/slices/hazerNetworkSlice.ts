@@ -184,6 +184,8 @@ export function createHazerNetworkSlice(
         externalSync: snapshot.external_sync ?? state.externalSync,
         autopilotStatus: snapshot.autopilot_status ?? state.autopilotStatus,
         localApiStatus: snapshot.local_api ?? state.localApiStatus,
+        externalControlStatus:
+          snapshot.external_control ?? state.externalControlStatus,
         hazerRuntime: snapshot.hazer_runtime ?? state.hazerRuntime,
         discoveredRdmDevices:
           snapshot.discovered_rdm_devices ?? state.discoveredRdmDevices,

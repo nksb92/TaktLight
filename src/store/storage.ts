@@ -10,6 +10,12 @@ type LastBundleActivity,
 type LocalApiStatusDto,
 type McpClientConfigsBundleDto
 } from "../lib/automationEcosystemLogic";
+import {
+DEFAULT_EXTERNAL_CONTROL_CONFIGS,
+DEFAULT_EXTERNAL_CONTROL_STATUS,
+type ExternalControlConfigsDto,
+type ExternalControlStatusDto
+} from "./slices/externalControlSlice";
 import { reportError } from "../lib/errorReporting";
 import {
 loadFavoriteFixtureIds,
@@ -611,6 +617,12 @@ export function createInitialState() {
     gettingStartedOpen: false,
     gettingStartedDismissed: loadGettingStartedDismissed(),
     localApiStatus: { ...DEFAULT_LOCAL_API_STATUS } as LocalApiStatusDto,
+    externalControlStatus: {
+      ...DEFAULT_EXTERNAL_CONTROL_STATUS,
+    } as ExternalControlStatusDto,
+    externalControlConfigs: {
+      ...DEFAULT_EXTERNAL_CONTROL_CONFIGS,
+    } as ExternalControlConfigsDto,
     mcpClientConfigs: buildFallbackMcpClientConfigs(
       DEFAULT_LOCAL_API_STATUS.port,
       false,
