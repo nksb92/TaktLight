@@ -86,10 +86,15 @@ flowchart LR
 
 ### 2.1 Workspace Layout & Recommended Stack
 
-* **Repository & Cargo Workspace Layout:**
-  * Root `Cargo.toml` workspace containing `crates/taktlight-engine` (pure Rust core, zero Tauri/window dependencies) and `src-tauri/` (Tauri v2 shell, IPC commands, `Channel` streaming, and OS dialogs).
-  * `crates/taktlight-bench` (standalone timing benchmark binary for the 44 Hz loop, see Section 7.3).
-  * `src/` for the React/TypeScript frontend (`vite` + `vitest`).
+* **Repository & Cargo Workspace Layout (Modularized in Drop 11.6):**
+  * Root `Cargo.toml` workspace containing:
+    * `crates/taktlight-engine` (pure Rust core, zero Tauri/window dependencies): modularized show serialization (`src/show/xml/{mod,types,schema_show,schema_fx,migrate,fx_codec,write,read,tests}.rs`), modularized scene/FX evaluation (`src/fx/scene/{mod,clock,helpers,composite,block,block_fx,eval,tests}.rs`), and `ts-rs` TypeScript DTO binding generation (`src/ts_bindings.rs`, synced into `src/types/generated/` via `UPDATE_TS_BINDINGS=1 cargo test -p taktlight-engine ts_bindings_are_in_sync`).
+    * `src-tauri/` (Tauri v2 shell, `Channel` streaming, Local HTTP/WS/MCP API, and OS dialogs): thin bootstrap in `src/lib.rs`, domain state modules in `src/state/{mod,lifecycle,patch,fixtures,show,live,midi,audio_timeline}.rs`, and `#[tauri::command]` handlers in `src/commands/{mod,dmx,fixtures,patch,show,live,midi,audio,window}.rs`.
+    * `crates/taktlight-mcp` (standalone stdio MCP wrapper) and `crates/taktlight-bench` (standalone 44 Hz timing benchmark binary, see Section 7.3).
+  * `src/` for the React/TypeScript frontend (`vite` + `vitest` + Biome):
+    * Domain Zustand slices in `src/store/slices/{ui,show,projectFiles,fixtures,patch,hazerNetwork,live,audioMidi,timeline,palettes,studio}Slice.ts` composed behind `src/store/useTaktStore.ts`, plus browser Web Simulation helpers (`src/store/{storage,simRuntime,simXmlRead,simXmlWrite}.ts`).
+    * Shared UI primitives in `src/components/ui/` (`ScrollArea` wrapping `useClampScroll`, `Modal` with focus trap/Escape, `NumberInput`), `React.lazy` workspace code splitting (`src/components/workspaces.ts`), modular FX inspectors in `src/components/fx/`, and modular Timeline subcomponents/hooks in `src/components/timeline/`.
+  * **File-Size Guardrails & CI Quality Gates:** `.agents/rules/file-size-guardrails.md` and `scripts/check-file-sizes.mjs` (`npm run check:file-sizes`) enforce file-size caps alongside `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D clippy::correctness`, `npm run lint` (Biome), `npx tsc --noEmit`, V8 Vitest coverage gates, and headless Playwright smoke + layout audits (`npm run test:e2e:smoke`) in `.github/workflows/ci.yml`.
 * **Rust Backend (`Cargo.toml`):**
   * `serde`, `serde_json` (Native Open Fixture Library `.json` parsing and authoring)
   * `jsonschema` (Offline validation of imported and Builder-generated fixtures against the official OFL fixture schema and all sibling `$ref` schemas embedded at compile time via `include_str!`)
