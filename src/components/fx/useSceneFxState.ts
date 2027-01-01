@@ -371,7 +371,12 @@ export function useSceneFxState(props: {
     let targetFixtures = showState.patch;
     if (rawTarget && rawTarget !== "all" && rawTarget !== "*") {
       const grp = showState.groups.find((g) => g.id === rawTarget);
-      const refs = grp ? grp.targets : [rawTarget];
+      const refs = grp
+        ? grp.targets
+        : rawTarget
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
       const fxIds = new Set(
         refs.map((r) => {
           const t = r.trim();

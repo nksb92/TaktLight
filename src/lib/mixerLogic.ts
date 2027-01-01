@@ -889,7 +889,12 @@ export function computeTargetGizmoBounds(params: {
     for (const fx of patch) fixtureIdFilter.add(fx.id);
   } else if (rawTarget) {
     const grp = groups.find((g) => g.id === rawTarget);
-    const refs = grp ? grp.targets : [rawTarget];
+    const refs = grp
+      ? grp.targets
+      : rawTarget
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
     for (const ref of refs) {
       const trimmed = ref.trim();
       if (!trimmed) continue;

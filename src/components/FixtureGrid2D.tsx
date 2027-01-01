@@ -562,7 +562,12 @@ export function FixtureGrid2D({
       return { fixtureIds, cellKeys, isSubset: false };
     }
     const grp = showState.groups.find((g) => g.id === rawTarget);
-    const refs = grp ? grp.targets : [rawTarget];
+    const refs = grp
+      ? grp.targets
+      : rawTarget
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
     for (const targetRef of refs) {
       const trimmed = targetRef.trim();
       const colonIdx = trimmed.indexOf(":");

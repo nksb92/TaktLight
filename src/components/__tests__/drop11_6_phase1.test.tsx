@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { evaluateSimulationLayersToDmx } from "../../lib/mixerLogic";
+import { computeTargetGizmoBounds, evaluateSimulationLayersToDmx } from "../../lib/mixerLogic";
 import { seedTestFixturesInStore, TEST_TUBE_8SEG_ID } from "../../test/testFixtures";
 import { useTaktStore } from "../../store/useTaktStore";
 import { SaveLookModal } from "../SaveLookModal";
@@ -229,5 +229,25 @@ describe("Drop 11.6 Phase 1: Save Look & SceneStack (#96) + 2D Selection Default
       (o) => o.value === fxIds.join(","),
     );
     expect(applyOpt?.textContent).toMatch(/^Apply Current Selection \(/);
+  });
+
+  it("#98 computeTargetGizmoBounds fits comma-separated multi-fixture target_group strings accurately", () => {
+    const store = useTaktStore.getState();
+    const patch = store.showState.patch;
+    const fxA = patch[0]!;
+    const fxB = patch[1]!;
+    const bounds = computeTargetGizmoBounds({
+      compiledCells: [
+        { fixture_id: fxA.id, fixture_index: 0, cell_index: 0, pixel_key: "1", canvas_xy: [0.2, 0.1] },
+        { fixture_id: fxB.id, fixture_index: 1, cell_index: 0, pixel_key: "1", canvas_xy: [0.2, 0.3] },
+        { fixture_id: "fx_other", fixture_index: 2, cell_index: 0, pixel_key: "1", canvas_xy: [0.9, 0.9] },
+      ],
+      patch: [fxA, fxB],
+      groups: [],
+      targetGroup: `${fxA.id},${fxB.id}`,
+    });
+    expect(bounds.centerX).toBeCloseTo(0.2, 3);
+    expect(bounds.centerY).toBeCloseTo(0.2, 3);
+    expect(bounds.boxHalfY).toBeGreaterThanOrEqual(0.1);
   });
 });
