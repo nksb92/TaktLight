@@ -178,7 +178,9 @@ Press **`?`** anywhere in TaktLight (or open **Help → Keyboard Shortcuts**) to
 | **Global** | `Shift+B` | Toggle global **BLACKOUT** |
 | **Global** | `?` | Open / close Keyboard Shortcuts modal |
 | **Live Control** | `T` | Tap Tempo / Sync Tap beat phase |
+| **Live Control** | `Space` | Manual Cue List **`GO`** (when a Cue List is active in Live) |
 | **Live Control** | `1`–`8` | Switch MIDI controller Bank 1–8 (when MIDI tab is open) |
+| **Live Control** | `Delete` / `Backspace` | Unbind selected target while **`KEY`** quick-mapping mode is active |
 | **Timeline** | `Space` | Play / Pause timeline |
 | **Timeline** | `W` | Cycle DJ Waveform mode (`3-Band` / `RGB` / `Mono`) |
 | **Timeline** | `I` / `O` | Set A/B Loop In / Out at playhead |
@@ -187,4 +189,16 @@ Press **`?`** anywhere in TaktLight (or open **Help → Keyboard Shortcuts**) to
 | **Timeline** | `Delete` | Delete selected clip |
 | **Timeline** | `Alt+Drag` | Duplicate clip while dragging |
 
-*(Custom scene trigger keys can also be assigned per show via **`Live → Keys`** or **`Studio → Scene Properties → Learn Key`**.)*
+*(Custom scene, Live Fader, Color Mix, and Cue List bindings can be assigned with 1 click via the **`KEY`** and **`MIDI`** toggles in the Live and Studio headers. On **Custom Live Tabs**, only that tab's button hotkeys fire while global console keys stay active.)*
+
+---
+
+### Pro Live Console Overhaul & Pop-Out Windows (Drop 12)
+
+* **Live Header Tabs (`Scenes` · `Color Mix` · `Cue List` · Custom Tabs `+`):**
+  * **`Scenes` (`Pads & Faders`):** Bank-grouped Scene Pad Grid on top with an auto-hidden bottom **Live Fader Bank** supporting **Raw DMX Channel(s)** (`0%` = Released), **Scene Intensity Faders** (intensity-only scaling), and **Group Dimmer Faders**.
+  * **`Color Mix`:** Global **`MAIN` / `ACCENT`** FX color variables (`var:main` / `var:accent`), editable Color Lists, and an LTP **`Group × Color Matrix`** with smooth `Rel [×]` fade-out and protection for WW/dimmer-only fixtures.
+  * **`Cue List`:** Stateful **`GO` / `BACK` / `STOP`** theatrical & band cueing (`Space = GO`) with optional **`Clear Color Mix overrides on GO`**.
+  * **Custom Live Tabs (`+`):** Flat grids or named colored sections built from reusable scene references (`Inherit` / `Latch` / `Flash` overrides, per-tab hotkeys, `"Send to Tab"` from `Scenes`, FOH-Lock-gated **Edit Mode**).
+* **Detachable Multi-Monitor Pop-Out Windows (`↗`):** Click **`↗`** on `Scenes`, `Color Mix`, `Cue List`, any Custom Live Tab, `Live 2D Stage Preview`, or `DMX Monitor` to open a lean secondary window (`?popout=...`) on another monitor; closing or clicking **Re-dock** returns it seamlessly to the main window.
+* **Unified Settings (`Ctrl+,`):** Now includes **Automation & API** (with opt-in **LAN Touch Web Remote** & offline **QR Code**) and **External Control** (UDP **OSC In/Out**, **Art-Net/sACN DMX Input & Merge**, and direct **Elgato Stream Deck USB**).

@@ -303,9 +303,14 @@ Always let your AI agent inspect live state before authoring:
 * `taktlight://runtime/state` — Live `EngineSnapshotDto` (BPM, active scenes, Grand Master, Blackout).
 * `taktlight://fixtures/library` — Available OFL fixture summaries, profile IDs, mode names, and pixel counts.
 
-### 36 Validated MCP Tools
+### 55 Validated MCP Tools
 | Category | Tool Name | Purpose |
 | :--- | :--- | :--- |
+| **Live Console & External Control (Drop 12)** | `upsert_live_fader` / `delete_live_fader` / `set_live_fader` | Author and drive Live Faders (`raw_dmx`, `scene_intensity`, `group_dimmer`) with unified `Priority 0..=10`. |
+| | `set_color_mix_var` / `set_color_mix_override` / `release_color_mix_override` / `upsert_color_list` / `delete_color_list` | Control `MAIN`/`ACCENT` FX color vars, LTP `Group × Color Matrix` overrides, and named Color Lists. |
+| | `cue_list_load` / `cue_list_go` / `cue_list_back` / `cue_list_jump` / `cue_list_stop` | Operate stateful `Manual Cue List (GO)` playback. |
+| | `upsert_live_tab` / `delete_live_tab` | Create, update, and delete persisted Custom Live Tabs (`live_tabs`). |
+| | `get_external_control_status` / `configure_osc` / `configure_dmx_input` / `configure_streamdeck` | Inspect and configure native UDP OSC In/Out, Art-Net/sACN DMX Input merge/triggers, and direct Stream Deck USB. |
 | **Network & Patch** | `configure_universe` | Create/update an Art-Net v4, sACN, or USB-DMX (`enttec_pro` / `open_dmx`) universe (`1..64`). |
 | | `list_usb_dmx_devices` | Scan and list discovered USB-DMX adapters, active universe bindings, and machine-local preferred device. |
 | | `set_preferred_usb_dmx_device` | Set or clear the machine-local preferred USB-DMX adapter used by `Auto` USB-DMX universes. |
@@ -365,3 +370,14 @@ Because every MCP authoring call executes through TaktLight's reversible `ShowCo
   > *"Convert this 7-channel RGBW par manual into an OFL JSON profile, run `validate_ofl_fixture`, fix any schema warnings, and save it via `save_ofl_fixture` as `venue_rgbw_par`."*
 * **Populate Transient-Snapped Timeline Accents:**
   > *"Run `analyze_timeline_audio` on `D:/Shows/opener.wav`, then place 0.25-second blinder flash clips snapped to every `kick` transient during the drop (`45s` to `75s`)."*
+
+---
+
+## Tablet & Phone Touch Web Remote (`/remote`) & Opt-In LAN Security
+
+TaktLight serves a zero-CDN, offline-first responsive Touch Web Remote directly from its embedded Axum HTTP/WebSocket server at **`GET /remote`**:
+1. Open **Settings (`Ctrl+,`) → Automation & API**.
+2. Set a **Bearer Token / PIN** (at least 4 characters — generate one with the refresh button or enter a venue PIN).
+3. Enable **Localhost API & MCP Server**, then toggle **Touch Web Remote & Opt-In LAN Access** (`0.0.0.0`).
+   * *Security Invariant:* TaktLight keeps `127.0.0.1` loopback-only by default and **rejects** `0.0.0.0` LAN binding if no Bearer token / PIN is set.
+4. Click **QR Code** and scan the offline pure-SVG QR code from any iPad, Android tablet, or phone on the same venue Wi-Fi to control **Scenes**, **Custom Live Tabs**, **Live Faders**, **Color Mix**, **Cue List (`GO`/`BACK`)**, **Grand Master**, **Blackout**, **Tap Tempo**, and **Auto-Pilot** in real time over WebSockets (`/api/v1/ws`).

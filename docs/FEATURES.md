@@ -202,3 +202,23 @@ TaktLight is an offline-first, Ethernet-native DMX512 lighting controller and sh
   * Top Status Bar **Help** menu plus contextual `<HelpLink>` buttons across every workspace, backed by offline `HelpTooltip` popovers, an allowlisted `open_docs_url` Tauri IPC command, and automated Vitest docs-anchor tests.
   * **Read-Only GitHub Release Check (`Help → Check for New Releases...`):** Non-blocking startup check (enabled by default, completely silent when offline) that compares against GitHub's latest release metadata and opens the verified `https://github.com/nksb92/TaktLight/releases/` page without downloading or executing binaries.
 * **Brand Identity & Multi-Target Icons:** Segmented **"T."** LED-bar vector brand identity (`docs/assets/brand/`), multi-resolution Windows `.ico` / Linux `.png` desktop icons (`src-tauri/icons/`), splashscreen branding, and in-app `<TaktLightLogo />`.
+
+---
+
+## 10. Pro Live Console Overhaul, Touch Web Remote, Pop-Outs & External Control (Drop 12)
+
+* **2-Zone `Pads & Faders` & Unified `Priority (0–10)` (`#75`):**
+  * Auto-hidden bottom **Fader Bank** under the Live Scene Pad Grid supporting **Raw DMX Channel(s)** (`HTP`/`LTP`, `0%` = Released), **Scene Intensity Faders** (intensity-only scaling preserving Pan/Tilt & Color Wheel slots), and **Group Dimmer Faders**; retired right-sidebar `Group Dimmers & Flash` and `Flash All`.
+  * Single unified **`Priority (0–10)`** (default `5`) across Scenes and Live Faders with a **2-Pass Override Tier (`8–10`)** evaluated after Color Mix, Group Dimmers, and Audio-Mod (strictly below Grand Master, Blackout, Hazer Safety, and Channel Park), with monotonic pre-v1.7 `.takt.xml` migration onto Pass 1 (`1..=7`).
+* **`Live Color Mix`, `Manual Cue List (GO)` & 1-Click `KEY`/`MIDI` Quick-Mapping (`#76`, `#77` Part 2, `#82`):**
+  * Dedicated **`Color Mix`** tab replacing the legacy Quick-Color Bar with editable Color Lists, live **`MAIN` / `ACCENT`** FX color variables (`"var:main"` / `"var:accent"`), and an LTP-sorted **`Group × Color Matrix`** with smooth `Rel [×]` fade-outs and WW/dimmer-only fixture protection.
+  * **`Manual Cue List (GO)`** (`SequencePlaybackMode::ManualGo`) backed by Rust `CueListRuntime` for smooth multi-step crossfades on `GO` / `BACK` / Jump (preserving global beat phase on shared scenes), capture-phase `Space = GO`, and optional `Clear Color Mix overrides on GO`.
+  * Ableton-style 1-click **`KEY`** and **`MIDI`** header mapping toggles in Live and Studio with `Delete`/`Backspace` unbinding and `LiveFader` (soft-takeover), `CueGo`, and `CueBack` MIDI targets.
+* **Custom Live Tabs & Detachable Pop-Out Windows (`#43.2`, `#43.3`, `#76`):**
+  * Persisted **`live_tabs`** (`.takt.xml` v1.7, reversible `ShowCommand` undo, atomic scene-delete unlink) featuring flat grids + optional named sections, FOH-Lock-gated **Edit Mode**, multi-select bank-filterable **Add Scenes** picker, per-button overrides (`Inherit` / `Latch` / `Flash` + label + per-tab hotkey), `"Send to Tab"` context action, and strict per-tab hotkey isolation.
+  * Detachable multi-monitor **Pop-Out Windows (`↗`)** for `Pads & Faders`, `Color Mix`, `Cue List`, Custom Live Tabs, `2D Stage Preview`, and `DMX Monitor` via async secondary Tauri v2 `WebviewWindow`s (`?popout=...`) that always start docked, synchronize live via Rust events without unnecessary 44 Hz streams, and re-dock cleanly on close.
+* **Tablet & Phone Touch Web Remote (`/remote`), Stream Deck USB, OSC & DMX-In:**
+  * Zero-CDN offline **Touch Web Remote** served at `GET /remote` from TaktLight's Axum HTTP/WS server with opt-in LAN bind (`0.0.0.0`), mandatory PIN/Bearer token authentication, and an offline pure-SVG **QR Code** generator (`src/lib/qrCodeSvg.ts`).
+  * **Direct Elgato Stream Deck USB Driver (`protocol/streamdeck.rs`):** Zero-C-dep background HID driver for Mini, Original, MK.2, XL, and Stream Deck+ (with rotary dials), live RGB key tile rendering, and dark-screen reset on disconnect.
+  * **Native UDP OSC In/Out (`sync/osc.rs`):** Pure-Rust OSC 1.0 message & `#bundle` codec and non-blocking UDP bridge mapping `/taktlight/*` into `RuntimeControl` with optional state feedback transmit.
+  * **Art-Net & sACN DMX Input + `HTP`/`LTP` Merge (`protocol/dmx_input.rs`):** Non-blocking external DMX listener with self-loop prevention (ignoring own sACN CID & local NIC IPs), lock-free Stage 4 `HTP`/`LTP` universe merge (below Blackout, Hazer Safety, and Channel Park), and DMX channel triggers (`Grand Master`, `Blackout`, `Cue GO`/`BACK`, `Scene`, `Live Fader`, `Group Dimmer`).
