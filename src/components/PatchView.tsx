@@ -20,6 +20,7 @@ import {
   Star,
   Sun,
   Trash2,
+  WrapText,
   X,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -57,7 +58,6 @@ import { PatchFixtureInspector } from "./patch/PatchFixtureInspector";
 import { ArtNetRdmModal } from "./RdmAndStageBoundsPanel";
 import { type RigCheckFixtureStatus, RigCheckModal } from "./RigCheckModal";
 import { SplitHandle } from "./SplitHandle";
-import { Switch } from "./Switch";
 
 const VALID_IPV4_RE =
   /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
@@ -2075,15 +2075,22 @@ export function PatchView() {
               </button>
 
               <HelpTooltip text="When ON, fixtures patched near channel 512 automatically spill remaining channels into the next universe. Shortcut: R.">
-                <div className="h-7 px-2 rounded border border-steel bg-pitch inline-flex items-center">
-                  <Switch
-                    testId="toggle-rollover-split"
-                    ariaLabel="Rollover Split"
-                    label={rolloverEnabled ? "Rollover: ON" : "Rollover: OFF"}
-                    checked={rolloverEnabled}
-                    onChange={(checked) => void setRolloverEnabled(checked)}
-                  />
-                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  data-testid="toggle-rollover-split"
+                  aria-label="Rollover Split"
+                  aria-checked={rolloverEnabled}
+                  onClick={() => void setRolloverEnabled(!rolloverEnabled)}
+                  className={`h-7 px-2.5 rounded border font-mono text-xs inline-flex items-center justify-center gap-1.5 ${
+                    rolloverEnabled
+                      ? "border-ember bg-ember/20 text-frost"
+                      : "border-steel bg-pitch text-fog hover:text-mist"
+                  }`}
+                >
+                  <WrapText className="w-3.5 h-3.5" />
+                  <span>Rollover</span>
+                </button>
               </HelpTooltip>
             </div>
           </div>
