@@ -18,11 +18,13 @@ describe("Drop 10.5 — 3-Column Fixtures Workspace, Patch Handoff, AI Banner & 
     expect(buttons).toEqual(["Fixtures", "Patch", "Studio", "Live", "Monitor"]);
   });
 
-  it("shows dismissible AI-Agent Tip banner that opens Settings -> Automation & API", async () => {
+  it("shows persistent AI Convert header popover that opens Settings -> Automation & API", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /^Fixtures$/i }));
 
-    expect(screen.getByTestId("fixtures-ai-agent-banner")).toBeInTheDocument();
+    const aiBtn = screen.getByTestId("fixtures-ai-popover-btn");
+    fireEvent.click(aiBtn);
+    expect(screen.getByTestId("fixtures-ai-popover")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("fixtures-setup-mcp-btn"));
     expect(useTaktStore.getState().settingsModalOpen).toBe(true);
     expect(useTaktStore.getState().settingsModalTab).toBe("automation");
@@ -31,10 +33,10 @@ describe("Drop 10.5 — 3-Column Fixtures Workspace, Patch Handoff, AI Banner & 
       useTaktStore.getState().closeSettingsModal();
     });
 
-    fireEvent.click(screen.getByTestId("fixtures-dismiss-ai-banner-btn"));
     expect(
-      screen.queryByTestId("fixtures-ai-agent-banner"),
+      screen.queryByTestId("fixtures-ai-popover"),
     ).not.toBeInTheDocument();
+    expect(screen.getByTestId("fixtures-ai-popover-btn")).toBeInTheDocument();
   });
 
   it("patches an offline OFL profile directly in PatchView with Name Prefix & Group without cloning into fixtures/user/", async () => {

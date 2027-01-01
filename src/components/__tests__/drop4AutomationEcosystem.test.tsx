@@ -11,7 +11,7 @@ import { useTaktStore } from "../../store/useTaktStore";
 describe("Drop 4 — Automation, Local API, MCP & Portable Show Bundles UI", () => {
   beforeEach(() => {
     useTaktStore.setState({
-      automationModalOpen: false,
+      settingsModalOpen: false,
       localApiStatus: { ...DEFAULT_LOCAL_API_STATUS },
       mcpClientConfigs: buildFallbackMcpClientConfigs(8765, false),
       lastBundleActivity: null,

@@ -67,8 +67,8 @@ pub fn detect_auto_zones(input: &ZoneDetectInput) -> Vec<AutoZoneDef> {
     };
 
     let range_start = input.audio_clip_start_sec.max(0.0);
-    let range_end = (input.audio_clip_start_sec + input.analysis.duration_sec)
-        .min(input.timeline.duration_sec);
+    let range_end =
+        (input.audio_clip_start_sec + input.analysis.duration_sec).min(input.timeline.duration_sec);
     if range_end <= range_start + 1e-6 || input.analysis.energy.is_empty() {
         return Vec::new();
     }
@@ -198,9 +198,8 @@ pub fn detect_auto_zones(input: &ZoneDetectInput) -> Vec<AutoZoneDef> {
             let target = &mut zones[idx];
             let c1 = cur.bar_count() as f64;
             let c2 = target.bar_count() as f64;
-            target.mean_energy =
-                ((cur.mean_energy as f64 * c1 + target.mean_energy as f64 * c2) / (c1 + c2).max(1.0))
-                    as f32;
+            target.mean_energy = ((cur.mean_energy as f64 * c1 + target.mean_energy as f64 * c2)
+                / (c1 + c2).max(1.0)) as f32;
             target.start_bar_idx = cur.start_bar_idx;
             target.start_sec = cur.start_sec;
         } else {
@@ -208,9 +207,8 @@ pub fn detect_auto_zones(input: &ZoneDetectInput) -> Vec<AutoZoneDef> {
             let target = &mut zones[idx - 1];
             let c1 = target.bar_count() as f64;
             let c2 = cur.bar_count() as f64;
-            target.mean_energy =
-                ((target.mean_energy as f64 * c1 + cur.mean_energy as f64 * c2) / (c1 + c2).max(1.0))
-                    as f32;
+            target.mean_energy = ((target.mean_energy as f64 * c1 + cur.mean_energy as f64 * c2)
+                / (c1 + c2).max(1.0)) as f32;
             target.end_bar_idx = cur.end_bar_idx;
             target.end_sec = cur.end_sec;
         }
@@ -239,11 +237,9 @@ pub fn detect_auto_zones(input: &ZoneDetectInput) -> Vec<AutoZoneDef> {
                             let orig = zones[i].clone();
                             let left_slice = &bars[orig.start_bar_idx..split_bar];
                             let right_slice = &bars[split_bar..orig.end_bar_idx];
-                            let left_e = left_slice
-                                .iter()
-                                .map(|b| b.mean_energy as f64)
-                                .sum::<f64>()
-                                / (left_slice.len().max(1) as f64);
+                            let left_e =
+                                left_slice.iter().map(|b| b.mean_energy as f64).sum::<f64>()
+                                    / (left_slice.len().max(1) as f64);
                             let right_e = right_slice
                                 .iter()
                                 .map(|b| b.mean_energy as f64)
@@ -342,11 +338,9 @@ pub fn detect_auto_zones(input: &ZoneDetectInput) -> Vec<AutoZoneDef> {
                             let orig = zones[i].clone();
                             let left_slice = &bars[orig.start_bar_idx..split_bar];
                             let right_slice = &bars[split_bar..orig.end_bar_idx];
-                            let left_e = left_slice
-                                .iter()
-                                .map(|b| b.mean_energy as f64)
-                                .sum::<f64>()
-                                / (left_slice.len().max(1) as f64);
+                            let left_e =
+                                left_slice.iter().map(|b| b.mean_energy as f64).sum::<f64>()
+                                    / (left_slice.len().max(1) as f64);
                             let right_e = right_slice
                                 .iter()
                                 .map(|b| b.mean_energy as f64)
@@ -472,7 +466,10 @@ pub fn detect_auto_zones(input: &ZoneDetectInput) -> Vec<AutoZoneDef> {
 fn next_zone_id(zones: &[AutoZoneDef]) -> String {
     let max_num = zones
         .iter()
-        .filter_map(|z| z.id.strip_prefix("z_").and_then(|n| n.parse::<usize>().ok()))
+        .filter_map(|z| {
+            z.id.strip_prefix("z_")
+                .and_then(|n| n.parse::<usize>().ok())
+        })
         .max()
         .unwrap_or(zones.len());
     format!("z_{}", max_num + 1)
@@ -728,7 +725,10 @@ mod tests {
     use crate::audio::track_energy::ENERGY_FRAME_HOP_SEC;
     use crate::show::xml::TempoPointDef;
 
-    fn make_synthetic_analysis(bpm: f32, bar_energies: &[(usize, f32, f32)]) -> TrackEnergyAnalysis {
+    fn make_synthetic_analysis(
+        bpm: f32,
+        bar_energies: &[(usize, f32, f32)],
+    ) -> TrackEnergyAnalysis {
         let bar_sec = 4.0 * 60.0 / (bpm as f64);
         let total_bars: usize = bar_energies.iter().map(|x| x.0).sum();
         let duration_sec = total_bars as f64 * bar_sec;
@@ -820,10 +820,8 @@ mod tests {
     #[test]
     fn zone_boundaries_land_on_bar_starts() {
         let profile = EnergyProfileDef::new_default("ep_1", "Default");
-        let analysis = make_synthetic_analysis(
-            128.0,
-            &[(8, 0.2, -20.0), (8, 0.9, -6.0), (8, 0.2, -20.0)],
-        );
+        let analysis =
+            make_synthetic_analysis(128.0, &[(8, 0.2, -20.0), (8, 0.9, -6.0), (8, 0.2, -20.0)]);
         let tl = make_timeline(128.0, analysis.duration_sec);
         let grid = build_bar_grid(&tl, 128.0, 4);
         let zones = detect_auto_zones(&ZoneDetectInput {
@@ -849,10 +847,8 @@ mod tests {
     fn short_zones_are_merged() {
         let profile = EnergyProfileDef::new_default("ep_1", "Default");
         // 8 bars Low, 2 bars High (shorter than 4 bars -> merged), 8 bars Low
-        let mut analysis = make_synthetic_analysis(
-            120.0,
-            &[(8, 0.2, -20.0), (2, 0.9, -6.0), (8, 0.2, -20.0)],
-        );
+        let mut analysis =
+            make_synthetic_analysis(120.0, &[(8, 0.2, -20.0), (2, 0.9, -6.0), (8, 0.2, -20.0)]);
         analysis.phrase_offset_bars = 0;
         let tl = make_timeline(120.0, analysis.duration_sec);
         let zones = detect_auto_zones(&ZoneDetectInput {

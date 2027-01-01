@@ -1,16 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe,expect,it } from "vitest";
 import {
-  ALL_SECTION_KINDS,
-  buildBeatGrid,
-  canPunchFourBeatZone,
-  computeFourBeatBarAtTime,
-  deleteZone,
-  detectAutoZonesFallback,
-  insertOrPunchZone,
-  moveZoneBoundary,
-  resizeZoneEdge,
-  splitZone,
-  syncAutoMarkersWithZones,
+ALL_SECTION_KINDS,
+buildBeatGrid,
+canPunchFourBeatZone,
+computeFourBeatBarAtTime,
+deleteZone,
+detectAutoZonesFallback,
+insertOrPunchZone,
+moveZoneBoundary,
+resizeZoneEdge,
+splitZone,
+syncAutoMarkersWithZones,
 } from "../../lib/autoTimelineLogic";
 import { createDefaultEnergyProfile } from "../../lib/liveControlLogic";
 import { DEFAULT_AUTO_TIMELINE_SETTINGS } from "../../lib/mixerLogic";

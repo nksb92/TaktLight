@@ -123,7 +123,10 @@ fn timeline_automation_demo_evaluates_curves_loops_and_markers() {
     runtime.timeline_playing = false;
 
     let mut q_state = QuantizerState::default();
-    for (idx, t_sec) in [2.0_f64, 11.0_f64, 17.0_f64, 25.0_f64].into_iter().enumerate() {
+    for (idx, t_sec) in [2.0_f64, 11.0_f64, 17.0_f64, 25.0_f64]
+        .into_iter()
+        .enumerate()
+    {
         runtime.timeline_playhead_sec = t_sec;
         let frame = Engine::evaluate_frame(
             &plan,

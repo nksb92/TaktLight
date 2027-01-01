@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use super::ShowError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, ts_rs::TS)]
+#[ts(
+    type = "\"linear\" | \"reverse\" | \"center_out\" | \"mirror\" | \"odd_even\" | \"random\" | `blocks(${number})`"
+)]
 pub enum OrderRule {
     #[default]
     Linear,

@@ -7,6 +7,7 @@ pub mod patch;
 pub mod spatial;
 pub mod targets;
 pub mod undo;
+pub mod undo_refs;
 pub mod xml;
 
 pub use auto_timeline_def::{
@@ -23,7 +24,9 @@ pub enum ShowError {
     #[error("invalid target reference: '{0}'")]
     InvalidTargetRef(String),
 
-    #[error("DMX address collision on universe {universe} channel {address} (fixture '{existing_id}')")]
+    #[error(
+        "DMX address collision on universe {universe} channel {address} (fixture '{existing_id}')"
+    )]
     AddressCollision {
         universe: u16,
         address: u16,

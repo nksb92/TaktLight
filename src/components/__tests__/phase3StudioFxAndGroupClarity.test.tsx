@@ -222,8 +222,9 @@ describe("Drop 9.5 Phase 3 — 4-Tile FX, StepChase Color, Blind/Dark Hint, Grou
     expect(screen.getByTestId("grid-active-group-badge")).toHaveTextContent(
       "GROUP: Stage Left (1 / 2)",
     );
-    fireEvent.click(screen.getByTestId("grid-toggle-selection-panels"));
-    fireEvent.click(screen.getByTestId("grid-select-group-grp_stage_left"));
+    fireEvent.click(screen.getByTestId("studio-group-pill-grp_stage_left"), {
+      shiftKey: true,
+    });
     expect(useTaktStore.getState().selectedFixtureIds).toEqual([fx0.id]);
 
     // Test FixtureGrid2D Momentary Locate (pointerDown/Up/Leave/Cancel + Shift+Click latch & unlatch)

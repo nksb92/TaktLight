@@ -294,7 +294,9 @@ pub fn evaluate_step_chase_random_phase(
     let k = if let Some(px) = pixels_on {
         (px.max(1) as usize).min(total)
     } else {
-        let r = active_ratio.unwrap_or(1.0 / (total as f32)).clamp(1e-4, 1.0);
+        let r = active_ratio
+            .unwrap_or(1.0 / (total as f32))
+            .clamp(1e-4, 1.0);
         ((r * (total as f32)).round() as usize).clamp(1, total)
     };
 
@@ -392,13 +394,13 @@ pub fn evaluate_strobe_software_on(
                     (cycle as u32).wrapping_mul(0x9e37_79b1) ^ ((fx_pos as u32).wrapping_add(7)),
                 );
                 let offset = (h as i64).rem_euclid(period_frames);
-                let on_frames = ((eff_duty * period_frames as f32).round() as i64)
-                    .clamp(1, period_frames - 1);
+                let on_frames =
+                    ((eff_duty * period_frames as f32).round() as i64).clamp(1, period_frames - 1);
                 let local_f = (frame_idx + offset).rem_euclid(period_frames);
                 return local_f < on_frames && ((h >> 8) & 1) == 0;
             }
-            let on_frames = ((eff_duty * period_frames as f32).round() as i64)
-                .clamp(1, period_frames - 1);
+            let on_frames =
+                ((eff_duty * period_frames as f32).round() as i64).clamp(1, period_frames - 1);
             return frame_idx.rem_euclid(period_frames) < on_frames;
         }
         t_local * (snapped as f64)
@@ -408,15 +410,14 @@ pub fn evaluate_strobe_software_on(
 
     if async_random {
         // Offset each fixture's strobe cycle deterministically and fire with 50%+ density
-        let seed_phase =
-            (hash_u32((fx_pos as u32).wrapping_add(1).wrapping_mul(0x45d9_f3b)) as f64)
-                / (u32::MAX as f64);
+        let seed_phase = (hash_u32((fx_pos as u32).wrapping_add(1).wrapping_mul(0x45d9_f3b))
+            as f64)
+            / (u32::MAX as f64);
         let shifted = phase + seed_phase;
         let cycle = shifted.floor() as i64;
         let frac = (shifted - (cycle as f64)) as f32;
-        let fire_hash = hash_u32(
-            (cycle as u32).wrapping_mul(0x9e37_79b1) ^ ((fx_pos as u32).wrapping_add(19)),
-        );
+        let fire_hash =
+            hash_u32((cycle as u32).wrapping_mul(0x9e37_79b1) ^ ((fx_pos as u32).wrapping_add(19)));
         let fires = (fire_hash % 100) < 65;
         fires && frac < eff_duty
     } else {
@@ -658,7 +659,9 @@ pub fn evaluate_spatial_shader_2d_phase_with_bounds(
     let theta = direction_deg.to_radians();
 
     let s = match shader {
-        Shader2DKind::LinearSweep => (k * (dx * theta.cos() + dy * theta.sin()) - phi).rem_euclid(1.0),
+        Shader2DKind::LinearSweep => {
+            (k * (dx * theta.cos() + dy * theta.sin()) - phi).rem_euclid(1.0)
+        }
         Shader2DKind::RadialWave => {
             let base = 0.5 + 0.5 * (TAU * (k * (dx * dx + dy * dy).sqrt() - phi)).sin();
             if transform == Some("invert") {
@@ -667,13 +670,9 @@ pub fn evaluate_spatial_shader_2d_phase_with_bounds(
                 base
             }
         }
-        Shader2DKind::Pinwheel => {
-            ((dy.atan2(dx) / TAU) * k.round().max(1.0) - phi).rem_euclid(1.0)
-        }
+        Shader2DKind::Pinwheel => ((dy.atan2(dx) / TAU) * k.round().max(1.0) - phi).rem_euclid(1.0),
         Shader2DKind::Plasma => {
-            0.5 + 0.25
-                * ((TAU * (k * dx + phi)).sin()
-                    + (TAU * (k * dy - phi)).sin())
+            0.5 + 0.25 * ((TAU * (k * dx + phi)).sin() + (TAU * (k * dy - phi)).sin())
         }
     };
     s.clamp(0.0, 1.0)
@@ -1046,7 +1045,10 @@ mod tests {
                     0.0,
                     true,
                 );
-                assert!(val >= 0.0 && val <= 0.8001, "{wf} went out of [0..0.8]: {val}");
+                assert!(
+                    val >= 0.0 && val <= 0.8001,
+                    "{wf} went out of [0..0.8]: {val}"
+                );
             }
         }
     }
@@ -1080,7 +1082,10 @@ mod tests {
             1.0,
         );
         assert_eq!(ahead, 0.0);
-        assert!(behind > 0.2, "comet tail behind head should glow, got {behind}");
+        assert!(
+            behind > 0.2,
+            "comet tail behind head should glow, got {behind}"
+        );
 
         // Random order selects exactly k=2 cells per step deterministically and supports 1-step lookback
         let mut active_step0 = 0usize;
@@ -1115,7 +1120,8 @@ mod tests {
 
         // Sync 22 Hz alternates ON / OFF every 44 Hz frame
         let f0 = evaluate_strobe_software_on(0.0, 0.0, Some(22.0), None, 0.5, false, 0);
-        let f1 = evaluate_strobe_software_on(1.0 / 44.0 + 1e-4, 0.0, Some(22.0), None, 0.5, false, 0);
+        let f1 =
+            evaluate_strobe_software_on(1.0 / 44.0 + 1e-4, 0.0, Some(22.0), None, 0.5, false, 0);
         assert_ne!(f0, f1);
 
         // Async random produces fixture-dependent deterministic firing
@@ -1129,7 +1135,10 @@ mod tests {
                 break;
             }
         }
-        assert!(any_diff, "async_random strobe should differentiate fixtures");
+        assert!(
+            any_diff,
+            "async_random strobe should differentiate fixtures"
+        );
     }
 
     #[test]

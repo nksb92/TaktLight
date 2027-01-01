@@ -394,12 +394,17 @@ describe("Drop 11.1 — Fixtures & Patch Clean Separation", () => {
       expect(items[0]).toHaveAttribute("data-testid", `catalog-item-${favTargetId}`);
     });
 
-    // Mutually exclusive tabs: clicking Favorites shows only starred, clicking All exits Favorites
+    // Combinable Favorites toggle: filtering ★ Favorites shows starred items across source filters, toggling off restores full list
     fireEvent.click(screen.getByTestId("fixture-favorites-filter-btn"));
     await waitFor(() => {
       expect(screen.getAllByTestId(/^catalog-item-/)).toHaveLength(1);
     });
+    fireEvent.click(screen.getByTestId("fixture-source-filter-qlcplus"));
+    await waitFor(() => {
+      expect(screen.getAllByTestId(/^catalog-item-/)).toHaveLength(1);
+    });
     fireEvent.click(screen.getByTestId("fixture-source-filter-all"));
+    fireEvent.click(screen.getByTestId("fixture-favorites-filter-btn"));
     await waitFor(() => {
       expect(screen.getAllByTestId(/^catalog-item-/).length).toBeGreaterThan(1);
     });

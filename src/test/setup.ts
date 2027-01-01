@@ -1,4 +1,30 @@
 import "@testing-library/jest-dom/vitest";
+import { vi } from "vitest";
+
+// Resolve lazy-loaded workspace components synchronously in jsdom tests while
+// keeping real React.lazy() code-splitting in Vite/Tauri production builds.
+vi.mock("../components/workspaces", async () => {
+  const [
+    { DmxMonitor },
+    { FixtureBuilder },
+    { LiveControlView },
+    { PatchView },
+    { StudioWorkspace },
+  ] = await Promise.all([
+    import("../components/DmxMonitor"),
+    import("../components/FixtureBuilder"),
+    import("../components/LiveControlView"),
+    import("../components/PatchView"),
+    import("../components/StudioWorkspace"),
+  ]);
+  return {
+    DmxMonitor,
+    FixtureBuilder,
+    LiveControlView,
+    PatchView,
+    StudioWorkspace,
+  };
+});
 
 const createMock2dContext = () => ({
   fillStyle: "#000000",

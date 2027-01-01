@@ -19,6 +19,14 @@ import {
   sampleMotion2DPreviewPoints,
 } from "../lib/movingHeadLogic";
 import { useTaktStore } from "../store/useTaktStore";
+import {
+  type BeamTraitName,
+  ensureSceneBlock,
+  readSceneStaticBeam,
+  readSceneStaticPosition,
+  upsertBeamElementInBlock,
+  upsertPositionElementInBlock,
+} from "./fx/movingHeadSceneHelpers";
 import { HelpLink } from "./HelpLink";
 import { NumericSlider } from "./NumericSlider";
 
@@ -39,8 +47,10 @@ function slugId(prefix: string, name: string, existing: string[]): string {
 
 export function MovingHeadControlPanel({
   syncedTarget,
+  mode = "live",
 }: {
   syncedTarget?: string;
+  mode?: "scene" | "live";
 } = {}) {
   const showState = useTaktStore((s) => s.showState);
   const selectedSceneId = useTaktStore((s) => s.selectedSceneId);
@@ -55,6 +65,7 @@ export function MovingHeadControlPanel({
   const upsertBeamPalette = useTaktStore((s) => s.upsertBeamPalette);
   const deleteBeamPalette = useTaktStore((s) => s.deleteBeamPalette);
   const upsertFxBlock = useTaktStore((s) => s.upsertFxBlock);
+  const upsertScene = useTaktStore((s) => s.upsertScene);
 
   const [target, setTarget] = useState<string>(syncedTarget || "all");
   useEffect(() => {
@@ -98,18 +109,53 @@ export function MovingHeadControlPanel({
     return null;
   }, [selectedSceneId, showState.scenes, showState.fx_library]);
 
+  const editableScene = useMemo(() => {
+    if (mode !== "scene") return null;
+    const sc =
+      (selectedSceneId
+        ? showState.scenes.find((s) => s.id === selectedSceneId)
+        : undefined) ?? showState.scenes[0];
+    if (!sc || sc.timeline_ref) return null;
+    return sc;
+  }, [mode, selectedSceneId, showState.scenes]);
+
+  const editableSceneBlock = useMemo(() => {
+    if (!editableScene) return null;
+    const bid = editableScene.block_refs[0];
+    return bid
+      ? (showState.fx_library.find((b) => b.id === bid) ?? null)
+      : null;
+  }, [editableScene, showState.fx_library]);
+
+  const positionPalettes = showState.position_palettes ?? [];
+  const beamPalettes = showState.beam_palettes ?? [];
+
+  const scenePosState = useMemo(
+    () => readSceneStaticPosition(editableSceneBlock, positionPalettes),
+    [editableSceneBlock, positionPalettes],
+  );
+  const sceneBeamState = useMemo(
+    () => readSceneStaticBeam(editableSceneBlock, beamPalettes),
+    [beamPalettes, editableSceneBlock],
+  );
+
   const activePos = activeMotionBinding
     ? (dragCenterPos ?? {
         pan: activeMotionBinding.element.center_pan,
         tilt: activeMotionBinding.element.center_tilt,
       })
-    : (livePositionOverrides[target] ?? { pan: 0.5, tilt: 0.5 });
-  const hasPosOverride = target in livePositionOverrides;
-  const activeBeam: LiveBeamOverride = liveBeamOverrides[target] ?? {};
-  const hasBeamOverride = target in liveBeamOverrides;
-
-  const positionPalettes = showState.position_palettes ?? [];
-  const beamPalettes = showState.beam_palettes ?? [];
+    : editableScene
+      ? { pan: scenePosState.pan, tilt: scenePosState.tilt }
+      : (livePositionOverrides[target] ?? { pan: 0.5, tilt: 0.5 });
+  const hasPosOverride = editableScene
+    ? scenePosState.hasPosition
+    : target in livePositionOverrides;
+  const activeBeam: LiveBeamOverride = editableScene
+    ? sceneBeamState.beam
+    : (liveBeamOverrides[target] ?? {});
+  const hasBeamOverride = editableScene
+    ? sceneBeamState.hasBeam
+    : target in liveBeamOverrides;
 
   const [panCoarse, panFine] = quantizeLinear16Bit(activePos.pan);
   const [tiltCoarse, tiltFine] = quantizeLinear16Bit(activePos.tilt);
@@ -182,8 +228,38 @@ export function MovingHeadControlPanel({
     };
   }, []);
 
+  const commitSceneBlockTransform = useCallback(
+    (transform: (block: NonNullable<typeof editableSceneBlock>) => NonNullable<typeof editableSceneBlock>) => {
+      if (!editableScene) return false;
+      const fresh = useTaktStore.getState();
+      const latestScene =
+        fresh.showState.scenes.find((s) => s.id === editableScene.id) ??
+        editableScene;
+      const { block, needsSceneRefLink } = ensureSceneBlock(
+        fresh.showState,
+        latestScene,
+      );
+      const nextBlock = transform(block);
+      void upsertFxBlock(nextBlock).then(() => {
+        if (needsSceneRefLink) {
+          void upsertScene({
+            ...latestScene,
+            block_refs: [nextBlock.id, ...latestScene.block_refs],
+          });
+        }
+      });
+      return true;
+    },
+    [editableScene, upsertFxBlock, upsertScene],
+  );
+
   const applyPosition = useCallback(
-    (pan: number, tilt: number, immediate: boolean) => {
+    (
+      pan: number,
+      tilt: number,
+      immediate: boolean,
+      paletteRef?: string | null,
+    ) => {
       const clampedPan = Math.max(0, Math.min(1, pan));
       const clampedTilt = Math.max(0, Math.min(1, tilt));
       if (activeMotionBinding) {
@@ -193,15 +269,61 @@ export function MovingHeadControlPanel({
         scheduleMotionCenterCommit(clampedPan, clampedTilt, immediate);
         return;
       }
+      if (
+        commitSceneBlockTransform((blk) =>
+          upsertPositionElementInBlock(blk, {
+            pan: clampedPan,
+            tilt: clampedTilt,
+            paletteRef: paletteRef ?? null,
+          }),
+        )
+      ) {
+        return;
+      }
       void setLivePositionOverride(target, clampedPan, clampedTilt);
     },
     [
       activeMotionBinding,
+      commitSceneBlockTransform,
       scheduleMotionCenterCommit,
       setLivePositionOverride,
       target,
     ],
   );
+
+  const applyBeamTrait = useCallback(
+    (trait: BeamTraitName, value: number) => {
+      if (
+        commitSceneBlockTransform((blk) =>
+          upsertBeamElementInBlock(blk, { kind: "trait", trait, value }),
+        )
+      ) {
+        return;
+      }
+      void setLiveBeamOverride(target, { [trait]: value });
+    },
+    [commitSceneBlockTransform, setLiveBeamOverride, target],
+  );
+
+  const releasePosition = useCallback(() => {
+    if (
+      commitSceneBlockTransform((blk) => upsertPositionElementInBlock(blk, null))
+    ) {
+      return;
+    }
+    void clearLivePositionOverride(target);
+  }, [clearLivePositionOverride, commitSceneBlockTransform, target]);
+
+  const releaseBeam = useCallback(() => {
+    if (
+      commitSceneBlockTransform((blk) =>
+        upsertBeamElementInBlock(blk, { kind: "clear" }),
+      )
+    ) {
+      return;
+    }
+    void clearLiveBeamOverride(target);
+  }, [clearLiveBeamOverride, commitSceneBlockTransform, target]);
 
   const previewPath = useMemo(() => {
     if (!activeMotionBinding) return null;
@@ -317,6 +439,13 @@ export function MovingHeadControlPanel({
   };
 
   const handleRecallBeamPalette = (bp: BeamPaletteDef) => {
+    if (
+      commitSceneBlockTransform((blk) =>
+        upsertBeamElementInBlock(blk, { kind: "palette", paletteId: bp.id }),
+      )
+    ) {
+      return;
+    }
     void setLiveBeamOverride(target, {
       zoom: bp.zoom ?? null,
       focus: bp.focus ?? null,
@@ -362,33 +491,44 @@ export function MovingHeadControlPanel({
             </span>
           </button>
         </div>
-        <div className="flex items-center gap-1.5 min-w-0">
-          <label
-            htmlFor="mh-target-select"
-            className="font-mono text-[10px] uppercase text-fog shrink-0"
+        {editableScene ? (
+          <span
+            data-testid="mh-scene-authoring-badge"
+            className="h-6 px-2 rounded border border-pine/70 bg-pine/15 font-mono text-[10px] text-frost inline-flex items-center gap-1"
           >
-            Target
-          </label>
-          <select
-            id="mh-target-select"
-            aria-label="Moving Head Target"
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-            className="h-7 max-w-[165px] min-w-0 bg-ink border border-steel rounded px-2 font-mono text-xs text-frost focus:outline-none focus:border-ember truncate"
-          >
-            <option value="all">All Fixtures</option>
-            {showState.groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                Group: {g.name}
-              </option>
-            ))}
-            {showState.patch.map((fx) => (
-              <option key={fx.id} value={fx.id}>
-                {fx.name} (U{fx.universe}.{String(fx.address).padStart(3, "0")})
-              </option>
-            ))}
-          </select>
-        </div>
+            <span className="w-1.5 h-1.5 rounded-full bg-pine" />
+            <span>Scene: {editableScene.name}</span>
+          </span>
+        ) : (
+          <div className="flex items-center gap-1.5 min-w-0">
+            <label
+              htmlFor="mh-target-select"
+              className="font-mono text-[10px] uppercase text-fog shrink-0"
+            >
+              Target
+            </label>
+            <select
+              id="mh-target-select"
+              aria-label="Moving Head Target"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+              className="h-7 max-w-[165px] min-w-0 bg-ink border border-steel rounded px-2 font-mono text-xs text-frost focus:outline-none focus:border-ember truncate"
+            >
+              <option value="all">All Fixtures</option>
+              {showState.groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  Group: {g.name}
+                </option>
+              ))}
+              {showState.patch.map((fx) => (
+                <option key={fx.id} value={fx.id}>
+                  {fx.name} (U{fx.universe}.
+                  {String(fx.address).padStart(3, "0")})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Vertical Stack — fits cleanly inside Live I/O right sidebar without horizontal overflow */}
@@ -422,7 +562,7 @@ export function MovingHeadControlPanel({
                 type="button"
                 data-testid="mh-release-pos-btn"
                 disabled={!hasPosOverride}
-                onClick={() => void clearLivePositionOverride(target)}
+                onClick={releasePosition}
                 className="h-6 px-2 rounded bg-slate border border-steel hover:border-ember text-[10px] font-mono text-fog disabled:opacity-40 inline-flex items-center justify-center gap-1"
               >
                 <RotateCcw className="w-2.5 h-2.5" />
@@ -522,7 +662,7 @@ export function MovingHeadControlPanel({
                   key={pp.id}
                   type="button"
                   data-testid={`pos-palette-${pp.id}`}
-                  onClick={() => applyPosition(pp.pan, pp.tilt, true)}
+                  onClick={() => applyPosition(pp.pan, pp.tilt, true, pp.id)}
                   className="h-6 inline-flex items-center justify-center px-2 rounded bg-slate border border-steel text-[11px] font-mono text-mist hover:text-frost hover:border-ember"
                 >
                   {pp.name}
@@ -543,7 +683,7 @@ export function MovingHeadControlPanel({
               type="button"
               data-testid="mh-release-beam-btn"
               disabled={!hasBeamOverride}
-              onClick={() => void clearLiveBeamOverride(target)}
+              onClick={releaseBeam}
               className="h-6 px-2 rounded bg-slate border border-steel hover:border-ember text-[10px] font-mono text-fog disabled:opacity-40 inline-flex items-center justify-center gap-1"
             >
               <RotateCcw className="w-2.5 h-2.5" />
@@ -563,7 +703,7 @@ export function MovingHeadControlPanel({
               displayMultiplier={100}
               precision={0}
               unit="%"
-              onChange={(v) => void setLiveBeamOverride(target, { zoom: v })}
+              onChange={(v) => applyBeamTrait("zoom", v)}
             />
             <NumericSlider
               label="Focus"
@@ -576,7 +716,7 @@ export function MovingHeadControlPanel({
               displayMultiplier={100}
               precision={0}
               unit="%"
-              onChange={(v) => void setLiveBeamOverride(target, { focus: v })}
+              onChange={(v) => applyBeamTrait("focus", v)}
             />
             <NumericSlider
               label="Iris"
@@ -589,7 +729,7 @@ export function MovingHeadControlPanel({
               displayMultiplier={100}
               precision={0}
               unit="%"
-              onChange={(v) => void setLiveBeamOverride(target, { iris: v })}
+              onChange={(v) => applyBeamTrait("iris", v)}
             />
             <NumericSlider
               label="Frost"
@@ -602,7 +742,7 @@ export function MovingHeadControlPanel({
               displayMultiplier={100}
               precision={0}
               unit="%"
-              onChange={(v) => void setLiveBeamOverride(target, { frost: v })}
+              onChange={(v) => applyBeamTrait("frost", v)}
             />
             <NumericSlider
               label="Prism"
@@ -615,7 +755,7 @@ export function MovingHeadControlPanel({
               displayMultiplier={100}
               precision={0}
               unit="%"
-              onChange={(v) => void setLiveBeamOverride(target, { prism: v })}
+              onChange={(v) => applyBeamTrait("prism", v)}
             />
             <NumericSlider
               label="Prism Rot"
@@ -628,9 +768,7 @@ export function MovingHeadControlPanel({
               displayMultiplier={100}
               precision={0}
               unit="%"
-              onChange={(v) =>
-                void setLiveBeamOverride(target, { prism_rotation: v })
-              }
+              onChange={(v) => applyBeamTrait("prism_rotation", v)}
             />
             <NumericSlider
               label="Gobo Rot"
@@ -643,9 +781,7 @@ export function MovingHeadControlPanel({
               displayMultiplier={100}
               precision={0}
               unit="%"
-              onChange={(v) =>
-                void setLiveBeamOverride(target, { gobo_rotation: v })
-              }
+              onChange={(v) => applyBeamTrait("gobo_rotation", v)}
             />
           </div>
 
@@ -662,9 +798,7 @@ export function MovingHeadControlPanel({
                     key={slot}
                     type="button"
                     data-testid={`mh-gobo-slot-${slot}`}
-                    onClick={() =>
-                      void setLiveBeamOverride(target, { gobo_slot: slot })
-                    }
+                    onClick={() => applyBeamTrait("gobo_slot", slot)}
                     className={`h-6 inline-flex items-center justify-center px-2 rounded font-mono text-[11px] border ${
                       selected
                         ? "bg-ember/25 border-ember text-frost font-semibold"

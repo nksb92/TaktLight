@@ -30,16 +30,13 @@ describe("Drop 9.5 Phase 2 — Unified Settings Modal, UI Scale & Tooltips", () 
     expect(screen.getByTestId("settings-modal")).toBeInTheDocument();
     expect(screen.getByTestId("settings-panel-appearance")).toBeInTheDocument();
 
-    // Switch to Project & Safety tab and toggle Autosave + Rollover
+    // Switch to Project & Safety tab and toggle Autosave
     fireEvent.click(screen.getByTestId("settings-tab-project"));
     expect(screen.getByTestId("settings-panel-project")).toBeInTheDocument();
     const autoToggle = screen.getByTestId("settings-autosave-toggle");
     const initialAuto = autoToggle.getAttribute("aria-checked") === "true";
     fireEvent.click(autoToggle);
     expect(useTaktStore.getState().autosaveEnabled).toBe(!initialAuto);
-
-    const rolloverToggle = screen.getByTestId("settings-rollover-toggle");
-    fireEvent.click(rolloverToggle);
 
     // Open shortcuts modal from Project tab
     fireEvent.click(screen.getByTestId("settings-open-shortcuts-btn"));
@@ -53,17 +50,13 @@ describe("Drop 9.5 Phase 2 — Unified Settings Modal, UI Scale & Tooltips", () 
     fireEvent.keyDown(window, { key: ",", ctrlKey: true });
     expect(screen.getByTestId("settings-modal")).toBeInTheDocument();
 
-    // Switch to Audio / MIDI / Net tab
-    fireEvent.click(screen.getByTestId("settings-tab-io"));
+    // Switch to Live Audio tab (deduplicated from NIC/USB/MIDI) and Auto-Pilot tab
+    const ioTab = screen.getByTestId("settings-tab-io");
+    expect(ioTab).toHaveTextContent("Live Audio");
+    fireEvent.click(ioTab);
     expect(screen.getByTestId("settings-panel-io")).toBeInTheDocument();
-    fireEvent.change(screen.getByTestId("settings-network-adapter-select"), {
-      target: { value: "offline" },
-    });
-    fireEvent.change(screen.getByTestId("settings-network-adapter-select"), {
-      target: { value: "auto" },
-    });
-    fireEvent.click(screen.getByTestId("settings-rescan-usb-btn"));
-    fireEvent.click(screen.getByTestId("settings-midi-takeover-toggle"));
+    fireEvent.click(screen.getByTestId("settings-tab-autopilot"));
+    expect(screen.getByTestId("settings-panel-autopilot")).toBeInTheDocument();
 
     // Switch to Automation & API tab
     fireEvent.click(screen.getByTestId("settings-tab-automation"));

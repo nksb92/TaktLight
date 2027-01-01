@@ -131,7 +131,18 @@ fn parse_gdtf_offsets(raw: &str) -> Vec<usize> {
         .collect()
 }
 
-fn parse_description_xml(xml: &str) -> Result<(String, String, String, BTreeMap<String, Vec<GdtfWheelSlot>>, Vec<GdtfMode>), String> {
+fn parse_description_xml(
+    xml: &str,
+) -> Result<
+    (
+        String,
+        String,
+        String,
+        BTreeMap<String, Vec<GdtfWheelSlot>>,
+        Vec<GdtfMode>,
+    ),
+    String,
+> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
 
@@ -172,7 +183,10 @@ fn parse_description_xml(xml: &str) -> Result<(String, String, String, BTreeMap<
                         }
                     }
                     "Wheel" => {
-                        let wname = attrs.get("Name").cloned().unwrap_or_else(|| "Wheel".to_string());
+                        let wname = attrs
+                            .get("Name")
+                            .cloned()
+                            .unwrap_or_else(|| "Wheel".to_string());
                         cur_wheel = Some((wname, Vec::new()));
                     }
                     "Slot" => {
@@ -232,7 +246,8 @@ fn parse_description_xml(xml: &str) -> Result<(String, String, String, BTreeMap<
                                 }
                             }
                             if ch.wheel_ref.is_none() {
-                                if let Some(w) = attrs.get("Wheel").filter(|s| !s.trim().is_empty()) {
+                                if let Some(w) = attrs.get("Wheel").filter(|s| !s.trim().is_empty())
+                                {
                                     ch.wheel_ref = Some(w.clone());
                                 }
                             }
@@ -297,7 +312,9 @@ fn parse_description_xml(xml: &str) -> Result<(String, String, String, BTreeMap<
         return Err("GDTF description.xml missing FixtureType Name".to_string());
     }
     if modes.is_empty() {
-        return Err(format!("GDTF fixture '{name}' contains no usable DMXMode entries"));
+        return Err(format!(
+            "GDTF fixture '{name}' contains no usable DMXMode entries"
+        ));
     }
 
     Ok((manufacturer, name, short_name, wheels, modes))
@@ -329,7 +346,10 @@ fn map_gdtf_attribute(attr: &str) -> (&'static str, Option<&'static str>) {
         "Prism1PosRotate" | "Prism1Pos" => ("PrismRotation", None),
         "Gobo1PosRotate" | "Gobo2PosRotate" => ("WheelRotation", None),
         s if s.starts_with("Shutter") || s.starts_with("Strobe") => ("ShutterStrobe", None),
-        s if s.starts_with("Color") && !s.starts_with("ColorAdd_") && !s.starts_with("ColorSub_") => {
+        s if s.starts_with("Color")
+            && !s.starts_with("ColorAdd_")
+            && !s.starts_with("ColorSub_") =>
+        {
             ("WheelSlot", None)
         }
         s if s.starts_with("Gobo") => ("WheelSlot", None),
@@ -533,7 +553,9 @@ pub fn convert_gdtf_description_xml_to_ofl(xml: &str) -> Result<ConvertedGdtfFix
     }
 
     if modes_json.is_empty() {
-        return Err(format!("GDTF fixture '{name}' had no valid DMX channel offsets"));
+        return Err(format!(
+            "GDTF fixture '{name}' had no valid DMX channel offsets"
+        ));
     }
 
     let category = if has_pan_tilt {
@@ -580,7 +602,10 @@ pub fn convert_gdtf_description_xml_to_ofl(xml: &str) -> Result<ConvertedGdtfFix
     if !ofl_wheels.is_empty() {
         root.insert("wheels".to_string(), json!(ofl_wheels));
     }
-    root.insert("availableChannels".to_string(), Value::Object(available_channels));
+    root.insert(
+        "availableChannels".to_string(),
+        Value::Object(available_channels),
+    );
     root.insert("modes".to_string(), Value::Array(modes_json));
 
     let raw_json = serde_json::to_string_pretty(&Value::Object(root))
@@ -639,8 +664,8 @@ pub fn convert_gdtf_bytes_to_ofl(bytes: &[u8]) -> Result<ConvertedGdtfFixture, S
         }
     }
 
-    let xml = xml_content
-        .ok_or_else(|| "GDTF archive does not contain description.xml".to_string())?;
+    let xml =
+        xml_content.ok_or_else(|| "GDTF archive does not contain description.xml".to_string())?;
     convert_gdtf_description_xml_to_ofl(&xml)
 }
 
@@ -712,7 +737,8 @@ mod tests {
             zip.write_all(SAMPLE_GDTF_XML.as_bytes()).unwrap();
             zip.finish().unwrap();
         }
-        let converted = convert_gdtf_bytes_to_ofl(&buf.into_inner()).expect("gdtf converts cleanly");
+        let converted =
+            convert_gdtf_bytes_to_ofl(&buf.into_inner()).expect("gdtf converts cleanly");
         assert_eq!(converted.manufacturer, "Robe");
         assert_eq!(converted.name, "Robe Pointe Pro");
         assert_eq!(converted.definition.categories, vec!["Moving Head"]);
@@ -722,7 +748,10 @@ mod tests {
         assert_eq!(expanded[0].channel_count, 10);
         assert!(matches!(expanded[0].channels[0].role, ChannelRole::Pan));
         assert_eq!(expanded[0].channels[0].fine_channel_offset, Some(1));
-        assert!(matches!(expanded[0].channels[4].role, ChannelRole::Intensity));
+        assert!(matches!(
+            expanded[0].channels[4].role,
+            ChannelRole::Intensity
+        ));
         assert!(matches!(expanded[0].channels[6].role, ChannelRole::Zoom));
         assert!(matches!(expanded[0].channels[7].role, ChannelRole::Focus));
 

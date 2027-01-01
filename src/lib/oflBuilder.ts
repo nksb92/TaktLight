@@ -1547,7 +1547,9 @@ export function validateAndExpandOflLocally(
     }
 
     const offsetMap = new Map<string, number>();
-    pending.forEach((p, idx) => offsetMap.set(p.name, idx));
+    pending.forEach((p, idx) => {
+      offsetMap.set(p.name, idx);
+    });
 
     const channels: ExpandedChannel[] = pending.map((p, idx) => {
       const fineInfo = fineMap.get(p.name);

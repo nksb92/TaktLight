@@ -143,7 +143,7 @@ Atmospheric units (hazers, foggers, CO₂ jets) require stricter guardrails than
 
 ### Step-by-Step Safe Hazer Setup
 1. **Reserve Dedicated High DMX Channels:** Address your hazer/fogger at the top of a universe (for example, channel `500` for Output and `501` for Fan) well away from patched lighting fixtures so accidental fixture rollovers never touch it.
-2. **Create a Hazer Lane (`Live → Atmo`):** Enter a descriptive name (e.g., `Stage Left Hazer`), Universe, Output Channel, optional Fan Channel, **`Max DMX`** ceiling (for example, `220` instead of `255` in venues with optical smoke detectors), and **`Max Burst`** limit (`1–60 s`, e.g., `8 s`).
+2. **Create a Hazer Lane (`Live → Atmo`):** Select a patched atmospheric unit from **Link Patched Fixture** to auto-fill Name, Universe, Output Channel, and Fan Channel (or enter them manually), then set **`Max DMX`** ceiling (for example, `220` instead of `255` in venues with optical smoke detectors) and **`Max Burst`** limit (`1–60 s`, e.g., `8 s`).
 3. **Explicit Arming Interlock (`SAFE` / `ARMED`):** Every lane boots **`SAFE` (disarmed)** and forces DMX `0` on both Output and Fan channels regardless of slider position or MIDI/API burst commands. Click **`ARMED`** explicitly only when the stage is clear and ready for haze.
 4. **Fire Bounded Bursts Safely:** Clicking **`BURST`** (or triggering via MIDI/REST) runs a deterministic countdown timer inside the `44.0 Hz` Rust loop clamped to `max_burst_sec` — even if the UI freezes or a MIDI controller disconnects mid-press, the engine cuts haze output automatically when the timer expires.
 5. **Blackout, Grand Master & Auto-Pilot Immunity:** Armed hazer lanes are evaluated in Stage 4.5 after lighting mixing so toggling **BLACKOUT**, pulling **Grand Master** to `0%`, firing **Flash/Strobe**, or running **Energy Auto-Pilot** never kills or surges atmospheric machines. Only **`E-STOP ALL`**, disarming the lane, or manual **Channel Park** in DMX Monitor overrides the lane.
@@ -155,7 +155,7 @@ Atmospheric units (hazers, foggers, CO₂ jets) require stricter guardrails than
 Live audio-reactive mode and **Energy Auto-Pilot** can listen to a microphone/line-in interface or directly capture music playing out of your computer (DJ software, browser, DAW, or media player) via loopback.
 
 ### Windows (WASAPI Loopback)
-1. Open **Live → Audio**.
+1. Open **Settings (`Ctrl+,`) → Live Audio** (or use the quick Audio drawer on the **Live → Auto-Pilot** dock).
 2. Toggle **System Loopback** on and choose your playback device (for example, `Speakers (Realtek Audio) [Loopback]` or your DJ audio interface output).
 3. Leave **Auto-Gain (AGC)** enabled for consistent energy classification across loud and quiet tracks (rolling `12 s` normalization with digital-silence guard).
 4. Play music and confirm the 4-band level meters (`Sub`, `Low-Mid`, `Mid`, `High`) and BPM confidence indicator respond smoothly.
@@ -164,7 +164,7 @@ Live audio-reactive mode and **Energy Auto-Pilot** can listen to a microphone/li
 ### Linux (PipeWire / PulseAudio)
 Because raw Linux ALSA does not expose output sinks as loopback inputs automatically, TaktLight scans PipeWire/PulseAudio monitor sources (`*.monitor`) via `pactl`:
 
-1. Open **Live → Audio** and select **System Default Output [Loopback]** or a specific `*.monitor` device.
+1. Open **Settings (`Ctrl+,`) → Live Audio** (or the **Live → Auto-Pilot** quick Audio drawer) and select **System Default Output [Loopback]** or a specific `*.monitor` device.
 2. If you want to route a specific application (such as Mixxx, Rekordbox via Wine, or Spotify) instead of the whole desktop output, open **`pavucontrol`** (Recording tab) or **`qpwgraph`** and connect the desired sink's `monitor` output to TaktLight's capture stream.
 3. On minimal ALSA-only setups without PipeWire/PulseAudio, load the kernel loopback module (`sudo modprobe snd-aloop`) and select the `Loopback` capture device.
 

@@ -1,10 +1,13 @@
+import { ScrollArea } from "./ui";
 import {
   AlertTriangle,
   ArrowDown,
   ArrowLeft,
+  ArrowRight,
   ArrowUp,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Code2,
   Download,
@@ -20,12 +23,10 @@ import { useEffect, useMemo, useState } from "react";
 import {
   type CompiledCreatorFixture,
   type CreatorCapabilityRange,
-  type CreatorChannelRole,
   type CreatorChannelSpec,
   type CreatorModeEntry,
   type CreatorModeSpec,
   type CreatorTemplateInfo,
-  type CreatorWheelSpec,
   deriveFixtureSlug,
   type FixtureCreatorSpec,
   formatChannelRoleLabel,
@@ -33,87 +34,17 @@ import {
 import type { FixtureDetail } from "../lib/oflBuilder";
 import { useTaktStore } from "../store/useTaktStore";
 import { ConfirmModal } from "./ConfirmModal";
+import {
+  applySmartMatrixToggle,
+  CATEGORIES,
+  OFL_CAPABILITY_TYPE_OPTIONS,
+  optionKeyToRole,
+  ROLE_OPTIONS,
+  reorderModeEntry,
+  roleToOptionKey,
+  syncSingleModeEntriesWithChannels,
+} from "./fixtures/creatorHelpers";
 import { Switch } from "./Switch";
-
-const CATEGORIES = [
-  "Color Changer",
-  "Pixel Bar",
-  "Moving Head",
-  "Strobe",
-  "Dimmer",
-  "LED Tube",
-  "Blinder",
-  "Smoke",
-  "Effect",
-  "Other",
-];
-
-const ROLE_OPTIONS: ReadonlyArray<{
-  value: string;
-  label: string;
-  role: CreatorChannelRole;
-}> = [
-  { value: "intensity", label: "Intensity (Dimmer)", role: { kind: "intensity" } },
-  { value: "color:Red", label: "Color: Red", role: { kind: "color_intensity", color: "Red" } },
-  { value: "color:Green", label: "Color: Green", role: { kind: "color_intensity", color: "Green" } },
-  { value: "color:Blue", label: "Color: Blue", role: { kind: "color_intensity", color: "Blue" } },
-  { value: "color:White", label: "Color: White", role: { kind: "color_intensity", color: "White" } },
-  { value: "color:Warm White", label: "Color: Warm White", role: { kind: "color_intensity", color: "Warm White" } },
-  { value: "color:Cold White", label: "Color: Cold White", role: { kind: "color_intensity", color: "Cold White" } },
-  { value: "color:Amber", label: "Color: Amber", role: { kind: "color_intensity", color: "Amber" } },
-  { value: "color:Lime", label: "Color: Lime", role: { kind: "color_intensity", color: "Lime" } },
-  { value: "color:UV", label: "Color: UV", role: { kind: "color_intensity", color: "UV" } },
-  { value: "color:Cyan", label: "Color: Cyan", role: { kind: "color_intensity", color: "Cyan" } },
-  { value: "color:Magenta", label: "Color: Magenta", role: { kind: "color_intensity", color: "Magenta" } },
-  { value: "color:Yellow", label: "Color: Yellow", role: { kind: "color_intensity", color: "Yellow" } },
-  { value: "shutter_strobe", label: "Shutter / Strobe", role: { kind: "shutter_strobe" } },
-  { value: "wheel_slot", label: "Color Wheel", role: { kind: "wheel_slot", wheel_name: "Color Wheel" } },
-  { value: "pan", label: "Pan", role: { kind: "pan" } },
-  { value: "tilt", label: "Tilt", role: { kind: "tilt" } },
-  { value: "zoom", label: "Zoom", role: { kind: "zoom" } },
-  { value: "focus", label: "Focus", role: { kind: "focus" } },
-  { value: "iris", label: "Iris", role: { kind: "iris" } },
-  { value: "frost", label: "Frost", role: { kind: "frost" } },
-  { value: "gobo_wheel", label: "Gobo Wheel", role: { kind: "gobo_wheel", wheel_name: "Gobo Wheel" } },
-  { value: "gobo_rotation", label: "Gobo Rotation", role: { kind: "gobo_rotation" } },
-  { value: "prism", label: "Prism", role: { kind: "prism" } },
-  { value: "prism_rotation", label: "Prism Rotation", role: { kind: "prism_rotation" } },
-  { value: "speed", label: "Speed", role: { kind: "speed" } },
-  { value: "effect", label: "Effect / Macro", role: { kind: "effect" } },
-  { value: "maintenance", label: "Maintenance / Reset", role: { kind: "maintenance" } },
-  { value: "generic", label: "Generic", role: { kind: "generic" } },
-];
-
-function roleToOptionKey(role: CreatorChannelRole): string {
-  if (role.kind === "color_intensity") return `color:${role.color}`;
-  return role.kind;
-}
-
-function optionKeyToRole(
-  key: string,
-  wheels: CreatorWheelSpec[],
-): CreatorChannelRole {
-  if (key === "wheel_slot") {
-    const colorWheel = wheels.find(
-      (w) => !w.slots.some((s) => s.slot_type === "Gobo"),
-    );
-    return {
-      kind: "wheel_slot",
-      wheel_name: colorWheel?.name ?? "Color Wheel",
-    };
-  }
-  if (key === "gobo_wheel") {
-    const goboWheel = wheels.find((w) =>
-      w.slots.some((s) => s.slot_type === "Gobo"),
-    );
-    return {
-      kind: "gobo_wheel",
-      wheel_name: goboWheel?.name ?? "Gobo Wheel",
-    };
-  }
-  const found = ROLE_OPTIONS.find((opt) => opt.value === key);
-  return found?.role ?? { kind: "generic" };
-}
 
 export interface FixtureCreatorViewProps {
   initialSpec: FixtureCreatorSpec;
@@ -237,7 +168,7 @@ export function FixtureCreatorView({
     setEditorMode("visual");
   };
 
-  const handleSave = async () => {
+  const handleSave = async (patchAfterSave = false) => {
     const targetSlug = deriveFixtureSlug(slug || spec.name);
     setSaving(true);
     setSaveError(null);
@@ -254,6 +185,15 @@ export function FixtureCreatorView({
       }
       setDirty(false);
       onSaved(res.detail);
+      if (patchAfterSave) {
+        useTaktStore.getState().handoffFixtureToPatch({
+          profileId: res.detail.summary.id,
+          modeName:
+            activePreviewMode?.name ??
+            res.detail.expanded_modes[0]?.name ??
+            null,
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -292,14 +232,10 @@ export function FixtureCreatorView({
         is_template: false,
         capabilities: [],
       };
-      const modes = prev.modes.map((m, mi) =>
-        mi === 0
-          ? {
-              ...m,
-              entries: [...m.entries, { kind: "channel" as const, name }],
-            }
-          : m,
-      );
+      const modes = prev.modes.map((m) => ({
+        ...m,
+        entries: [...m.entries, { kind: "channel" as const, name }],
+      }));
       return {
         ...prev,
         channels: [...prev.channels, nextCh],
@@ -329,7 +265,11 @@ export function FixtureCreatorView({
       const nextChannels = [...prev.channels];
       const [moved] = nextChannels.splice(fromIdx, 1);
       nextChannels.splice(toIdx, 0, moved);
-      return { ...prev, channels: nextChannels };
+      return {
+        ...prev,
+        channels: nextChannels,
+        modes: syncSingleModeEntriesWithChannels(nextChannels, prev.modes),
+      };
     });
   };
 
@@ -650,11 +590,22 @@ export function FixtureCreatorView({
             type="button"
             data-testid="creator-save-btn"
             disabled={saving || compiled?.valid === false}
-            onClick={() => void handleSave()}
-            className="h-7 inline-flex items-center justify-center gap-1.5 px-3 rounded bg-ember hover:bg-burnt text-xs font-medium text-frost disabled:opacity-40"
+            onClick={() => void handleSave(false)}
+            className="h-7 inline-flex items-center justify-center gap-1.5 px-3 rounded border border-steel bg-ink hover:border-ember text-xs font-medium text-frost disabled:opacity-40"
           >
             <Save className="w-3.5 h-3.5" />
             <span>{saving ? "Saving…" : "Save to Project"}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="creator-save-and-patch-btn"
+            disabled={saving || compiled?.valid === false}
+            onClick={() => void handleSave(true)}
+            className="h-7 inline-flex items-center justify-center gap-1.5 px-3 rounded bg-ember hover:bg-burnt text-xs font-medium text-frost disabled:opacity-40"
+          >
+            <span>Save &amp; Patch</span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
@@ -672,7 +623,7 @@ export function FixtureCreatorView({
       {/* Main Split: Authoring Left + Rust Live DMX Map Right */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-3 flex-1 min-h-0">
         {/* Left Authoring Column */}
-        <div className="bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-3 overflow-y-auto">
+        <ScrollArea className="bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-3">
           {isNewFixture && templates.length > 0 && editorMode === "visual" && (
             <div className="bg-pitch border border-steel/70 rounded p-2.5 flex flex-col gap-1.5">
               <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-fog">
@@ -813,19 +764,7 @@ export function FixtureCreatorView({
                       testId="creator-matrix-switch"
                       ariaLabel="Enable Multi-Cell Matrix"
                       onChange={(enabled) =>
-                        updateSpec((p) => ({
-                          ...p,
-                          matrix: enabled
-                            ? {
-                                enabled: true,
-                                pixel_count: p.matrix?.pixel_count ?? [8, 1, 1],
-                                channel_order:
-                                  p.matrix?.channel_order ?? "perPixel",
-                                repeat_for:
-                                  p.matrix?.repeat_for ?? "eachPixelABC",
-                              }
-                            : null,
-                        }))
+                        updateSpec((p) => applySmartMatrixToggle(p, enabled))
                       }
                     />
                   </div>
@@ -1188,16 +1127,29 @@ export function FixtureCreatorView({
                                   }
                                   className="h-7 w-14 px-1.5 rounded border border-steel bg-pitch font-mono text-xs text-frost"
                                 />
-                                <input
-                                  type="text"
+                                <select
+                                  aria-label="Capability Type"
                                   value={cap.cap_type}
                                   onChange={(e) =>
                                     updateCapabilityRange(idx, ci, {
                                       cap_type: e.target.value,
                                     })
                                   }
-                                  className="h-7 w-32 px-2 rounded border border-steel bg-pitch font-mono text-xs text-mist"
-                                />
+                                  className="h-7 w-36 px-2 rounded border border-steel bg-pitch font-mono text-xs text-mist"
+                                >
+                                  {!OFL_CAPABILITY_TYPE_OPTIONS.some(
+                                    (opt) => opt.value === cap.cap_type,
+                                  ) && (
+                                    <option value={cap.cap_type}>
+                                      {cap.cap_type}
+                                    </option>
+                                  )}
+                                  {OFL_CAPABILITY_TYPE_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
                                 {cap.cap_type === "ShutterStrobe" && (
                                   <select
                                     value={cap.shutter_effect ?? "Strobe"}
@@ -1470,13 +1422,51 @@ export function FixtureCreatorView({
                         {mode.entries.map((entry, eIdx) => (
                           <div
                             key={eIdx}
-                            className="h-7 inline-flex items-center gap-1.5 px-2 rounded border border-steel bg-pitch font-mono text-[11px] text-mist"
+                            className="h-7 inline-flex items-center gap-1 px-2 rounded border border-steel bg-pitch font-mono text-[11px] text-mist"
                           >
+                            {mode.entries.length > 1 && (
+                              <button
+                                type="button"
+                                aria-label="Move mode entry left"
+                                disabled={eIdx === 0}
+                                onClick={() =>
+                                  updateMode(mIdx, {
+                                    entries: reorderModeEntry(
+                                      mode.entries,
+                                      eIdx,
+                                      eIdx - 1,
+                                    ),
+                                  })
+                                }
+                                className="text-fog hover:text-frost disabled:opacity-30"
+                              >
+                                <ChevronLeft className="w-3 h-3" />
+                              </button>
+                            )}
                             <span>
                               {entry.kind === "channel"
                                 ? entry.name
                                 : `Matrix (${entry.template_channels.length}ch × ${spec.matrix?.pixel_count[0] ?? 1}×${spec.matrix?.pixel_count[1] ?? 1})`}
                             </span>
+                            {mode.entries.length > 1 && (
+                              <button
+                                type="button"
+                                aria-label="Move mode entry right"
+                                disabled={eIdx === mode.entries.length - 1}
+                                onClick={() =>
+                                  updateMode(mIdx, {
+                                    entries: reorderModeEntry(
+                                      mode.entries,
+                                      eIdx,
+                                      eIdx + 1,
+                                    ),
+                                  })
+                                }
+                                className="text-fog hover:text-frost disabled:opacity-30"
+                              >
+                                <ChevronRight className="w-3 h-3" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               aria-label="Remove mode entry"
@@ -1487,7 +1477,7 @@ export function FixtureCreatorView({
                                   ),
                                 })
                               }
-                              className="text-fog hover:text-signal"
+                              className="text-fog hover:text-signal ml-0.5"
                             >
                               ×
                             </button>
@@ -1523,7 +1513,7 @@ export function FixtureCreatorView({
               </section>
             </>
           )}
-        </div>
+        </ScrollArea>
 
         {/* Right Live Rust DMX Channel Map */}
         <aside className="bg-slate-dark border border-steel rounded-panel p-3 flex flex-col gap-2.5 overflow-hidden">
@@ -1551,14 +1541,14 @@ export function FixtureCreatorView({
           </div>
 
           {compiled && !compiled.valid && (
-            <div className="bg-pitch border border-signal/70 rounded p-2 flex flex-col gap-1 max-h-36 overflow-y-auto">
+            <ScrollArea className="bg-pitch border border-signal/70 rounded p-2 flex flex-col gap-1 max-h-36">
               {compiled.issues.map((iss, i) => (
                 <div key={i} className="font-mono text-[10px] text-frost">
                   <span className="text-signal">{iss.instance_path}:</span>{" "}
                   {iss.message}
                 </div>
               ))}
-            </div>
+            </ScrollArea>
           )}
 
           {previewModes.length > 0 && (
@@ -1582,7 +1572,7 @@ export function FixtureCreatorView({
             </div>
           )}
 
-          <div className="flex-1 min-h-0 overflow-y-auto border border-steel/60 rounded bg-pitch">
+          <ScrollArea className="flex-1 min-h-0 border border-steel/60 rounded bg-pitch">
             {activePreviewMode ? (
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 bg-ink border-b border-steel/70 font-mono text-[10px] text-fog">
@@ -1617,7 +1607,7 @@ export function FixtureCreatorView({
                 Fix schema issues to preview expanded DMX channels.
               </div>
             )}
-          </div>
+          </ScrollArea>
         </aside>
       </div>
 

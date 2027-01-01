@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AutomationSettingsModal } from "../AutomationSettingsModal";
+import { AutomationSettingsContent } from "../AutomationSettingsModal";
 import { EnergyAutoPilotPanel } from "../EnergyAutoPilotPanel";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { FixtureGrid2D } from "../FixtureGrid2D";
@@ -598,10 +598,11 @@ describe("Batch 7 Final Coverage — Pushing Components Above 95%", () => {
     }
   });
 
-  it("AutomationSettingsModal covers MCP host tabs, config inputs, and clipboard copy; StudioWorkspace covers expanded split handles; ErrorBoundary catches render errors", () => {
+  it("AutomationSettingsContent covers MCP host tabs, config inputs, and clipboard copy; StudioWorkspace covers expanded split handles; ErrorBoundary catches render errors", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    useTaktStore.setState({ automationModalOpen: true });
-    const { container: modalContainer } = render(<AutomationSettingsModal />);
+    const { container: modalContainer } = render(
+      <AutomationSettingsContent active />,
+    );
     const modalButtons = Array.from(modalContainer.querySelectorAll("button"));
     for (const btn of modalButtons) {
       if (/(copy|claude|cursor|antigravity|generic|generate|save|apply)/i.test(btn.textContent ?? "") || /copy/i.test(btn.getAttribute("title") ?? "")) {
@@ -612,7 +613,6 @@ describe("Batch 7 Final Coverage — Pushing Components Above 95%", () => {
     for (const cb of checkboxes) fireEvent.click(cb);
     const numInputs = Array.from(modalContainer.querySelectorAll('input[type="number"]'));
     for (const ni of numInputs) fireEvent.change(ni, { target: { value: "18422" } });
-    useTaktStore.setState({ automationModalOpen: false });
 
     // Expanded timeline mode in StudioWorkspace mounts the expandedUpper SplitHandle (L201-212)
     useTaktStore.setState((s) => ({

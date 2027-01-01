@@ -246,7 +246,8 @@ impl FixtureTraitState {
         if blackout {
             self.master_dimmer = 0.0;
         } else if !self.any_cell_dimmer_touched && self.master_dimmer_touched {
-            self.master_dimmer = (self.master_dimmer * grand_master.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+            self.master_dimmer =
+                (self.master_dimmer * grand_master.clamp(0.0, 1.0)).clamp(0.0, 1.0);
         }
     }
 }
@@ -310,7 +311,11 @@ impl CellTraitState {
     }
 
     pub fn finalize_cell_state(&mut self, grand_master: f32, blackout: bool) {
-        self.finalize_cell_state_with_fixture(&FixtureTraitState::default(), grand_master, blackout);
+        self.finalize_cell_state_with_fixture(
+            &FixtureTraitState::default(),
+            grand_master,
+            blackout,
+        );
     }
 }
 
@@ -504,17 +509,15 @@ pub fn fold_layers_into_states(
         }
     }
 
-    let color_map: HashMap<&str, &CompiledColorPalette> = color_palettes
-        .iter()
-        .map(|p| (p.id.as_str(), p))
-        .collect();
-    let dimmer_map: HashMap<&str, &CompiledDimmerPalette> = dimmer_palettes
-        .iter()
-        .map(|p| (p.id.as_str(), p))
-        .collect();
+    let color_map: HashMap<&str, &CompiledColorPalette> =
+        color_palettes.iter().map(|p| (p.id.as_str(), p)).collect();
+    let dimmer_map: HashMap<&str, &CompiledDimmerPalette> =
+        dimmer_palettes.iter().map(|p| (p.id.as_str(), p)).collect();
 
-    let mut sorted_layers: Vec<&SmartControlLayer> =
-        layers.iter().filter(|l| l.enabled && l.alpha > 0.0).collect();
+    let mut sorted_layers: Vec<&SmartControlLayer> = layers
+        .iter()
+        .filter(|l| l.enabled && l.alpha > 0.0)
+        .collect();
     sorted_layers.sort_by_key(|l| (l.priority, l.trigger_order));
 
     for layer in sorted_layers {

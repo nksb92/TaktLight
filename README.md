@@ -76,7 +76,7 @@ Designed as a streamlined studio lighting controller inspired by the **Daslight 
 * **Documentation, Starter Shows & In-App Help:**
   * Structured user manual, workspace reference, task-oriented How-To guides (Hardware & Network, Show Programming, API & MCP, Troubleshooting & FAQ), curated `.takt.xml` starter shows in `examples/`, searchable GitHub Pages documentation site (`https://nksb92.github.io/TaktLight/`), contextual in-app Help links, read-only offline-safe GitHub Release check (**Help → Check for New Releases...**, enabled by default and silent when offline), and modernized segmented **"T."** brand identity & desktop icons.
 * **Future Roadmap:**
-  * Studio FX Pack & Scene Stacks (Drop 11.5), Pro Live Console Overhaul / Touch Remote / Stream Deck / OSC / DMX-In (Drop 12), Live Show Runner / Setlists / Cue Lists (Drop 13), and DJ Link & Hybrid Sync (Drop 14). See [docs/ROADMAP.md](./docs/ROADMAP.md) for Drops 11.5–17.
+  * Studio Live FX Previews, Moving Head Limit Calibration & Getting Started (Drop 11.7), Pro Live Console Overhaul / Touch Remote / Stream Deck / OSC / DMX-In (Drop 12), Live Show Runner / Setlists / Cue Lists (Drop 13), and DJ Link & Hybrid Sync (Drop 14). See [docs/ROADMAP.md](./docs/ROADMAP.md) for Drops 11.7–17.
 
 ---
 

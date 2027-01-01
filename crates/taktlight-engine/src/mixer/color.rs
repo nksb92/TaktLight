@@ -154,9 +154,15 @@ pub fn srgb_to_linear_rgb(rgb: [u8; 3]) -> [f32; 3] {
 
 pub fn linear_rgb_to_srgb_u8(rgb: [f32; 3]) -> [u8; 3] {
     [
-        (linear_channel_to_srgb(rgb[0]) * 255.0).round().clamp(0.0, 255.0) as u8,
-        (linear_channel_to_srgb(rgb[1]) * 255.0).round().clamp(0.0, 255.0) as u8,
-        (linear_channel_to_srgb(rgb[2]) * 255.0).round().clamp(0.0, 255.0) as u8,
+        (linear_channel_to_srgb(rgb[0]) * 255.0)
+            .round()
+            .clamp(0.0, 255.0) as u8,
+        (linear_channel_to_srgb(rgb[1]) * 255.0)
+            .round()
+            .clamp(0.0, 255.0) as u8,
+        (linear_channel_to_srgb(rgb[2]) * 255.0)
+            .round()
+            .clamp(0.0, 255.0) as u8,
     ]
 }
 
@@ -491,9 +497,9 @@ mod tests {
         let rg_mid_lab = linear_rgb_to_oklab(rg.sample_linear_rgb(0.5));
         let naive_olive_lab = linear_rgb_to_oklab(srgb_to_linear_rgb([128, 128, 0]));
         let rg_chroma = (rg_mid_lab[1] * rg_mid_lab[1] + rg_mid_lab[2] * rg_mid_lab[2]).sqrt();
-        let olive_chroma =
-            (naive_olive_lab[1] * naive_olive_lab[1] + naive_olive_lab[2] * naive_olive_lab[2])
-                .sqrt();
+        let olive_chroma = (naive_olive_lab[1] * naive_olive_lab[1]
+            + naive_olive_lab[2] * naive_olive_lab[2])
+            .sqrt();
         assert!(rg_mid_lab[0] > naive_olive_lab[0] + 0.15);
         assert!(rg_chroma > olive_chroma);
     }

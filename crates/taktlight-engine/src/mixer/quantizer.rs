@@ -90,13 +90,7 @@ pub fn extract_rgbw(
     }
 }
 
-pub fn quantize_value_u8(
-    v: f32,
-    gamma: f32,
-    min_dmx: u8,
-    max_dmx: u8,
-    apply_deadzone: bool,
-) -> u8 {
+pub fn quantize_value_u8(v: f32, gamma: f32, min_dmx: u8, max_dmx: u8, apply_deadzone: bool) -> u8 {
     if !v.is_finite() {
         return 0;
     }
@@ -104,7 +98,11 @@ pub fn quantize_value_u8(
     if v <= 0.0 {
         return 0;
     }
-    let safe_gamma = if gamma.is_finite() { gamma.max(0.1) } else { 1.0 };
+    let safe_gamma = if gamma.is_finite() {
+        gamma.max(0.1)
+    } else {
+        1.0
+    };
     let v_gamma = v.powf(safe_gamma);
     if apply_deadzone {
         let min_f = min_dmx as f32;
@@ -131,7 +129,11 @@ pub fn quantize_value_u16(
     if v <= 0.0 {
         return 0;
     }
-    let safe_gamma = if gamma.is_finite() { gamma.max(0.1) } else { 1.0 };
+    let safe_gamma = if gamma.is_finite() {
+        gamma.max(0.1)
+    } else {
+        1.0
+    };
     let v_gamma = v.powf(safe_gamma);
     if apply_deadzone {
         let min_16 = (min_dmx as f32) * 257.0;
@@ -332,12 +334,8 @@ fn color_component_for_ofl(
 
 /// Linearly quantizes mechanical/optical traits (`Pan`, `Tilt`, `Zoom`, `Focus`, `Iris`, `Frost`)
 /// without fixture dimmer gamma or dimmer deadzone clamping, supporting 16-bit coarse/fine pairs.
-fn write_linear_slot<F>(
-    slot_idx: usize,
-    fixture: &CompiledFixture,
-    val: f32,
-    write_channel: &mut F,
-) where
+fn write_linear_slot<F>(slot_idx: usize, fixture: &CompiledFixture, val: f32, write_channel: &mut F)
+where
     F: FnMut(&CompiledChannelSlot, u8),
 {
     let v = if val.is_finite() {
@@ -389,7 +387,10 @@ pub fn map_rotation_dmx(speed: f32, ranges: &[RotationRange], default_val: u8) -
         return (((s + 1.0) * 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
     }
     if s.abs() <= 0.02 {
-        if let Some(stop) = ranges.iter().find(|r| r.direction == RotationDirection::Stop) {
+        if let Some(stop) = ranges
+            .iter()
+            .find(|r| r.direction == RotationDirection::Stop)
+        {
             return ((stop.dmx_range[0] as u16 + stop.dmx_range[1] as u16) / 2) as u8;
         }
         return default_val;
@@ -509,7 +510,8 @@ where
     F: FnMut(&CompiledChannelSlot, u8),
 {
     let cal = fixture.calibration;
-    let use_precomputed = fixture.cell_has_dedicated_intensity.len() == (fixture.cell_count as usize)
+    let use_precomputed = fixture.cell_has_dedicated_intensity.len()
+        == (fixture.cell_count as usize)
         && fixture.cell_has_white.len() == (fixture.cell_count as usize);
 
     let has_hardware_shutter = if use_precomputed {
@@ -680,7 +682,8 @@ where
                 }
             }
             ChannelRole::ShutterStrobe { capabilities } => {
-                let dmx = map_hardware_shutter_dmx(fx_state.shutter, capabilities, ch.default_value);
+                let dmx =
+                    map_hardware_shutter_dmx(fx_state.shutter, capabilities, ch.default_value);
                 write_channel(ch, dmx);
             }
             ChannelRole::WheelSlot { slots, .. } => {
@@ -689,9 +692,10 @@ where
                         .get(cell_index as usize)
                         .map(|c| c.color)
                         .unwrap_or([0.0, 0.0, 0.0]),
-                    ChannelTarget::Fixture => {
-                        local_cells.first().map(|c| c.color).unwrap_or([0.0, 0.0, 0.0])
-                    }
+                    ChannelTarget::Fixture => local_cells
+                        .first()
+                        .map(|c| c.color)
+                        .unwrap_or([0.0, 0.0, 0.0]),
                 };
                 let dmx = select_color_wheel_dmx_precomputed(
                     target_rgb,
@@ -761,13 +765,12 @@ where
                 let virtual_dim = if has_int {
                     1.0
                 } else {
-                    let master_factor = if !fixture_has_master_intensity
-                        && fx_state.master_dimmer_touched
-                    {
-                        fx_state.master_dimmer
-                    } else {
-                        1.0
-                    };
+                    let master_factor =
+                        if !fixture_has_master_intensity && fx_state.master_dimmer_touched {
+                            fx_state.master_dimmer
+                        } else {
+                            1.0
+                        };
                     (cell_dim * master_factor * strobe_gate).clamp(0.0, 1.0)
                 };
 
@@ -805,12 +808,7 @@ where
                         cal.gamma,
                     )
                 } else {
-                    (
-                        perceptual_rgb[0],
-                        perceptual_rgb[1],
-                        perceptual_rgb[2],
-                        0.0,
-                    )
+                    (perceptual_rgb[0], perceptual_rgb[1], perceptual_rgb[2], 0.0)
                 };
 
                 let component = if bicolor_white_only
@@ -894,7 +892,12 @@ mod tests {
             cell_start: 0,
             cell_count: 2,
             channels: vec![
-                make_slot(0, "Master Dimmer", ChannelTarget::Fixture, ChannelRole::Intensity),
+                make_slot(
+                    0,
+                    "Master Dimmer",
+                    ChannelTarget::Fixture,
+                    ChannelRole::Intensity,
+                ),
                 make_slot(
                     1,
                     "Red 1",
@@ -982,7 +985,12 @@ mod tests {
             cell_start: 0,
             cell_count: 1,
             channels: vec![
-                make_slot(0, "Master Dimmer", ChannelTarget::Fixture, ChannelRole::Intensity),
+                make_slot(
+                    0,
+                    "Master Dimmer",
+                    ChannelTarget::Fixture,
+                    ChannelRole::Intensity,
+                ),
                 make_slot(
                     1,
                     "Red",
@@ -1527,12 +1535,54 @@ mod tests {
             cell_start: 0,
             cell_count: 1,
             channels: vec![
-                make_slot(0, "Red", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Red }),
-                make_slot(1, "Green", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Green }),
-                make_slot(2, "Blue", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Blue }),
-                make_slot(3, "Amber", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Amber }),
-                make_slot(4, "Lime", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Lime }),
-                make_slot(5, "UV", ChannelTarget::Fixture, ChannelRole::ColorIntensity { color: OflColor::Uv }),
+                make_slot(
+                    0,
+                    "Red",
+                    ChannelTarget::Fixture,
+                    ChannelRole::ColorIntensity {
+                        color: OflColor::Red,
+                    },
+                ),
+                make_slot(
+                    1,
+                    "Green",
+                    ChannelTarget::Fixture,
+                    ChannelRole::ColorIntensity {
+                        color: OflColor::Green,
+                    },
+                ),
+                make_slot(
+                    2,
+                    "Blue",
+                    ChannelTarget::Fixture,
+                    ChannelRole::ColorIntensity {
+                        color: OflColor::Blue,
+                    },
+                ),
+                make_slot(
+                    3,
+                    "Amber",
+                    ChannelTarget::Fixture,
+                    ChannelRole::ColorIntensity {
+                        color: OflColor::Amber,
+                    },
+                ),
+                make_slot(
+                    4,
+                    "Lime",
+                    ChannelTarget::Fixture,
+                    ChannelRole::ColorIntensity {
+                        color: OflColor::Lime,
+                    },
+                ),
+                make_slot(
+                    5,
+                    "UV",
+                    ChannelTarget::Fixture,
+                    ChannelRole::ColorIntensity {
+                        color: OflColor::Uv,
+                    },
+                ),
             ],
             has_hardware_shutter: false,
             fixture_has_master_intensity: false,
@@ -1568,8 +1618,16 @@ mod tests {
             &mut q,
             |slot, val| dmx_amber[(slot.dmx_address - 1) as usize] = val,
         );
-        assert!(dmx_amber[0] > 110 && dmx_amber[0] < 150, "Red virtual dimmed ~50%: {:?}", dmx_amber);
-        assert!(dmx_amber[3] > 90, "Amber channel extracted for warm orange: {:?}", dmx_amber);
+        assert!(
+            dmx_amber[0] > 110 && dmx_amber[0] < 150,
+            "Red virtual dimmed ~50%: {:?}",
+            dmx_amber
+        );
+        assert!(
+            dmx_amber[3] > 90,
+            "Amber channel extracted for warm orange: {:?}",
+            dmx_amber
+        );
         assert_eq!(dmx_amber[5], 0, "UV must be 0 for warm orange");
 
         // Zero dimmer MUST output exact DMX 0 across all channels (bypassing min_dimmer_dmx=10)

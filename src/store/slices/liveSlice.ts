@@ -1,0 +1,647 @@
+import { invoke } from "@tauri-apps/api/core";
+import {
+computeSimBeatAt,
+computeSimBeatPhase,
+DEFAULT_AUTOPILOT_BANK,
+syncSimBeatPhase
+} from "../../lib/liveControlLogic";
+import {
+type ActiveSceneInstance,
+type BeatClockAnchor,
+computeBeatAt,
+computeSceneAlphaAt
+} from "../../lib/mixerLogic";
+import {
+synthesizeSimulationBuffer
+} from "../simRuntime";
+import {
+invokeSafe,
+isTauriEnvironment,
+storeRuntimeRefs
+} from "../storage";
+import type {
+EngineSnapshotDto,
+StoreGet,
+StoreSet,
+TaktStoreState
+} from "../types";
+
+export function createLiveSlice(
+  set: StoreSet,
+  get: StoreGet,
+): Pick<TaktStoreState, "setLivePositionOverride" | "clearLivePositionOverride" | "setLiveBeamOverride" | "clearLiveBeamOverride" | "setLiveLayers" | "triggerScene" | "releaseScene" | "releaseAllScenes" | "setLiveBpm" | "tapTempo" | "setTapSyncMode" | "syncTap" | "setSpeedMultiplier" | "setSpeedFrozen" | "setFlashStrobe" | "setGroupDimmerOverride" | "setLiveFadeOverride" | "setQuickColorOverride" | "setFohShowLock" | "setIdentifiedFixture"> {
+  return {
+  setLivePositionOverride: async (target, pan, tilt) => {
+    const t = target.trim() || "all";
+    const p = Math.max(0, Math.min(1, pan));
+    const ti = Math.max(0, Math.min(1, tilt));
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_live_position_override_command",
+        { target: t, pan: p, tilt: ti },
+        "Failed to set live XY position",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((s) => ({
+      livePositionOverrides: { ...s.livePositionOverrides, [t]: { pan: p, tilt: ti } },
+    }));
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  clearLivePositionOverride: async (target) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "clear_live_position_override_command",
+        { target: target ?? null },
+        "Failed to clear live XY position",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((s) => {
+      if (!target) return { livePositionOverrides: {} };
+      const next = { ...s.livePositionOverrides };
+      delete next[target];
+      return { livePositionOverrides: next };
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  setLiveBeamOverride: async (target, beam) => {
+    const t = target.trim() || "all";
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_live_beam_override_command",
+        { target: t, beam },
+        "Failed to set live beam override",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((s) => ({
+      liveBeamOverrides: {
+        ...s.liveBeamOverrides,
+        [t]: { ...(s.liveBeamOverrides[t] ?? {}), ...beam },
+      },
+    }));
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  clearLiveBeamOverride: async (target) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "clear_live_beam_override_command",
+        { target: target ?? null },
+        "Failed to clear live beam override",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((s) => {
+      if (!target) return { liveBeamOverrides: {} };
+      const next = { ...s.liveBeamOverrides };
+      delete next[target];
+      return { liveBeamOverrides: next };
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  setLiveLayers: async (layers) => {
+    set({ liveLayers: layers });
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_live_layers_command",
+        { layers },
+        "Failed to update live control layers",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+    } else {
+      get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+    }
+  },
+
+
+  triggerScene: async (sceneId, tSec) => {
+    const stateBefore = get();
+    const targetScene = stateBefore.showState.scenes.find((s) => s.id === sceneId);
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "trigger_scene_command",
+        { sceneId, tSec: tSec ?? null },
+        "Failed to trigger scene",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) {
+        get().applyEngineSnapshot(snap);
+        if (targetScene?.timeline_ref) {
+          await get().setTimelineTransport(targetScene.timeline_ref, true, 0, tSec);
+        }
+      }
+      return;
+    }
+    const state = get();
+    const scene = state.showState.scenes.find((s) => s.id === sceneId);
+    if (!scene) return;
+    const tNow = tSec ?? state.telemetry.tSec;
+    const normBank = scene.bank?.trim() ? scene.bank.trim() : null;
+    if (state.autopilotStatus.enabled && !state.autopilotStatus.paused_by_manual) {
+      const activeProf = (state.showState.energy_profiles ?? []).find(
+        (p) => p.id === state.autopilotStatus.active_profile_id,
+      );
+      const targetBank = activeProf?.target_bank?.trim() || DEFAULT_AUTOPILOT_BANK;
+      if (normBank && normBank === targetBank) {
+        set({
+          autopilotStatus: {
+            ...state.autopilotStatus,
+            paused_by_manual: true,
+          },
+        });
+      }
+    }
+    const isStackable = Boolean(normBank && state.stackableBanks[normBank]);
+
+    let releasedTimelineRef: string | null = null;
+    const remaining = state.activeScenes
+      .filter((inst) => {
+        const a = computeSceneAlphaAt(inst, tNow);
+        return !(inst.release_t_sec !== null && a <= 1e-6);
+      })
+      .filter((inst) => inst.scene_id !== sceneId)
+      .map((inst) => {
+        if (
+          normBank &&
+          !isStackable &&
+          inst.bank === normBank &&
+          inst.release_t_sec === null
+        ) {
+          const prevScene = state.showState.scenes.find((s) => s.id === inst.scene_id);
+          if (prevScene?.timeline_ref) {
+            releasedTimelineRef = prevScene.timeline_ref;
+          }
+          return {
+            ...inst,
+            release_start_alpha: computeSceneAlphaAt(inst, tNow),
+            release_t_sec: tNow,
+          };
+        }
+        return inst;
+      });
+
+    const seq = state._simSceneSeq;
+    const triggerBeat = computeBeatAt(state._simBeatClock, tNow);
+    const fadeOv = state.liveFadeOverrideSec;
+    const nextInst: ActiveSceneInstance = {
+      scene_id: scene.id,
+      bank: normBank,
+      trigger_t_sec: tNow,
+      trigger_beat: triggerBeat,
+      trigger_order: seq,
+      fade_in_sec: Math.max(0, fadeOv !== null ? fadeOv : scene.fade_in_sec),
+      fade_out_sec: Math.max(0, fadeOv !== null ? fadeOv : scene.fade_out_sec),
+      release_t_sec: null,
+      release_start_alpha: 1,
+    };
+
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (scene.timeline_ref) {
+      set({
+        activeScenes: [...remaining, nextInst],
+        _simSceneSeq: seq + 1,
+        activeTimelineId: scene.timeline_ref,
+        timelinePlaying: true,
+        timelinePlayheadSec: 0,
+        timelinePlayheadAnchorMs: nowMs,
+        _simTimelineAnchorTSec: tNow,
+      });
+    } else if (releasedTimelineRef && state.activeTimelineId === releasedTimelineRef) {
+      set({
+        activeScenes: [...remaining, nextInst],
+        _simSceneSeq: seq + 1,
+        timelinePlaying: false,
+        timelinePlayheadAnchorMs: nowMs,
+      });
+    } else {
+      set({
+        activeScenes: [...remaining, nextInst],
+        _simSceneSeq: seq + 1,
+      });
+    }
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  releaseScene: async (sceneId, tSec) => {
+    const targetScene = get().showState.scenes.find((s) => s.id === sceneId);
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "release_scene_command",
+        { sceneId, tSec: tSec ?? null },
+        "Failed to release scene",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) {
+        get().applyEngineSnapshot(snap);
+        if (targetScene?.timeline_ref && get().activeTimelineId === targetScene.timeline_ref) {
+          await get().setTimelineTransport(targetScene.timeline_ref, false, undefined, tSec);
+        }
+      }
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const updated = state.activeScenes
+      .map((inst) =>
+        inst.scene_id === sceneId && inst.release_t_sec === null
+          ? {
+              ...inst,
+              release_start_alpha: computeSceneAlphaAt(inst, tNow),
+              release_t_sec: tNow,
+            }
+          : inst,
+      )
+      .filter(
+        (inst) =>
+          !(inst.release_t_sec !== null && computeSceneAlphaAt(inst, tNow) <= 1e-6),
+      );
+    const stopTl = Boolean(
+      targetScene?.timeline_ref && state.activeTimelineId === targetScene.timeline_ref,
+    );
+    set({
+      activeScenes: updated,
+      ...(stopTl ? { timelinePlaying: false } : {}),
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  releaseAllScenes: async (tSec) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "release_all_scenes_command",
+        { tSec: tSec ?? null },
+        "Failed to release scenes",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) {
+        get().applyEngineSnapshot(snap);
+        if (get().timelinePlaying) {
+          await get().setTimelineTransport(get().activeTimelineId, false, undefined, tSec);
+        }
+      }
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const updated = state.activeScenes
+      .map((inst) =>
+        inst.release_t_sec === null
+          ? {
+              ...inst,
+              release_start_alpha: computeSceneAlphaAt(inst, tNow),
+              release_t_sec: tNow,
+            }
+          : inst,
+      )
+      .filter(
+        (inst) =>
+          !(inst.release_t_sec !== null && computeSceneAlphaAt(inst, tNow) <= 1e-6),
+      );
+    set({ activeScenes: updated, timelinePlaying: false });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  setLiveBpm: async (bpm, tSec) => {
+    const clampedBpm = Number.isNaN(bpm)
+      ? 120
+      : Math.max(20, Math.min(300, bpm));
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_live_bpm_command",
+        { bpm: clampedBpm, tSec: tSec ?? null },
+        "Failed to set live BPM",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const nextAnchor: BeatClockAnchor = {
+      bpm: clampedBpm,
+      t_anchor_sec: tNow,
+      beat_anchor: computeBeatAt(state._simBeatClock, tNow),
+    };
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const curEff = state.speedFrozen
+      ? 0
+      : state.liveBpm * Math.max(0, state.speedMultiplier);
+    const curBeatPerf =
+      state.beatAnchorValue +
+      Math.max(0, (nowPerf - state.beatAnchorPerfMs) / 1000) * (curEff / 60);
+    set({
+      liveBpm: clampedBpm,
+      _simBeatClock: nextAnchor,
+      beatAnchorValue: curBeatPerf,
+      beatAnchorPerfMs: nowPerf,
+    });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  tapTempo: async (tSec) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "tap_tempo_command",
+        { tSec: tSec ?? null },
+        "Tap tempo failed",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    if (state.tapSyncMode === "sync_tap") {
+      await get().syncTap(tSec);
+      return;
+    }
+    const tNow = tSec ?? Date.now() / 1000;
+    const prev = state._simTapHistory;
+    const last = prev[prev.length - 1];
+    const baseHistory =
+      last !== undefined && (Math.abs(tNow - last) > 3 || tNow < last)
+        ? []
+        : prev;
+    const nextHistory = [...baseHistory, tNow].slice(-8);
+    set({ _simTapHistory: nextHistory });
+    if (nextHistory.length >= 2) {
+      const span = nextHistory[nextHistory.length - 1] - nextHistory[0];
+      const intervals = nextHistory.length - 1;
+      if (span > 1e-4) {
+        await get().setLiveBpm((60 * intervals) / span, tNow);
+      }
+    }
+  },
+
+
+  setTapSyncMode: async (mode) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_tap_sync_mode_command",
+        { mode },
+        "Failed to switch tap sync mode",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set({ tapSyncMode: mode, _simTapHistory: [] });
+  },
+
+
+  syncTap: async (tSec) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "sync_tap_command",
+        { tSec: tSec ?? null },
+        "Sync tap failed",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const synced = syncSimBeatPhase(
+      {
+        ...state._simBeatClock,
+        speed_multiplier: state.speedMultiplier,
+        frozen: state.speedFrozen,
+      },
+      tNow,
+    );
+    const { beatPhase, beatIndex } = computeSimBeatPhase(synced, tNow);
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    set({
+      _simBeatClock: {
+        bpm: synced.bpm,
+        t_anchor_sec: synced.t_anchor_sec,
+        beat_anchor: synced.beat_anchor,
+      },
+      beatPhase,
+      beatIndex,
+      beatAnchorValue: synced.beat_anchor,
+      beatAnchorPerfMs: nowPerf,
+    });
+  },
+
+
+  setSpeedMultiplier: async (multiplier, tSec) => {
+    const clamped = Number.isNaN(multiplier)
+      ? 1
+      : Math.max(0, Math.min(8, multiplier));
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_speed_multiplier_command",
+        { multiplier: clamped, tSec: tSec ?? null },
+        "Failed to set speed multiplier",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const curBeat = computeSimBeatAt(
+      {
+        ...state._simBeatClock,
+        speed_multiplier: state.speedMultiplier,
+        frozen: state.speedFrozen,
+      },
+      tNow,
+    );
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const curEff = state.speedFrozen
+      ? 0
+      : state.liveBpm * Math.max(0, state.speedMultiplier);
+    const curBeatPerf =
+      state.beatAnchorValue +
+      Math.max(0, (nowPerf - state.beatAnchorPerfMs) / 1000) * (curEff / 60);
+    set({
+      speedMultiplier: clamped,
+      speedFrozen: clamped > 0 ? false : state.speedFrozen,
+      _simBeatClock: {
+        bpm: state.liveBpm,
+        t_anchor_sec: tNow,
+        beat_anchor: curBeat,
+      },
+      beatAnchorValue: curBeatPerf,
+      beatAnchorPerfMs: nowPerf,
+    });
+  },
+
+
+  setSpeedFrozen: async (frozen, tSec) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_speed_frozen_command",
+        { frozen, tSec: tSec ?? null },
+        "Failed to toggle speed freeze",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    const state = get();
+    const tNow = tSec ?? state.telemetry.tSec;
+    const curBeat = computeSimBeatAt(
+      {
+        ...state._simBeatClock,
+        speed_multiplier: state.speedMultiplier,
+        frozen: state.speedFrozen,
+      },
+      tNow,
+    );
+    const nowPerf =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const curEff = state.speedFrozen
+      ? 0
+      : state.liveBpm * Math.max(0, state.speedMultiplier);
+    const curBeatPerf =
+      state.beatAnchorValue +
+      Math.max(0, (nowPerf - state.beatAnchorPerfMs) / 1000) * (curEff / 60);
+    set({
+      speedFrozen: frozen,
+      _simBeatClock: {
+        bpm: state.liveBpm,
+        t_anchor_sec: tNow,
+        beat_anchor: curBeat,
+      },
+      beatAnchorValue: curBeatPerf,
+      beatAnchorPerfMs: nowPerf,
+    });
+  },
+
+
+  setFlashStrobe: async (active) => {
+    const seq = ++storeRuntimeRefs.flashStrobeRequestSeq;
+    set({ flashStrobeActive: active });
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_flash_strobe_command",
+        { active },
+        "Failed to toggle flash strobe",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap && seq === storeRuntimeRefs.flashStrobeRequestSeq) {
+        get().applyEngineSnapshot(snap);
+      }
+    }
+  },
+
+
+  setGroupDimmerOverride: async (groupId, value) => {
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_group_dimmer_override_command",
+        { groupId, value },
+        "Failed to update group dimmer override",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set((state) => {
+      const next = { ...state.groupDimmerOverrides };
+      if (value === null || Number.isNaN(value)) {
+        delete next[groupId];
+      } else {
+        next[groupId] = Math.max(0, Math.min(1, value));
+      }
+      return { groupDimmerOverrides: next };
+    });
+  },
+
+
+  setLiveFadeOverride: async (fadeSec) => {
+    const normalized =
+      fadeSec !== null && Number.isFinite(fadeSec)
+        ? Math.max(0, Math.min(30, fadeSec))
+        : null;
+    set({ liveFadeOverrideSec: normalized });
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_live_fade_override_command",
+        { fadeSec: normalized },
+        "Failed to update Live Fade override",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+    }
+  },
+
+
+  setQuickColorOverride: async (hex) => {
+    const normalized = hex && hex.trim() ? hex.trim().toUpperCase() : null;
+    set({ quickColorOverrideHex: normalized });
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_quick_color_override_command",
+        { hex: normalized },
+        "Failed to update Live Quick Color",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  setFohShowLock: (locked) => {
+    set((state) => ({
+      fohShowLock: locked,
+      ...(locked ? { activeTab: "live" as const } : {}),
+      patchToast: locked
+        ? "FOH Show Lock enabled (Live-only mode)"
+        : state.fohShowLock
+          ? "FOH Show Lock disabled"
+          : state.patchToast,
+    }));
+  },
+
+
+  setIdentifiedFixture: async (fixtureId) => {
+    const next = fixtureId?.trim() ? fixtureId.trim() : null;
+    set({ identifiedFixtureId: next });
+    if (isTauriEnvironment()) {
+      try {
+        const snapshot = await invoke<EngineSnapshotDto>(
+          "set_identified_fixture_command",
+          { fixtureId: next },
+        );
+        get().applyEngineSnapshot(snapshot);
+      } catch {
+        // Ignore if unavailable
+      }
+      return;
+    }
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+  };
+}

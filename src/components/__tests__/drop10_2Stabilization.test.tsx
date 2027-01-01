@@ -194,16 +194,16 @@ describe("Drop 10.2 Stabilization & UI Uniformity", () => {
     }
   });
 
-  it("DmxMonitor keeps Park button active while editing unparked value and parks draft value on click", () => {
+  it("DmxMonitor parks channel immediately on slider drag and clears on Unpark click", () => {
     useTaktStore.setState({ selectedChannel: 1 });
     render(<DmxMonitor />);
     const slider = screen.getByLabelText("Park Channel Value");
     fireEvent.change(slider, { target: { value: "180" } });
-    expect(useTaktStore.getState().parkedChannels["1:1"]).toBeUndefined();
-
-    const parkBtn = screen.getByRole("button", { name: "Park" });
-    fireEvent.click(parkBtn);
     expect(useTaktStore.getState().parkedChannels["1:1"]).toBe(180);
+
+    const unparkBtn = screen.getByRole("button", { name: "Unpark" });
+    fireEvent.click(unparkBtn);
+    expect(useTaktStore.getState().parkedChannels["1:1"]).toBeUndefined();
   });
 
   it("KeyboardShortcutsModal renders compact UI Scale shortcut without cramped wrapping", () => {

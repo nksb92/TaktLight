@@ -13,7 +13,7 @@ use super::patch::{
 use super::spatial::GridPos;
 use super::xml::{
     serialize_show_xml, BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef,
-    FxBlockDef, FxElementDef, HazerLaneDef, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
+    FxBlockDef, HazerLaneDef, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
 use super::ShowError;
 
@@ -185,82 +185,9 @@ pub enum ShowCommand {
     },
 }
 
-/// Clears dangling `palette_ref`, `palette_override`, and energy-profile palette IDs
-/// referencing `palette_id` so saved `.takt.xml` files never fail deserialization.
-pub fn unlink_palette_references(state: &mut ShowState, palette_id: &str) {
-    fn clear_el(el: &mut FxElementDef, palette_id: &str) {
-        if let FxElementDef::SceneStack {
-            inline_overrides, ..
-        } = el
-        {
-            for sub in inline_overrides {
-                clear_el(sub, palette_id);
-            }
-            return;
-        }
-        let pref = match el {
-            FxElementDef::StaticTrait { palette_ref, .. }
-            | FxElementDef::Curve1D { palette_ref, .. }
-            | FxElementDef::StepChase { palette_ref, .. }
-            | FxElementDef::SpatialShader2D { palette_ref, .. }
-            | FxElementDef::Motion2D { palette_ref, .. }
-            | FxElementDef::AudioMeter { palette_ref, .. } => Some(palette_ref),
-            FxElementDef::SceneSequence { .. }
-            | FxElementDef::Strobe { .. }
-            | FxElementDef::StepPhaser { .. }
-            | FxElementDef::SceneStack { .. } => None,
-        };
-        if let Some(slot) = pref {
-            if slot.as_deref() == Some(palette_id) {
-                *slot = None;
-            }
-        }
-    }
-    for block in &mut state.fx_library {
-        for el in &mut block.elements {
-            clear_el(el, palette_id);
-        }
-    }
-    for tl in &mut state.timelines {
-        for tr in &mut tl.tracks {
-            for clip in &mut tr.clips {
-                if clip.palette_override.as_deref() == Some(palette_id) {
-                    clip.palette_override = None;
-                }
-                for el in &mut clip.inline_fx {
-                    clear_el(el, palette_id);
-                }
-            }
-        }
-    }
-    for prof in &mut state.energy_profiles {
-        for rule in [
-            &mut prof.silence,
-            &mut prof.low,
-            &mut prof.medium,
-            &mut prof.high,
-        ] {
-            rule.palette_ids.retain(|id| id != palette_id);
-        }
-    }
-}
-
-/// Clears dangling `scenes[].block_refs` and `timelines[].tracks[].clips[].ref_block`
-/// referencing `block_id` so saved `.takt.xml` files never fail deserialization.
-pub fn unlink_fx_block_references(state: &mut ShowState, block_id: &str) {
-    for scene in &mut state.scenes {
-        scene.block_refs.retain(|r| r != block_id);
-    }
-    for tl in &mut state.timelines {
-        for tr in &mut tl.tracks {
-            for clip in &mut tr.clips {
-                if clip.ref_block.as_deref() == Some(block_id) {
-                    clip.ref_block = None;
-                }
-            }
-        }
-    }
-}
+pub use super::undo_refs::{
+    unlink_fx_block_references, unlink_palette_references, unlink_scene_references,
+};
 
 impl ShowCommand {
     pub fn coalesce_key(&self) -> Option<&str> {
@@ -356,17 +283,15 @@ impl ShowCommand {
                 *a1 = a2;
                 true
             }
-            (
-                Self::UpsertFxBlock { after: a1, .. },
-                Self::UpsertFxBlock { after: a2, .. },
-            ) if a1.id == a2.id => {
+            (Self::UpsertFxBlock { after: a1, .. }, Self::UpsertFxBlock { after: a2, .. })
+                if a1.id == a2.id =>
+            {
                 *a1 = a2;
                 true
             }
-            (
-                Self::UpsertTimeline { after: a1, .. },
-                Self::UpsertTimeline { after: a2, .. },
-            ) if a1.id == a2.id => {
+            (Self::UpsertTimeline { after: a1, .. }, Self::UpsertTimeline { after: a2, .. })
+                if a1.id == a2.id =>
+            {
                 *a1 = a2;
                 true
             }
@@ -563,7 +488,8 @@ impl ShowCommand {
                 Ok(())
             }
             Self::UpsertDimmerPalette { after, .. } => {
-                if let Some(existing) = state.dimmer_palettes.iter_mut().find(|p| p.id == after.id) {
+                if let Some(existing) = state.dimmer_palettes.iter_mut().find(|p| p.id == after.id)
+                {
                     *existing = after.clone();
                 } else {
                     state.dimmer_palettes.push(after.clone());
@@ -628,6 +554,7 @@ impl ShowCommand {
             }
             Self::DeleteScene { removed } => {
                 state.scenes.retain(|s| s.id != removed.id);
+                unlink_scene_references(state, &removed.id);
                 Ok(())
             }
             Self::UpsertTimeline { after, .. } => {
@@ -643,10 +570,7 @@ impl ShowCommand {
                 Ok(())
             }
             Self::UpsertEnergyProfile { after, .. } => {
-                if let Some(existing) = state
-                    .energy_profiles
-                    .iter_mut()
-                    .find(|p| p.id == after.id)
+                if let Some(existing) = state.energy_profiles.iter_mut().find(|p| p.id == after.id)
                 {
                     *existing = after.clone();
                 } else {
@@ -913,7 +837,8 @@ impl ShowCommand {
             }
             Self::UpsertColorPalette { before, after } => {
                 if let Some(prev) = before {
-                    if let Some(existing) = state.color_palettes.iter_mut().find(|p| p.id == prev.id)
+                    if let Some(existing) =
+                        state.color_palettes.iter_mut().find(|p| p.id == prev.id)
                     {
                         *existing = prev.clone();
                     }
@@ -944,10 +869,8 @@ impl ShowCommand {
             }
             Self::UpsertPositionPalette { before, after } => {
                 if let Some(prev) = before {
-                    if let Some(existing) = state
-                        .position_palettes
-                        .iter_mut()
-                        .find(|p| p.id == prev.id)
+                    if let Some(existing) =
+                        state.position_palettes.iter_mut().find(|p| p.id == prev.id)
                     {
                         *existing = prev.clone();
                     }
@@ -1097,10 +1020,8 @@ impl ShowCommand {
             }
             Self::UpsertEnergyProfile { before, after } => {
                 if let Some(prev) = before {
-                    if let Some(existing) = state
-                        .energy_profiles
-                        .iter_mut()
-                        .find(|p| p.id == prev.id)
+                    if let Some(existing) =
+                        state.energy_profiles.iter_mut().find(|p| p.id == prev.id)
                     {
                         *existing = prev.clone();
                     }
@@ -1218,13 +1139,26 @@ impl UndoHistory {
         self.revision
     }
 
-    pub fn execute(
-        &mut self,
-        state: &mut ShowState,
-        cmd: ShowCommand,
-    ) -> Result<u64, ShowError> {
-        let mut next_state = state.clone();
+    pub fn execute(&mut self, state: &mut ShowState, cmd: ShowCommand) -> Result<u64, ShowError> {
+        let prev_state = state.clone();
+        let mut next_state = prev_state.clone();
         cmd.apply(&mut next_state)?;
+        let stored_cmd = if matches!(
+            cmd,
+            ShowCommand::DeleteColorPalette { .. }
+                | ShowCommand::DeleteDimmerPalette { .. }
+                | ShowCommand::DeletePositionPalette { .. }
+                | ShowCommand::DeleteBeamPalette { .. }
+                | ShowCommand::DeleteFxBlock { .. }
+                | ShowCommand::DeleteScene { .. }
+        ) {
+            ShowCommand::ReplaceShowState {
+                before: Box::new(prev_state),
+                after: Box::new(next_state.clone()),
+            }
+        } else {
+            cmd
+        };
         *state = next_state;
 
         self.redo_stack.clear();
@@ -1235,7 +1169,7 @@ impl UndoHistory {
 
         if self.saved_state_id != Some(prev_state_id) {
             if let Some((top, _)) = self.undo_stack.back_mut() {
-                if top.try_merge(cmd.clone()) {
+                if top.try_merge(stored_cmd.clone()) {
                     return Ok(self.revision);
                 }
             }
@@ -1244,7 +1178,7 @@ impl UndoHistory {
         if self.undo_stack.len() >= self.max_entries {
             self.undo_stack.pop_front();
         }
-        self.undo_stack.push_back((cmd, prev_state_id));
+        self.undo_stack.push_back((stored_cmd, prev_state_id));
         Ok(self.revision)
     }
 
@@ -1320,7 +1254,8 @@ impl AutosaveManager {
 
     pub fn should_autosave(&self, now: Instant) -> bool {
         self.dirty_revisions >= AUTOSAVE_REVISION_INTERVAL
-            || (self.dirty_revisions > 0 && now.duration_since(self.last_autosave) >= AUTOSAVE_TIME_INTERVAL)
+            || (self.dirty_revisions > 0
+                && now.duration_since(self.last_autosave) >= AUTOSAVE_TIME_INTERVAL)
     }
 
     pub fn write_autosave(
@@ -1573,7 +1508,12 @@ mod tests {
 
         let removed_fx = show.patch[0].clone();
         history
-            .execute(&mut show, ShowCommand::UnpatchFixture { removed: removed_fx })
+            .execute(
+                &mut show,
+                ShowCommand::UnpatchFixture {
+                    removed: removed_fx,
+                },
+            )
             .unwrap();
         assert!(show.patch.is_empty());
         history.undo(&mut show).unwrap();
@@ -1770,12 +1710,8 @@ mod tests {
                 },
             )
             .unwrap();
-        let rename_cmd = ShowCommand::rename_scene_bank(
-            &show,
-            "Bank 1",
-            "Main Bank",
-            vec!["sc_1".into()],
-        );
+        let rename_cmd =
+            ShowCommand::rename_scene_bank(&show, "Bank 1", "Main Bank", vec!["sc_1".into()]);
         history.execute(&mut show, rename_cmd).unwrap();
         assert_eq!(show.scenes[0].bank.as_deref(), Some("Main Bank"));
         history.undo(&mut show).unwrap();
@@ -2219,7 +2155,12 @@ mod tests {
         assert_eq!(show.hazer_lanes, vec![lane.clone()]);
 
         history
-            .execute(&mut show, ShowCommand::DeleteHazerLane { removed: lane.clone() })
+            .execute(
+                &mut show,
+                ShowCommand::DeleteHazerLane {
+                    removed: lane.clone(),
+                },
+            )
             .unwrap();
         assert!(show.hazer_lanes.is_empty());
         history.undo(&mut show).unwrap();

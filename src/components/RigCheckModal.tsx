@@ -10,7 +10,14 @@ import { useEffect, useState } from "react";
 import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 
-const TEST_COLORS: Array<{ id: string; label: string; hex: string | null; swatch: string }> = [
+export type RigCheckFixtureStatus = "pass" | "issue";
+
+const TEST_COLORS: Array<{
+  id: string;
+  label: string;
+  hex: string | null;
+  swatch: string;
+}> = [
   { id: "white", label: "White", hex: null, swatch: "#FFFFFF" },
   { id: "red", label: "Red", hex: "#FF0000", swatch: "#FF2222" },
   { id: "green", label: "Green", hex: "#00FF00", swatch: "#22CC55" },
@@ -20,9 +27,19 @@ const TEST_COLORS: Array<{ id: string; label: string; hex: string | null; swatch
 export function RigCheckModal({
   open,
   onClose,
+  initialFixtureId,
+  statusById: controlledStatusById,
+  onStatusChange,
 }: {
   open: boolean;
   onClose: () => void;
+  initialFixtureId?: string | null;
+  statusById?: Record<string, RigCheckFixtureStatus>;
+  onStatusChange?: (
+    updater: (
+      prev: Record<string, RigCheckFixtureStatus>,
+    ) => Record<string, RigCheckFixtureStatus>,
+  ) => void;
 }) {
   const patch = useTaktStore((s) => s.showState.patch);
   const setIdentifiedFixture = useTaktStore((s) => s.setIdentifiedFixture);
@@ -30,9 +47,32 @@ export function RigCheckModal({
 
   const [stepIdx, setStepIdx] = useState(0);
   const [colorIdx, setColorIdx] = useState(0);
-  const [statusById, setStatusById] = useState<
-    Record<string, "pass" | "issue">
+  const [localStatusById, setLocalStatusById] = useState<
+    Record<string, RigCheckFixtureStatus>
   >({});
+
+  const statusById = controlledStatusById ?? localStatusById;
+  const updateStatus = (
+    updater: (
+      prev: Record<string, RigCheckFixtureStatus>,
+    ) => Record<string, RigCheckFixtureStatus>,
+  ) => {
+    if (onStatusChange) {
+      onStatusChange(updater);
+    } else {
+      setLocalStatusById(updater);
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    if (initialFixtureId) {
+      const idx = patch.findIndex((f) => f.id === initialFixtureId);
+      setStepIdx(idx >= 0 ? idx : 0);
+    } else {
+      setStepIdx(0);
+    }
+  }, [initialFixtureId, open, patch]);
 
   const safeIdx = patch.length > 0 ? Math.min(stepIdx, patch.length - 1) : 0;
   const activeFixture = patch[safeIdx] ?? null;
@@ -72,6 +112,8 @@ export function RigCheckModal({
   useEffect(() => {
     if (!open || patch.length === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName ?? "";
+      if (tag === "SELECT" || tag === "INPUT") return;
       if (e.key === "ArrowRight") {
         e.preventDefault();
         setStepIdx((cur) => (cur + 1) % patch.length);
@@ -89,10 +131,10 @@ export function RigCheckModal({
 
   if (!open) return null;
 
-  const passCount = Object.values(statusById).filter((s) => s === "pass").length;
-  const issueCount = Object.values(statusById).filter(
-    (s) => s === "issue",
-  ).length;
+  const passCount = Object.values(statusById).filter((s) => s === "pass")
+    .length;
+  const issueCount = Object.values(statusById).filter((s) => s === "issue")
+    .length;
 
   return (
     <div
@@ -135,10 +177,36 @@ export function RigCheckModal({
           ) : (
             <>
               <div className="flex items-center justify-between gap-2 bg-pitch border border-steel rounded p-3">
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <span className="font-mono text-[10px] text-fog uppercase">
-                    Fixture {safeIdx + 1} / {patch.length}
-                  </span>
+                <div className="flex flex-col gap-1 min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-fog uppercase shrink-0">
+                      Fixture {safeIdx + 1} / {patch.length}
+                    </span>
+                    <select
+                      aria-label="Jump to Fixture"
+                      data-testid="rig-check-fixture-jump-select"
+                      value={activeFixture.id}
+                      onChange={(e) => {
+                        const idx = patch.findIndex(
+                          (f) => f.id === e.target.value,
+                        );
+                        if (idx >= 0) setStepIdx(idx);
+                      }}
+                      className="h-6 max-w-[200px] bg-ink border border-steel rounded px-1.5 font-mono text-[11px] text-mist focus:outline-none focus:border-ember"
+                    >
+                      {patch.map((fx, i) => {
+                        const st = statusById[fx.id];
+                        const tag =
+                          st === "issue" ? " [!]" : st === "pass" ? " [OK]" : "";
+                        return (
+                          <option key={fx.id} value={fx.id}>
+                            {i + 1}. {fx.name} (U{fx.universe}.
+                            {String(fx.address).padStart(3, "0")}){tag}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
                   <span
                     data-testid="rig-check-fixture-name"
                     className="font-sans text-base font-semibold text-frost truncate"
@@ -159,7 +227,9 @@ export function RigCheckModal({
                     type="button"
                     data-testid="rig-check-prev-btn"
                     onClick={() =>
-                      setStepIdx((cur) => (cur - 1 + patch.length) % patch.length)
+                      setStepIdx(
+                        (cur) => (cur - 1 + patch.length) % patch.length,
+                      )
                     }
                     className="h-8 w-8 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost"
                     aria-label="Previous fixture"
@@ -169,7 +239,9 @@ export function RigCheckModal({
                   <button
                     type="button"
                     data-testid="rig-check-next-btn"
-                    onClick={() => setStepIdx((cur) => (cur + 1) % patch.length)}
+                    onClick={() =>
+                      setStepIdx((cur) => (cur + 1) % patch.length)
+                    }
                     className="h-8 w-8 inline-flex items-center justify-center rounded border border-steel bg-ink text-mist hover:border-fog hover:text-frost"
                     aria-label="Next fixture"
                   >
@@ -214,7 +286,7 @@ export function RigCheckModal({
                     type="button"
                     data-testid="rig-check-mark-pass"
                     onClick={() => {
-                      setStatusById((prev) => ({
+                      updateStatus((prev) => ({
                         ...prev,
                         [activeFixture.id]: "pass",
                       }));
@@ -233,7 +305,7 @@ export function RigCheckModal({
                     type="button"
                     data-testid="rig-check-mark-issue"
                     onClick={() => {
-                      setStatusById((prev) => ({
+                      updateStatus((prev) => ({
                         ...prev,
                         [activeFixture.id]: "issue",
                       }));

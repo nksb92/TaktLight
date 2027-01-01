@@ -120,7 +120,10 @@ fn sanitize_speed_str(raw: &str) -> Option<String> {
         return None;
     }
     // Keep simple valid speedValue strings; drop exotic upstream syntax that fails definitions.json
-    if matches!(s, "stop" | "fast" | "slow" | "fast CW" | "slow CW" | "fast CCW" | "slow CCW") {
+    if matches!(
+        s,
+        "stop" | "fast" | "slow" | "fast CW" | "slow CW" | "fast CCW" | "slow CCW"
+    ) {
         return Some(s.to_string());
     }
     for unit in ["Hz", "rpm", "%", "deg/s"] {
@@ -168,7 +171,10 @@ fn sanitize_capability(cap: &Value, is_16bit: bool, with_range: bool) -> Value {
             out.insert("type".to_string(), json!("Generic"));
         }
     } else if cap_type == "ShutterStrobe" {
-        let eff = obj.get("shutterEffect").and_then(Value::as_str).unwrap_or("Strobe");
+        let eff = obj
+            .get("shutterEffect")
+            .and_then(Value::as_str)
+            .unwrap_or("Strobe");
         let valid_eff = if VALID_SHUTTER_EFFECTS.contains(&eff) {
             eff
         } else {
@@ -183,10 +189,18 @@ fn sanitize_capability(cap: &Value, is_16bit: bool, with_range: bool) -> Value {
         out.insert("type".to_string(), json!(cap_type));
     }
 
-    if let Some(s) = obj.get("speedStart").and_then(Value::as_str).and_then(sanitize_speed_str) {
+    if let Some(s) = obj
+        .get("speedStart")
+        .and_then(Value::as_str)
+        .and_then(sanitize_speed_str)
+    {
         out.insert("speedStart".to_string(), json!(s));
     }
-    if let Some(s) = obj.get("speedEnd").and_then(Value::as_str).and_then(sanitize_speed_str) {
+    if let Some(s) = obj
+        .get("speedEnd")
+        .and_then(Value::as_str)
+        .and_then(sanitize_speed_str)
+    {
         out.insert("speedEnd".to_string(), json!(s));
     }
     if let Some(s) = obj.get("angleStart").and_then(Value::as_str) {
@@ -253,7 +267,10 @@ fn sanitize_channel(ch: &Value) -> Value {
     }
 
     if let Some(cap) = obj.get("capability") {
-        out.insert("capability".to_string(), sanitize_capability(cap, is_16bit, false));
+        out.insert(
+            "capability".to_string(),
+            sanitize_capability(cap, is_16bit, false),
+        );
     } else if let Some(caps) = obj.get("capabilities").and_then(Value::as_array) {
         let mut list: Vec<Value> = caps
             .iter()
@@ -316,7 +333,11 @@ fn sanitize_upstream_ofl(raw: &str, manufacturer_name: &str) -> Option<String> {
         .and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
-                .filter_map(|v| v.as_str().filter(|s| !s.trim().is_empty()).map(|s| json!(s)))
+                .filter_map(|v| {
+                    v.as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(|s| json!(s))
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -335,7 +356,11 @@ fn sanitize_upstream_ofl(raw: &str, manufacturer_name: &str) -> Option<String> {
         .and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
-                .filter_map(|v| v.as_str().filter(|s| !s.trim().is_empty()).map(|s| json!(s)))
+                .filter_map(|v| {
+                    v.as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(|s| json!(s))
+                })
                 .collect()
         })
         .filter(|v: &Vec<Value>| !v.is_empty())
@@ -371,7 +396,10 @@ fn sanitize_upstream_ofl(raw: &str, manufacturer_name: &str) -> Option<String> {
                     .iter()
                     .map(|s| {
                         let so = s.as_object();
-                        let raw_st = so.and_then(|o| o.get("type")).and_then(Value::as_str).unwrap_or("Color");
+                        let raw_st = so
+                            .and_then(|o| o.get("type"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("Color");
                         let st = if VALID_SLOT_TYPES.contains(&raw_st) {
                             raw_st
                         } else if raw_st == "Split" {
@@ -381,15 +409,24 @@ fn sanitize_upstream_ofl(raw: &str, manufacturer_name: &str) -> Option<String> {
                         };
                         let mut m = Map::new();
                         m.insert("type".to_string(), json!(st));
-                        if let Some(nm) = so.and_then(|o| o.get("name")).and_then(Value::as_str).filter(|x| !x.trim().is_empty()) {
+                        if let Some(nm) = so
+                            .and_then(|o| o.get("name"))
+                            .and_then(Value::as_str)
+                            .filter(|x| !x.trim().is_empty())
+                        {
                             m.insert("name".to_string(), json!(nm));
                         }
-                        if let Some(cols) = so.and_then(|o| o.get("colors")).and_then(Value::as_array) {
+                        if let Some(cols) =
+                            so.and_then(|o| o.get("colors")).and_then(Value::as_array)
+                        {
                             let valid_cols: Vec<Value> = cols
                                 .iter()
                                 .filter_map(|c| {
                                     let cs = c.as_str()?;
-                                    if cs.len() == 7 && cs.starts_with('#') && cs[1..].chars().all(|ch| ch.is_ascii_hexdigit()) {
+                                    if cs.len() == 7
+                                        && cs.starts_with('#')
+                                        && cs[1..].chars().all(|ch| ch.is_ascii_hexdigit())
+                                    {
                                         Some(json!(cs.to_ascii_uppercase()))
                                     } else {
                                         None
@@ -462,7 +499,11 @@ fn sanitize_upstream_ofl(raw: &str, manufacturer_name: &str) -> Option<String> {
     let mut clean_modes = Vec::new();
     for m in modes {
         let Some(mo) = m.as_object() else { continue };
-        let Some(mname) = mo.get("name").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) else {
+        let Some(mname) = mo
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        else {
             continue;
         };
         let Some(mchs) = mo.get("channels").and_then(Value::as_array) else {
@@ -473,7 +514,11 @@ fn sanitize_upstream_ofl(raw: &str, manufacturer_name: &str) -> Option<String> {
         }
         let mut mobj = Map::new();
         mobj.insert("name".to_string(), json!(mname));
-        if let Some(sn) = mo.get("shortName").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        if let Some(sn) = mo
+            .get("shortName")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
             mobj.insert("shortName".to_string(), json!(sn));
         }
         mobj.insert("channels".to_string(), Value::Array(mchs.clone()));
@@ -493,7 +538,11 @@ fn collect_files(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
         let p = entry.path();
         if p.is_dir() {
             collect_files(&p, ext, out);
-        } else if p.extension().and_then(|s| s.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
+        } else if p
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+        {
             out.push(p);
         }
     }
@@ -518,7 +567,9 @@ fn dedup_key(manufacturer: &str, name: &str) -> String {
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 4 {
-        eprintln!("Usage: build_fixture_pack <ofl_fixtures_dir> <qlcplus_fixtures_dir> <output_zip>");
+        eprintln!(
+            "Usage: build_fixture_pack <ofl_fixtures_dir> <qlcplus_fixtures_dir> <output_zip>"
+        );
         std::process::exit(1);
     }
     let ofl_dir = PathBuf::from(&args[1]);
@@ -556,7 +607,9 @@ fn main() {
     let mut ofl_skip = 0usize;
 
     for path in ofl_files {
-        let Some(parent) = path.parent() else { continue };
+        let Some(parent) = path.parent() else {
+            continue;
+        };
         if parent == ofl_dir {
             continue; // skip manufacturers.json / top-level files
         }
@@ -738,7 +791,11 @@ fn main() {
         a.manufacturer
             .to_ascii_lowercase()
             .cmp(&b.manufacturer.to_ascii_lowercase())
-            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+            .then_with(|| {
+                a.name
+                    .to_ascii_lowercase()
+                    .cmp(&b.name.to_ascii_lowercase())
+            })
     });
 
     if let Some(parent) = output_zip.parent() {
@@ -751,8 +808,10 @@ fn main() {
         .compression_level(Some(9));
 
     let index_json = serde_json::to_string(&index).expect("serialize index");
-    zip.start_file("index.json", opts).expect("start index.json");
-    zip.write_all(index_json.as_bytes()).expect("write index.json");
+    zip.start_file("index.json", opts)
+        .expect("start index.json");
+    zip.write_all(index_json.as_bytes())
+        .expect("write index.json");
 
     for (bucket_path, entries) in &buckets {
         let bucket_json = serde_json::to_string(entries).expect("serialize bucket");

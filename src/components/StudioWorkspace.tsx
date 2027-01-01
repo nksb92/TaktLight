@@ -1,4 +1,5 @@
 import {
+  CheckSquare,
   Plus,
   Trash2,
   Users,
@@ -12,6 +13,33 @@ import { PalettesAndControls } from "./PalettesAndControls";
 import { SceneAndFxManager } from "./SceneAndFxManager";
 import { SplitHandle } from "./SplitHandle";
 import { TimelineEditor } from "./TimelineEditor";
+
+function compressSelectedCellsToTargets(
+  cells: ReadonlyArray<{ fixture_id: string; cell_index: number }>,
+): string[] {
+  const byFixture = new Map<string, number[]>();
+  for (const c of cells) {
+    const arr = byFixture.get(c.fixture_id) ?? [];
+    arr.push(c.cell_index);
+    byFixture.set(c.fixture_id, arr);
+  }
+  const out: string[] = [];
+  for (const [fxId, rawIndices] of byFixture) {
+    const sorted = Array.from(new Set(rawIndices)).sort((a, b) => a - b);
+    let i = 0;
+    while (i < sorted.length) {
+      const start = sorted[i];
+      let end = start;
+      while (i + 1 < sorted.length && sorted[i + 1] === end + 1) {
+        i += 1;
+        end = sorted[i];
+      }
+      out.push(start === end ? `${fxId}:${start}` : `${fxId}:${start}..${end}`);
+      i += 1;
+    }
+  }
+  return out;
+}
 
 function slugGroupId(name: string, existingIds: string[]): string {
   const clean = name
@@ -43,6 +71,7 @@ export function StudioWorkspace() {
   const deleteGroup = useTaktStore((s) => s.deleteGroup);
   const bindKeyToTarget = useTaktStore((s) => s.bindKeyToTarget);
   const setActiveGroupFilterId = useTaktStore((s) => s.setActiveGroupFilterId);
+  const setSelectedFixtureIds = useTaktStore((s) => s.setSelectedFixtureIds);
   const triggerScene = useTaktStore((s) => s.triggerScene);
   const releaseScene = useTaktStore((s) => s.releaseScene);
   const studioLayout = useTaktStore((s) => s.studioLayout);
@@ -151,6 +180,16 @@ export function StudioWorkspace() {
   ]);
 
   const handleSaveGroup = async () => {
+    const cleanName = groupName.trim() || "Group";
+    const duplicate = showState.groups.some(
+      (g) => g.name.trim().toLowerCase() === cleanName.toLowerCase(),
+    );
+    if (duplicate) {
+      useTaktStore.setState({
+        patchToast: `Group "${cleanName}" already exists`,
+      });
+      return;
+    }
     const chosenCells = selectedCellIndices
       .map((idx) => compiledCells[idx])
       .filter((c): c is NonNullable<typeof c> => Boolean(c));
@@ -158,9 +197,7 @@ export function StudioWorkspace() {
     const useFixtureSelection =
       !hasCustomTargets && !useCellSelection && selectedFixtureIds.length > 0;
     const targets = useCellSelection
-      ? Array.from(
-          new Set(chosenCells.map((c) => `${c.fixture_id}:${c.cell_index}`)),
-        )
+      ? compressSelectedCellsToTargets(chosenCells)
       : useFixtureSelection
         ? Array.from(new Set(selectedFixtureIds))
         : groupTargets
@@ -168,12 +205,12 @@ export function StudioWorkspace() {
             .map((s) => s.trim())
             .filter((s) => s.length > 0);
     const id = slugGroupId(
-      groupName,
+      cleanName,
       showState.groups.map((g) => g.id),
     );
     await upsertGroup({
       id,
-      name: groupName.trim() || "Group",
+      name: cleanName,
       order: useCellSelection || useFixtureSelection ? canvasOrderRule : groupOrder,
       targets,
     });
@@ -340,7 +377,18 @@ export function StudioWorkspace() {
             <button
               key={grp.id}
               type="button"
-              onClick={() => setActiveGroupFilterId(grp.id)}
+              data-testid={`studio-group-pill-${grp.id}`}
+              onClick={(e) => {
+                if (e.shiftKey) {
+                  const fxIds = Array.from(
+                    new Set(
+                      grp.targets.map((t) => t.split(":")[0]).filter(Boolean),
+                    ),
+                  );
+                  setSelectedFixtureIds(fxIds);
+                }
+                setActiveGroupFilterId(grp.id);
+              }}
               onContextMenu={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -356,7 +404,7 @@ export function StudioWorkspace() {
                   ? "bg-plum/25 border-plum text-frost font-semibold"
                   : "bg-ink border-steel text-mist hover:border-fog"
               }`}
-              title={`${grp.order}: ${grp.targets.join(", ")} · Right-click to delete`}
+              title={`${grp.order}: ${grp.targets.join(", ")} · Shift+Click to select fixtures · Right-click for menu`}
             >
               {grp.name}
             </button>
@@ -379,13 +427,12 @@ export function StudioWorkspace() {
                         const nextOpen = !wasOpen;
                         if (nextOpen && !hasCustomTargets) {
                           if (selectedCellIndices.length > 0) {
-                            const cellTargets = Array.from(
-                              new Set(
-                                selectedCellIndices
-                                  .map((idx) => compiledCells[idx])
-                                  .filter((c): c is NonNullable<typeof c> => Boolean(c))
-                                  .map((c) => `${c.fixture_id}:${c.cell_index}`),
-                              ),
+                            const cellTargets = compressSelectedCellsToTargets(
+                              selectedCellIndices
+                                .map((idx) => compiledCells[idx])
+                                .filter(
+                                  (c): c is NonNullable<typeof c> => Boolean(c),
+                                ),
                             );
                             if (cellTargets.length > 0) {
                               setGroupTargets(cellTargets.join(", "));
@@ -556,8 +603,30 @@ export function StudioWorkspace() {
         <div
           data-testid="group-context-menu"
           style={{ left: groupContextMenu.x, top: groupContextMenu.y }}
-          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[150px] font-mono text-xs flex flex-col"
+          className="fixed z-50 bg-slate-dark border border-steel rounded shadow-2xl py-1 min-w-[165px] font-mono text-xs flex flex-col"
         >
+          <button
+            type="button"
+            data-testid="group-menu-select-members"
+            onClick={() => {
+              const grp = showState.groups.find(
+                (g) => g.id === groupContextMenu.groupId,
+              );
+              if (grp) {
+                const fxIds = Array.from(
+                  new Set(
+                    grp.targets.map((t) => t.split(":")[0]).filter(Boolean),
+                  ),
+                );
+                setSelectedFixtureIds(fxIds);
+              }
+              setGroupContextMenu(null);
+            }}
+            className="px-3 py-1.5 text-left text-mist hover:bg-ink hover:text-frost flex items-center gap-2"
+          >
+            <CheckSquare className="w-3.5 h-3.5 text-plum" />
+            <span>Select Members</span>
+          </button>
           <button
             type="button"
             aria-label={`Delete group ${groupContextMenu.groupName}`}

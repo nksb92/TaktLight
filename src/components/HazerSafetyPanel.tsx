@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import {
   Flame,
   Lock,
@@ -32,6 +33,7 @@ export function HazerSafetyPanel() {
 
   const [addOpen, setAddOpen] = useState(false);
   const [editingLaneId, setEditingLaneId] = useState<string | null>(null);
+  const [linkedFixtureId, setLinkedFixtureId] = useState<string>("");
   const [pendingDeleteLane, setPendingDeleteLane] = useState<HazerLaneDef | null>(null);
   const [name, setName] = useState("Stage Hazer");
   const [universeDraft, setUniverseDraft] = useState("1");
@@ -67,6 +69,7 @@ export function HazerSafetyPanel() {
 
   const openAddForm = () => {
     setEditingLaneId(null);
+    setLinkedFixtureId("");
     setName("Stage Hazer");
     setUniverseDraft("1");
     setOutputChannelDraft("500");
@@ -79,6 +82,7 @@ export function HazerSafetyPanel() {
 
   const openEditForm = (lane: HazerLaneDef) => {
     setEditingLaneId(lane.id);
+    setLinkedFixtureId(lane.fixture_id ?? "");
     setName(lane.name);
     setUniverseDraft(String(lane.universe));
     setOutputChannelDraft(String(lane.output_channel));
@@ -137,7 +141,7 @@ export function HazerSafetyPanel() {
         0,
         Math.min(120, Number.isFinite(parsedCooldown) ? parsedCooldown : 0),
       ),
-      fixture_id: existing?.fixture_id ?? null,
+      fixture_id: linkedFixtureId ? linkedFixtureId : (existing?.fixture_id ?? null),
     };
     await upsertHazerLane(lane);
     setAddOpen(false);
@@ -201,6 +205,42 @@ export function HazerSafetyPanel() {
           data-testid="hazer-add-form"
           className="bg-pitch border border-steel rounded p-2.5 flex flex-col gap-2 font-mono text-xs"
         >
+          {showState.patch.length > 0 && (
+            <label className="flex flex-col gap-0.5">
+              <span className="text-[10px] uppercase text-fog">
+                Link Patched Fixture (Auto-Fill Channels)
+              </span>
+              <select
+                aria-label="Link Patched Fixture"
+                data-testid="hazer-link-fixture-select"
+                value={linkedFixtureId}
+                onChange={(e) => {
+                  const fid = e.target.value;
+                  setLinkedFixtureId(fid);
+                  const fx = showState.patch.find((f) => f.id === fid);
+                  if (fx) {
+                    setName(fx.name);
+                    setUniverseDraft(String(fx.universe));
+                    setOutputChannelDraft(String(fx.address));
+                    setFanChannel(
+                      fx.channel_count >= 2 && fx.address + 1 <= 512
+                        ? String(fx.address + 1)
+                        : "",
+                    );
+                  }
+                }}
+                className="h-7 bg-ink border border-steel rounded px-2 text-xs text-frost"
+              >
+                <option value="">Manual DMX Address…</option>
+                {showState.patch.map((fx) => (
+                  <option key={fx.id} value={fx.id}>
+                    {fx.name} (U{fx.universe}.
+                    {String(fx.address).padStart(3, "0")} · {fx.channel_count}ch)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             <label className="flex flex-col gap-0.5 col-span-2 sm:col-span-1">
               <span className="text-[10px] uppercase text-fog">Name</span>
@@ -314,7 +354,7 @@ export function HazerSafetyPanel() {
           </div>
         )
       ) : (
-        <div className="flex flex-col gap-2 max-h-60 overflow-y-auto pr-0.5">
+        <ScrollArea className="flex flex-col gap-2 max-h-60 pr-0.5">
           {lanes.map((lane) => {
             const rt = hazerRuntime[lane.id] ?? {
               armed: false,
@@ -497,7 +537,7 @@ export function HazerSafetyPanel() {
               </div>
             );
           })}
-        </div>
+        </ScrollArea>
       )}
       <ConfirmModal
         open={pendingDeleteLane !== null}

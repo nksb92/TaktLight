@@ -99,10 +99,7 @@ pub enum ChannelRole {
 #[serde(tag = "scope", rename_all = "snake_case")]
 pub enum ChannelTarget {
     Fixture,
-    Cell {
-        cell_index: u16,
-        pixel_key: String,
-    },
+    Cell { cell_index: u16, pixel_key: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -358,8 +355,8 @@ fn classify_channel_role(
                     .slot_number
                     .map(|n| n.max(1.0).round() as u16)
                     .unwrap_or((idx + 1) as u16);
-                let slot_def = wheel_def
-                    .and_then(|w| w.slots.get((slot_num as usize).saturating_sub(1)));
+                let slot_def =
+                    wheel_def.and_then(|w| w.slots.get((slot_num as usize).saturating_sub(1)));
                 ResolvedWheelSlot {
                     slot_number: slot_num,
                     dmx_range: c.dmx_range.unwrap_or([0, 255]),
@@ -471,8 +468,10 @@ pub fn expand_fixture_mode(
             OflModeChannelEntry::MatrixInsert(insert) => {
                 let matrix = fixture.matrix.as_ref().ok_or(OflError::MissingMatrix)?;
                 let ordered_cells = order_matrix_cells_for_repeat(matrix, &insert.repeat_for)?;
-                if matches!(insert.repeat_for, super::model::OflRepeatFor::ExplicitKeys(_))
-                    && !ordered_cells.is_empty()
+                if matches!(
+                    insert.repeat_for,
+                    super::model::OflRepeatFor::ExplicitKeys(_)
+                ) && !ordered_cells.is_empty()
                 {
                     mode_cells_override = Some(ordered_cells.clone());
                 }
@@ -481,10 +480,10 @@ pub fn expand_fixture_mode(
                     ChannelOrder::PerPixel => {
                         for cell in &ordered_cells {
                             for tpl in &insert.template_channels {
-                                let ch_def = fixture
-                                    .template_channels
-                                    .get(tpl)
-                                    .ok_or_else(|| OflError::TemplateChannelNotFound(tpl.clone()))?;
+                                let ch_def =
+                                    fixture.template_channels.get(tpl).ok_or_else(|| {
+                                        OflError::TemplateChannelNotFound(tpl.clone())
+                                    })?;
                                 let concrete_name = tpl.replace("$pixelKey", &cell.pixel_key);
                                 pending.push(PendingChannel {
                                     name: concrete_name,
@@ -934,10 +933,18 @@ mod tests {
         assert_eq!(mode.channels[8].fine_channel_offset, Some(9));
         assert_eq!(mode.channels[10].role, ChannelRole::Focus);
         assert_eq!(mode.channels[11].role, ChannelRole::Iris);
-        assert!(matches!(mode.channels[12].role, ChannelRole::GoboWheel { ref slots, .. } if slots.len() == 3));
-        assert!(matches!(mode.channels[13].role, ChannelRole::GoboRotation { ref ranges } if ranges.len() == 4));
-        assert!(matches!(mode.channels[14].role, ChannelRole::Prism { ref ranges } if ranges.len() == 2));
-        assert!(matches!(mode.channels[15].role, ChannelRole::PrismRotation { ref ranges } if ranges.len() == 4));
+        assert!(
+            matches!(mode.channels[12].role, ChannelRole::GoboWheel { ref slots, .. } if slots.len() == 3)
+        );
+        assert!(
+            matches!(mode.channels[13].role, ChannelRole::GoboRotation { ref ranges } if ranges.len() == 4)
+        );
+        assert!(
+            matches!(mode.channels[14].role, ChannelRole::Prism { ref ranges } if ranges.len() == 2)
+        );
+        assert!(
+            matches!(mode.channels[15].role, ChannelRole::PrismRotation { ref ranges } if ranges.len() == 4)
+        );
         assert_eq!(mode.channels[16].role, ChannelRole::Frost);
     }
 }

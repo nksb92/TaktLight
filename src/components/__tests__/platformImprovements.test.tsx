@@ -103,14 +103,15 @@ describe("Platform & Studio Improvements", () => {
     expect(ownerBadge.textContent).toContain("TestTube");
   });
 
-  it("renders autosave recovery banner, supports File menu Autosave ON/OFF toggle, and clears recovery when disabled", () => {
+  it("renders autosave recovery banner, supports Settings -> Project & Safety Autosave toggle, and clears recovery when disabled", () => {
     useTaktStore.setState({ hasAutosaveRecovery: true, autosaveEnabled: true });
     render(<App />);
     expect(screen.getByTestId("autosave-recovery-banner")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("menu-file-btn"));
-    const toggle = screen.getByTestId("menu-file-autosave-toggle");
-    expect(toggle.textContent).toContain("ON");
+    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
+    fireEvent.click(screen.getByTestId("settings-tab-project"));
+    const toggle = screen.getByTestId("settings-autosave-toggle");
+    expect(toggle).toHaveAttribute("aria-checked", "true");
     fireEvent.click(toggle);
 
     expect(useTaktStore.getState().autosaveEnabled).toBe(false);

@@ -1,6 +1,5 @@
-import { Activity, Crosshair, Loader2, Settings, Sliders, Trash2 } from "lucide-react";
+import { Activity, Crosshair, Loader2, Settings, Sliders, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { reanalyzeAudioClip } from "../lib/audioEngine";
 import type { ClipDef, TimelineDef } from "../lib/mixerLogic";
 import {
   applySingleTrackOverwrite,
@@ -18,12 +17,15 @@ import {
   secToGridBeats,
 } from "../lib/timelineLogic";
 import { useTaktStore } from "../store/useTaktStore";
+import { AutoTimelinePanel } from "./AutoTimelinePanel";
 import { HelpTooltip } from "./HelpTooltip";
 
 export function TimelineRightInspector({
   timelineId,
+  initialTab,
 }: {
   timelineId: string;
+  initialTab?: "clip" | "settings" | "auto";
 }) {
   const showState = useTaktStore((s) => s.showState);
   const selectedTimelineClip = useTaktStore((s) => s.selectedTimelineClip);
@@ -37,16 +39,6 @@ export function TimelineRightInspector({
   const timelineTimeUnit = useTaktStore((s) => s.timelineTimeUnit);
   const timelineSensitivity = useTaktStore((s) => s.timelineSensitivity);
   const setTimelineSensitivity = useTaktStore((s) => s.setTimelineSensitivity);
-  const timelineShowTransients = useTaktStore((s) => s.timelineShowTransients);
-  const setTimelineShowTransients = useTaktStore(
-    (s) => s.setTimelineShowTransients,
-  );
-  const timelineProjectTransients = useTaktStore(
-    (s) => s.timelineProjectTransients,
-  );
-  const setTimelineProjectTransients = useTaktStore(
-    (s) => s.setTimelineProjectTransients,
-  );
   const latencyOffsetMs = useTaktStore((s) => s.latencyOffsetMs);
   const setLatencyOffsetMs = useTaktStore((s) => s.setLatencyOffsetMs);
   const timelinePlayheadSec = useTaktStore((s) => s.timelinePlayheadSec);
@@ -54,13 +46,18 @@ export function TimelineRightInspector({
   const applyBeatGridCorrection = useTaktStore(
     (s) => s.applyBeatGridCorrection,
   );
-  const setClipAudioAnalysis = useTaktStore((s) => s.setClipAudioAnalysis);
   const trackEnergyByTimeline = useTaktStore((s) => s.trackEnergyByTimeline);
   const autoTimelineBusy = useTaktStore((s) => s.autoTimelineBusy);
   const analyzeTrackEnergy = useTaktStore((s) => s.analyzeTrackEnergy);
 
-  const [tab, setTab] = useState<"clip" | "settings">("clip");
+  const [tab, setTab] = useState<"clip" | "settings" | "auto">(
+    initialTab ?? "clip",
+  );
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     if (selectedTimelineTransition) {
@@ -309,49 +306,19 @@ export function TimelineRightInspector({
       return;
     }
 
-    let firstRes = null;
-    let firstClipStart = 0;
-    for (const key of audioKeys) {
-      const res = reanalyzeAudioClip(key, timelineSensitivity);
-      if (res) {
-        setClipAudioAnalysis(key, res, currentTimeline.id);
-        if (!firstRes) {
-          firstRes = res;
-          for (const tr of currentTimeline.tracks) {
-            const c = tr.clips.find((cl) => cl.audio_file === key);
-            if (c) {
-              firstClipStart = c.start_sec;
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    if (firstRes) {
-      const syncedBpm = Math.max(20, Math.min(300, Math.round(firstRes.estimated_bpm)));
-      const syncedOffset = Number(
-        Math.max(0, firstClipStart + firstRes.grid_offset_sec).toFixed(3),
-      );
-      await applyBeatGridCorrection(currentTimeline.id, {
-        bpm: syncedBpm,
-        gridOffsetSec: syncedOffset,
-      });
-      setNotice(null);
-    }
-
-    // Also run whole-track energy analysis so Auto Timeline shares the same pipeline
     try {
-      await analyzeTrackEnergy(currentTimeline.id);
-      setNotice(null);
-    } catch (err) {
-      if (!firstRes) {
-        setNotice(
-          err instanceof Error
-            ? err.message
-            : "Audio buffer not in memory. Re-drop the music file.",
-        );
+      const res = await analyzeTrackEnergy(currentTimeline.id);
+      if (!res) {
+        setNotice("Audio buffer not in memory. Re-drop the music file.");
+      } else {
+        setNotice(null);
       }
+    } catch (err) {
+      setNotice(
+        err instanceof Error
+          ? err.message
+          : "Audio buffer not in memory. Re-drop the music file.",
+      );
     }
   };
 
@@ -360,8 +327,8 @@ export function TimelineRightInspector({
       data-testid="timeline-right-inspector"
       className="flex-1 min-h-0 flex flex-col gap-2"
     >
-      {/* Compact Tab Switcher: Clip Inspector | Timeline Settings */}
-      <div className="h-7 flex items-center gap-1 bg-pitch border border-steel rounded px-0.5 font-mono text-[10px]">
+      {/* Unified 3-Tab Switcher: Clip | Timeline | Auto */}
+      <div className="h-7 flex items-center gap-0.5 bg-pitch border border-steel rounded px-0.5 font-mono text-[10px]">
         <button
           type="button"
           data-testid="timeline-inspector-tab-clip"
@@ -389,6 +356,20 @@ export function TimelineRightInspector({
         >
           <Settings className="w-3 h-3" />
           <span>Timeline</span>
+        </button>
+        <button
+          type="button"
+          data-testid="timeline-inspector-tab-auto"
+          aria-pressed={tab === "auto"}
+          onClick={() => setTab("auto")}
+          className={`flex-1 h-5 inline-flex items-center justify-center gap-1 rounded transition-colors ${
+            tab === "auto"
+              ? "bg-ember/25 text-frost font-semibold border border-ember"
+              : "text-fog hover:text-mist"
+          }`}
+        >
+          <Sparkles className="w-3 h-3 text-ember" />
+          <span>Auto</span>
         </button>
       </div>
 
@@ -922,10 +903,32 @@ export function TimelineRightInspector({
                   )}
                 </div>
               )}
+              {!resolvedClip.clip.audio_file && (
+                <button
+                  type="button"
+                  data-testid="clip-inspector-open-curves-btn"
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent("taktlight:toggle-clip-curves"),
+                    )
+                  }
+                  className="h-7 w-full inline-flex items-center justify-center gap-1.5 px-2 rounded border border-steel bg-ink hover:border-amber-400 text-mist hover:text-frost"
+                >
+                  <Activity className="w-3 h-3 text-amber-400" />
+                  <span>
+                    Automation Curves
+                    {(resolvedClip.clip.automation_curves?.length ?? 0) > 0
+                      ? ` (${resolvedClip.clip.automation_curves?.length})`
+                      : ""}
+                  </span>
+                </button>
+              )}
             </>
           )}
         </section>
         )
+      ) : tab === "auto" ? (
+        <AutoTimelinePanel timelineId={currentTimeline.id} embedded />
       ) : (
         <section
           data-testid="timeline-settings-inspector"
@@ -1129,34 +1132,6 @@ export function TimelineRightInspector({
               }
               className="w-full min-w-0 bg-ink border border-steel rounded px-2 py-1 text-xs text-frost"
             />
-          </label>
-
-          <label
-            className="flex items-center gap-2 px-2 py-1 rounded bg-pitch border border-steel text-mist cursor-pointer"
-            title="Show or hide detected Kick and Snare transient markers inside music clips"
-          >
-            <input
-              type="checkbox"
-              data-testid="toggle-show-transients"
-              checked={timelineShowTransients}
-              onChange={(e) => setTimelineShowTransients(e.target.checked)}
-              className="accent-amber-400"
-            />
-            <span>Show Transients in Music</span>
-          </label>
-
-          <label
-            className="flex items-center gap-2 px-2 py-1 rounded bg-pitch border border-steel text-mist cursor-pointer"
-            title="Project enabled Kick and Snare transient markers vertically across all lighting tracks"
-          >
-            <input
-              type="checkbox"
-              data-testid="toggle-project-transients"
-              checked={timelineProjectTransients}
-              onChange={(e) => setTimelineProjectTransients(e.target.checked)}
-              className="accent-amber-400"
-            />
-            <span>Project Transients to FX</span>
           </label>
 
           <button

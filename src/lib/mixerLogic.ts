@@ -25,6 +25,13 @@ import {
   quantizeLinear16Bit,
 } from "./movingHeadLogic";
 import type { EnergyTier } from "./liveControlLogic";
+import {
+  applyStaticPositionOrBeamTrait,
+  blendCrossfadeBuffersIntoStates,
+  makeBlankSimCellStates,
+  makeBlankSimFixtureStates,
+  mergeSimLtpScratch,
+} from "./mixerSceneHelpers";
 import type { UniverseConfig } from "../store/useTaktStore";
 
 export type Waveform1D =
@@ -77,6 +84,7 @@ export type FxElementDef =
       kind: "static_trait";
       trait: string;
       op: MergeOp;
+      target_group?: string | null;
       palette_ref: string | null;
       value_start: number | null;
       value_end: number | null;
@@ -888,7 +896,12 @@ export function computeTargetGizmoBounds(params: {
     for (const fx of patch) fixtureIdFilter.add(fx.id);
   } else if (rawTarget) {
     const grp = groups.find((g) => g.id === rawTarget);
-    const refs = grp ? grp.targets : [rawTarget];
+    const refs = grp
+      ? grp.targets
+      : rawTarget
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
     for (const ref of refs) {
       const trimmed = ref.trim();
       if (!trimmed) continue;
@@ -2323,7 +2336,9 @@ export function evaluateSimulationLayersToDmx(args: {
 
   const dmxByUniverse = universes.map(() => new Uint8Array(512));
   const uniMap = new Map<number, Uint8Array>();
-  universes.forEach((u, idx) => uniMap.set(u.id, dmxByUniverse[idx]));
+  universes.forEach((u, idx) => {
+    uniMap.set(u.id, dmxByUniverse[idx]);
+  });
 
   if (show.patch.length === 0) {
     return { dmxByUniverse, softwareStrobeClamped: false };
@@ -2734,12 +2749,34 @@ export function evaluateSimulationLayersToDmx(args: {
             prevStep.duration_unit === "seconds"
               ? Math.max(0.05, prevStep.duration_value)
               : Math.max(0.05, prevStep.duration_value) * secPerBeat;
-          evalStep(
-            info.prevIndex,
-            alpha * (1 - info.fadeAlpha),
-            prevDurSec + info.stepLocalSec,
+          const outerFx = fxStates.slice();
+          const outerCells = cellStates.slice();
+          const prevFx = makeBlankSimFixtureStates(fxStates.length);
+          const prevCells = makeBlankSimCellStates(cellStates.length);
+          for (let i = 0; i < fxStates.length; i++) fxStates[i] = prevFx[i];
+          for (let i = 0; i < cellStates.length; i++) cellStates[i] = prevCells[i];
+          evalStep(info.prevIndex, 1, prevDurSec + info.stepLocalSec);
+
+          const curFx = makeBlankSimFixtureStates(fxStates.length);
+          const curCells = makeBlankSimCellStates(cellStates.length);
+          for (let i = 0; i < fxStates.length; i++) fxStates[i] = curFx[i];
+          for (let i = 0; i < cellStates.length; i++) cellStates[i] = curCells[i];
+          evalStep(info.activeIndex, 1, info.stepLocalSec);
+
+          for (let i = 0; i < fxStates.length; i++) fxStates[i] = outerFx[i];
+          for (let i = 0; i < cellStates.length; i++) cellStates[i] = outerCells[i];
+          blendCrossfadeBuffersIntoStates(
+            prevFx,
+            prevCells,
+            curFx,
+            curCells,
+            fxStates,
+            cellStates,
+            cellToFixture,
+            info.fadeAlpha,
+            alpha,
+            applyScalarMerge,
           );
-          evalStep(info.activeIndex, alpha * info.fadeAlpha, info.stepLocalSec);
         } else {
           evalStep(info.activeIndex, alpha, info.stepLocalSec);
         }
@@ -2747,8 +2784,12 @@ export function evaluateSimulationLayersToDmx(args: {
       }
 
       const orderOverride = "order" in elem ? elem.order : null;
+      const elemTargetGroup =
+        elem.kind === "static_trait" && elem.target_group?.trim()
+          ? elem.target_group.trim()
+          : targetGroup;
       const { cells, fixtures } = resolveTarget(
-        targetGroup,
+        elemTargetGroup,
         orderOverride,
         show,
         fixtureCellStarts,
@@ -2807,6 +2848,17 @@ export function evaluateSimulationLayersToDmx(args: {
             cellStates[cellIdx].colorTouched = true;
             fxStates[cellToFixture[cellIdx]].anyCellTouched = true;
           }
+        } else if (
+          applyStaticPositionOrBeamTrait(
+            elem,
+            show,
+            fixtures,
+            fxStates,
+            alpha,
+            applyScalarMerge,
+          )
+        ) {
+          // Handled as fixture-scoped position/beam/custom channel trait
         } else {
           const pal = elem.palette_ref
             ? show.dimmer_palettes.find((p) => p.id === elem.palette_ref)
@@ -3084,6 +3136,7 @@ export function evaluateSimulationLayersToDmx(args: {
                   alpha,
                 );
                 cellStates[cellIdx].dimmerTouched = true;
+                fxStates[cellToFixture[cellIdx]].anyCellDimmerTouched = true;
               }
               cellStates[cellIdx].colorTouched = true;
               fxStates[cellToFixture[cellIdx]].anyCellTouched = true;
@@ -3374,6 +3427,7 @@ export function evaluateSimulationLayersToDmx(args: {
           ];
           cellStates[cellIdx].colorTouched = true;
           fxStates[cellToFixture[cellIdx]].anyCellTouched = true;
+          fxStates[cellToFixture[cellIdx]].anyCellDimmerTouched = true;
         }
       } else if (elem.kind === "step_phaser" && elem.steps.length > 0) {
         const basePhase = resolveBasePhase(
@@ -3483,6 +3537,7 @@ export function evaluateSimulationLayersToDmx(args: {
             );
             cellStates[cellIdx].dimmerTouched = true;
             fxStates[cellToFixture[cellIdx]].anyCellTouched = true;
+            fxStates[cellToFixture[cellIdx]].anyCellDimmerTouched = true;
           }
           const ca = resolveColor(a.color);
           if (ca) {
@@ -3503,108 +3558,11 @@ export function evaluateSimulationLayersToDmx(args: {
         }
       } else if (elem.kind === "scene_stack") {
         // Isolated scratch-buffer parallel SceneStack with bottom-overrides-top LTP
-        const makeBlankFx = () =>
-          fxStates.map(() => ({
-            masterDimmer: 0,
-            masterTouched: false,
-            anyCellTouched: false,
-            anyCellDimmerTouched: false,
-            shutter: { kind: "open" } as ShutterState,
-            pan: 0.5,
-            panTouched: false,
-            tilt: 0.5,
-            tiltTouched: false,
-            zoom: 0.5,
-            zoomTouched: false,
-            focus: 0.5,
-            focusTouched: false,
-            iris: 1,
-            irisTouched: false,
-            goboSlot: 0,
-            goboSlotTouched: false,
-            goboRotation: 0.5,
-            goboRotationTouched: false,
-            prism: 0,
-            prismTouched: false,
-            prismRotation: 0.5,
-            prismRotationTouched: false,
-            frost: 0,
-            frostTouched: false,
-            customChannels: {} as Record<string, number>,
-          }));
-        const makeBlankCells = () =>
-          cellStates.map(() => ({
-            dimmer: 0,
-            dimmerTouched: false,
-            color: [0, 0, 0] as [number, number, number],
-            colorTouched: false,
-          }));
+        const makeBlankFx = () => makeBlankSimFixtureStates(fxStates.length);
+        const makeBlankCells = () => makeBlankSimCellStates(cellStates.length);
         const stackFx = makeBlankFx();
         const stackCells = makeBlankCells();
-
-        const mergeLtp = (
-          srcFx: typeof fxStates,
-          srcCells: typeof cellStates,
-          dstFx: typeof fxStates,
-          dstCells: typeof cellStates,
-          w: number,
-        ) => {
-          const cw = clamp01(w);
-          if (cw <= 1e-6) return;
-          for (let i = 0; i < srcFx.length; i++) {
-            const s = srcFx[i];
-            const d = dstFx[i];
-            if (s.masterTouched) {
-              d.masterDimmer = d.masterTouched
-                ? d.masterDimmer + (s.masterDimmer - d.masterDimmer) * cw
-                : s.masterDimmer * cw;
-              d.masterTouched = true;
-            }
-            if (s.panTouched) {
-              d.pan = d.panTouched ? d.pan + (s.pan - d.pan) * cw : s.pan;
-              d.panTouched = true;
-            }
-            if (s.tiltTouched) {
-              d.tilt = d.tiltTouched ? d.tilt + (s.tilt - d.tilt) * cw : s.tilt;
-              d.tiltTouched = true;
-            }
-            if (s.zoomTouched) {
-              d.zoom = d.zoomTouched ? d.zoom + (s.zoom - d.zoom) * cw : s.zoom;
-              d.zoomTouched = true;
-            }
-            if (s.focusTouched) {
-              d.focus = d.focusTouched ? d.focus + (s.focus - d.focus) * cw : s.focus;
-              d.focusTouched = true;
-            }
-            if (s.shutter.kind !== "open" && cw > 0.01) {
-              d.shutter = s.shutter;
-            }
-            if (s.anyCellTouched) d.anyCellTouched = true;
-            if (s.anyCellDimmerTouched) d.anyCellDimmerTouched = true;
-          }
-          for (let i = 0; i < srcCells.length; i++) {
-            const s = srcCells[i];
-            const d = dstCells[i];
-            if (s.dimmerTouched) {
-              d.dimmer = d.dimmerTouched
-                ? d.dimmer + (s.dimmer - d.dimmer) * cw
-                : s.dimmer * cw;
-              d.dimmerTouched = true;
-            }
-            if (s.colorTouched) {
-              if (d.colorTouched) {
-                d.color = [
-                  d.color[0] + (s.color[0] - d.color[0]) * cw,
-                  d.color[1] + (s.color[1] - d.color[1]) * cw,
-                  d.color[2] + (s.color[2] - d.color[2]) * cw,
-                ];
-              } else {
-                d.color = [...s.color];
-                d.colorTouched = true;
-              }
-            }
-          }
-        };
+        const mergeLtp = mergeSimLtpScratch;
 
         // Temporarily swap outer arrays to reuse foldFxBlock into isolated entry scratch buffers
         const outerFx = fxStates.slice();
@@ -3621,9 +3579,17 @@ export function evaluateSimulationLayersToDmx(args: {
             if (bref === block.id) continue;
             const childBlk = show.fx_library.find((b) => b.id === bref);
             if (!childBlk) continue;
+            const parentIsSpecific =
+              Boolean(targetGroup) && targetGroup.toLowerCase() !== "all";
+            const childTg =
+              childScene.target_group?.trim() || childBlk.target_group?.trim() || "";
+            const resolvedTg =
+              childTg && !(parentIsSpecific && childTg.toLowerCase() === "all")
+                ? childTg
+                : targetGroup;
             foldFxBlock(
               childBlk,
-              childScene.target_group ?? childBlk.target_group ?? targetGroup,
+              resolvedTg,
               1,
               tLocal,
               bLocal,
@@ -3638,29 +3604,65 @@ export function evaluateSimulationLayersToDmx(args: {
           mergeLtp(fxStates, cellStates, stackFx, stackCells, entry.weight ?? 1);
         }
         if (elem.inline_overrides && elem.inline_overrides.length > 0) {
-          const ovFx = makeBlankFx();
-          const ovCells = makeBlankCells();
-          for (let i = 0; i < fxStates.length; i++) fxStates[i] = ovFx[i];
-          for (let i = 0; i < cellStates.length; i++) cellStates[i] = ovCells[i];
-          foldFxBlock(
-            {
-              id: `${block.id}__inline_overrides`,
-              name: "Inline Overrides",
-              target_group: targetGroup,
-              duration_beats: 4,
-              duration_sec: null,
-              loop_block: true,
-              elements: elem.inline_overrides,
-            },
-            targetGroup,
-            1,
-            tLocal,
-            bLocal,
-            undefined,
-            depth + 1,
-            paletteOverrideId,
-          );
-          mergeLtp(fxStates, cellStates, stackFx, stackCells, 1);
+          for (let i = 0; i < fxStates.length; i++) fxStates[i] = stackFx[i];
+          for (let i = 0; i < cellStates.length; i++) cellStates[i] = stackCells[i];
+          for (const ovElem of elem.inline_overrides) {
+            if (
+              ovElem.kind === "static_trait" &&
+              ovElem.op === "scale" &&
+              (ovElem.trait === "dimmer" || ovElem.trait === "master_dimmer")
+            ) {
+              const ovTarget = ovElem.target_group?.trim() || targetGroup;
+              const { cells: ovCells, fixtures: ovFixtures } = resolveTarget(
+                ovTarget,
+                ovElem.order ?? null,
+                show,
+                fixtureCellStarts,
+                fixtureCellCounts,
+                cellToFixture,
+                totalCells,
+              );
+              const v0 = ovElem.value_start ?? 1;
+              const v1 = ovElem.value_end ?? v0;
+              const fxScale = clamp01(v0);
+              for (const fxIdx of ovFixtures) {
+                if (fxStates[fxIdx]?.masterTouched) {
+                  fxStates[fxIdx].masterDimmer = clamp01(
+                    fxStates[fxIdx].masterDimmer * fxScale,
+                  );
+                }
+              }
+              if (ovElem.trait === "dimmer") {
+                for (const [cellIdx, u] of ovCells) {
+                  if (cellStates[cellIdx]?.dimmerTouched) {
+                    const cellScale = clamp01(v0 + u * (v1 - v0));
+                    cellStates[cellIdx].dimmer = clamp01(
+                      cellStates[cellIdx].dimmer * cellScale,
+                    );
+                  }
+                }
+              }
+              continue;
+            }
+            foldFxBlock(
+              {
+                id: `${block.id}__inline_overrides`,
+                name: "Inline Overrides",
+                target_group: targetGroup,
+                duration_beats: 4,
+                duration_sec: null,
+                loop_block: true,
+                elements: [ovElem],
+              },
+              targetGroup,
+              1,
+              tLocal,
+              bLocal,
+              undefined,
+              depth + 1,
+              paletteOverrideId,
+            );
+          }
         }
         for (let i = 0; i < fxStates.length; i++) fxStates[i] = outerFx[i];
         for (let i = 0; i < cellStates.length; i++) cellStates[i] = outerCells[i];

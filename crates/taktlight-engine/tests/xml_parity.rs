@@ -1,4 +1,6 @@
-use taktlight_engine::show::xml::{deserialize_show_xml, serialize_show_xml, FxElementDef, SequencePlaybackMode};
+use taktlight_engine::show::xml::{
+    deserialize_show_xml, serialize_show_xml, FxElementDef, SequencePlaybackMode,
+};
 use taktlight_engine::state::plan::ProtocolKind;
 
 /// Canonical XML formatted by frontend `serializeShowXmlLocally` in `useTaktStore.ts`.
@@ -166,35 +168,93 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
     let sc_dim = show.scenes.iter().find(|s| s.id == "sc_dim_full").unwrap();
     let sc_warm = show.scenes.iter().find(|s| s.id == "sc_col_warm").unwrap();
     let sc_ocean = show.scenes.iter().find(|s| s.id == "sc_col_ocean").unwrap();
-    let sc_chase = show.scenes.iter().find(|s| s.id == "sc_step_chase").unwrap();
+    let sc_chase = show
+        .scenes
+        .iter()
+        .find(|s| s.id == "sc_step_chase")
+        .unwrap();
 
     rt.trigger_scene(sc_dim, 0.0);
     rt.trigger_scene(sc_warm, 0.0);
     rt.trigger_scene(sc_chase, 0.0);
 
     let mut qs = QuantizerState::default();
-    let f1 = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
-    let f2 = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.5, frame_index: 2 }, &rt, &mut qs);
-    assert_ne!(f1.universes[0].dmx, f2.universes[0].dmx, "chase must animate over time");
+    let f1 = Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 1.0,
+            frame_index: 1,
+        },
+        &rt,
+        &mut qs,
+    );
+    let f2 = Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 1.5,
+            frame_index: 2,
+        },
+        &rt,
+        &mut qs,
+    );
+    assert_ne!(
+        f1.universes[0].dmx, f2.universes[0].dmx,
+        "chase must animate over time"
+    );
 
     // Switch color bank from Warm Tungsten to Ocean Ice while Beat Step Chase is running
     rt.trigger_scene(sc_ocean, 1.5);
-    let f_ocean = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 2.5, frame_index: 3 }, &rt, &mut qs);
+    let f_ocean = Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 2.5,
+            frame_index: 3,
+        },
+        &rt,
+        &mut qs,
+    );
     // Ocean Ice has strong blue on active cells across the 4 tubes (24 segments RGB + Master Dimmer per tube = 73ch)
     let max_blue = (0..4)
         .flat_map(|tube| (0..24).map(move |c| (tube, c)))
         .map(|(tube, c)| f_ocean.universes[0].dmx[tube * 73 + c * 3 + 2])
         .max()
         .unwrap_or(0);
-    assert!(max_blue > 200, "expected strong blue from Ocean Ice under chase, got {max_blue}");
+    assert!(
+        max_blue > 200,
+        "expected strong blue from Ocean Ice under chase, got {max_blue}"
+    );
 
     // Layer independent Spot Colors + Spot FX concurrently with Tubes without clobbering Tubes
-    let sc_spot_fire = show.scenes.iter().find(|s| s.id == "sc_spot_col_fire").unwrap();
-    let sc_spot_chase = show.scenes.iter().find(|s| s.id == "sc_spot_chase").unwrap();
+    let sc_spot_fire = show
+        .scenes
+        .iter()
+        .find(|s| s.id == "sc_spot_col_fire")
+        .unwrap();
+    let sc_spot_chase = show
+        .scenes
+        .iter()
+        .find(|s| s.id == "sc_spot_chase")
+        .unwrap();
     rt.trigger_scene(sc_spot_fire, 2.5);
     rt.trigger_scene(sc_spot_chase, 2.5);
-    let f_spots_a = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 3.0, frame_index: 4 }, &rt, &mut qs);
-    let f_spots_b = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 3.5, frame_index: 5 }, &rt, &mut qs);
+    let f_spots_a = Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 3.0,
+            frame_index: 4,
+        },
+        &rt,
+        &mut qs,
+    );
+    let f_spots_b = Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 3.5,
+            frame_index: 5,
+        },
+        &rt,
+        &mut qs,
+    );
     // Spots occupy U1.293..308 (0-based indices 292..308; 4ch RGB + Master Dimmer each)
     let spot_max_red = (0..4)
         .map(|s| f_spots_a.universes[0].dmx[292 + s * 4])
@@ -204,8 +264,14 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
         .map(|s| f_spots_a.universes[0].dmx[292 + s * 4 + 3])
         .max()
         .unwrap_or(0);
-    assert!(spot_max_red > 200, "expected strong red from Fire palette on Spots, got {spot_max_red}");
-    assert!(spot_max_dim > 200, "expected active dimmer from Spot 4-Step Chase, got {spot_max_dim}");
+    assert!(
+        spot_max_red > 200,
+        "expected strong red from Fire palette on Spots, got {spot_max_red}"
+    );
+    assert!(
+        spot_max_dim > 200,
+        "expected active dimmer from Spot 4-Step Chase, got {spot_max_dim}"
+    );
     assert_ne!(
         &f_spots_a.universes[0].dmx[292..308],
         &f_spots_b.universes[0].dmx[292..308],
@@ -217,7 +283,10 @@ fn example_live_control_demo_show_parses_and_compiles_cleanly() {
         .map(|(tube, c)| f_spots_a.universes[0].dmx[tube * 73 + c * 3 + 2])
         .max()
         .unwrap_or(0);
-    assert!(tubes_blue_still > 200, "Tubes Ocean Ice blue must remain active alongside Spots");
+    assert!(
+        tubes_blue_still > 200,
+        "Tubes Ocean Ice blue must remain active alongside Spots"
+    );
 }
 
 #[test]
@@ -233,7 +302,11 @@ fn kick_flash_overlays_without_washing_out_fx_and_fx_speed_mod_accelerates_phase
 
     let sc_dim = show.scenes.iter().find(|s| s.id == "sc_dim_full").unwrap();
     let sc_ocean = show.scenes.iter().find(|s| s.id == "sc_col_ocean").unwrap();
-    let sc_chase = show.scenes.iter().find(|s| s.id == "sc_step_chase").unwrap();
+    let sc_chase = show
+        .scenes
+        .iter()
+        .find(|s| s.id == "sc_step_chase")
+        .unwrap();
 
     let mut rt = RuntimeControl::new();
     rt.set_live_bpm(120.0, 0.0);
@@ -244,7 +317,10 @@ fn kick_flash_overlays_without_washing_out_fx_and_fx_speed_mod_accelerates_phase
     let mut qs = QuantizerState::default();
     let base_frame = Engine::evaluate_frame(
         &plan,
-        &ClockInput { t_sec: 1.0, frame_index: 1 },
+        &ClockInput {
+            t_sec: 1.0,
+            frame_index: 1,
+        },
         &rt,
         &mut qs,
     );
@@ -258,7 +334,10 @@ fn kick_flash_overlays_without_washing_out_fx_and_fx_speed_mod_accelerates_phase
     });
     let flash_frame = Engine::evaluate_frame(
         &plan,
-        &ClockInput { t_sec: 1.0, frame_index: 2 },
+        &ClockInput {
+            t_sec: 1.0,
+            frame_index: 2,
+        },
         &rt,
         &mut qs,
     );
@@ -294,7 +373,10 @@ fn kick_flash_overlays_without_washing_out_fx_and_fx_speed_mod_accelerates_phase
     let mut qs_base = qs.clone();
     let base_next = Engine::evaluate_frame(
         &plan,
-        &ClockInput { t_sec: 1.05, frame_index: 3 },
+        &ClockInput {
+            t_sec: 1.05,
+            frame_index: 3,
+        },
         &rt,
         &mut qs_base,
     );
@@ -307,7 +389,10 @@ fn kick_flash_overlays_without_washing_out_fx_and_fx_speed_mod_accelerates_phase
     });
     let mod_same_t = Engine::evaluate_frame(
         &plan,
-        &ClockInput { t_sec: 1.0, frame_index: 3 },
+        &ClockInput {
+            t_sec: 1.0,
+            frame_index: 3,
+        },
         &rt,
         &mut qs,
     );
@@ -317,7 +402,10 @@ fn kick_flash_overlays_without_washing_out_fx_and_fx_speed_mod_accelerates_phase
     );
     let mod_next = Engine::evaluate_frame(
         &plan,
-        &ClockInput { t_sec: 1.05, frame_index: 4 },
+        &ClockInput {
+            t_sec: 1.05,
+            frame_index: 4,
+        },
         &rt,
         &mut qs,
     );
@@ -355,11 +443,17 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
     assert_eq!(resolved.high.scene_ids.len(), 7);
     assert_eq!(resolved.color_scene_ids.len(), 18);
     assert_eq!(
-        resolved.color_scene_palettes.get("sc_col_fire").map(String::as_str),
+        resolved
+            .color_scene_palettes
+            .get("sc_col_fire")
+            .map(String::as_str),
         Some("pal_fire")
     );
     assert_eq!(
-        resolved.color_scene_palettes.get("sc_col_aurora").map(String::as_str),
+        resolved
+            .color_scene_palettes
+            .get("sc_col_aurora")
+            .map(String::as_str),
         Some("pal_aurora")
     );
 
@@ -368,7 +462,11 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
         .expect("compile demo show");
 
     // 1. Dimmer-only scene (sc_step_chase) in Auto-Pilot with Fire palette override lights up with red/orange DMX
-    let sc_chase = show.scenes.iter().find(|s| s.id == "sc_step_chase").unwrap();
+    let sc_chase = show
+        .scenes
+        .iter()
+        .find(|s| s.id == "sc_step_chase")
+        .unwrap();
     let mut rt = RuntimeControl::new();
     rt.set_live_bpm(128.0, 0.0);
     rt.autopilot_managed_bank = Some(DEFAULT_AUTOPILOT_BANK.into());
@@ -384,7 +482,10 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
     let mut qs = QuantizerState::default();
     let f_chase = Engine::evaluate_frame(
         &plan,
-        &ClockInput { t_sec: 0.5, frame_index: 1 },
+        &ClockInput {
+            t_sec: 0.5,
+            frame_index: 1,
+        },
         &rt,
         &mut qs,
     );
@@ -401,7 +502,10 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
     rt2.trigger_scene_in_bank_with_fade(sc_plasma, Some(DEFAULT_AUTOPILOT_BANK), Some(0.0), 0.0);
     let f_plasma = Engine::evaluate_frame(
         &plan,
-        &ClockInput { t_sec: 0.5, frame_index: 2 },
+        &ClockInput {
+            t_sec: 0.5,
+            frame_index: 2,
+        },
         &rt2,
         &mut qs,
     );
@@ -421,7 +525,11 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
         "sc_hi_plasma_surge",
         "sc_hi_shatter_pulse",
     ] {
-        let sc = show.scenes.iter().find(|s| s.id == sid).expect("high scene exists");
+        let sc = show
+            .scenes
+            .iter()
+            .find(|s| s.id == sid)
+            .expect("high scene exists");
         let mut rth = RuntimeControl::new();
         rth.set_live_bpm(128.0, 0.0);
         rth.autopilot_managed_bank = Some(DEFAULT_AUTOPILOT_BANK.into());
@@ -436,18 +544,30 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
         });
         let fa = Engine::evaluate_frame(
             &plan,
-            &ClockInput { t_sec: 0.25, frame_index: 10 },
+            &ClockInput {
+                t_sec: 0.25,
+                frame_index: 10,
+            },
             &rth,
             &mut qs,
         );
         let fb = Engine::evaluate_frame(
             &plan,
-            &ClockInput { t_sec: 0.50, frame_index: 11 },
+            &ClockInput {
+                t_sec: 0.50,
+                frame_index: 11,
+            },
             &rth,
             &mut qs,
         );
-        assert_ne!(fa.universes[0].dmx, fb.universes[0].dmx, "{sid} must animate cleanly");
-        assert_eq!(fa.universes[0].dmx[72], 255, "{sid} must keep full fixture master dimmer");
+        assert_ne!(
+            fa.universes[0].dmx, fb.universes[0].dmx,
+            "{sid} must animate cleanly"
+        );
+        assert_eq!(
+            fa.universes[0].dmx[72], 255,
+            "{sid} must keep full fixture master dimmer"
+        );
         let mut peak_rgb = 0u8;
         let mut sum_rgb = 0u64;
         let mut count_rgb = 0u64;
@@ -455,7 +575,10 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
             let t = 0.03125 * (k as f64) * (60.0 / 128.0) * 4.0;
             let f = Engine::evaluate_frame(
                 &plan,
-                &ClockInput { t_sec: t, frame_index: 20 + k as u64 },
+                &ClockInput {
+                    t_sec: t,
+                    frame_index: 20 + k as u64,
+                },
                 &rth,
                 &mut qs,
             );
@@ -468,11 +591,20 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
                 }
             }
         }
-        assert!(peak_rgb > 200, "{sid} must hit bright peak output across cycle (got {peak_rgb})");
+        assert!(
+            peak_rgb > 200,
+            "{sid} must hit bright peak output across cycle (got {peak_rgb})"
+        );
         high_avg_luma.push((sid, (sum_rgb as f64) / (count_rgb as f64)));
     }
-    let min_avg = high_avg_luma.iter().map(|(_, a)| *a).fold(f64::INFINITY, f64::min);
-    let max_avg = high_avg_luma.iter().map(|(_, a)| *a).fold(0.0_f64, f64::max);
+    let min_avg = high_avg_luma
+        .iter()
+        .map(|(_, a)| *a)
+        .fold(f64::INFINITY, f64::min);
+    let max_avg = high_avg_luma
+        .iter()
+        .map(|(_, a)| *a)
+        .fold(0.0_f64, f64::max);
     assert!(
         max_avg / min_avg.max(1.0) < 1.65,
         "High FX scenes should have cohesive average energy (got {high_avg_luma:?})"
@@ -482,8 +614,8 @@ fn example_demo_energy_autopilot_profiles_parse_and_drive_both_dimmer_and_color_
 #[test]
 fn demo_show_autopilot_drives_both_tube_and_spot_role_lanes_concurrently() {
     use taktlight_engine::audio::autopilot::{
-        resolve_show_autopilot_profile_with_show, EnergyAutoPilotConfig,
-        EnergyAutoPilotController, DEFAULT_AUTOPILOT_COLOR_BANK,
+        resolve_show_autopilot_profile_with_show, EnergyAutoPilotConfig, EnergyAutoPilotController,
+        DEFAULT_AUTOPILOT_COLOR_BANK,
     };
     use taktlight_engine::audio::energy::EnergyTier;
     use taktlight_engine::engine::evaluator::{ClockInput, Engine, QuantizerState};
@@ -563,14 +695,20 @@ fn demo_show_autopilot_drives_both_tube_and_spot_role_lanes_concurrently() {
     );
 
     let status = ctrl.status(Some(&resolved));
-    assert!(status.active_role_scenes.contains_key(&FixtureRole::PixelBar));
+    assert!(status
+        .active_role_scenes
+        .contains_key(&FixtureRole::PixelBar));
     assert!(status.active_role_scenes.contains_key(&FixtureRole::Wash));
     assert!(
-        status.active_role_color_scenes.contains_key(&FixtureRole::PixelBar),
+        status
+            .active_role_color_scenes
+            .contains_key(&FixtureRole::PixelBar),
         "PixelBar role color lane must be active"
     );
     assert!(
-        status.active_role_color_scenes.contains_key(&FixtureRole::Wash),
+        status
+            .active_role_color_scenes
+            .contains_key(&FixtureRole::Wash),
         "Wash role color lane must be active (Spot Colors)"
     );
     assert!(
@@ -592,7 +730,10 @@ fn demo_show_autopilot_drives_both_tube_and_spot_role_lanes_concurrently() {
             step as f64 * 16.0,
         );
         let st = ctrl.status(Some(&resolved));
-        let tube_col = st.active_role_color_scenes.get(&FixtureRole::PixelBar).unwrap();
+        let tube_col = st
+            .active_role_color_scenes
+            .get(&FixtureRole::PixelBar)
+            .unwrap();
         let spot_col = st.active_role_color_scenes.get(&FixtureRole::Wash).unwrap();
         spot_colors_seen.insert(spot_col.clone());
         assert!(
@@ -675,13 +816,38 @@ fn demo_show_autopilot_drives_both_tube_and_spot_role_lanes_concurrently() {
     }
 
     let mut qs = QuantizerState::default();
-    let f1 = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 0.5, frame_index: 1 }, &rt, &mut qs);
-    let f2 = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 2 }, &rt, &mut qs);
+    let f1 = Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 0.5,
+            frame_index: 1,
+        },
+        &rt,
+        &mut qs,
+    );
+    let f2 = Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 1.0,
+            frame_index: 2,
+        },
+        &rt,
+        &mut qs,
+    );
 
     let tubes_energy: u32 = f1.universes[0].dmx[0..292].iter().map(|&v| v as u32).sum();
-    let spots_energy: u32 = f1.universes[0].dmx[292..308].iter().map(|&v| v as u32).sum();
-    assert!(tubes_energy > 500, "Tubes must emit bright DMX under Auto-Pilot (got {tubes_energy})");
-    assert!(spots_energy > 200, "Spots must emit bright color-synced DMX under Auto-Pilot (got {spots_energy})");
+    let spots_energy: u32 = f1.universes[0].dmx[292..308]
+        .iter()
+        .map(|&v| v as u32)
+        .sum();
+    assert!(
+        tubes_energy > 500,
+        "Tubes must emit bright DMX under Auto-Pilot (got {tubes_energy})"
+    );
+    assert!(
+        spots_energy > 200,
+        "Spots must emit bright color-synced DMX under Auto-Pilot (got {spots_energy})"
+    );
     // Verify Spots are actually colored (not monochrome neutral white unless Crisp White was picked)
     let initial_spot_col = status.active_role_color_scenes[&FixtureRole::Wash].as_str();
     if initial_spot_col != "sc_spot_col_white" {
@@ -771,6 +937,12 @@ fn rust_parses_v1_3_auto_timeline_fixture_parity() {
     assert_eq!(settings.scope, AutoScope::Full);
     assert_eq!(settings.track_mode, AutoTrackMode::ReplaceGenerated);
     assert_eq!(tl.tracks[0].track_type, TrackType::Color);
-    assert_eq!(tl.tracks[0].clips[0].source_kind(), ClipSourceKind::Scene("sc_1"));
-    assert_eq!(tl.tracks[0].clips[0].palette_override.as_deref(), Some("pal_sunset"));
+    assert_eq!(
+        tl.tracks[0].clips[0].source_kind(),
+        ClipSourceKind::Scene("sc_1")
+    );
+    assert_eq!(
+        tl.tracks[0].clips[0].palette_override.as_deref(),
+        Some("pal_sunset")
+    );
 }

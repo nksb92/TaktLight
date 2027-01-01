@@ -277,13 +277,9 @@ describe("Batch 3 Coverage — FixtureGrid2D", () => {
       fireEvent.click(screen.getByTestId(`pattern-filter-${pat}`));
     }
 
-    // 7. Right SELECTIONS sidebar & quick group creation
+    // 7. Right SELECTIONS sidebar
     fireEvent.click(screen.getByTestId("select-all-fixtures-btn"));
     fireEvent.click(screen.getByTestId(`toggle-select-fixture-${fx1.id}`));
-    fireEvent.change(screen.getByLabelText("Quick Selection Group Name"), {
-      target: { value: "Selected Tubes" },
-    });
-    fireEvent.click(screen.getByTestId("create-group-from-fixtures-btn"));
     fireEvent.click(screen.getByTestId("clear-fixture-selection-btn"));
 
     // 8. Undo / Redo buttons
@@ -518,9 +514,7 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
 
     render(<PalettesAndControls />);
 
-    // Switch to FADER tab to exercise Dimmer Palette CRUD and layer controls directly
-    fireEvent.click(screen.getByTestId("trait-tab-fader"));
-
+    // Exercise Dimmer Palette CRUD on default DIMMER tab, then switch to LAYERS (fader) tab
     fireEvent.change(screen.getByLabelText("Dimmer Palette Name"), {
       target: { value: "Half Dim" },
     });
@@ -531,6 +525,8 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
       target: { value: "0.8" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save Dimmer Palette" }));
+
+    fireEvent.click(screen.getByTestId("trait-tab-fader"));
 
     fireEvent.click(screen.getByRole("button", { name: "Add Dimmer Layer" }));
     fireEvent.click(screen.getByRole("button", { name: "Add Color Layer" }));
@@ -680,16 +676,13 @@ describe("Batch 3 Coverage — PalettesAndControls", () => {
       fireEvent.change(sel, { target: { value: "" } });
     }
 
-    // Quick Dimmer Palette creator & delete dimmer palette in FADER tab
+    // Remove a layer on LAYERS tab, then switch back to DIMMER tab for Dimmer Palettes & sr-only layer controls
+    fireEvent.click(screen.getByRole("button", { name: "Remove Layer 1" }));
+
+    fireEvent.click(screen.getByTestId("trait-tab-dimmer"));
     fireEvent.change(screen.getByLabelText("Dimmer Palette Name"), { target: { value: "Dock Dim" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Dimmer Palette" }));
     fireEvent.click(screen.getByRole("button", { name: /Delete dimmer Full 100%/i }));
-
-    // Remove a layer
-    fireEvent.click(screen.getByRole("button", { name: "Remove Layer 1" }));
-
-    // Switch back to DIMMER tab so sr-only layer controls render & exercise them
-    fireEvent.click(screen.getByTestId("trait-tab-dimmer"));
     const srOrderSelects = screen.queryAllByLabelText(/Layer \d+ Order/);
     if (srOrderSelects.length > 0) {
       fireEvent.change(srOrderSelects[0], { target: { value: "mirror" } });

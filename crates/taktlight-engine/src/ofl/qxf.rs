@@ -81,7 +81,10 @@ fn map_qxf_type_to_categories(raw_type: &str) -> Vec<String> {
 
 fn normalize_hex_color(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    if trimmed.len() == 7 && trimmed.starts_with('#') && trimmed[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+    if trimmed.len() == 7
+        && trimmed.starts_with('#')
+        && trimmed[1..].chars().all(|c| c.is_ascii_hexdigit())
+    {
         Some(trimmed.to_ascii_uppercase())
     } else if trimmed.len() == 6 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
         Some(format!("#{}", trimmed.to_ascii_uppercase()))
@@ -134,10 +137,9 @@ fn infer_from_preset(preset: &str) -> Option<(&'static str, Option<&'static str>
         "PositionPanFine" => Some(("Pan", None, true)),
         "PositionTilt" => Some(("Tilt", None, false)),
         "PositionTiltFine" => Some(("Tilt", None, true)),
-        "ShutterStrobeSlowFast"
-        | "ShutterStrobeFastSlow"
-        | "ShutterOpen"
-        | "ShutterClose" => Some(("ShutterStrobe", None, false)),
+        "ShutterStrobeSlowFast" | "ShutterStrobeFastSlow" | "ShutterOpen" | "ShutterClose" => {
+            Some(("ShutterStrobe", None, false))
+        }
         "BeamZoomSmallBig" | "BeamZoomBigSmall" => Some(("Zoom", None, false)),
         "BeamFocusNearFar" | "BeamFocusFarNear" => Some(("Focus", None, false)),
         "BeamIrisMinMax" | "BeamIrisMaxMin" => Some(("Iris", None, false)),
@@ -155,7 +157,12 @@ fn infer_from_preset(preset: &str) -> Option<(&'static str, Option<&'static str>
 fn infer_shutter_effect(label: &str, preset: Option<&str>) -> OflShutterEffect {
     let p = preset.unwrap_or("").to_ascii_lowercase();
     let l = label.to_ascii_lowercase();
-    if p.contains("close") || l.contains("blackout") || l.contains("closed") || l.contains("close") || l == "off" {
+    if p.contains("close")
+        || l.contains("blackout")
+        || l.contains("closed")
+        || l.contains("close")
+        || l == "off"
+    {
         OflShutterEffect::Closed
     } else if p.contains("open") || l.contains("open") || l == "on" || l.contains("no strobe") {
         OflShutterEffect::Open
@@ -263,7 +270,8 @@ fn parse_qxf_xml(xml: &str) -> Result<QxfParsed, String> {
             }
             Ok(Event::Empty(e)) => {
                 let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                if tag == "Channel" && stack.last().map(String::as_str) == Some("FixtureDefinition") {
+                if tag == "Channel" && stack.last().map(String::as_str) == Some("FixtureDefinition")
+                {
                     let mut ch = QxfChannel::default();
                     for attr in e.attributes().flatten() {
                         let k = String::from_utf8_lossy(attr.key.as_ref());
@@ -385,7 +393,12 @@ fn parse_qxf_xml(xml: &str) -> Result<QxfParsed, String> {
                 stack.pop();
             }
             Ok(Event::Eof) => break,
-            Err(err) => return Err(format!("QXF XML parse error at position {}: {err}", reader.buffer_position())),
+            Err(err) => {
+                return Err(format!(
+                    "QXF XML parse error at position {}: {err}",
+                    reader.buffer_position()
+                ))
+            }
             _ => {}
         }
         buf.clear();
@@ -487,7 +500,10 @@ fn build_ofl_channel_json(
     wheels: &mut BTreeMap<String, Value>,
 ) -> Value {
     let mut obj = Map::new();
-    obj.insert("defaultValue".to_string(), json!(ch.default_value.unwrap_or(0)));
+    obj.insert(
+        "defaultValue".to_string(),
+        json!(ch.default_value.unwrap_or(0)),
+    );
     if !fine_aliases.is_empty() {
         obj.insert("fineChannelAliases".to_string(), json!(fine_aliases));
     }
@@ -509,7 +525,15 @@ fn build_ofl_channel_json(
             }
         } else if matches!(
             cap_type,
-            "Intensity" | "Pan" | "Tilt" | "Zoom" | "Focus" | "Iris" | "Frost" | "Speed" | "NoFunction"
+            "Intensity"
+                | "Pan"
+                | "Tilt"
+                | "Zoom"
+                | "Focus"
+                | "Iris"
+                | "Frost"
+                | "Speed"
+                | "NoFunction"
         ) && ch.capabilities.len() <= 1
         {
             obj.insert("capability".to_string(), json!({ "type": cap_type }));
@@ -743,7 +767,10 @@ pub fn convert_qxf_to_ofl(xml: &str) -> Result<ConvertedQxfFixture, String> {
         if infer_channel_is_fine(ch) {
             if let Some(parent) = find_coarse_parent_name(ch, &parsed.channels) {
                 fine_to_parent.insert(ch.name.clone(), parent.clone());
-                parent_to_fines.entry(parent).or_default().push(ch.name.clone());
+                parent_to_fines
+                    .entry(parent)
+                    .or_default()
+                    .push(ch.name.clone());
             }
         }
     }
@@ -755,10 +782,7 @@ pub fn convert_qxf_to_ofl(xml: &str) -> Result<ConvertedQxfFixture, String> {
         if fine_to_parent.contains_key(&ch.name) {
             continue;
         }
-        let fines = parent_to_fines
-            .get(&ch.name)
-            .cloned()
-            .unwrap_or_default();
+        let fines = parent_to_fines.get(&ch.name).cloned().unwrap_or_default();
         available_channels.insert(
             ch.name.clone(),
             build_ofl_channel_json(ch, &fines, &mut wheels),
@@ -834,7 +858,10 @@ pub fn convert_qxf_to_ofl(xml: &str) -> Result<ConvertedQxfFixture, String> {
     if !wheels.is_empty() {
         root.insert("wheels".to_string(), json!(wheels));
     }
-    root.insert("availableChannels".to_string(), Value::Object(available_channels));
+    root.insert(
+        "availableChannels".to_string(),
+        Value::Object(available_channels),
+    );
     root.insert("modes".to_string(), Value::Array(modes_json));
 
     let raw_json = serde_json::to_string_pretty(&Value::Object(root))
@@ -931,7 +958,10 @@ mod tests {
         assert_eq!(expanded[0].channels[0].fine_channel_offset, Some(1));
         assert!(matches!(
             expanded[0].channels[1].role,
-            ChannelRole::FineAlias { parent_offset: 0, .. }
+            ChannelRole::FineAlias {
+                parent_offset: 0,
+                ..
+            }
         ));
         // Verify Color Wheel slots
         match &expanded[0].channels[6].role {

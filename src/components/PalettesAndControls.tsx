@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import {
   AlertTriangle,
   Power,
@@ -13,26 +14,12 @@ import {
 import type { OrderRuleStr } from "../lib/patchLogic";
 import { useTaktStore } from "../store/useTaktStore";
 import { ColorPaletteBuilderModal } from "./ColorPaletteBuilderModal";
+import { DimmerPalettesStrip } from "./fx/DimmerPalettesStrip";
 import { MovingHeadControlPanel } from "./MovingHeadControlPanel";
 import { NumericSlider } from "./NumericSlider";
 import { Switch } from "./Switch";
 
 type TraitCategory = "dimmer" | "color" | "position" | "fader";
-
-function slugId(prefix: string, name: string, existingIds: string[]): string {
-  const clean = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  const base = `${prefix}_${clean || "item"}`;
-  if (!existingIds.includes(base)) return base;
-  let suffix = 2;
-  while (existingIds.includes(`${base}_${suffix}`)) {
-    suffix += 1;
-  }
-  return `${base}_${suffix}`;
-}
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -111,18 +98,12 @@ export function PalettesAndControls({
   const activeGroupFilterId = useTaktStore((s) => s.activeGroupFilterId);
   const selectedSceneId = useTaktStore((s) => s.selectedSceneId);
 
-  const upsertDimmerPalette = useTaktStore((s) => s.upsertDimmerPalette);
-  const deleteDimmerPalette = useTaktStore((s) => s.deleteDimmerPalette);
   const setLiveLayers = useTaktStore((s) => s.setLiveLayers);
 
   const [traitCategory, setTraitCategory] = useState<TraitCategory>("dimmer");
 
   const [colorStartHex, setColorStartHex] = useState("#FF5500");
   const [, setColorEndHex] = useState("#2255AA");
-
-  const [dimmerName, setDimmerName] = useState("Studio 75%");
-  const [dimmerStart, setDimmerStart] = useState(0.75);
-  const [dimmerEnd, setDimmerEnd] = useState(0.75);
 
   const [layerSeq, setLayerSeq] = useState(1);
   const hsSquareRef = useRef<HTMLDivElement | null>(null);
@@ -305,10 +286,19 @@ export function PalettesAndControls({
     const prevStatic = prevElements.filter((el) => el.kind === "static_trait");
     const prevProcedural = prevElements.filter((el) => el.kind !== "static_trait");
     let nextStatic: FxElementDef[];
+    const nextTargetGroup =
+      nextElement && "target_group" in nextElement
+        ? (nextElement.target_group ?? null)
+        : null;
     if (nextElement === null) {
-      nextStatic = prevStatic.filter((el) => el.trait !== traitName);
+      nextStatic = prevStatic.filter(
+        (el) => !(el.trait === traitName && (el.target_group ?? null) === null),
+      );
     } else {
-      const idx = prevStatic.findIndex((el) => el.trait === traitName);
+      const idx = prevStatic.findIndex(
+        (el) =>
+          el.trait === traitName && (el.target_group ?? null) === nextTargetGroup,
+      );
       if (idx >= 0) {
         nextStatic = prevStatic.map((el, i) => (i === idx ? nextElement : el));
       } else {
@@ -324,7 +314,9 @@ export function PalettesAndControls({
       id: targetBlockId,
       name: blockName,
       target_group:
-        freshBlock?.target_group ?? (storeState.activeGroupFilterId || "all"),
+        freshBlock?.target_group ??
+        freshScene.target_group ??
+        (storeState.activeGroupFilterId || "all"),
       duration_beats:
         freshBlock?.duration_beats ??
         (sceneDurUnit === "beats" ? sceneDurVal : 4),
@@ -498,20 +490,6 @@ export function PalettesAndControls({
     return opts;
   }, [showState.groups, showState.patch]);
 
-  const handleSaveDimmerPalette = async () => {
-    const id = slugId(
-      "dim",
-      dimmerName,
-      showState.dimmer_palettes.map((d) => d.id),
-    );
-    await upsertDimmerPalette({
-      id,
-      name: dimmerName.trim() || "Dimmer Palette",
-      value_start: clamp01(dimmerStart),
-      value_end: clamp01(dimmerEnd),
-    });
-  };
-
   const addLayer = (kind: "dimmer" | "color" | "master_dimmer" | "shutter") => {
     const nextTrigger =
       liveLayers.reduce((m, l) => Math.max(m, l.trigger_order), 0) + 1;
@@ -654,7 +632,7 @@ export function PalettesAndControls({
                 { id: "dimmer", label: "DIMMER" },
                 { id: "color", label: "COLOR" },
                 { id: "position", label: "POSITION" },
-                { id: "fader", label: "FADER" },
+                { id: "fader", label: "LAYERS" },
               ] as const
             ).map((cat) => (
               <button
@@ -941,6 +919,21 @@ export function PalettesAndControls({
                     </div>
                   </div>
                 )}
+
+                {/* Reusable Dimmer Palettes (directly inside DIMMER tab, mirroring COLOR palettes) */}
+                <DimmerPalettesStrip
+                  onApplyPalette={(dim) =>
+                    void upsertSceneTraitElement("dimmer", {
+                      kind: "static_trait",
+                      trait: "dimmer",
+                      op: "htp",
+                      palette_ref: dim.id,
+                      value_start: dim.value_start,
+                      value_end: dim.value_end,
+                      order: null,
+                    })
+                  }
+                />
               </>
             )}
 
@@ -1152,15 +1145,16 @@ export function PalettesAndControls({
 
             {/* CATEGORY 3: POSITION & MOVING HEADS (16-Bit XY Pad, Position/Beam Palettes & Motion FX) */}
             {traitCategory === "position" && (
-              <div className="flex-1 min-w-0 min-h-[300px] overflow-y-auto">
+              <ScrollArea className="flex-1 min-w-0 min-h-[300px]">
                 <MovingHeadControlPanel
+                  mode="scene"
                   syncedTarget={
                     activeGroupFilterId !== "all"
                       ? activeGroupFilterId
                       : (selectedScene?.target_group ?? "all")
                   }
                 />
-              </div>
+              </ScrollArea>
             )}
 
             {/* CATEGORY 4: FADER (Manual Layer Stack & Palette Manager) */}
@@ -1390,81 +1384,6 @@ export function PalettesAndControls({
                     })}
                   </div>
                 )}
-
-                {/* Dimmer Palette Creator */}
-                <div className="bg-slate-dark border border-steel rounded p-2 flex flex-wrap items-center gap-2 font-mono text-[10px]">
-                  <span className="text-fog font-semibold">Dimmer Palette:</span>
-                  <label className="flex items-center gap-1 text-fog">
-                    <span>Name</span>
-                    <input
-                      aria-label="Dimmer Palette Name"
-                      type="text"
-                      value={dimmerName}
-                      onChange={(e) => setDimmerName(e.target.value)}
-                      className="h-7 w-28 bg-ink border border-steel rounded px-2 text-frost"
-                    />
-                  </label>
-                  <label className="flex items-center gap-1 text-fog">
-                    <span>Start</span>
-                    <input
-                      aria-label="Dimmer Start Value"
-                      type="number"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={dimmerStart}
-                      onChange={(e) => setDimmerStart(Number(e.target.value) || 0)}
-                      className="h-7 w-16 bg-ink border border-steel rounded px-2 text-frost"
-                    />
-                  </label>
-                  <label className="flex items-center gap-1 text-fog">
-                    <span>End</span>
-                    <input
-                      aria-label="Dimmer End Value"
-                      type="number"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={dimmerEnd}
-                      onChange={(e) => setDimmerEnd(Number(e.target.value) || 0)}
-                      className="h-7 w-16 bg-ink border border-steel rounded px-2 text-frost"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveDimmerPalette()}
-                    className="h-7 inline-flex items-center justify-center px-2.5 rounded bg-ember hover:bg-burnt text-frost font-semibold"
-                  >
-                    Save Dimmer Palette
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
-                  {showState.color_palettes.map((pal) => (
-                    <span
-                      key={pal.id}
-                      className="px-1.5 py-0.5 rounded bg-ink border border-steel text-frost"
-                    >
-                      {pal.name}
-                    </span>
-                  ))}
-                  {showState.dimmer_palettes.map((dim) => (
-                    <span
-                      key={dim.id}
-                      className="px-1.5 py-0.5 rounded bg-ink border border-steel text-frost flex items-center gap-1"
-                    >
-                      <span>{dim.name}</span>
-                      <button
-                        type="button"
-                        aria-label={`Delete dimmer ${dim.name}`}
-                        onClick={() => void deleteDimmerPalette(dim.id)}
-                        className="text-signal hover:text-frost"
-                      >
-                        <Trash2 className="w-2.5 h-2.5" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
               </div>
             )}
           </div>

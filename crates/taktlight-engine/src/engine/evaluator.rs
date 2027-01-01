@@ -1,9 +1,7 @@
 use crate::fx::scene::evaluate_scenes_and_live_layers_with_state;
 use crate::mixer::color::{linear_rgb_to_srgb_u8, oklab_to_linear_rgb};
-use crate::mixer::quantizer::{
-    quantize_fixture_to_dmx, resolve_slot_oklab, software_strobe_gate,
-};
 pub use crate::mixer::quantizer::QuantizerState;
+use crate::mixer::quantizer::{quantize_fixture_to_dmx, resolve_slot_oklab, software_strobe_gate};
 use crate::mixer::traits::ShutterState;
 use crate::ofl::expander::{ChannelRole, ChannelTarget};
 use crate::ofl::model::{OflColor, OflShutterEffect};
@@ -74,9 +72,8 @@ impl Engine {
             if let Some(base) = plan.base_dmx.get(idx) {
                 for (ch_idx, &base_val) in base.iter().enumerate() {
                     if base_val > 0 && master_scale > 0.0 {
-                        dmx[ch_idx] = ((base_val as f32) * master_scale)
-                            .round()
-                            .clamp(0.0, 255.0) as u8;
+                        dmx[ch_idx] =
+                            ((base_val as f32) * master_scale).round().clamp(0.0, 255.0) as u8;
                     }
                 }
             }
@@ -104,14 +101,13 @@ impl Engine {
                 || !plan.static_layers.is_empty()
                 || !runtime.live_layers.is_empty())
         {
-            let (mut fx_states, mut cell_states) =
-                evaluate_scenes_and_live_layers_with_state(
-                    plan,
-                    clock,
-                    runtime,
-                    audio_clock_playhead_sec,
-                    Some(quantizer_state),
-                );
+            let (mut fx_states, mut cell_states) = evaluate_scenes_and_live_layers_with_state(
+                plan,
+                clock,
+                runtime,
+                audio_clock_playhead_sec,
+                Some(quantizer_state),
+            );
 
             // Benchtop Locate / Identify override: force target fixture to 100% open white
             // (or quick_color_override_hex when stepping White/Red/Green/Blue in Rig Check).
@@ -144,8 +140,8 @@ impl Engine {
                         fx_states[fx_idx].frost = 0.0;
                         fx_states[fx_idx].frost_touched = true;
                         let start = fixture.cell_start.min(cell_states.len());
-                        let end =
-                            (fixture.cell_start + fixture.cell_count as usize).min(cell_states.len());
+                        let end = (fixture.cell_start + fixture.cell_count as usize)
+                            .min(cell_states.len());
                         for cell in &mut cell_states[start..end] {
                             cell.dimmer = 1.0;
                             cell.dimmer_touched = true;
@@ -197,7 +193,8 @@ impl Engine {
                     };
                     let out_val = ((eff_out.clamp(0.0, 1.0) * (lane.max_output_dmx as f32))
                         .round()
-                        .clamp(0.0, lane.max_output_dmx as f32)) as u8;
+                        .clamp(0.0, lane.max_output_dmx as f32))
+                        as u8;
                     let fan_val = ((rt.fan_level.clamp(0.0, 1.0) * 255.0)
                         .round()
                         .clamp(0.0, 255.0)) as u8;
@@ -641,6 +638,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "dimmer".into(),
                     op: "htp".into(),
+                    target_group: None,
                     palette_ref: Some("dim_half".into()),
                     value_start: None,
                     value_end: None,
@@ -652,6 +650,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "color".into(),
                     op: "ltp".into(),
+                    target_group: None,
                     palette_ref: Some("pal_cyber".into()),
                     value_start: None,
                     value_end: None,
@@ -860,6 +859,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "dimmer".into(),
                     op: "htp".into(),
+                    target_group: None,
                     palette_ref: None,
                     value_start: Some(1.0),
                     value_end: Some(1.0),
@@ -871,6 +871,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "color".into(),
                     op: "ltp".into(),
+                    target_group: None,
                     palette_ref: Some("pal_orange".into()),
                     value_start: Some(0.0),
                     value_end: Some(1.0),
@@ -892,6 +893,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "dimmer".into(),
                     op: "htp".into(),
+                    target_group: None,
                     palette_ref: None,
                     value_start: Some(1.0),
                     value_end: Some(1.0),
@@ -903,6 +905,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "color".into(),
                     op: "ltp".into(),
+                    target_group: None,
                     palette_ref: Some("pal_blue".into()),
                     value_start: Some(0.0),
                     value_end: Some(1.0),
@@ -968,6 +971,7 @@ mod tests {
                             FxElementDef::StaticTrait {
                                 trait_name: "dimmer".into(),
                                 op: "htp".into(),
+                                target_group: None,
                                 palette_ref: None,
                                 value_start: Some(1.0),
                                 value_end: Some(1.0),
@@ -979,6 +983,7 @@ mod tests {
                             FxElementDef::StaticTrait {
                                 trait_name: "color".into(),
                                 op: "ltp".into(),
+                                target_group: None,
                                 palette_ref: Some("pal_blue".into()),
                                 value_start: Some(0.0),
                                 value_end: Some(1.0),
@@ -1091,6 +1096,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "dimmer".into(),
                     op: "htp".into(),
+                    target_group: None,
                     palette_ref: None,
                     value_start: Some(1.0),
                     value_end: Some(1.0),
@@ -1102,6 +1108,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "color".into(),
                     op: "ltp".into(),
+                    target_group: None,
                     palette_ref: Some("pal_o".into()),
                     value_start: Some(0.0),
                     value_end: Some(1.0),
@@ -1193,6 +1200,7 @@ mod tests {
             elements: vec![FxElementDef::StaticTrait {
                 trait_name: "color".into(),
                 op: "ltp".into(),
+                target_group: None,
                 palette_ref: Some("pal_red".into()),
                 value_start: Some(0.0),
                 value_end: Some(1.0),
@@ -1228,6 +1236,7 @@ mod tests {
             elements: vec![FxElementDef::StaticTrait {
                 trait_name: "master_dimmer".into(),
                 op: "htp".into(),
+                target_group: None,
                 palette_ref: None,
                 value_start: Some(1.0),
                 value_end: Some(1.0),
@@ -1327,6 +1336,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "color".into(),
                     op: "ltp".into(),
+                    target_group: None,
                     palette_ref: None,
                     value_start: None,
                     value_end: None,
@@ -1485,6 +1495,7 @@ mod tests {
         let static_dim = FxElementDef::StaticTrait {
             trait_name: "dimmer".into(),
             op: "ltp".into(),
+            target_group: None,
             palette_ref: None,
             value_start: Some(1.0),
             value_end: Some(1.0),
@@ -1496,6 +1507,7 @@ mod tests {
         let static_white = FxElementDef::StaticTrait {
             trait_name: "color".into(),
             op: "ltp".into(),
+            target_group: None,
             palette_ref: None,
             value_start: Some(0.0),
             value_end: Some(1.0),
@@ -1539,7 +1551,10 @@ mod tests {
         let f_cfx0 = eval_elements(vec![static_dim.clone(), color_fx.clone()], 0.0);
         let f_cfx1 = eval_elements(vec![static_dim.clone(), color_fx.clone()], 0.5);
         assert_ne!(cell_rgb(&f_cfx0, 0), cell_rgb(&f_cfx0, 3));
-        assert_ne!(f_cfx0.universes[0].dmx[2..34], f_cfx1.universes[0].dmx[2..34]);
+        assert_ne!(
+            f_cfx0.universes[0].dmx[2..34],
+            f_cfx1.universes[0].dmx[2..34]
+        );
 
         let mut color_fx_gray = color_fx.clone();
         if let FxElementDef::Curve1D {
@@ -1637,8 +1652,8 @@ mod tests {
         assert!(f_wide.universes[0].dmx[2..34].iter().any(|&v| v > 0));
 
         // 3. FX-03: chaser_fx (pixels_on, one_way bounce, fade, reverse order)
-        let make_chase = |pixels_on: u16, one_way: bool, fade: f32, order: OrderRule| {
-            FxElementDef::StepChase {
+        let make_chase =
+            |pixels_on: u16, one_way: bool, fade: f32, order: OrderRule| FxElementDef::StepChase {
                 trait_name: "dimmer".into(),
                 op: "ltp".into(),
                 step_beats: None,
@@ -1657,8 +1672,7 @@ mod tests {
                 lead_fade: None,
                 tail_fade: None,
                 order: Some(order),
-            }
-        };
+            };
         let f_c1 = eval_elements(
             vec![
                 static_white.clone(),
@@ -1720,7 +1734,10 @@ mod tests {
             order: Some(OrderRule::Linear),
         };
         let f_vsync = eval_elements(
-            vec![static_white.clone(), make_val(vec![1.0, 0.5, 0.0], 0.0, 1.0)],
+            vec![
+                static_white.clone(),
+                make_val(vec![1.0, 0.5, 0.0], 0.0, 1.0),
+            ],
             0.0,
         );
         let r0 = cell_rgb(&f_vsync, 0)[0];
@@ -1765,8 +1782,8 @@ mod tests {
         assert_eq!(cell_rgb(&f_wide, 0)[0], 255);
 
         // 6. FX-06: mappings (dimmer spatial_shader_2d with value_stops, mirror_x, bounds)
-        let make_dim_map = |stops: Vec<f32>, transform: Option<&str>, cx: f32| {
-            FxElementDef::SpatialShader2D {
+        let make_dim_map =
+            |stops: Vec<f32>, transform: Option<&str>, cx: f32| FxElementDef::SpatialShader2D {
                 trait_name: "dimmer".into(),
                 op: "ltp".into(),
                 shader: "linear_sweep".into(),
@@ -1787,10 +1804,12 @@ mod tests {
                 center_y: 0.5,
                 box_half_x: None,
                 box_half_y: None,
-            }
-        };
+            };
         let f_mhalf = eval_elements(
-            vec![static_white.clone(), make_dim_map(vec![0.5, 0.5], None, 0.5)],
+            vec![
+                static_white.clone(),
+                make_dim_map(vec![0.5, 0.5], None, 0.5),
+            ],
             0.0,
         );
         for i in 0..8 {
@@ -1823,6 +1842,7 @@ mod tests {
         let static_master = FxElementDef::StaticTrait {
             trait_name: "master_dimmer".into(),
             op: "ltp".into(),
+            target_group: None,
             palette_ref: None,
             value_start: Some(1.0),
             value_end: Some(1.0),
@@ -2176,6 +2196,7 @@ mod tests {
         let static_dim = FxElementDef::StaticTrait {
             trait_name: "dimmer".into(),
             op: "ltp".into(),
+            target_group: None,
             palette_ref: None,
             value_start: Some(1.0),
             value_end: Some(1.0),
@@ -2187,6 +2208,7 @@ mod tests {
         let static_white = FxElementDef::StaticTrait {
             trait_name: "color".into(),
             op: "ltp".into(),
+            target_group: None,
             palette_ref: None,
             value_start: None,
             value_end: None,
@@ -2229,7 +2251,10 @@ mod tests {
 
         // phase_offset shifts the static color pattern
         let c_shifted = eval_elements(vec![static_dim, make_color_map(Some(0.5))], 0.0);
-        assert_ne!(c0.universes[0].dmx[2..34], c_shifted.universes[0].dmx[2..34]);
+        assert_ne!(
+            c0.universes[0].dmx[2..34],
+            c_shifted.universes[0].dmx[2..34]
+        );
 
         // 2. Dimmer mapping with rate_cycles = 0 freezes across time and shifts with phase_offset
         let make_dim_map = |phase_offset: Option<f32>| FxElementDef::SpatialShader2D {
@@ -2259,7 +2284,10 @@ mod tests {
         assert_eq!(d0.universes[0].dmx[2..34], d1.universes[0].dmx[2..34]);
 
         let d_shifted = eval_elements(vec![static_white, make_dim_map(Some(0.5))], 0.0);
-        assert_ne!(d0.universes[0].dmx[2..34], d_shifted.universes[0].dmx[2..34]);
+        assert_ne!(
+            d0.universes[0].dmx[2..34],
+            d_shifted.universes[0].dmx[2..34]
+        );
     }
 
     #[test]
@@ -2480,6 +2508,7 @@ mod tests {
                     FxElementDef::StaticTrait {
                         trait_name: "dimmer".into(),
                         op: "htp".into(),
+                        target_group: None,
                         palette_ref: None,
                         value_start: Some(1.0),
                         value_end: Some(1.0),
@@ -2600,7 +2629,10 @@ mod tests {
         rt.set_timeline_transport(Some("tl_auto".into()), false, Some(1.0), 0.0);
         let f_1x_at_1s = Engine::evaluate_frame(
             &plan_1x,
-            &ClockInput { t_sec: 0.0, frame_index: 1 },
+            &ClockInput {
+                t_sec: 0.0,
+                frame_index: 1,
+            },
             &rt,
             &mut q,
         );
@@ -2608,7 +2640,10 @@ mod tests {
         rt.set_timeline_transport(Some("tl_auto".into()), false, Some(0.5), 0.0);
         let f_2x_at_half_s = Engine::evaluate_frame(
             &plan_2x,
-            &ClockInput { t_sec: 0.0, frame_index: 2 },
+            &ClockInput {
+                t_sec: 0.0,
+                frame_index: 2,
+            },
             &rt,
             &mut q,
         );
@@ -2628,31 +2663,42 @@ mod tests {
         // Dimmer automation curve attenuates output cleanly
         let f_half = Engine::evaluate_frame(
             &plan_dim_half,
-            &ClockInput { t_sec: 0.0, frame_index: 3 },
+            &ClockInput {
+                t_sec: 0.0,
+                frame_index: 3,
+            },
             &rt,
             &mut q,
         );
         let f_zero = Engine::evaluate_frame(
             &plan_dim_zero,
-            &ClockInput { t_sec: 0.0, frame_index: 4 },
+            &ClockInput {
+                t_sec: 0.0,
+                frame_index: 4,
+            },
             &rt,
             &mut q,
         );
         // Master dimmer + RGBW pixel channels are lower at 0.5 and 0 at 0.0 (excluding shutter default on ch1)
         let sum_rgbw = |frame: &EvaluatedFrame| -> u32 {
-            frame.universes[0].dmx[2..34].iter().map(|&v| v as u32).sum()
+            frame.universes[0].dmx[2..34]
+                .iter()
+                .map(|&v| v as u32)
+                .sum()
         };
         let sum_full = sum_rgbw(&f_1x_at_1s);
         let sum_half = sum_rgbw(&f_half);
         let sum_zero = sum_rgbw(&f_zero);
-        assert!(sum_half > 0 && sum_half < sum_full, "half={sum_half}, full={sum_full}");
+        assert!(
+            sum_half > 0 && sum_half < sum_full,
+            "half={sum_half}, full={sum_full}"
+        );
         assert_eq!(f_zero.universes[0].dmx[0], 0);
         assert_eq!(sum_zero, 0);
     }
 
     #[test]
     fn multi_role_autopilot_isolates_fixture_categories_and_preserves_legacy_fallback() {
-        use std::collections::BTreeMap;
         use crate::audio::autopilot::{
             resolve_show_autopilot_profile_with_roles, EnergyAutoPilotConfig,
             EnergyAutoPilotController,
@@ -2663,6 +2709,7 @@ mod tests {
         use crate::show::spatial::GridPos;
         use crate::show::xml::ShowState;
         use crate::state::runtime::PaletteOverrideRuntime;
+        use std::collections::BTreeMap;
 
         let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let make_fx = |id: &str, addr: u16, role: Option<FixtureRole>| FixtureInstance {
@@ -2695,10 +2742,14 @@ mod tests {
 
         // 2) Mixed categorized rig: Wash + PixelBar + Blinder + Strobe
         let mut show = ShowState::default();
-        show.patch.push(make_fx("fx_wash", 1, Some(FixtureRole::Wash)));
-        show.patch.push(make_fx("fx_pixel", 35, Some(FixtureRole::PixelBar)));
-        show.patch.push(make_fx("fx_blinder", 69, Some(FixtureRole::Blinder)));
-        show.patch.push(make_fx("fx_strobe", 103, Some(FixtureRole::Strobe)));
+        show.patch
+            .push(make_fx("fx_wash", 1, Some(FixtureRole::Wash)));
+        show.patch
+            .push(make_fx("fx_pixel", 35, Some(FixtureRole::PixelBar)));
+        show.patch
+            .push(make_fx("fx_blinder", 69, Some(FixtureRole::Blinder)));
+        show.patch
+            .push(make_fx("fx_strobe", 103, Some(FixtureRole::Strobe)));
 
         let plan = compile_render_plan(2, &show, &lib).unwrap();
         let roles: Vec<Option<FixtureRole>> = show.patch.iter().map(|f| f.role).collect();
@@ -2739,13 +2790,22 @@ mod tests {
         for a in &low_dec.role_lane_actions {
             if let Some(ref sid) = a.trigger_scene_id {
                 let sc = plan.scenes.iter().find(|s| s.id == *sid).unwrap();
-                rt.trigger_scene_in_bank_with_fade_ex(sc, Some(&a.managed_bank), Some(0.0), false, 0.0);
+                rt.trigger_scene_in_bank_with_fade_ex(
+                    sc,
+                    Some(&a.managed_bank),
+                    Some(0.0),
+                    false,
+                    0.0,
+                );
                 rt.autopilot_role_banks.push(a.managed_bank.clone());
             }
         }
         let f_low = Engine::evaluate_frame(
             &plan,
-            &ClockInput { t_sec: 1.0, frame_index: 44 },
+            &ClockInput {
+                t_sec: 1.0,
+                frame_index: 44,
+            },
             &rt,
             &mut q,
         );
@@ -2756,10 +2816,24 @@ mod tests {
                 .map(|&v| v as u32)
                 .sum()
         };
-        assert!(sum_slice(&f_low.universes[0].dmx, 1) > 0, "Wash should output light in Low");
-        assert!(sum_slice(&f_low.universes[0].dmx, 35) > 0, "PixelBar should output light in Low");
-        assert_eq!(sum_slice(&f_low.universes[0].dmx, 69), 0, "Blinder must stay dark in Low");
-        assert_eq!(sum_slice(&f_low.universes[0].dmx, 103), 0, "Strobe must stay dark in Low");
+        assert!(
+            sum_slice(&f_low.universes[0].dmx, 1) > 0,
+            "Wash should output light in Low"
+        );
+        assert!(
+            sum_slice(&f_low.universes[0].dmx, 35) > 0,
+            "PixelBar should output light in Low"
+        );
+        assert_eq!(
+            sum_slice(&f_low.universes[0].dmx, 69),
+            0,
+            "Blinder must stay dark in Low"
+        );
+        assert_eq!(
+            sum_slice(&f_low.universes[0].dmx, 103),
+            0,
+            "Strobe must stay dark in Low"
+        );
 
         // High tier -> Blinder & Strobe activate with inline warm/white color preserved under palette_override
         let high_dec = ctrl.configure(
@@ -2780,7 +2854,13 @@ mod tests {
         for a in &high_dec.role_lane_actions {
             if let Some(ref sid) = a.trigger_scene_id {
                 let sc = plan.scenes.iter().find(|s| s.id == *sid).unwrap();
-                rt.trigger_scene_in_bank_with_fade_ex(sc, Some(&a.managed_bank), Some(0.0), false, 2.0);
+                rt.trigger_scene_in_bank_with_fade_ex(
+                    sc,
+                    Some(&a.managed_bank),
+                    Some(0.0),
+                    false,
+                    2.0,
+                );
                 if !rt.autopilot_role_banks.contains(&a.managed_bank) {
                     rt.autopilot_role_banks.push(a.managed_bank.clone());
                 }
@@ -2796,7 +2876,10 @@ mod tests {
         });
         let f_high = Engine::evaluate_frame(
             &plan,
-            &ClockInput { t_sec: 2.01, frame_index: 88 },
+            &ClockInput {
+                t_sec: 2.01,
+                frame_index: 88,
+            },
             &rt,
             &mut q,
         );
@@ -2804,8 +2887,14 @@ mod tests {
         // even though palette_override is Deep Ocean (#002B66..#00EEFF which has R=0)!
         let blinder_r = f_high.universes[0].dmx[70];
         let strobe_r = f_high.universes[0].dmx[104];
-        assert!(blinder_r > 100, "Blinder must keep warm white R>100 despite ocean palette, got {blinder_r}");
-        assert!(strobe_r > 100, "Strobe must keep crisp white R>100 despite ocean palette, got {strobe_r}");
+        assert!(
+            blinder_r > 100,
+            "Blinder must keep warm white R>100 despite ocean palette, got {blinder_r}"
+        );
+        assert!(
+            strobe_r > 100,
+            "Strobe must keep crisp white R>100 despite ocean palette, got {strobe_r}"
+        );
     }
 
     fn build_two_tube_timeline_show() -> crate::show::xml::ShowState {
@@ -2840,7 +2929,13 @@ mod tests {
                 universe: 1,
                 address: 1,
                 channel_count: 34,
-                grid_pos: GridPos { x: 0.25, y: 0.5, rotation: 0.0, scale_x: 0.4, scale_y: 0.05 },
+                grid_pos: GridPos {
+                    x: 0.25,
+                    y: 0.5,
+                    rotation: 0.0,
+                    scale_x: 0.4,
+                    scale_y: 0.05,
+                },
                 calibration: FixtureCalibration::default(),
                 role: Some(FixtureRole::Wash),
                 stage_bounds: Default::default(),
@@ -2853,7 +2948,13 @@ mod tests {
                 universe: 1,
                 address: 35,
                 channel_count: 34,
-                grid_pos: GridPos { x: 0.75, y: 0.5, rotation: 0.0, scale_x: 0.4, scale_y: 0.05 },
+                grid_pos: GridPos {
+                    x: 0.75,
+                    y: 0.5,
+                    rotation: 0.0,
+                    scale_x: 0.4,
+                    scale_y: 0.05,
+                },
                 calibration: FixtureCalibration::default(),
                 role: Some(FixtureRole::PixelBar),
                 stage_bounds: Default::default(),
@@ -2879,7 +2980,10 @@ mod tests {
     #[test]
     fn timeline_ref_scene_clip_folds_all_scene_blocks_with_track_scene_block_target_precedence() {
         use crate::show::compiler::compile_render_plan;
-        use crate::show::xml::{ClipDef, DurationUnit, FxBlockDef, FxElementDef, SceneDef, TimelineDef, TrackDef, TrackType};
+        use crate::show::xml::{
+            ClipDef, DurationUnit, FxBlockDef, FxElementDef, SceneDef, TimelineDef, TrackDef,
+            TrackType,
+        };
         let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut show = build_two_tube_timeline_show();
         show.fx_library = vec![
@@ -2898,6 +3002,7 @@ mod tests {
                     hex_start: None,
                     hex_end: None,
                     shutter_mode: None,
+                    target_group: None,
                     palette_ref: None,
                     order: None,
                 }],
@@ -2917,6 +3022,7 @@ mod tests {
                     hex_start: None,
                     hex_end: None,
                     shutter_mode: None,
+                    target_group: None,
                     palette_ref: Some("pal_red".into()),
                     order: None,
                 }],
@@ -2970,7 +3076,15 @@ mod tests {
         rt.active_timeline_id = Some("tl_1".into());
         rt.timeline_playhead_sec = 1.0;
         let mut qs = QuantizerState::default();
-        let frame = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
+        let frame = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 1.0,
+                frame_index: 1,
+            },
+            &rt,
+            &mut qs,
+        );
         // Tube 1 cell 0 Red (ch 3 -> index 2) lit, Tube 2 (index 36) dark because scene target grp_1 wins over block target grp_2
         assert!(frame.universes[0].dmx[2] > 200);
         assert_eq!(frame.universes[0].dmx[36], 0);
@@ -2978,7 +3092,15 @@ mod tests {
         // Now set track target_group = grp_2 -> track target beats scene target
         show.timelines[0].tracks[0].target_group = Some("grp_2".into());
         let plan2 = compile_render_plan(2, &show, &lib).unwrap();
-        let frame2 = Engine::evaluate_frame(&plan2, &ClockInput { t_sec: 1.0, frame_index: 2 }, &rt, &mut qs);
+        let frame2 = Engine::evaluate_frame(
+            &plan2,
+            &ClockInput {
+                t_sec: 1.0,
+                frame_index: 2,
+            },
+            &rt,
+            &mut qs,
+        );
         assert_eq!(frame2.universes[0].dmx[2], 0);
         assert!(frame2.universes[0].dmx[36] > 200);
     }
@@ -2986,7 +3108,9 @@ mod tests {
     #[test]
     fn timeline_clip_palette_override_reskins_palette_ref_but_not_inline_hex() {
         use crate::show::compiler::compile_render_plan;
-        use crate::show::xml::{ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType};
+        use crate::show::xml::{
+            ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType,
+        };
         let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut show = build_two_tube_timeline_show();
         show.fx_library = vec![
@@ -3006,6 +3130,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: None,
                         order: None,
                     },
@@ -3017,6 +3142,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: Some("pal_red".into()),
                         order: None,
                     },
@@ -3038,6 +3164,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: None,
                         order: None,
                     },
@@ -3049,6 +3176,7 @@ mod tests {
                         hex_start: Some("#FF0000".into()),
                         hex_end: Some("#FF0000".into()),
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: None,
                         order: None,
                     },
@@ -3097,7 +3225,15 @@ mod tests {
         rt.active_timeline_id = Some("tl_1".into());
         rt.timeline_playhead_sec = 1.0;
         let mut qs = QuantizerState::default();
-        let frame = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
+        let frame = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 1.0,
+                frame_index: 1,
+            },
+            &rt,
+            &mut qs,
+        );
         // Tube 1 (palette_ref) reskinned to Blue (R=0, B>200)
         assert_eq!(frame.universes[0].dmx[2], 0);
         assert!(frame.universes[0].dmx[4] > 200);
@@ -3109,7 +3245,9 @@ mod tests {
     #[test]
     fn timeline_color_track_dimmer_is_stripped_only_while_fx_clip_active() {
         use crate::show::compiler::compile_render_plan;
-        use crate::show::xml::{ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType};
+        use crate::show::xml::{
+            ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType,
+        };
         let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut show = build_two_tube_timeline_show();
         show.fx_library = vec![
@@ -3129,6 +3267,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: None,
                         order: None,
                     },
@@ -3140,6 +3279,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: Some("pal_red".into()),
                         order: None,
                     },
@@ -3160,6 +3300,7 @@ mod tests {
                     hex_start: None,
                     hex_end: None,
                     shutter_mode: None,
+                    target_group: None,
                     palette_ref: None,
                     order: None,
                 }],
@@ -3207,12 +3348,32 @@ mod tests {
 
         // At t=1.0 (no FX clip active): Color bed dimmer 100% is preserved -> Red ~ 255
         rt.timeline_playhead_sec = 1.0;
-        let f_no_fx = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
-        assert!(f_no_fx.universes[0].dmx[2] > 230, "expected full red without FX, got {}", f_no_fx.universes[0].dmx[2]);
+        let f_no_fx = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 1.0,
+                frame_index: 1,
+            },
+            &rt,
+            &mut qs,
+        );
+        assert!(
+            f_no_fx.universes[0].dmx[2] > 230,
+            "expected full red without FX, got {}",
+            f_no_fx.universes[0].dmx[2]
+        );
 
         // At t=5.0 (FX clip active with HTP dimmer 0.2): Color bed 1.0 dimmer is stripped -> NOT clamped to 255!
         rt.timeline_playhead_sec = 5.0;
-        let f_with_fx = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 5.0, frame_index: 2 }, &rt, &mut qs);
+        let f_with_fx = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 5.0,
+                frame_index: 2,
+            },
+            &rt,
+            &mut qs,
+        );
         assert!(
             f_with_fx.universes[0].dmx[2] > 0 && f_with_fx.universes[0].dmx[2] < 160,
             "expected unclamped dimmed red under FX, got {}",
@@ -3223,7 +3384,9 @@ mod tests {
     #[test]
     fn timeline_color_track_dimmer_preserved_for_color_only_fx_and_untouched_fixtures() {
         use crate::show::compiler::compile_render_plan;
-        use crate::show::xml::{ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType};
+        use crate::show::xml::{
+            ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType,
+        };
         let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut show = build_two_tube_timeline_show();
         show.fx_library = vec![
@@ -3243,6 +3406,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: None,
                         order: None,
                     },
@@ -3254,6 +3418,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: Some("pal_red".into()),
                         order: None,
                     },
@@ -3274,6 +3439,7 @@ mod tests {
                     hex_start: None,
                     hex_end: None,
                     shutter_mode: None,
+                    target_group: None,
                     palette_ref: Some("pal_blue".into()),
                     order: None,
                 }],
@@ -3293,6 +3459,7 @@ mod tests {
                     hex_start: None,
                     hex_end: None,
                     shutter_mode: None,
+                    target_group: None,
                     palette_ref: None,
                     order: None,
                 }],
@@ -3351,9 +3518,21 @@ mod tests {
         rt.active_timeline_id = Some("tl_1".into());
         rt.timeline_playhead_sec = 1.0;
         let mut qs = QuantizerState::default();
-        let frame = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
+        let frame = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 1.0,
+                frame_index: 1,
+            },
+            &rt,
+            &mut qs,
+        );
         // Tube 1: color-only FX (blue) did not touch dimmer -> Pass A dimmer (1.0) restored -> Blue ~ 255
-        assert!(frame.universes[0].dmx[4] > 230, "Tube 1 should stay lit blue, got {}", frame.universes[0].dmx[4]);
+        assert!(
+            frame.universes[0].dmx[4] > 230,
+            "Tube 1 should stay lit blue, got {}",
+            frame.universes[0].dmx[4]
+        );
         // Tube 2: partial dimmer FX (0.2) touched dimmer -> Pass A dimmer stayed stripped -> Red dimmed
         assert!(
             frame.universes[0].dmx[36] > 0 && frame.universes[0].dmx[36] < 160,
@@ -3365,7 +3544,9 @@ mod tests {
     #[test]
     fn timeline_color_track_is_evaluated_below_fx_even_when_listed_last() {
         use crate::show::compiler::compile_render_plan;
-        use crate::show::xml::{ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType};
+        use crate::show::xml::{
+            ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType,
+        };
         let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut show = build_two_tube_timeline_show();
         show.fx_library = vec![
@@ -3385,6 +3566,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: None,
                         order: None,
                     },
@@ -3396,6 +3578,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: Some("pal_blue".into()),
                         order: None,
                     },
@@ -3416,6 +3599,7 @@ mod tests {
                     hex_start: None,
                     hex_end: None,
                     shutter_mode: None,
+                    target_group: None,
                     palette_ref: Some("pal_red".into()),
                     order: None,
                 }],
@@ -3463,7 +3647,15 @@ mod tests {
         rt.active_timeline_id = Some("tl_1".into());
         rt.timeline_playhead_sec = 1.0;
         let mut qs = QuantizerState::default();
-        let frame = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 1.0, frame_index: 1 }, &rt, &mut qs);
+        let frame = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 1.0,
+                frame_index: 1,
+            },
+            &rt,
+            &mut qs,
+        );
         // FX Blue wins over Color Red even though Color track is listed last
         assert_eq!(frame.universes[0].dmx[2], 0);
         assert!(frame.universes[0].dmx[4] > 200);
@@ -3472,7 +3664,9 @@ mod tests {
     #[test]
     fn overlapping_same_track_crossfade_clips_blend_without_dipping_to_black() {
         use crate::show::compiler::compile_render_plan;
-        use crate::show::xml::{ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType};
+        use crate::show::xml::{
+            ClipDef, FxBlockDef, FxElementDef, TimelineDef, TrackDef, TrackType,
+        };
 
         let lib = crate::ofl::library::FixtureLibrary::load_with_test_fixtures();
         let mut show = build_two_tube_timeline_show();
@@ -3493,6 +3687,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: None,
                         order: None,
                     },
@@ -3504,6 +3699,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: Some("pal_red".into()),
                         order: None,
                     },
@@ -3525,6 +3721,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: None,
                         order: None,
                     },
@@ -3536,6 +3733,7 @@ mod tests {
                         hex_start: None,
                         hex_end: None,
                         shutter_mode: None,
+                        target_group: None,
                         palette_ref: Some("pal_blue".into()),
                         order: None,
                     },
@@ -3581,18 +3779,54 @@ mod tests {
 
         // At exact boundary t=4.0: still full Red (no blackout!)
         rt.timeline_playhead_sec = 4.0;
-        let f_start = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 4.0, frame_index: 1 }, &rt, &mut qs);
-        assert!(f_start.universes[0].dmx[2] > 230, "expected full red at boundary, got {}", f_start.universes[0].dmx[2]);
+        let f_start = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 4.0,
+                frame_index: 1,
+            },
+            &rt,
+            &mut qs,
+        );
+        assert!(
+            f_start.universes[0].dmx[2] > 230,
+            "expected full red at boundary, got {}",
+            f_start.universes[0].dmx[2]
+        );
 
         // At midpoint t=4.25: both Red and Blue lit (smooth blend, zero blackout)
         rt.timeline_playhead_sec = 4.25;
-        let f_mid = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 4.25, frame_index: 2 }, &rt, &mut qs);
-        assert!(f_mid.universes[0].dmx[2] > 100, "expected red component at midpoint, got {}", f_mid.universes[0].dmx[2]);
-        assert!(f_mid.universes[0].dmx[4] > 100, "expected blue component at midpoint, got {}", f_mid.universes[0].dmx[4]);
+        let f_mid = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 4.25,
+                frame_index: 2,
+            },
+            &rt,
+            &mut qs,
+        );
+        assert!(
+            f_mid.universes[0].dmx[2] > 100,
+            "expected red component at midpoint, got {}",
+            f_mid.universes[0].dmx[2]
+        );
+        assert!(
+            f_mid.universes[0].dmx[4] > 100,
+            "expected blue component at midpoint, got {}",
+            f_mid.universes[0].dmx[4]
+        );
 
         // After overlap t=4.6: full Blue
         rt.timeline_playhead_sec = 4.6;
-        let f_end = Engine::evaluate_frame(&plan, &ClockInput { t_sec: 4.6, frame_index: 3 }, &rt, &mut qs);
+        let f_end = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 4.6,
+                frame_index: 3,
+            },
+            &rt,
+            &mut qs,
+        );
         assert_eq!(f_end.universes[0].dmx[2], 0);
         assert!(f_end.universes[0].dmx[4] > 230);
     }
@@ -3851,6 +4085,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "dimmer".into(),
                     op: "htp".into(),
+                    target_group: None,
                     palette_ref: None,
                     value_start: Some(1.0),
                     value_end: Some(1.0),
@@ -3862,6 +4097,7 @@ mod tests {
                 FxElementDef::StaticTrait {
                     trait_name: "beam".into(),
                     op: "ltp".into(),
+                    target_group: None,
                     palette_ref: Some("beam_wash".into()),
                     value_start: None,
                     value_end: None,
@@ -3983,7 +4219,10 @@ mod tests {
         // Default Locate -> 100% White (255, 255, 255)
         let f_white = Engine::evaluate_frame(
             &plan,
-            &ClockInput { t_sec: 1.0, frame_index: 1 },
+            &ClockInput {
+                t_sec: 1.0,
+                frame_index: 1,
+            },
             &rt,
             &mut qs,
         );
@@ -3993,7 +4232,10 @@ mod tests {
         rt.set_quick_color_override(Some("#FF0000".into()));
         let f_red = Engine::evaluate_frame(
             &plan,
-            &ClockInput { t_sec: 1.05, frame_index: 2 },
+            &ClockInput {
+                t_sec: 1.05,
+                frame_index: 2,
+            },
             &rt,
             &mut qs,
         );
@@ -4003,7 +4245,10 @@ mod tests {
         rt.set_quick_color_override(Some("#00FF00".into()));
         let f_green = Engine::evaluate_frame(
             &plan,
-            &ClockInput { t_sec: 1.1, frame_index: 3 },
+            &ClockInput {
+                t_sec: 1.1,
+                frame_index: 3,
+            },
             &rt,
             &mut qs,
         );
@@ -4013,7 +4258,10 @@ mod tests {
         rt.set_quick_color_override(Some("#0000FF".into()));
         let f_blue = Engine::evaluate_frame(
             &plan,
-            &ClockInput { t_sec: 1.15, frame_index: 4 },
+            &ClockInput {
+                t_sec: 1.15,
+                frame_index: 4,
+            },
             &rt,
             &mut qs,
         );

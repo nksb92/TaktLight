@@ -87,10 +87,10 @@ When you dial in a great combination of stacked scenes, quick colors, live group
 2. Select which active scenes (active stacks are auto-flattened) and live inline overrides to include, choose **Create New Stack** or **Update** an active stack, and leave **Save & Switch** enabled for a seamless handover.
 3. TaktLight saves a reusable parallel **`Scene Stack`** (`<SceneStack>`) with bottom-overrides-top LTP and switches cleanly without releasing global safety controls (`Grand Master`, `Blackout`, `Hazer`, or `Channel Park`).
 
-### Workflow: Binding Keyboard Shortcuts (`Key Mapping Overlay`)
-1. Open **Settings (`Ctrl+,`) → Appearance & Layout → Key Mapping Overlay** (click **Done** or press `Esc` on the Studio banner to exit).
-2. Click any scene tile in Studio, then press a keyboard key to bind it (stored in `.takt.xml` `<KeyBindings>`).
-3. Close the overlay when finished; press **`?`** anytime to view built-in Global, Live Control, and Timeline shortcuts.
+### Workflow: Binding Keyboard Shortcuts (`Keys` & `Learn Key`)
+1. Click **`Keys`** in the **Live Scene Pads** toolbar (or click **`Learn Key`** inside **Studio → Scene Properties**).
+2. Click any scene pad or tile, then press a keyboard key to bind it (stored in `.takt.xml` `<KeyBindings>`).
+3. Click **Done** or press `Esc` when finished; press **`?`** anytime to view built-in Global, Live Control, and Timeline shortcuts.
 
 ### Workflow: Building a Multi-Step Scene Sequence
 Use a **Scene Sequence** when you want automated multi-look progression without attaching an audio file:
@@ -131,8 +131,8 @@ Switch to the **Live** workspace in the bottom dock (`Alt+4`) when running a sho
 ### End-to-End Venue Auto-Pilot Workflow
 1. **Step 1 — Tag Fixture Roles in Patch:** Open **Patch**, click **Auto-Detect Categories**, and verify each fixture is tagged as `Wash`, `Pixel Bar`, `Blinder`, or `Strobe`. Auto-Pilot automatically runs concurrent role-aware lanes so washes hold smooth color beds while pixel bars run chases and strobes fire only on high-energy peaks.
 2. **Step 2 — Separate Color Banks from Motion Banks in Studio:** Put color-only looks into a **`Color`**-tagged bank and motion/dimmer looks into **`Idle`**, **`Low`**, **`Medium`**, and **`High`** banks. Auto-Pilot layers the `Color` bank underneath active FX (stripping static color dimmers so HTP chases stay crisp) and rotates palettes with smooth OKLAB crossfades without resetting chase phase.
-3. **Step 3 — Check Audio Input (`Live → Audio`):** Select your DJ/venue audio interface or enable **System Loopback** (Windows WASAPI / Linux PipeWire `*.monitor`) with **Auto-Gain (AGC)** enabled. Leave **Advanced Tuning** (`Reaction` & `Phase Lead`) at defaults unless compensating for a sluggish or overly punchy PA feed.
-4. **Step 4 — Tune Your Mood Profile (`Live → Auto-Pilot`):**
+3. **Check Audio Input (`Live → Auto-Pilot` Audio Drawer or `Settings → Live Audio`):** Select your DJ/venue audio interface or enable **System Loopback** (Windows WASAPI / Linux PipeWire `*.monitor`) with **Auto-Gain (AGC)** enabled. Leave **Advanced Tuning** (`Reaction` & `Phase Lead`) in **Settings → Live Audio** at defaults unless compensating for a sluggish or overly punchy PA feed.
+4. **Step 4 — Tune Your Mood Profile (`Settings → Auto-Pilot`):**
    * Create named `<EnergyProfile>` presets (for example, `Club Electronic` with fast high-tier chases + kick flash vs. `Warm Lounge` with gentle sine breathes and warm palettes).
    * Under **Tier Rules**, set **FX Rotate** and **Color Rotate** to **`Auto`** (default for `Low`/`Medium`/`High` — automatically adapts `8–64` beat FX phrases and ~2× longer color phrases to BPM and musical texture), **`Hold`** (default for `Idle`), or **`Fixed`** for an exact beat count.
    * Optionally tune per-tier speed multiplier, fade time, dimmer ceiling, and kick flash intensity.
@@ -179,8 +179,8 @@ Use the docked **Timeline** inside **Studio** (click the expand icon for full-wi
 
 **Auto Timeline** combines offline whole-track energy analysis with your Energy Auto-Pilot profiles and Studio banks to generate an editable multi-track lightshow automatically in four steps:
 
-1. **Step 1 — Drop Audio & Analyze:**
-   * Drag a song onto a Music track in Timeline, open the **Auto Timeline** panel, and click **Analyze**.
+1. **Step 1 — Drop Audio & Analyze (or 1-Click `Analyze & Generate`):**
+   * Drag a song onto a Music track in Timeline and open the **Auto** tab in the right **Timeline Inspector** (or click **Auto Timeline** in the toolbar). You can click **Analyze & Generate** to run offline energy analysis, beat-grid sync, zone detection, and track generation in a single click — or click **Analyze** first to inspect and customize zones step-by-step.
    * TaktLight runs whole-track global p5/p95 energy normalization with zero-phase smoothing (eliminating live rolling-AGC lag) and draws the energy polyline and 4-tier color ribbon directly over your DJ waveform.
 2. **Step 2 — Verify Beat Grid (Timeline Inspector):**
    * Play a bar or two and check the downbeat lines in the right **Timeline Inspector**:
@@ -319,10 +319,9 @@ TaktLight supports automated moving heads with **16-bit Pan/Tilt**, **Beam & Opt
 2. Enable **Pan Invert** on one side of a symmetrical rig for mirrored sweeps, **Tilt Invert** for inverted truss hangs, or **Pan/Tilt Swap** if mounted sideways.
 3. Clamp **Pan Min / Max (`0–100%`)** and **Tilt Min / Max (`0–100%`)** so physical motor travel stays safely on stage and away from walls, ceilings, or audience blind spots. TaktLight applies `Swap → Invert → Min/Max Clamp` in `f64` precision before 16-bit coarse/fine quantization.
 
-### 3. Live 2D XY Pad, Position/Beam Palettes & Motion FX
-1. Open **Studio → Scene Controls → `POSITION`** and select a target (`All Fixtures`, a Group, or a single moving head — synced automatically with your active Studio selection).
-2. Drag the **2D Pan / Tilt XY Pad** (or focus it and nudge with Arrow keys; hold `Shift` for 5% steps) and expand **Preset Authoring** to save reusable `<PositionPalette>` presets. Click **Release** to clear live overrides and hand control back to scenes.
-3. Dial **Zoom**, **Focus**, **Iris**, **Frost**, **Prism**, **Prism Rot**, **Gobo Rot**, and **Gobo Wheel Slot** (`Open`, `G1..G6`) and save reusable `<BeamPalette>` presets inside **Preset Authoring**.
+### 3. Authoring Scene Positions in Studio vs. Live Busking Overrides
+1. Open **Studio → Scene Controls → `POSITION`** to author static Pan/Tilt positions and Beam/Optical traits (`Zoom`, `Focus`, `Iris`, `Frost`, `Prism`, `Prism Rot`, `Gobo Rot`, `Gobo Wheel`) directly into the selected Studio scene's FX block, or expand **Preset Authoring** to save reusable `<PositionPalette>` and `<BeamPalette>` presets.
+2. During a live show, open **`Live → Moving`** (shown automatically whenever moving-head fixtures or Position/Beam palettes are present) to ride temporary live 2D Pan/Tilt XY and Beam busking overrides without dirtying `.takt.xml`, and click **Release** to hand control back to active scenes.
 4. Click **+ Add Motion 2D FX** (or **Edit Motion 2D FX** when the selected scene already has one) to author `<Motion2D>` parameters (**Circle**, **Figure-8**, or **Lissajous**, beat rate, phase spread, pan/tilt amplitude, and order) in the right **Scene Inspector**. While a `MOTION 2D` scene is selected, the XY Pad automatically overlays its live motion curve and syncs dragging, **Center**, and Position Palette chips directly to the scene's `Center Pan` / `Center Tilt`.
 
 ---
@@ -333,5 +332,5 @@ Choose the right persistence format depending on whether you are iterating local
 
 * **Local Working File (`.takt.xml` via `Ctrl+S`):** Human-readable, git-friendly XML storing your entire show (including embedded custom OFL fixture profiles, universes, palettes, scenes, timelines, curves, zones, MIDI mappings, Hazer lanes, and Energy Profiles).
 * **Self-Contained Venue Package (`.takt.zip` via `File → Export Bundle (.takt.zip)...`):** Packages `show.takt.xml`, referenced custom OFL `.json` profiles, deduplicated timeline audio tracks, and a SHA-256 `manifest.json` into a single verified archive. Import on Windows or Linux via **`File → Import Bundle (.takt.zip)...`** — zero manual audio or fixture path fixing required.
-* **Automatic Crash Recovery:** Leave **`File → Autosave`** enabled (`ON` by default). TaktLight writes `.autosave` snapshots every 20 edits or 60 seconds and prompts for one-click recovery if the machine loses power unexpectedly.
-* **Relinking Moved Assets:** If you open a bare `.takt.xml` on another machine, TaktLight's **Missing Fixture** and **Missing Audio** dialogs let you import missing OFL JSONs or scan a folder to relink audio files automatically by SHA-256 hash.
+* **Automatic Crash Recovery:** Leave **`Settings → Project & Safety → Autosave`** enabled (`ON` by default). TaktLight writes `.autosave` snapshots every 20 edits or 60 seconds and prompts for one-click recovery if the machine loses power unexpectedly.
+* **Relinking Moved Assets:** If you open a bare `.takt.xml` on another machine, TaktLight's **Missing Fixture** (with live 2,221-profile catalog search, JSON import, or clean instance removal) and **Missing Audio** (native folder scan by SHA-256 hash) dialogs recover missing assets cleanly.

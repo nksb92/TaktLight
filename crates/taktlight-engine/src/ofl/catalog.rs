@@ -16,8 +16,8 @@ use zip::ZipArchive;
 use super::expander::ExpandedFixtureMode;
 use super::gdtf::{convert_gdtf_bytes_to_ofl, convert_gdtf_description_xml_to_ofl};
 use super::library::{
-    sanitize_fixture_slug, validate_and_parse_ofl, FixtureDetail, FixtureLibrary, FixtureModeSummary,
-    FixtureOrigin, FixtureSummary,
+    sanitize_fixture_slug, validate_and_parse_ofl, FixtureDetail, FixtureLibrary,
+    FixtureModeSummary, FixtureOrigin, FixtureSummary,
 };
 use super::model::OflFixtureDefinition;
 use super::qxf::convert_qxf_to_ofl;
@@ -255,9 +255,12 @@ pub fn get_catalog_fixture_json(catalog_id: &str) -> Result<String, String> {
 
     let bucket_map: BTreeMap<String, String> = serde_json::from_str(&raw_bucket)
         .map_err(|e| format!("corrupt fixture bucket '{}': {e}", entry.bucket))?;
-    let compact_json = bucket_map
-        .get(&entry.entry_key)
-        .ok_or_else(|| format!("entry '{}' missing from bucket '{}'", entry.entry_key, entry.bucket))?;
+    let compact_json = bucket_map.get(&entry.entry_key).ok_or_else(|| {
+        format!(
+            "entry '{}' missing from bucket '{}'",
+            entry.entry_key, entry.bucket
+        )
+    })?;
 
     // Pretty-print on demand for clean inspection / editing
     let pretty = serde_json::from_str::<serde_json::Value>(compact_json)
@@ -272,7 +275,10 @@ pub fn get_catalog_fixture_detail(catalog_id: &str) -> Result<FixtureDetail, Str
     let raw_json = get_catalog_fixture_json(catalog_id)?;
     let (definition, expanded_modes) = validate_and_parse_ofl(&raw_json).map_err(|issues| {
         let msgs: Vec<String> = issues.iter().map(|i| i.message.clone()).collect();
-        format!("catalog fixture '{catalog_id}' failed validation: {}", msgs.join("; "))
+        format!(
+            "catalog fixture '{catalog_id}' failed validation: {}",
+            msgs.join("; ")
+        )
     })?;
 
     let pixel_count = expanded_modes
@@ -381,7 +387,12 @@ fn token_matches_haystack(combined: &str, tok: &str) -> bool {
     aliases.iter().any(|alias| combined.contains(alias))
 }
 
-fn score_search_match(haystack_name: &str, haystack_mfr: &str, haystack_cats: &[String], tokens: &[String]) -> Option<u32> {
+fn score_search_match(
+    haystack_name: &str,
+    haystack_mfr: &str,
+    haystack_cats: &[String],
+    tokens: &[String],
+) -> Option<u32> {
     if tokens.is_empty() {
         return Some(100);
     }
@@ -545,7 +556,11 @@ pub fn search_unified_catalog(
             if let Some(score) =
                 score_search_match(&item.name, &item.manufacturer, &item.categories, &tokens)
             {
-                let fav_rank = if fav_set.contains(item.id.as_str()) { 0 } else { 1 };
+                let fav_rank = if fav_set.contains(item.id.as_str()) {
+                    0
+                } else {
+                    1
+                };
                 let source_rank = match item.source {
                     FixtureSource::Standard => 0,
                     FixtureSource::UserLocal => 1,
@@ -593,7 +608,11 @@ pub fn search_unified_catalog(
             if !matches_filters(&item) {
                 continue;
             }
-            let fav_rank = if fav_set.contains(item.id.as_str()) { 0 } else { 1 };
+            let fav_rank = if fav_set.contains(item.id.as_str()) {
+                0
+            } else {
+                1
+            };
             let source_rank = match entry.source {
                 FixtureSource::Ofl => 2,
                 FixtureSource::QlcPlus => 3,
@@ -612,7 +631,11 @@ pub fn search_unified_catalog(
                     .to_ascii_lowercase()
                     .cmp(&b.3.manufacturer.to_ascii_lowercase())
             })
-            .then_with(|| a.3.name.to_ascii_lowercase().cmp(&b.3.name.to_ascii_lowercase()))
+            .then_with(|| {
+                a.3.name
+                    .to_ascii_lowercase()
+                    .cmp(&b.3.name.to_ascii_lowercase())
+            })
     });
 
     let total = ranked.len();
@@ -666,8 +689,9 @@ pub fn import_fixture_file_bytes(
         });
     }
 
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| "fixture file is neither a valid .gdtf ZIP nor UTF-8 text (.json/.qxf)".to_string())?;
+    let text = std::str::from_utf8(bytes).map_err(|_| {
+        "fixture file is neither a valid .gdtf ZIP nor UTF-8 text (.json/.qxf)".to_string()
+    })?;
     let trimmed = text.trim_start_matches('\u{feff}').trim();
 
     if lower_name.ends_with(".qxf") || trimmed.contains("<FixtureDefinition") {
@@ -691,8 +715,8 @@ pub fn import_fixture_file_bytes(
         let converted = convert_gdtf_description_xml_to_ofl(trimmed)?;
         let (definition, expanded_modes) = validate_and_parse_ofl(&converted.raw_json)
             .map_err(|issues| format!("GDTF XML validation failed: {}", issues[0].message))?;
-        let slug = sanitize_fixture_slug(&converted.name)
-            .unwrap_or_else(|| "imported_gdtf".to_string());
+        let slug =
+            sanitize_fixture_slug(&converted.name).unwrap_or_else(|| "imported_gdtf".to_string());
         return Ok(ImportedFixtureCandidate {
             suggested_slug: slug,
             display_name: converted.name,

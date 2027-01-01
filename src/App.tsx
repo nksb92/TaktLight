@@ -1,26 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect } from "react";
-import { AutomationSettingsModal } from "./components/AutomationSettingsModal";
+import { Suspense, useEffect } from "react";
 import { BottomNavBar } from "./components/BottomNavBar";
-import { DmxMonitor } from "./components/DmxMonitor";
-import { FixtureBuilder } from "./components/FixtureBuilder";
-import { JitterHistogram } from "./components/JitterHistogram";
 import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
-import { LiveControlView } from "./components/LiveControlView";
 import { MissingAudioModal } from "./components/MissingAudioModal";
 import { MissingFixtureModal } from "./components/MissingFixtureModal";
-import { PatchView } from "./components/PatchView";
-import { ReleaseCheckModal } from "./components/ReleaseCheckModal";
 import { SettingsModal } from "./components/SettingsModal";
-import { StudioWorkspace } from "./components/StudioWorkspace";
 import { TopStatusBar } from "./components/TopStatusBar";
+import {
+  DmxMonitor,
+  FixtureBuilder,
+  LiveControlView,
+  PatchView,
+  StudioWorkspace,
+} from "./components/workspaces";
 import { useModalA11y } from "./lib/useModalA11y";
 import { isTauriEnvironment, useTaktStore } from "./store/useTaktStore";
 
 export function App() {
   const activeTab = useTaktStore((s) => s.activeTab);
-  const histogramOpen = useTaktStore((s) => s.histogramOpen);
   const initEngineConnection = useTaktStore((s) => s.initEngineConnection);
   const closePromptOpen = useTaktStore((s) => s.closePromptOpen);
   const pendingUnsavedAction = useTaktStore((s) => s.pendingUnsavedAction);
@@ -243,7 +241,8 @@ export function App() {
     isStudio ||
     activeTab === "live" ||
     activeTab === "fixtures" ||
-    activeTab === "patch";
+    activeTab === "patch" ||
+    activeTab === "monitor";
 
   return (
     <div
@@ -289,21 +288,22 @@ export function App() {
             : "flex-1 p-4 pb-20 scroll-pb-20 flex flex-col gap-4 max-w-[1920px] w-full mx-auto"
         }
       >
-        {activeTab === "monitor" && (
-          <>
-            {histogramOpen && <JitterHistogram />}
-            <DmxMonitor />
-          </>
-        )}
-        {activeTab === "patch" && <PatchView />}
-        {isStudio && <StudioWorkspace />}
-        {activeTab === "live" && <LiveControlView />}
-        {activeTab === "fixtures" && <FixtureBuilder />}
+        <Suspense
+          fallback={
+            <div className="flex-1 flex items-center justify-center font-mono text-xs text-fog">
+              Loading workspace…
+            </div>
+          }
+        >
+          {activeTab === "monitor" && <DmxMonitor />}
+          {activeTab === "patch" && <PatchView />}
+          {isStudio && <StudioWorkspace />}
+          {activeTab === "live" && <LiveControlView />}
+          {activeTab === "fixtures" && <FixtureBuilder />}
+        </Suspense>
       </main>
       <BottomNavBar />
       <SettingsModal />
-      <AutomationSettingsModal />
-      <ReleaseCheckModal />
       <KeyboardShortcutsModal />
       <MissingAudioModal />
       <MissingFixtureModal />

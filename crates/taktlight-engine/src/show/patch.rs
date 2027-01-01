@@ -262,7 +262,8 @@ impl StageBounds {
         if b.tilt_invert {
             u_tilt = 1.0 - u_tilt;
         }
-        let phys_pan = ((b.pan_min as f64) + (u_pan as f64) * ((b.pan_max as f64) - (b.pan_min as f64)))
+        let phys_pan = ((b.pan_min as f64)
+            + (u_pan as f64) * ((b.pan_max as f64) - (b.pan_min as f64)))
             .clamp(0.0, 1.0) as f32;
         let phys_tilt = ((b.tilt_min as f64)
             + (u_tilt as f64) * ((b.tilt_max as f64) - (b.tilt_min as f64)))
@@ -363,8 +364,9 @@ pub fn inherit_next_universe(prev: &UniverseConfig, new_id: u16) -> UniverseConf
             subnet,
             uni,
         } => {
-            let port_addr =
-                (((*net as u16) & 0x7F) << 8) | (((*subnet as u16) & 0x0F) << 4) | ((*uni as u16) & 0x0F);
+            let port_addr = (((*net as u16) & 0x7F) << 8)
+                | (((*subnet as u16) & 0x0F) << 4)
+                | ((*uni as u16) & 0x0F);
             let next = (port_addr + 1) & 0x7FFF;
             ProtocolKind::ArtNet {
                 mode: mode.clone(),
@@ -433,10 +435,9 @@ pub fn has_cross_protocol_warning(
     match (&universe_a.protocol, &universe_b.protocol) {
         (ProtocolKind::ArtNet { mode: ma, .. }, ProtocolKind::ArtNet { mode: mb, .. }) => ma != mb,
         (ProtocolKind::Sacn { mode: ma, .. }, ProtocolKind::Sacn { mode: mb, .. }) => ma != mb,
-        (
-            ProtocolKind::UsbDmx { profile: pa, .. },
-            ProtocolKind::UsbDmx { profile: pb, .. },
-        ) => pa != pb,
+        (ProtocolKind::UsbDmx { profile: pa, .. }, ProtocolKind::UsbDmx { profile: pb, .. }) => {
+            pa != pb
+        }
         _ => true,
     }
 }
@@ -606,20 +607,17 @@ fn ensure_universe_cfg(
 
     for id in 2..=target_id {
         if !universe_map.contains_key(&id) {
-            let prev = universe_map
-                .get(&(id - 1))
-                .cloned()
-                .unwrap_or_else(|| {
-                    UniverseConfig::new(
-                        id - 1,
-                        ProtocolKind::ArtNet {
-                            mode: ArtNetOutputMode::Broadcast,
-                            net: 0,
-                            subnet: 0,
-                            uni: 0,
-                        },
-                    )
-                });
+            let prev = universe_map.get(&(id - 1)).cloned().unwrap_or_else(|| {
+                UniverseConfig::new(
+                    id - 1,
+                    ProtocolKind::ArtNet {
+                        mode: ArtNetOutputMode::Broadcast,
+                        net: 0,
+                        subnet: 0,
+                        uni: 0,
+                    },
+                )
+            });
             let next_cfg = inherit_next_universe(&prev, id);
             universe_map.insert(id, next_cfg.clone());
             created.push(next_cfg);
@@ -711,8 +709,7 @@ pub fn find_placement(
                 if tail_fits {
                     let mut auto_created = Vec::new();
                     let cfg_u = ensure_universe_cfg(u, &mut universe_map, &mut auto_created);
-                    let cfg_next =
-                        ensure_universe_cfg(u + 1, &mut universe_map, &mut auto_created);
+                    let cfg_next = ensure_universe_cfg(u + 1, &mut universe_map, &mut auto_created);
                     let cross_warning = has_cross_protocol_warning(&cfg_u, &cfg_next);
                     let moved = !(u == start_universe && run_start == requested_address);
                     let toast_message = format!(
@@ -754,11 +751,26 @@ pub fn find_placement(
 pub fn auto_patch_batch(
     existing_instances: &[FixtureInstance],
     existing_universes: &[UniverseConfig],
-    new_fixtures: Vec<(String, String, String, String, u16, GridPos, FixtureCalibration)>,
+    new_fixtures: Vec<(
+        String,
+        String,
+        String,
+        String,
+        u16,
+        GridPos,
+        FixtureCalibration,
+    )>,
     start_universe: u16,
     start_address: u16,
     rollover_split_on: bool,
-) -> Result<(Vec<FixtureInstance>, Vec<UniverseConfig>, Vec<PlacementOutcome>), ShowError> {
+) -> Result<
+    (
+        Vec<FixtureInstance>,
+        Vec<UniverseConfig>,
+        Vec<PlacementOutcome>,
+    ),
+    ShowError,
+> {
     let mut all_instances = existing_instances.to_vec();
     let mut all_universes = existing_universes.to_vec();
     let mut added_instances = Vec::with_capacity(new_fixtures.len());
@@ -923,7 +935,8 @@ pub fn plan_mode_switch(
 
     if !overflows_boundary && colliding.is_empty() {
         let mut auto_created = Vec::new();
-        let cfg_head = ensure_universe_cfg(new_fp.head.universe, &mut universe_map, &mut auto_created);
+        let cfg_head =
+            ensure_universe_cfg(new_fp.head.universe, &mut universe_map, &mut auto_created);
         let mut cross_warning = false;
         if let Some(tail) = new_fp.tail {
             let cfg_tail = ensure_universe_cfg(tail.universe, &mut universe_map, &mut auto_created);
@@ -1171,8 +1184,7 @@ mod tests {
             ),
         ];
 
-        let outcome =
-            find_placement(&[], &universes, "Tube Left", 1, 505, 34, true, None).unwrap();
+        let outcome = find_placement(&[], &universes, "Tube Left", 1, 505, 34, true, None).unwrap();
         assert_eq!(outcome.universe, 1);
         assert_eq!(outcome.address, 505);
         assert!(outcome.was_split);
@@ -1221,17 +1233,8 @@ mod tests {
             dummy_fixture("fx_u2_mid", "Mid", 2, 37, 463),
         ];
 
-        let outcome = find_placement(
-            &existing,
-            &universes,
-            "Tube Left",
-            1,
-            505,
-            34,
-            true,
-            None,
-        )
-        .unwrap();
+        let outcome =
+            find_placement(&existing, &universes, "Tube Left", 1, 505, 34, true, None).unwrap();
         assert_eq!(outcome.universe, 2);
         assert_eq!(outcome.address, 500);
         assert!(outcome.was_split);
@@ -1244,17 +1247,8 @@ mod tests {
         let universes = two_artnet_universes();
         let existing = vec![dummy_fixture("fx_u2_start", "Blocker", 2, 1, 36)];
 
-        let outcome = find_placement(
-            &existing,
-            &universes,
-            "Tube Left",
-            1,
-            505,
-            34,
-            false,
-            None,
-        )
-        .unwrap();
+        let outcome =
+            find_placement(&existing, &universes, "Tube Left", 1, 505, 34, false, None).unwrap();
         assert_eq!(outcome.universe, 2);
         assert_eq!(outcome.address, 37);
         assert!(!outcome.was_split);
@@ -1325,7 +1319,7 @@ mod tests {
             auto_patch_batch(&[], &universes, batch, 1, 470, false).unwrap();
         assert_eq!(added[0].universe, 1);
         assert_eq!(added[0].address, 470); // 470..=503
-        // 504..=512 is only 9 channels -> Rollover OFF moves Tube 2 to U2.001
+                                           // 504..=512 is only 9 channels -> Rollover OFF moves Tube 2 to U2.001
         assert_eq!(added[1].universe, 2);
         assert_eq!(added[1].address, 1);
     }
@@ -1408,7 +1402,15 @@ mod tests {
         ];
 
         // 1. Narrowing or fitting in free gap succeeds immediately under Strict
-        let shrink = plan_mode_switch(&patch, &universes, "fx_1", 3, ModeSwitchStrategy::Strict, false).unwrap();
+        let shrink = plan_mode_switch(
+            &patch,
+            &universes,
+            "fx_1",
+            3,
+            ModeSwitchStrategy::Strict,
+            false,
+        )
+        .unwrap();
         match shrink {
             ModeSwitchOutcome::Ready(plan) => {
                 assert_eq!((plan.target_universe, plan.target_address), (1, 1));
@@ -1418,9 +1420,15 @@ mod tests {
         }
 
         // 2. Widening fx_1 from 4ch -> 10ch collides with fx_2 under Strict
-        let strict_conflict =
-            plan_mode_switch(&patch, &universes, "fx_1", 10, ModeSwitchStrategy::Strict, false)
-                .unwrap();
+        let strict_conflict = plan_mode_switch(
+            &patch,
+            &universes,
+            "fx_1",
+            10,
+            ModeSwitchStrategy::Strict,
+            false,
+        )
+        .unwrap();
         match strict_conflict {
             ModeSwitchOutcome::Conflict(c) => {
                 assert!(!c.overflows_universe_boundary);

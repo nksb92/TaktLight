@@ -106,12 +106,12 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
       2,
     );
 
-    const showTransCheckbox = screen.getByTestId(
-      "toggle-show-transients",
-    ) as HTMLInputElement;
-    expect(showTransCheckbox.checked).toBe(false);
-    fireEvent.click(showTransCheckbox);
-    expect(showTransCheckbox.checked).toBe(true);
+    fireEvent.click(screen.getByTestId("timeline-tools-popover-btn"));
+    const showTransBtn = screen.getByTestId("toggle-show-transients");
+    expect(showTransBtn).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(showTransBtn);
+    expect(showTransBtn).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByTestId("timeline-tools-popover-btn"));
   });
 
   it("switches network adapter offline/auto, tracks dirty state dot, and triggers scene via keyboard binding", async () => {
@@ -147,17 +147,15 @@ describe("2D Grid, Timeline Inspector & TopStatusBar Normal Usage", () => {
     });
     expect(screen.queryByTestId("topbar-unsaved-dot")).not.toBeInTheDocument();
 
-    // Assign key binding 'M' to sc_new_1 via Settings > Workspace & View > Key Mapping Overlay
+    // Assign key binding 'M' to sc_new_1 via Scene Properties -> Learn Key
     fireEvent.click(screen.getByRole("button", { name: /^Studio$/i }));
-    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
-    fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
-    fireEvent.click(screen.getByTestId("settings-modal-close"));
+    fireEvent.click(screen.getByTitle("Scene Properties"));
+    fireEvent.click(screen.getByTestId("inspector-learn-key-btn"));
     fireEvent.click(screen.getByTestId("scene-play-zone-sc_new_1"));
     fireEvent.keyDown(window, { key: "m" });
     expect(useTaktStore.getState().keyBindings["sc_new_1"]).toBe("M");
-    fireEvent.click(screen.getByTestId("topbar-settings-btn"));
-    fireEvent.click(screen.getByTestId("toggle-key-map-overlay"));
-    fireEvent.click(screen.getByTestId("settings-modal-close"));
+    fireEvent.click(screen.getByTestId("exit-mapping-overlay-btn"));
+    fireEvent.click(screen.getByTitle("FX Rack"));
 
     await act(async () => {
       fireEvent.keyDown(window, { key: "m" });

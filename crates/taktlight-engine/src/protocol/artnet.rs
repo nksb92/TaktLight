@@ -217,9 +217,8 @@ pub struct ArtTimeCodePacket {
 
 impl ArtTimeCodePacket {
     pub fn to_seconds(&self) -> f64 {
-        let base = (self.hours as f64) * 3600.0
-            + (self.minutes as f64) * 60.0
-            + (self.seconds as f64);
+        let base =
+            (self.hours as f64) * 3600.0 + (self.minutes as f64) * 60.0 + (self.seconds as f64);
         base + (self.frames as f64) / self.tc_type.fps()
     }
 

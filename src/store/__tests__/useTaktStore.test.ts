@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach,describe,expect,it } from "vitest";
 import { encodeBinaryFrame } from "../../lib/frameDecoder";
 import {
-  buildOflFixtureJson,
-  createDefaultBuilderDraft,
+buildOflFixtureJson,
+createDefaultBuilderDraft,
 } from "../../lib/oflBuilder";
-import { parkKey, useTaktStore } from "../useTaktStore";
-import { seedTestFixturesInStore, TEST_TUBE_8SEG_ID } from "../../test/testFixtures";
+import { seedTestFixturesInStore,TEST_TUBE_8SEG_ID } from "../../test/testFixtures";
+import { parkKey,useTaktStore } from "../useTaktStore";
 
 describe("useTaktStore", () => {
   beforeEach(() => {

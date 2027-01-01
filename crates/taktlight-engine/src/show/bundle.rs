@@ -302,74 +302,76 @@ pub fn export_show_bundle_bytes(
     let mut used_audio_paths: BTreeSet<String> = BTreeSet::new();
 
     for tl in &mut bundled_show.timelines {
-        let mut bundle_audio_file =
-            |original_file: &str, abs_fallback: Option<&str>, tl_id: &str| -> Option<(String, String)> {
-                let resolved = resolve_audio_source_path(original_file, abs_fallback, project_dir);
-                let Some(src_path) = resolved else {
-                    if !missing_audio.iter().any(|m| m == original_file) {
-                        missing_audio.push(original_file.to_string());
-                        warnings.push(format!(
-                            "Audio file '{}' (timeline '{}') was not found on disk and was skipped.",
-                            original_file, tl_id
-                        ));
-                    }
-                    return None;
-                };
-
-                let bytes = match fs::read(&src_path) {
-                    Ok(b) => b,
-                    Err(err) => {
-                        warnings.push(format!(
-                            "Failed to read audio file '{}': {err}",
-                            src_path.display()
-                        ));
-                        return None;
-                    }
-                };
-                let sha256 = compute_sha256_hex(&bytes);
-                let archive_path = if let Some(existing) = sha_to_archive_path.get(&sha256) {
-                    existing.clone()
-                } else {
-                    let clean_name = sanitize_archive_filename(
-                        src_path
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or(original_file),
-                        "audio.wav",
-                    );
-                    let mut candidate = format!("audio/{clean_name}");
-                    let mut suffix = 2usize;
-                    while !used_audio_paths.insert(candidate.clone()) {
-                        let p = Path::new(&clean_name);
-                        let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
-                        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
-                        candidate = if ext.is_empty() {
-                            format!("audio/{stem}_{suffix}")
-                        } else {
-                            format!("audio/{stem}_{suffix}.{ext}")
-                        };
-                        suffix += 1;
-                    }
-                    sha_to_archive_path.insert(sha256.clone(), candidate.clone());
-                    audio_blobs.insert(candidate.clone(), bytes.clone());
-                    candidate
-                };
-
-                let already_recorded = audio_entries
-                    .iter()
-                    .any(|e| e.timeline_id == tl_id && e.archive_path == archive_path);
-                if !already_recorded {
-                    audio_entries.push(BundleAudioEntry {
-                        timeline_id: tl_id.to_string(),
-                        original_file: original_file.to_string(),
-                        archive_path: archive_path.clone(),
-                        sha256: sha256.clone(),
-                        bytes: bytes.len() as u64,
-                    });
+        let mut bundle_audio_file = |original_file: &str,
+                                     abs_fallback: Option<&str>,
+                                     tl_id: &str|
+         -> Option<(String, String)> {
+            let resolved = resolve_audio_source_path(original_file, abs_fallback, project_dir);
+            let Some(src_path) = resolved else {
+                if !missing_audio.iter().any(|m| m == original_file) {
+                    missing_audio.push(original_file.to_string());
+                    warnings.push(format!(
+                        "Audio file '{}' (timeline '{}') was not found on disk and was skipped.",
+                        original_file, tl_id
+                    ));
                 }
-
-                Some((archive_path, sha256))
+                return None;
             };
+
+            let bytes = match fs::read(&src_path) {
+                Ok(b) => b,
+                Err(err) => {
+                    warnings.push(format!(
+                        "Failed to read audio file '{}': {err}",
+                        src_path.display()
+                    ));
+                    return None;
+                }
+            };
+            let sha256 = compute_sha256_hex(&bytes);
+            let archive_path = if let Some(existing) = sha_to_archive_path.get(&sha256) {
+                existing.clone()
+            } else {
+                let clean_name = sanitize_archive_filename(
+                    src_path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(original_file),
+                    "audio.wav",
+                );
+                let mut candidate = format!("audio/{clean_name}");
+                let mut suffix = 2usize;
+                while !used_audio_paths.insert(candidate.clone()) {
+                    let p = Path::new(&clean_name);
+                    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
+                    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+                    candidate = if ext.is_empty() {
+                        format!("audio/{stem}_{suffix}")
+                    } else {
+                        format!("audio/{stem}_{suffix}.{ext}")
+                    };
+                    suffix += 1;
+                }
+                sha_to_archive_path.insert(sha256.clone(), candidate.clone());
+                audio_blobs.insert(candidate.clone(), bytes.clone());
+                candidate
+            };
+
+            let already_recorded = audio_entries
+                .iter()
+                .any(|e| e.timeline_id == tl_id && e.archive_path == archive_path);
+            if !already_recorded {
+                audio_entries.push(BundleAudioEntry {
+                    timeline_id: tl_id.to_string(),
+                    original_file: original_file.to_string(),
+                    archive_path: archive_path.clone(),
+                    sha256: sha256.clone(),
+                    bytes: bytes.len() as u64,
+                });
+            }
+
+            Some((archive_path, sha256))
+        };
 
         let tl_id = tl.id.clone();
         if let Some(ref mut audio_track) = tl.audio_track {
@@ -400,8 +402,8 @@ pub fn export_show_bundle_bytes(
     }
 
     // 3. Serialize normalized show.takt.xml
-    let show_xml = serialize_show_xml(&bundled_show)
-        .map_err(|e| BundleError::ShowXml(e.to_string()))?;
+    let show_xml =
+        serialize_show_xml(&bundled_show).map_err(|e| BundleError::ShowXml(e.to_string()))?;
     let show_xml_bytes = show_xml.as_bytes();
     let show_xml_sha256 = compute_sha256_hex(show_xml_bytes);
 
@@ -422,10 +424,8 @@ pub fn export_show_bundle_bytes(
     let mut cursor = Cursor::new(Vec::new());
     {
         let mut zip = ZipWriter::new(&mut cursor);
-        let deflated = SimpleFileOptions::default()
-            .compression_method(CompressionMethod::Deflated);
-        let stored = SimpleFileOptions::default()
-            .compression_method(CompressionMethod::Stored);
+        let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
 
         zip.start_file(BUNDLE_MANIFEST_PATH, deflated)?;
         zip.write_all(&manifest_json)?;
@@ -507,7 +507,11 @@ pub fn inspect_show_bundle_bytes(bytes: &[u8]) -> Result<BundleManifest, BundleE
     }
 
     let show_bytes = read_zip_entry_bytes(&mut archive, &manifest.show_xml_path)?;
-    verify_sha256(&manifest.show_xml_path, &manifest.show_xml_sha256, &show_bytes)?;
+    verify_sha256(
+        &manifest.show_xml_path,
+        &manifest.show_xml_sha256,
+        &show_bytes,
+    )?;
 
     for fx in &manifest.fixtures {
         let raw = read_zip_entry_bytes(&mut archive, &fx.archive_path)?;
@@ -556,8 +560,8 @@ pub fn import_show_bundle_bytes(
     let show_bytes = read_zip_entry_bytes(&mut archive, &manifest.show_xml_path)?;
     let show_xml_str = String::from_utf8(show_bytes)
         .map_err(|e| BundleError::ShowXml(format!("invalid UTF-8 in show.takt.xml: {e}")))?;
-    let mut show = deserialize_show_xml(&show_xml_str)
-        .map_err(|e| BundleError::ShowXml(e.to_string()))?;
+    let mut show =
+        deserialize_show_xml(&show_xml_str).map_err(|e| BundleError::ShowXml(e.to_string()))?;
 
     // 2. Read & validate all bundled OFL fixture payloads in memory before writing to disk
     let mut staged_fixtures: Vec<(String, String)> = Vec::with_capacity(manifest.fixtures.len());
@@ -687,7 +691,8 @@ mod tests {
     fn round_trips_portable_bundle_with_custom_ofl_and_audio_and_verifies_sha256() {
         let work_dir = make_temp_dir("roundtrip");
         let audio_path = work_dir.join("anthem.wav");
-        let wav_payload = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00data\x04\x00\x00\x00\x00\x00\x00\x00";
+        let wav_payload =
+            b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00data\x04\x00\x00\x00\x00\x00\x00\x00";
         fs::write(&audio_path, wav_payload).unwrap();
 
         let lib = FixtureLibrary::load_with_test_fixtures();
@@ -750,7 +755,10 @@ mod tests {
             import_show_bundle_bytes(&archive_bytes, &mut target_lib, Some(&extract_dir)).unwrap();
         assert_eq!(imported.show.name, "Touring Festival Rig");
         assert!(target_lib.get_entry("user/test_tube_8seg.json").is_some());
-        assert_eq!(imported.summary.fixtures_imported, vec!["user/test_tube_8seg.json"]);
+        assert_eq!(
+            imported.summary.fixtures_imported,
+            vec!["user/test_tube_8seg.json"]
+        );
         assert_eq!(imported.summary.audio_extracted.len(), 1);
         assert_eq!(imported.summary.verified_sha256_count, 3); // show.xml + fixture + audio
 
@@ -758,11 +766,17 @@ mod tests {
         assert!(extracted_audio.is_file());
         assert_eq!(fs::read(&extracted_audio).unwrap(), wav_payload);
         assert_eq!(
-            imported.show.timelines[0].audio_track.as_ref().unwrap().file,
+            imported.show.timelines[0]
+                .audio_track
+                .as_ref()
+                .unwrap()
+                .file,
             extracted_audio.to_string_lossy()
         );
         assert_eq!(
-            imported.show.timelines[0].tracks[0].clips[0].audio_file.as_deref(),
+            imported.show.timelines[0].tracks[0].clips[0]
+                .audio_file
+                .as_deref(),
             Some(extracted_audio.to_string_lossy().as_ref())
         );
 
@@ -787,7 +801,9 @@ mod tests {
             writer.start_file(BUNDLE_MANIFEST_PATH, opts).unwrap();
             writer.write_all(&manifest_bytes).unwrap();
             writer.start_file(BUNDLE_SHOW_XML_PATH, opts).unwrap();
-            writer.write_all(b"<TaktLightShow version=\"1.3\" name=\"Tampered\" bpm=\"120\"/>").unwrap();
+            writer
+                .write_all(b"<TaktLightShow version=\"1.3\" name=\"Tampered\" bpm=\"120\"/>")
+                .unwrap();
             writer.finish().unwrap();
         }
 

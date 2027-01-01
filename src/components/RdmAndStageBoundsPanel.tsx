@@ -1,7 +1,17 @@
-import { Crosshair, Radio, RefreshCw, RotateCcw, Sun, X } from "lucide-react";
-import { useState } from "react";
+import {
+  Check,
+  Crosshair,
+  Plus,
+  Radio,
+  RefreshCw,
+  RotateCcw,
+  Sun,
+  X,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import {
   DEFAULT_STAGE_BOUNDS,
+  type RdmDeviceInfo,
   sanitizeStageBounds,
   type StageBounds,
 } from "../lib/movingHeadLogic";
@@ -10,7 +20,9 @@ import { useModalA11y } from "../lib/useModalA11y";
 import { useTaktStore } from "../store/useTaktStore";
 import { HelpLink } from "./HelpLink";
 import { HelpTooltip } from "./HelpTooltip";
+import { NumericSlider } from "./NumericSlider";
 import { Switch } from "./Switch";
+import { ScrollArea } from "./ui";
 
 export function StageBoundsInspector({
   fixture,
@@ -81,96 +93,160 @@ export function StageBoundsInspector({
         />
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <label className="flex flex-col gap-1">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="flex flex-col gap-0.5">
           <span className="font-mono text-[10px] uppercase text-fog">
             Pan Min ({Math.round(bounds.pan_min * 100)}%)
           </span>
-          <input
-            type="number"
-            aria-label="Pan Min"
+          <NumericSlider
+            ariaLabel="Pan Min"
+            value={Math.round(bounds.pan_min * 100)}
+            defaultValue={0}
             min={0}
             max={100}
             step={1}
-            value={Math.round(bounds.pan_min * 100)}
-            onChange={(e) =>
-              patchBounds({
-                pan_min: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
-              })
-            }
-            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            precision={0}
+            unit="%"
+            onChange={(v) => patchBounds({ pan_min: v / 100 })}
           />
-        </label>
-        <label className="flex flex-col gap-1">
+        </div>
+        <div className="flex flex-col gap-0.5">
           <span className="font-mono text-[10px] uppercase text-fog">
             Pan Max ({Math.round(bounds.pan_max * 100)}%)
           </span>
-          <input
-            type="number"
-            aria-label="Pan Max"
+          <NumericSlider
+            ariaLabel="Pan Max"
+            value={Math.round(bounds.pan_max * 100)}
+            defaultValue={100}
             min={0}
             max={100}
             step={1}
-            value={Math.round(bounds.pan_max * 100)}
-            onChange={(e) =>
-              patchBounds({
-                pan_max: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
-              })
-            }
-            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            precision={0}
+            unit="%"
+            onChange={(v) => patchBounds({ pan_max: v / 100 })}
           />
-        </label>
-        <label className="flex flex-col gap-1">
+        </div>
+        <div className="flex flex-col gap-0.5">
           <span className="font-mono text-[10px] uppercase text-fog">
             Tilt Min ({Math.round(bounds.tilt_min * 100)}%)
           </span>
-          <input
-            type="number"
-            aria-label="Tilt Min"
+          <NumericSlider
+            ariaLabel="Tilt Min"
+            value={Math.round(bounds.tilt_min * 100)}
+            defaultValue={0}
             min={0}
             max={100}
             step={1}
-            value={Math.round(bounds.tilt_min * 100)}
-            onChange={(e) =>
-              patchBounds({
-                tilt_min: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
-              })
-            }
-            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            precision={0}
+            unit="%"
+            onChange={(v) => patchBounds({ tilt_min: v / 100 })}
           />
-        </label>
-        <label className="flex flex-col gap-1">
+        </div>
+        <div className="flex flex-col gap-0.5">
           <span className="font-mono text-[10px] uppercase text-fog">
             Tilt Max ({Math.round(bounds.tilt_max * 100)}%)
           </span>
-          <input
-            type="number"
-            aria-label="Tilt Max"
+          <NumericSlider
+            ariaLabel="Tilt Max"
+            value={Math.round(bounds.tilt_max * 100)}
+            defaultValue={100}
             min={0}
             max={100}
             step={1}
-            value={Math.round(bounds.tilt_max * 100)}
-            onChange={(e) =>
-              patchBounds({
-                tilt_max: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100,
-              })
-            }
-            className="h-7 bg-ink border border-steel rounded px-2 text-xs font-mono text-frost focus:outline-none focus:border-ember"
+            precision={0}
+            unit="%"
+            onChange={(v) => patchBounds({ tilt_max: v / 100 })}
           />
-        </label>
+        </div>
       </div>
     </div>
   );
 }
 
+function resolveUniverseIdForRdm(
+  dev: RdmDeviceInfo,
+  universes: ReadonlyArray<{
+    id: number;
+    protocol:
+      | { protocol: "art_net"; net: number; subnet: number; uni: number }
+      | { protocol: "sacn" }
+      | { protocol: "usb_dmx" };
+  }>,
+): number {
+  const matched = universes.find(
+    (u) =>
+      u.protocol.protocol === "art_net" &&
+      u.protocol.net === dev.net &&
+      u.protocol.subnet === dev.subnet &&
+      u.protocol.uni === dev.uni,
+  );
+  if (matched) return matched.id;
+  return Math.max(1, dev.net * 256 + dev.subnet * 16 + dev.uni + 1);
+}
+
 export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
   const discoveredRdmDevices = useTaktStore((s) => s.discoveredRdmDevices);
+  const patch = useTaktStore((s) => s.showState.patch);
+  const universes = useTaktStore((s) => s.showState.network_outputs.universes);
+  const fixtureSummaries = useTaktStore((s) => s.fixtureSummaries);
   const rdmDiscover = useTaktStore((s) => s.rdmDiscover);
   const rdmSetDmxAddress = useTaktStore((s) => s.rdmSetDmxAddress);
   const rdmSetPersonality = useTaktStore((s) => s.rdmSetPersonality);
   const rdmSetIdentify = useTaktStore((s) => s.rdmSetIdentify);
+  const patchFixtures = useTaktStore((s) => s.patchFixtures);
 
   const [addrDrafts, setAddrDrafts] = useState<Record<string, string>>({});
+
+  const commitRdmAddress = (uid: string, draftVal: string) => {
+    const parsed = Number.parseInt(draftVal, 10);
+    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 512) {
+      void rdmSetDmxAddress(uid, parsed);
+    }
+  };
+
+  const handlePatchResponder = (dev: RdmDeviceInfo) => {
+    const uniId = resolveUniverseIdForRdm(dev, universes);
+    const addr = Math.max(1, Math.min(512, dev.dmx_start_address ?? 1));
+    const footprint = dev.dmx_footprint ?? 1;
+    const modelLower = (
+      dev.model_description ??
+      dev.device_label ??
+      ""
+    ).toLowerCase();
+
+    const matchedSummary =
+      fixtureSummaries.find(
+        (s) =>
+          modelLower.length > 2 &&
+          (s.name.toLowerCase().includes(modelLower) ||
+            modelLower.includes(s.name.toLowerCase())),
+      ) ??
+      fixtureSummaries.find((s) =>
+        s.modes.some((m) => m.channel_count === footprint),
+      ) ??
+      fixtureSummaries[0];
+
+    if (!matchedSummary) return;
+    const matchedMode =
+      matchedSummary.modes.find((m) => m.channel_count === footprint) ??
+      matchedSummary.modes[0];
+    if (!matchedMode) return;
+
+    const label = (
+      dev.device_label ??
+      dev.model_description ??
+      matchedSummary.short_name ??
+      "RDM Fixture"
+    ).trim();
+    void patchFixtures(
+      matchedSummary.id,
+      matchedMode.name,
+      label || "RDM Fixture",
+      1,
+      uniId,
+      addr,
+    );
+  };
 
   return (
     <section
@@ -193,7 +269,8 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
           )}
           <HelpLink topic="artnetRdm" />
           <span className="font-mono text-[11px] text-fog">
-            ({discoveredRdmDevices.length} responder{discoveredRdmDevices.length === 1 ? "" : "s"})
+            ({discoveredRdmDevices.length} responder
+            {discoveredRdmDevices.length === 1 ? "" : "s"})
           </span>
         </div>
         <button
@@ -221,7 +298,7 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
                 <th className="py-1.5 pr-3">Node / Port</th>
                 <th className="py-1.5 pr-3">DMX Address</th>
                 <th className="py-1.5 pr-3">Operating Mode</th>
-                <th className="py-1.5 text-right">Identify</th>
+                <th className="py-1.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -241,6 +318,11 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
                         footprint: dev.dmx_footprint ?? 0,
                         description: `Mode ${idx + 1}`,
                       }));
+                const targetUniId = resolveUniverseIdForRdm(dev, universes);
+                const startAddr = dev.dmx_start_address ?? 1;
+                const alreadyPatched = patch.some(
+                  (fx) => fx.universe === targetUniId && fx.address === startAddr,
+                );
 
                 return (
                   <tr
@@ -251,7 +333,9 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
                     <td className="py-2 pr-3 text-frost">{dev.uid}</td>
                     <td className="py-2 pr-3 font-sans">
                       <div className="text-frost text-xs">
-                        {dev.device_label ?? dev.model_description ?? "RDM Responder"}
+                        {dev.device_label ??
+                          dev.model_description ??
+                          "RDM Responder"}
                       </div>
                       {dev.model_description && dev.device_label && (
                         <div className="font-mono text-[10px] text-fog">
@@ -276,17 +360,17 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
                               [dev.uid]: e.target.value,
                             }))
                           }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              commitRdmAddress(dev.uid, draftVal);
+                            }
+                          }}
                           className="h-7 w-16 bg-ink border border-steel rounded px-1.5 text-xs font-mono text-frost focus:outline-none focus:border-ember"
                         />
                         <button
                           type="button"
                           data-testid={`rdm-set-addr-${dev.uid}`}
-                          onClick={() => {
-                            const parsed = Number.parseInt(draftVal, 10);
-                            if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 512) {
-                              void rdmSetDmxAddress(dev.uid, parsed);
-                            }
-                          }}
+                          onClick={() => commitRdmAddress(dev.uid, draftVal)}
                           className="h-7 px-2 rounded bg-ink border border-steel hover:border-ember text-[11px] text-mist inline-flex items-center justify-center"
                         >
                           Set
@@ -313,22 +397,43 @@ export function ArtNetRdmPanel({ embedded = false }: { embedded?: boolean }) {
                         ))}
                       </select>
                     </td>
-                    <td className="py-2 text-right">
-                      <button
-                        type="button"
-                        data-testid={`rdm-identify-${dev.uid}`}
-                        onClick={() =>
-                          void rdmSetIdentify(dev.uid, !dev.identify_active)
-                        }
-                        className={`h-7 px-2.5 rounded font-mono text-[11px] inline-flex items-center justify-center gap-1 border ${
-                          dev.identify_active
-                            ? "bg-ember border-ember text-frost font-semibold"
-                            : "bg-ink border-steel text-fog hover:text-mist"
-                        }`}
-                      >
-                        <Sun className="w-3 h-3" />
-                        {dev.identify_active ? "Identifying" : "Identify"}
-                      </button>
+                    <td className="py-2 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        {alreadyPatched ? (
+                          <span
+                            data-testid={`rdm-patched-badge-${dev.uid}`}
+                            className="h-7 px-2 rounded border border-pine/60 bg-pine/15 font-mono text-[10px] text-frost inline-flex items-center gap-1"
+                          >
+                            <Check className="w-3 h-3 text-pine" />
+                            <span>Patched</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            data-testid={`rdm-patch-${dev.uid}`}
+                            onClick={() => handlePatchResponder(dev)}
+                            className="h-7 px-2 rounded border border-ember/80 bg-ember/15 hover:bg-ember/30 font-mono text-[11px] text-frost inline-flex items-center justify-center gap-1"
+                          >
+                            <Plus className="w-3 h-3 text-ember" />
+                            <span>Patch</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          data-testid={`rdm-identify-${dev.uid}`}
+                          onClick={() =>
+                            void rdmSetIdentify(dev.uid, !dev.identify_active)
+                          }
+                          className={`h-7 px-2.5 rounded font-mono text-[11px] inline-flex items-center justify-center gap-1 border ${
+                            dev.identify_active
+                              ? "bg-ember border-ember text-frost font-semibold"
+                              : "bg-ink border-steel text-fog hover:text-mist"
+                          }`}
+                        >
+                          <Sun className="w-3 h-3" />
+                          {dev.identify_active ? "Identifying" : "Identify"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -348,7 +453,16 @@ export function ArtNetRdmModal({
   open: boolean;
   onClose: () => void;
 }) {
+  const discoveredCount = useTaktStore((s) => s.discoveredRdmDevices.length);
+  const rdmDiscover = useTaktStore((s) => s.rdmDiscover);
   const modalRef = useModalA11y(open, onClose);
+
+  useEffect(() => {
+    if (open && discoveredCount === 0) {
+      void rdmDiscover();
+    }
+  }, [discoveredCount, open, rdmDiscover]);
+
   if (!open) return null;
 
   return (
@@ -381,13 +495,13 @@ export function ArtNetRdmModal({
             onClick={onClose}
             className="h-7 w-7 inline-flex items-center justify-center rounded border border-steel bg-slate-dark text-fog hover:text-frost hover:border-ember"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3 h-3" />
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto p-4">
+        <ScrollArea className="flex-1 min-h-0 p-4">
           <ArtNetRdmPanel embedded />
-        </div>
+        </ScrollArea>
 
         <div className="px-4 py-2.5 border-t border-steel bg-ink flex items-center justify-end shrink-0">
           <button

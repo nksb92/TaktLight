@@ -60,39 +60,90 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
         // Live Runtime control surface
         .route("/api/v1/runtime/snapshot", get(runtime_snapshot_handler))
         .route("/api/v1/runtime/blackout", post(runtime_blackout_handler))
-        .route("/api/v1/runtime/grand-master", post(runtime_grand_master_handler))
+        .route(
+            "/api/v1/runtime/grand-master",
+            post(runtime_grand_master_handler),
+        )
         .route("/api/v1/runtime/output", post(runtime_output_handler))
         .route(
             "/api/v1/runtime/usb-dmx",
             get(runtime_usb_dmx_get_handler).post(runtime_usb_dmx_post_handler),
         )
-        .route("/api/v1/runtime/scenes/:scene_id/trigger", post(runtime_trigger_scene_handler))
-        .route("/api/v1/runtime/scenes/:scene_id/release", post(runtime_release_scene_handler))
-        .route("/api/v1/runtime/scenes/release-all", post(runtime_release_all_scenes_handler))
+        .route(
+            "/api/v1/runtime/scenes/:scene_id/trigger",
+            post(runtime_trigger_scene_handler),
+        )
+        .route(
+            "/api/v1/runtime/scenes/:scene_id/release",
+            post(runtime_release_scene_handler),
+        )
+        .route(
+            "/api/v1/runtime/scenes/release-all",
+            post(runtime_release_all_scenes_handler),
+        )
         .route("/api/v1/runtime/tempo/bpm", post(runtime_set_bpm_handler))
         .route("/api/v1/runtime/tempo/tap", post(runtime_tap_tempo_handler))
-        .route("/api/v1/runtime/tempo/sync-tap", post(runtime_sync_tap_handler))
+        .route(
+            "/api/v1/runtime/tempo/sync-tap",
+            post(runtime_sync_tap_handler),
+        )
         .route("/api/v1/runtime/tempo/mode", post(runtime_tap_mode_handler))
         .route("/api/v1/runtime/speed", post(runtime_speed_handler))
-        .route("/api/v1/runtime/flash-strobe", post(runtime_flash_strobe_handler))
-        .route("/api/v1/runtime/groups/:group_id/dimmer", post(runtime_group_dimmer_handler))
+        .route(
+            "/api/v1/runtime/flash-strobe",
+            post(runtime_flash_strobe_handler),
+        )
+        .route(
+            "/api/v1/runtime/groups/:group_id/dimmer",
+            post(runtime_group_dimmer_handler),
+        )
         .route(
             "/api/v1/runtime/park",
             post(runtime_park_handler).delete(runtime_clear_park_handler),
         )
-        .route("/api/v1/runtime/timeline/transport", post(runtime_timeline_transport_handler))
+        .route(
+            "/api/v1/runtime/timeline/transport",
+            post(runtime_timeline_transport_handler),
+        )
         .route("/api/v1/runtime/autopilot", post(runtime_autopilot_handler))
-        .route("/api/v1/runtime/autopilot/next", post(runtime_autopilot_next_handler))
-        .route("/api/v1/runtime/autopilot/promote", post(runtime_autopilot_promote_handler))
+        .route(
+            "/api/v1/runtime/autopilot/next",
+            post(runtime_autopilot_next_handler),
+        )
+        .route(
+            "/api/v1/runtime/autopilot/promote",
+            post(runtime_autopilot_promote_handler),
+        )
         .route("/api/v1/runtime/live-fade", post(runtime_live_fade_handler))
-        .route("/api/v1/runtime/quick-color", post(runtime_quick_color_handler))
+        .route(
+            "/api/v1/runtime/quick-color",
+            post(runtime_quick_color_handler),
+        )
         .route("/api/v1/runtime/midi/bank", post(runtime_midi_bank_handler))
-        .route("/api/v1/runtime/midi/soft-takeover", post(runtime_midi_soft_takeover_handler))
-        .route("/api/v1/runtime/hazers/:id/arm", post(runtime_hazer_arm_handler))
-        .route("/api/v1/runtime/hazers/:id/levels", post(runtime_hazer_levels_handler))
-        .route("/api/v1/runtime/hazers/:id/burst", post(runtime_hazer_burst_handler))
-        .route("/api/v1/runtime/hazers/:id/stop-burst", post(runtime_hazer_stop_burst_handler))
-        .route("/api/v1/runtime/hazers/disarm-all", post(runtime_hazer_disarm_all_handler))
+        .route(
+            "/api/v1/runtime/midi/soft-takeover",
+            post(runtime_midi_soft_takeover_handler),
+        )
+        .route(
+            "/api/v1/runtime/hazers/:id/arm",
+            post(runtime_hazer_arm_handler),
+        )
+        .route(
+            "/api/v1/runtime/hazers/:id/levels",
+            post(runtime_hazer_levels_handler),
+        )
+        .route(
+            "/api/v1/runtime/hazers/:id/burst",
+            post(runtime_hazer_burst_handler),
+        )
+        .route(
+            "/api/v1/runtime/hazers/:id/stop-burst",
+            post(runtime_hazer_stop_burst_handler),
+        )
+        .route(
+            "/api/v1/runtime/hazers/disarm-all",
+            post(runtime_hazer_disarm_all_handler),
+        )
         // Moving Heads Live Runtime (XY Pad Position, Beam Override, Art-Net RDM)
         .route(
             "/api/v1/runtime/position",
@@ -102,8 +153,14 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
             "/api/v1/runtime/beam",
             post(runtime_set_beam_handler).delete(runtime_clear_beam_handler),
         )
-        .route("/api/v1/runtime/rdm/discover", post(runtime_rdm_discover_handler))
-        .route("/api/v1/runtime/rdm/devices", get(runtime_rdm_list_devices_handler))
+        .route(
+            "/api/v1/runtime/rdm/discover",
+            post(runtime_rdm_discover_handler),
+        )
+        .route(
+            "/api/v1/runtime/rdm/devices",
+            get(runtime_rdm_list_devices_handler),
+        )
         .route(
             "/api/v1/runtime/rdm/devices/:uid/address",
             post(runtime_rdm_set_address_handler),
@@ -192,7 +249,10 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
             "/api/v1/show/timelines",
             get(list_timelines_handler).put(upsert_timeline_handler),
         )
-        .route("/api/v1/show/timelines/:id", delete(delete_timeline_handler))
+        .route(
+            "/api/v1/show/timelines/:id",
+            delete(delete_timeline_handler),
+        )
         .route(
             "/api/v1/show/timelines/:id/clips",
             post(place_timeline_clips_handler),
@@ -206,13 +266,25 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
             "/api/v1/fixtures",
             get(list_fixtures_handler).post(save_fixture_handler),
         )
-        .route("/api/v1/fixtures/search", get(search_fixture_database_handler))
+        .route(
+            "/api/v1/fixtures/search",
+            get(search_fixture_database_handler),
+        )
         .route("/api/v1/fixtures/validate", post(validate_fixture_handler))
         .route("/api/v1/fixtures/clone", post(clone_fixture_handler))
         .route("/api/v1/fixtures/import", post(import_fixture_handler))
-        .route("/api/v1/fixtures/creator/templates", get(list_creator_templates_handler))
-        .route("/api/v1/fixtures/creator/compile", post(compile_fixture_creator_handler))
-        .route("/api/v1/fixtures/creator/parse", post(parse_fixture_creator_handler))
+        .route(
+            "/api/v1/fixtures/creator/templates",
+            get(list_creator_templates_handler),
+        )
+        .route(
+            "/api/v1/fixtures/creator/compile",
+            post(compile_fixture_creator_handler),
+        )
+        .route(
+            "/api/v1/fixtures/creator/parse",
+            post(parse_fixture_creator_handler),
+        )
         .route(
             "/api/v1/fixtures/*id",
             get(get_fixture_detail_handler).delete(delete_fixture_handler),
@@ -307,7 +379,10 @@ async fn runtime_grand_master_handler(
     ctx.check_auth(&headers, None)?;
     if !req.value.is_finite() || !(0.0..=1.0).contains(&req.value) {
         return Err(ApiError::validation(
-            format!("Grand Master value {} is out of range [0.0, 1.0]", req.value),
+            format!(
+                "Grand Master value {} is out of range [0.0, 1.0]",
+                req.value
+            ),
             Some(json!({ "field": "value", "min": 0.0, "max": 1.0 })),
         ));
     }
@@ -636,10 +711,7 @@ async fn show_undo_handler(
     headers: HeaderMap,
 ) -> Result<Json<ShowSnapshotDto>, ApiError> {
     ctx.check_auth(&headers, None)?;
-    ctx.app
-        .undo()
-        .map(Json)
-        .map_err(ApiError::from_engine_err)
+    ctx.app.undo().map(Json).map_err(ApiError::from_engine_err)
 }
 
 async fn show_redo_handler(
@@ -647,10 +719,7 @@ async fn show_redo_handler(
     headers: HeaderMap,
 ) -> Result<Json<ShowSnapshotDto>, ApiError> {
     ctx.check_auth(&headers, None)?;
-    ctx.app
-        .redo()
-        .map(Json)
-        .map_err(ApiError::from_engine_err)
+    ctx.app.redo().map(Json).map_err(ApiError::from_engine_err)
 }
 
 async fn show_xml_handler(
@@ -967,8 +1036,14 @@ fn compute_grid_pos(
     existing_count: usize,
     layout: Option<&PatchGridLayoutSpec>,
 ) -> GridPos {
-    let default_scale_x = layout.and_then(|l| l.scale_x).unwrap_or(0.22).clamp(0.02, 1.0);
-    let default_scale_y = layout.and_then(|l| l.scale_y).unwrap_or(0.05).clamp(0.02, 1.0);
+    let default_scale_x = layout
+        .and_then(|l| l.scale_x)
+        .unwrap_or(0.22)
+        .clamp(0.02, 1.0);
+    let default_scale_y = layout
+        .and_then(|l| l.scale_y)
+        .unwrap_or(0.05)
+        .clamp(0.02, 1.0);
     let rotation = layout.and_then(|l| l.rotation_deg).unwrap_or(0.0);
 
     let Some(spec) = layout else {
@@ -1241,9 +1316,7 @@ async fn upsert_color_palette_handler(
 pub fn validate_hex_color(hex: &str) -> bool {
     let s = hex.trim();
     let bytes = s.as_bytes();
-    bytes.len() == 7
-        && bytes[0] == b'#'
-        && bytes[1..].iter().all(|b| b.is_ascii_hexdigit())
+    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(|b| b.is_ascii_hexdigit())
 }
 
 pub fn validate_color_palette(palette: &ColorPaletteDef) -> Result<(), ApiError> {
@@ -1533,12 +1606,24 @@ fn snap_time_to_mode(
         ClipSnapMode::None => t,
         ClipSnapMode::Beat => {
             let beat = beat_at_time(&tl.tempo_map, fallback_bpm, tl.grid_offset_sec, t).round();
-            time_at_beat(&tl.tempo_map, fallback_bpm, tl.grid_offset_sec, beat.max(0.0)).max(0.0)
+            time_at_beat(
+                &tl.tempo_map,
+                fallback_bpm,
+                tl.grid_offset_sec,
+                beat.max(0.0),
+            )
+            .max(0.0)
         }
         ClipSnapMode::Bar => {
             let beat = beat_at_time(&tl.tempo_map, fallback_bpm, tl.grid_offset_sec, t);
             let bar_beat = (beat / 4.0).round() * 4.0;
-            time_at_beat(&tl.tempo_map, fallback_bpm, tl.grid_offset_sec, bar_beat.max(0.0)).max(0.0)
+            time_at_beat(
+                &tl.tempo_map,
+                fallback_bpm,
+                tl.grid_offset_sec,
+                bar_beat.max(0.0),
+            )
+            .max(0.0)
         }
         ClipSnapMode::Kick | ClipSnapMode::Snare | ClipSnapMode::AnyTransient => {
             let desired = match mode {
@@ -1549,11 +1634,7 @@ fn snap_time_to_mode(
             transients
                 .iter()
                 .filter(|m| desired.is_none_or(|b| m.band == b))
-                .min_by(|a, b| {
-                    (a.time_sec - t)
-                        .abs()
-                        .total_cmp(&(b.time_sec - t).abs())
-                })
+                .min_by(|a, b| (a.time_sec - t).abs().total_cmp(&(b.time_sec - t).abs()))
                 .map(|m| m.time_sec.max(0.0))
                 .unwrap_or(t)
         }
@@ -2120,9 +2201,11 @@ async fn runtime_hazer_levels_handler(
     Json(req): Json<HazerLevelsReq>,
 ) -> Result<Json<EngineSnapshotDto>, ApiError> {
     ctx.check_auth(&headers, None)?;
-    Ok(Json(
-        ctx.app.set_hazer_levels(&id, req.output_level, req.fan_level),
-    ))
+    Ok(Json(ctx.app.set_hazer_levels(
+        &id,
+        req.output_level,
+        req.fan_level,
+    )))
 }
 
 #[derive(Deserialize)]

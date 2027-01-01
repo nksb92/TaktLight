@@ -1,3 +1,4 @@
+import { ScrollArea } from "./ui";
 import { ArrowDown, ArrowUp, Palette, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
@@ -179,7 +180,7 @@ export function ColorPaletteBuilderModal({
                 <Plus className="w-3 h-3" /> New
               </button>
             </div>
-            <div className="flex-1 max-h-64 overflow-y-auto flex flex-col gap-1 pr-0.5">
+            <ScrollArea className="flex-1 max-h-64 flex flex-col gap-1 pr-0.5">
               {showState.color_palettes.map((pal) => {
                 const palStops = getPaletteColors(pal);
                 const isSelected = editingId === pal.id;
@@ -222,7 +223,7 @@ export function ColorPaletteBuilderModal({
                   </div>
                 );
               })}
-            </div>
+            </ScrollArea>
           </div>
 
           {/* Right Palette Editor */}
@@ -285,7 +286,7 @@ export function ColorPaletteBuilderModal({
                   <Plus className="w-3 h-3" /> Add Stop
                 </button>
               </div>
-              <div className="max-h-40 overflow-y-auto flex flex-col gap-1.5 pr-1">
+              <ScrollArea className="max-h-40 flex flex-col gap-1.5 pr-1">
                 {stops.map((hex, idx) => (
                   <div
                     key={idx}
@@ -351,7 +352,7 @@ export function ColorPaletteBuilderModal({
                     </div>
                   </div>
                 ))}
-              </div>
+              </ScrollArea>
             </div>
 
             {errorMsg && (
