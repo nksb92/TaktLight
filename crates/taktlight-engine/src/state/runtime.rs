@@ -239,6 +239,8 @@ pub struct RuntimeControl {
     pub color_mix_next_order: u64,
     #[serde(default)]
     pub cue_list: CueListRuntime,
+    #[serde(default)]
+    pub dmx_input_frames: BTreeMap<u16, crate::protocol::dmx_input::DmxInputMergeFrame>,
 }
 
 impl Default for RuntimeControl {
@@ -281,6 +283,7 @@ impl Default for RuntimeControl {
             color_mix_overrides: Vec::new(),
             color_mix_next_order: 1,
             cue_list: CueListRuntime::default(),
+            dmx_input_frames: BTreeMap::new(),
         }
     }
 }

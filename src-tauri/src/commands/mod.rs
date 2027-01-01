@@ -1,5 +1,6 @@
 pub(crate) mod audio;
 pub(crate) mod dmx;
+pub(crate) mod external_control;
 pub(crate) mod fixtures;
 pub(crate) mod live;
 pub(crate) mod midi;

@@ -1,5 +1,6 @@
 #![allow(unused_imports)]
 mod audio_timeline;
+pub mod external_control;
 mod fixtures;
 mod lifecycle;
 mod live;
@@ -174,6 +175,7 @@ pub struct EngineSnapshotDto {
     pub show_revision: u64,
     pub fixture_library_revision: u64,
     pub local_api: LocalApiStatusDto,
+    pub external_control: external_control::ExternalControlStatusDto,
     pub hazer_runtime: BTreeMap<String, HazerLaneRuntimeDto>,
     pub live_position_overrides: BTreeMap<String, LivePositionOverride>,
     pub live_beam_overrides: BTreeMap<String, LiveBeamOverride>,
@@ -312,6 +314,7 @@ pub struct AppStateInner {
     pub(crate) next_fixture_seq: AtomicU64,
     pub api_events_tx: tokio::sync::broadcast::Sender<ApiEvent>,
     pub api_server: Mutex<LocalApiManager>,
+    pub external_control: external_control::ExternalControlHub,
 }
 
 pub(crate) const MAX_RECENT_PROJECTS: usize = 10;
@@ -594,6 +597,7 @@ pub(crate) fn resolve_default_fixtures_dir() -> Option<PathBuf> {
 
 impl Drop for AppStateInner {
     fn drop(&mut self) {
+        self.external_control.stop_all();
         self.api_server.lock().stop();
         self.autopilot_tick_stop.store(true, Ordering::SeqCst);
         if let Some(th) = self.autopilot_tick_handle.lock().take() {

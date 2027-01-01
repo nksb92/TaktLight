@@ -1,6 +1,9 @@
 use serde_json::{json, Value};
 
+use taktlight_engine::protocol::dmx_input::DmxInputConfig;
+use taktlight_engine::protocol::streamdeck::StreamDeckConfig;
 use taktlight_engine::show::xml::{LiveColorListDef, LiveFaderDef, LiveTabDef};
+use taktlight_engine::sync::osc::OscConfig;
 
 use crate::AppState;
 
@@ -178,6 +181,57 @@ pub(crate) fn extra_mcp_tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "required": ["tab_id"],
                 "properties": { "tab_id": { "type": "string" } }
+            }
+        }),
+        json!({
+            "name": "get_external_control_status",
+            "description": "Get live status and configuration for OSC In/Out, Art-Net/sACN DMX Input merge, and Elgato Stream Deck USB.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "configure_osc",
+            "description": "Enable/configure native UDP OSC In/Out bridge.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["enabled", "listen_port", "feedback_enabled", "feedback_host", "feedback_port"],
+                "properties": {
+                    "enabled": { "type": "boolean" },
+                    "listen_port": { "type": "integer" },
+                    "feedback_enabled": { "type": "boolean" },
+                    "feedback_host": { "type": "string" },
+                    "feedback_port": { "type": "integer" }
+                }
+            }
+        }),
+        json!({
+            "name": "configure_dmx_input",
+            "description": "Enable/configure Art-Net & sACN DMX Input with HTP/LTP merge and channel triggers.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["enabled"],
+                "properties": {
+                    "enabled": { "type": "boolean" },
+                    "listen_artnet": { "type": "boolean" },
+                    "artnet_port": { "type": "integer" },
+                    "listen_sacn": { "type": "boolean" },
+                    "sacn_port": { "type": "integer" },
+                    "universe_routes": { "type": "array" },
+                    "triggers": { "type": "array" }
+                }
+            }
+        }),
+        json!({
+            "name": "configure_streamdeck",
+            "description": "Enable/configure direct Elgato Stream Deck USB driver (brightness, active_page, preferred_serial).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["enabled", "brightness", "active_page"],
+                "properties": {
+                    "enabled": { "type": "boolean" },
+                    "brightness": { "type": "integer", "minimum": 0, "maximum": 100 },
+                    "active_page": { "type": "integer", "minimum": 0 },
+                    "preferred_serial": { "type": "string" }
+                }
             }
         }),
     ]
@@ -379,6 +433,28 @@ pub(crate) fn try_dispatch_extra_mcp_tool(
                 Err(e) => err(e),
             })
         }
+        "get_external_control_status" => Some(ok(json!({
+            "status": app.external_control_status(),
+            "configs": app.external_control_configs(),
+        }))),
+        "configure_osc" => Some(match serde_json::from_value::<OscConfig>(args) {
+            Ok(cfg) => match app.configure_osc(cfg) {
+                Ok(st) => ok(json!(st)),
+                Err(e) => err(e),
+            },
+            Err(e) => err(format!("Invalid OSC config: {e}")),
+        }),
+        "configure_dmx_input" => Some(match serde_json::from_value::<DmxInputConfig>(args) {
+            Ok(cfg) => match app.configure_dmx_input(cfg) {
+                Ok(st) => ok(json!(st)),
+                Err(e) => err(e),
+            },
+            Err(e) => err(format!("Invalid DMX input config: {e}")),
+        }),
+        "configure_streamdeck" => Some(match serde_json::from_value::<StreamDeckConfig>(args) {
+            Ok(cfg) => ok(json!(app.configure_streamdeck(cfg))),
+            Err(e) => err(format!("Invalid Stream Deck config: {e}")),
+        }),
         _ => None,
     }
 }

@@ -1,8 +1,10 @@
 pub mod artnet;
+pub mod dmx_input;
 pub mod nic;
 pub mod rdm;
 pub mod sacn;
 pub mod sink;
+pub mod streamdeck;
 pub mod usb_dmx;
 
 use thiserror::Error;

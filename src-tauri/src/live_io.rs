@@ -1,6 +1,9 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use taktlight_engine::protocol::dmx_input::DmxInputConfig;
+use taktlight_engine::protocol::streamdeck::StreamDeckConfig;
+use taktlight_engine::sync::osc::OscConfig;
 use taktlight_engine::sync::ExternalSyncSource;
 
 fn default_true() -> bool {
@@ -58,6 +61,14 @@ pub struct LocalLiveIoConfig {
     #[serde(default)]
     pub api_bearer_token: Option<String>,
     #[serde(default)]
+    pub api_allow_lan_bind: bool,
+    #[serde(default)]
+    pub osc_config: OscConfig,
+    #[serde(default)]
+    pub dmx_input_config: DmxInputConfig,
+    #[serde(default)]
+    pub streamdeck_config: StreamDeckConfig,
+    #[serde(default)]
     pub preferred_usb_dmx_serial: Option<String>,
     #[serde(default)]
     pub preferred_usb_dmx_port: Option<String>,
@@ -81,6 +92,10 @@ impl Default for LocalLiveIoConfig {
             api_enabled: false,
             api_port: DEFAULT_LOCAL_API_PORT,
             api_bearer_token: None,
+            api_allow_lan_bind: false,
+            osc_config: OscConfig::default(),
+            dmx_input_config: DmxInputConfig::default(),
+            streamdeck_config: StreamDeckConfig::default(),
             preferred_usb_dmx_serial: None,
             preferred_usb_dmx_port: None,
         }

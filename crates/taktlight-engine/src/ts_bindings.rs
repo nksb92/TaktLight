@@ -5,6 +5,13 @@ use std::path::{Path, PathBuf};
 use ts_rs::TS;
 
 use crate::fx::scene::{ActiveSceneInstance, TapSyncMode};
+use crate::protocol::dmx_input::{
+    DmxInputConfig, DmxInputProtocol, DmxInputStatus, DmxInputTriggerRule, DmxInputTriggerTarget,
+    DmxInputUniverseRoute, DmxMergeMode,
+};
+use crate::protocol::streamdeck::{
+    StreamDeckConfig, StreamDeckDeviceInfo, StreamDeckModel, StreamDeckStatus,
+};
 use crate::show::xml::{
     AutomationCurveDef, AutomationKeyframeDef, AutomationTarget, BeamPaletteDef, ColorPaletteDef,
     DimmerPaletteDef, DmxChannelRef, DurationUnit, FixtureGroupDef, FxBlockDef, FxElementDef,
@@ -15,6 +22,7 @@ use crate::show::xml::{
 };
 use crate::state::cue_list::{ActiveCueStep, ColorMixOverride, CueListRuntime};
 use crate::state::runtime::{CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride};
+use crate::sync::osc::{OscConfig, OscStatus};
 
 fn generated_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -65,6 +73,19 @@ fn export_all_pilot_types(dir: &Path) {
     LivePositionOverride::export_all_to(dir).unwrap();
     LiveBeamOverride::export_all_to(dir).unwrap();
     CalibrationPreviewRuntime::export_all_to(dir).unwrap();
+    StreamDeckModel::export_all_to(dir).unwrap();
+    StreamDeckDeviceInfo::export_all_to(dir).unwrap();
+    StreamDeckConfig::export_all_to(dir).unwrap();
+    StreamDeckStatus::export_all_to(dir).unwrap();
+    OscConfig::export_all_to(dir).unwrap();
+    OscStatus::export_all_to(dir).unwrap();
+    DmxInputProtocol::export_all_to(dir).unwrap();
+    DmxMergeMode::export_all_to(dir).unwrap();
+    DmxInputUniverseRoute::export_all_to(dir).unwrap();
+    DmxInputTriggerTarget::export_all_to(dir).unwrap();
+    DmxInputTriggerRule::export_all_to(dir).unwrap();
+    DmxInputConfig::export_all_to(dir).unwrap();
+    DmxInputStatus::export_all_to(dir).unwrap();
 
     // Generate deterministic barrel index.ts
     let mut names: Vec<String> = fs::read_dir(dir)

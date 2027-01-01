@@ -1,8 +1,10 @@
 pub mod calibration_routes;
+pub mod external_control_routes;
 pub mod live_console_routes;
 pub mod mcp;
 pub mod mcp_live_console;
 pub mod openapi;
+pub mod remote;
 pub mod routes;
 pub mod schemas;
 pub mod ws;
@@ -30,6 +32,8 @@ pub struct LocalApiConfigDto {
     pub bearer_token: Option<String>,
     #[serde(default)]
     pub clear_bearer_token: bool,
+    #[serde(default)]
+    pub allow_lan_bind: bool,
 }
 
 impl Default for LocalApiConfigDto {
@@ -39,6 +43,7 @@ impl Default for LocalApiConfigDto {
             port: DEFAULT_LOCAL_API_PORT,
             bearer_token: None,
             clear_bearer_token: false,
+            allow_lan_bind: false,
         }
     }
 }
@@ -48,8 +53,11 @@ pub struct LocalApiStatusDto {
     pub enabled: bool,
     pub running: bool,
     pub bind_address: String,
+    pub allow_lan_bind: bool,
     pub port: u16,
     pub base_url: String,
+    pub remote_url: String,
+    pub lan_ipv4: Option<String>,
     pub ws_url: String,
     pub openapi_url: String,
     pub docs_url: String,
@@ -65,14 +73,26 @@ impl Default for LocalApiStatusDto {
     }
 }
 
+fn detect_primary_lan_ipv4() -> Option<String> {
+    taktlight_engine::protocol::nic::enumerate_ipv4_interfaces()
+        .into_iter()
+        .map(|i| i.ipv4)
+        .find(|ip| !ip.is_loopback() && !ip.is_link_local())
+        .map(|ip| ip.to_string())
+}
+
 impl LocalApiStatusDto {
     pub fn stopped(port: u16, auth_required: bool, last_error: Option<String>) -> Self {
         let base_url = format!("http://127.0.0.1:{port}");
+        let lan_ipv4 = detect_primary_lan_ipv4();
         Self {
             enabled: false,
             running: false,
             bind_address: "127.0.0.1".to_string(),
+            allow_lan_bind: false,
             port,
+            remote_url: format!("{base_url}/remote"),
+            lan_ipv4,
             ws_url: format!("ws://127.0.0.1:{port}/api/v1/ws"),
             openapi_url: format!("{base_url}/openapi.json"),
             docs_url: format!("{base_url}/docs"),
@@ -175,12 +195,27 @@ impl LocalApiManager {
             .bearer_token
             .as_deref()
             .is_some_and(|t| !t.trim().is_empty());
+        let lan_ipv4 = detect_primary_lan_ipv4();
+        let bind_address = if self.config.allow_lan_bind {
+            "0.0.0.0".to_string()
+        } else {
+            "127.0.0.1".to_string()
+        };
         let base_url = format!("http://127.0.0.1:{port}");
+        let remote_host = if self.config.allow_lan_bind {
+            lan_ipv4.as_deref().unwrap_or("127.0.0.1")
+        } else {
+            "127.0.0.1"
+        };
+        let remote_url = format!("http://{remote_host}:{port}/remote");
         LocalApiStatusDto {
             enabled: self.config.enabled,
             running: self.running.is_some(),
-            bind_address: "127.0.0.1".to_string(),
+            bind_address,
+            allow_lan_bind: self.config.allow_lan_bind,
             port,
+            remote_url,
+            lan_ipv4,
             ws_url: format!("ws://127.0.0.1:{port}/api/v1/ws"),
             openapi_url: format!("{base_url}/openapi.json"),
             docs_url: format!("{base_url}/docs"),
@@ -232,6 +267,18 @@ impl LocalApiManager {
             return Err(err);
         }
 
+        if next_cfg.enabled && next_cfg.allow_lan_bind {
+            let has_token = next_cfg
+                .bearer_token
+                .as_deref()
+                .is_some_and(|t| t.trim().len() >= 4);
+            if !has_token {
+                let err = "LAN Remote Access (0.0.0.0) requires a Bearer token or PIN (at least 4 characters) for venue network safety.".to_string();
+                self.last_error = Some(err.clone());
+                return Err(err);
+            }
+        }
+
         self.stop();
         self.config = next_cfg.clone();
         self.last_error = None;
@@ -240,8 +287,13 @@ impl LocalApiManager {
             return Ok(self.status());
         }
 
-        // Bind strictly to 127.0.0.1 (IPv4 loopback) before spawning server thread
-        let bind_addr = SocketAddr::from((Ipv4Addr::LOCALHOST, next_cfg.port));
+        // Bind strictly to 127.0.0.1 unless opt-in LAN remote access with auth is explicitly enabled
+        let bind_ip = if next_cfg.allow_lan_bind {
+            Ipv4Addr::UNSPECIFIED
+        } else {
+            Ipv4Addr::LOCALHOST
+        };
+        let bind_addr = SocketAddr::from((bind_ip, next_cfg.port));
         let std_listener = std::net::TcpListener::bind(bind_addr).map_err(|e| {
             let msg = format!("Failed to bind local API to {bind_addr}: {e}");
             self.last_error = Some(msg.clone());
@@ -379,9 +431,22 @@ mod tests {
                 port: 80,
                 bearer_token: None,
                 clear_bearer_token: false,
+                allow_lan_bind: false,
             })
             .unwrap_err();
         assert!(err.contains("1024..=65535"));
+
+        // Opt-in LAN bind without PIN/token is rejected for venue network safety
+        let lan_err = app
+            .configure_local_api(LocalApiConfigDto {
+                enabled: true,
+                port: 0,
+                bearer_token: None,
+                clear_bearer_token: false,
+                allow_lan_bind: true,
+            })
+            .unwrap_err();
+        assert!(lan_err.contains("Bearer token or PIN"));
     }
 
     #[tokio::test]
@@ -643,6 +708,7 @@ mod tests {
                 port: 0, // ephemeral localhost port for parallel test safety
                 bearer_token: None,
                 clear_bearer_token: false,
+                allow_lan_bind: false,
             })
             .unwrap();
         assert!(status.running);
@@ -690,6 +756,7 @@ mod tests {
                 port: status.port,
                 bearer_token: None,
                 clear_bearer_token: false,
+                allow_lan_bind: false,
             })
             .unwrap();
         assert!(!stopped.running);
@@ -1297,5 +1364,55 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "unexpected response: {body}");
         assert_eq!(body["sample_rate"], 44_100);
         assert!(body["duration_sec"].as_f64().unwrap() > 2.8);
+    }
+
+    #[tokio::test]
+    async fn serves_offline_touch_remote_and_external_control_rest_endpoints() {
+        let (_app, router) = build_test_router(Some("pin-9876"));
+
+        // Touch Remote HTML shell is accessible so phone/tablet can display PIN entry screen
+        let resp = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/remote")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let html = String::from_utf8_lossy(&bytes);
+        assert!(html.contains("TaktLight Touch Remote"));
+        assert!(!html.contains("https://cdn."));
+        assert!(!html.contains("fonts.googleapis.com"));
+
+        // External control endpoints strictly enforce Bearer token
+        let (unauth_st, _) = send_json(
+            &router,
+            Method::GET,
+            "/api/v1/runtime/external-control/status",
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(unauth_st, StatusCode::UNAUTHORIZED);
+
+        let (ok_st, ext) = send_json(
+            &router,
+            Method::GET,
+            "/api/v1/runtime/external-control/status",
+            None,
+            Some("pin-9876"),
+        )
+        .await;
+        assert_eq!(ok_st, StatusCode::OK);
+        assert_eq!(ext["status"]["osc"]["enabled"], false);
+        assert_eq!(ext["status"]["dmx_input"]["enabled"], false);
+        assert_eq!(ext["status"]["streamdeck"]["enabled"], false);
     }
 }

@@ -12,7 +12,7 @@ use crate::api::ApiRouterState;
 use crate::state::{EngineSnapshotDto, ShowSnapshotDto};
 
 pub(crate) fn attach_live_console_routes(router: Router<ApiRouterState>) -> Router<ApiRouterState> {
-    router
+    let router = router
         .route(
             "/api/v1/show/live-faders",
             get(list_live_faders_handler).put(upsert_live_fader_handler),
@@ -84,7 +84,8 @@ pub(crate) fn attach_live_console_routes(router: Router<ApiRouterState>) -> Rout
         .route(
             "/api/v1/show/live-tabs/:id",
             delete(delete_live_tab_handler),
-        )
+        );
+    super::external_control_routes::attach_external_control_routes(router)
 }
 
 async fn list_live_faders_handler(

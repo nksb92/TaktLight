@@ -276,6 +276,26 @@ impl Engine {
             }
         }
 
+        // Stage 4 Step 6.3: External Art-Net / sACN DMX Input Merge (HTP / LTP).
+        // Blackout zeroes merged external output; Hazer Safety & Channel Park remain strictly above.
+        if !runtime.dmx_input_frames.is_empty() && !runtime.blackout {
+            for uni in &mut universes {
+                if let Some(in_frame) = runtime.dmx_input_frames.get(&uni.universe_id) {
+                    let len = in_frame.dmx.len().min(512);
+                    match in_frame.merge_mode {
+                        crate::protocol::dmx_input::DmxMergeMode::Htp => {
+                            for ch in 0..len {
+                                uni.dmx[ch] = uni.dmx[ch].max(in_frame.dmx[ch]);
+                            }
+                        }
+                        crate::protocol::dmx_input::DmxMergeMode::Ltp => {
+                            uni.dmx[..len].copy_from_slice(&in_frame.dmx[..len]);
+                        }
+                    }
+                }
+            }
+        }
+
         // Stage 4 Step 6.5: Atmospheric Hazer/Fogger Safety Lanes
         // Strictly immune to Blackout, Grand Master, Flash/Strobe, and Energy Auto-Pilot.
         // Requires explicit arming interlock and enforces deterministic max_burst_sec auto-cutoff.
