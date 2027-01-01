@@ -297,6 +297,7 @@ impl AppState {
             rt.autopilot_dimmer_ceiling = None;
             rt.live_position_overrides.clear();
             rt.live_beam_overrides.clear();
+            rt.calibration_preview = None;
         });
         *self.current_project_path.lock() = None;
 
@@ -354,6 +355,7 @@ impl AppState {
             rt.autopilot_dimmer_ceiling = None;
             rt.live_position_overrides.clear();
             rt.live_beam_overrides.clear();
+            rt.calibration_preview = None;
         });
         Ok(res)
     }

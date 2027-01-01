@@ -584,7 +584,11 @@ where
         }
     };
 
-    let (bounded_pan, bounded_tilt) = fixture.stage_bounds.apply(fx_state.pan, fx_state.tilt);
+    let (bounded_pan, bounded_tilt) = if fx_state.bypass_stage_bounds {
+        (fx_state.pan.clamp(0.0, 1.0), fx_state.tilt.clamp(0.0, 1.0))
+    } else {
+        fixture.stage_bounds.apply(fx_state.pan, fx_state.tilt)
+    };
 
     let bicolor_white_only = {
         let mut warm = false;

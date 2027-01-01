@@ -1,3 +1,4 @@
+pub mod calibration_routes;
 pub mod mcp;
 pub mod openapi;
 pub mod routes;

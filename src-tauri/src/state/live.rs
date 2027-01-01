@@ -86,8 +86,8 @@ use taktlight_engine::show::xml::{
 };
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
-    AudioReactiveRuntime, LiveBeamOverride, LivePositionOverride, PaletteOverrideRuntime,
-    RuntimeControl,
+    AudioReactiveRuntime, CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride,
+    PaletteOverrideRuntime, RuntimeControl,
 };
 use taktlight_engine::sync::link::AbletonLinkService;
 use taktlight_engine::sync::{ExternalSyncSource, ExternalSyncStatus, MidiClockTracker};
@@ -122,6 +122,14 @@ impl AppState {
 
     pub fn clear_live_beam_override(&self, target: Option<String>) -> EngineSnapshotDto {
         self.update_runtime(|rt| rt.clear_live_beam_override(target.as_deref()));
+        self.snapshot()
+    }
+
+    pub fn set_calibration_preview(
+        &self,
+        preview: Option<CalibrationPreviewRuntime>,
+    ) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_calibration_preview(preview));
         self.snapshot()
     }
 

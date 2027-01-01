@@ -86,6 +86,7 @@ impl Engine {
 
         // Stages 1 to 4: Timeline + Scenes + Layer Stack -> Trait-Space Mixer -> Hardware Quantizer
         let has_identified = runtime.identified_fixture_id.is_some();
+        let has_calibration = runtime.calibration_preview.is_some();
         let has_live_override = runtime.flash_strobe_active
             || !runtime.live_position_overrides.is_empty()
             || !runtime.live_beam_overrides.is_empty()
@@ -95,6 +96,7 @@ impl Engine {
                 && runtime.audio_reactive.kick_pulse > 0.01);
         if !plan.fixtures.is_empty()
             && (has_identified
+                || has_calibration
                 || has_live_override
                 || (runtime.active_timeline_id.is_some() && !plan.timelines.is_empty())
                 || !runtime.active_scenes.is_empty()
@@ -146,6 +148,52 @@ impl Engine {
                             cell.dimmer = 1.0;
                             cell.dimmer_touched = true;
                             cell.color = ident_color;
+                            cell.color_touched = true;
+                        }
+                    }
+                }
+            }
+
+            // Live Moving Head Calibration Preview (#99): force open white beam + raw physical
+            // Pan/Tilt jog coordinates (bypassing StageBounds) so operators can aim beams to stage
+            // edges and capture Min/Max, with optional symmetric pan mirroring for opposing fixtures.
+            if let Some(ref cal) = runtime.calibration_preview {
+                let raw_pan = cal.pan.clamp(0.0, 1.0);
+                let raw_tilt = cal.tilt.clamp(0.0, 1.0);
+                for (fx_idx, fixture) in plan.fixtures.iter().enumerate() {
+                    if cal.fixture_ids.iter().any(|id| id == &fixture.id) {
+                        let mirrored = cal
+                            .mirrored_pan_fixture_ids
+                            .iter()
+                            .any(|id| id == &fixture.id);
+                        fx_states[fx_idx].master_dimmer = 1.0;
+                        fx_states[fx_idx].master_dimmer_touched = true;
+                        fx_states[fx_idx].shutter = ShutterState::Open;
+                        fx_states[fx_idx].shutter_touched = true;
+                        fx_states[fx_idx].pan = if mirrored { 1.0 - raw_pan } else { raw_pan };
+                        fx_states[fx_idx].pan_touched = true;
+                        fx_states[fx_idx].tilt = raw_tilt;
+                        fx_states[fx_idx].tilt_touched = true;
+                        fx_states[fx_idx].bypass_stage_bounds = true;
+                        fx_states[fx_idx].zoom = 0.5;
+                        fx_states[fx_idx].zoom_touched = true;
+                        fx_states[fx_idx].focus = 0.5;
+                        fx_states[fx_idx].focus_touched = true;
+                        fx_states[fx_idx].iris = 1.0;
+                        fx_states[fx_idx].iris_touched = true;
+                        fx_states[fx_idx].gobo_slot = 0;
+                        fx_states[fx_idx].gobo_slot_touched = true;
+                        fx_states[fx_idx].prism = 0.0;
+                        fx_states[fx_idx].prism_touched = true;
+                        fx_states[fx_idx].frost = 0.0;
+                        fx_states[fx_idx].frost_touched = true;
+                        let start = fixture.cell_start.min(cell_states.len());
+                        let end = (fixture.cell_start + fixture.cell_count as usize)
+                            .min(cell_states.len());
+                        for cell in &mut cell_states[start..end] {
+                            cell.dimmer = 1.0;
+                            cell.dimmer_touched = true;
+                            cell.color = [1.0, 1.0, 1.0];
                             cell.color_touched = true;
                         }
                     }
@@ -4266,5 +4314,141 @@ mod tests {
             &mut qs,
         );
         assert_eq!(&f_blue.universes[0].dmx[0..3], &[0, 0, 255]);
+    }
+
+    #[test]
+    fn calibration_preview_drives_raw_physical_pan_tilt_bypassing_stage_bounds_and_restores() {
+        use crate::ofl::library::FixtureLibrary;
+        use crate::show::compiler::compile_render_plan;
+        use crate::show::patch::{FixtureCalibration, FixtureInstance, StageBounds};
+        use crate::show::spatial::GridPos;
+        use crate::show::xml::ShowState;
+        use crate::state::runtime::CalibrationPreviewRuntime;
+
+        let ofl_json = r#"{
+            "name": "Test Spot 16bit",
+            "categories": ["Moving Head"],
+            "meta": {
+                "authors": ["Test"],
+                "createDate": "2026-01-01",
+                "lastModifyDate": "2026-01-01"
+            },
+            "availableChannels": {
+                "Pan": { "fineChannelAliases": ["Pan fine"], "capability": { "type": "Pan", "angleStart": "0deg", "angleEnd": "540deg" } },
+                "Tilt": { "fineChannelAliases": ["Tilt fine"], "capability": { "type": "Tilt", "angleStart": "0deg", "angleEnd": "270deg" } },
+                "Dimmer": { "capability": { "type": "Intensity" } },
+                "Red": { "capability": { "type": "ColorIntensity", "color": "Red" } },
+                "Green": { "capability": { "type": "ColorIntensity", "color": "Green" } },
+                "Blue": { "capability": { "type": "ColorIntensity", "color": "Blue" } }
+            },
+            "modes": [
+                { "name": "8ch", "channels": ["Pan", "Pan fine", "Tilt", "Tilt fine", "Dimmer", "Red", "Green", "Blue"] }
+            ]
+        }"#;
+        let mut lib = FixtureLibrary::load_with_test_fixtures();
+        lib.save_user_fixture("test_cal_spot", ofl_json).unwrap();
+
+        let mut show = ShowState::default();
+        show.patch.push(FixtureInstance {
+            id: "mh_left".into(),
+            name: "Left Spot".into(),
+            profile: "user/test_cal_spot.json".into(),
+            mode: "8ch".into(),
+            universe: 1,
+            address: 1,
+            channel_count: 8,
+            grid_pos: GridPos::default(),
+            calibration: FixtureCalibration::default(),
+            role: None,
+            stage_bounds: StageBounds {
+                pan_min: 0.3,
+                pan_max: 0.7,
+                tilt_min: 0.25,
+                tilt_max: 0.75,
+                ..StageBounds::default()
+            },
+        });
+        show.patch.push(FixtureInstance {
+            id: "mh_right".into(),
+            name: "Right Spot".into(),
+            profile: "user/test_cal_spot.json".into(),
+            mode: "8ch".into(),
+            universe: 1,
+            address: 9,
+            channel_count: 8,
+            grid_pos: GridPos::default(),
+            calibration: FixtureCalibration::default(),
+            role: None,
+            stage_bounds: StageBounds {
+                pan_min: 0.3,
+                pan_max: 0.7,
+                tilt_min: 0.25,
+                tilt_max: 0.75,
+                pan_invert: true,
+                ..StageBounds::default()
+            },
+        });
+
+        let plan = compile_render_plan(1, &show, &lib).unwrap();
+        let mut qs = QuantizerState::default();
+        let mut rt = RuntimeControl::new();
+
+        // Enter calibration mode at pan=0.10 (below pan_min 0.30) and tilt=0.90 (above tilt_max 0.75)
+        rt.set_calibration_preview(Some(CalibrationPreviewRuntime {
+            fixture_ids: vec!["mh_left".into(), "mh_right".into()],
+            pan: 0.10,
+            tilt: 0.90,
+            mirrored_pan_fixture_ids: vec!["mh_right".into()],
+        }));
+
+        let f_cal = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 1.0,
+                frame_index: 1,
+            },
+            &rt,
+            &mut qs,
+        );
+        // mh_left: raw pan 0.10 (~25-26 coarse), raw tilt 0.90 (~229-230 coarse), dimmer=255, RGB=255
+        let left_pan = f_cal.universes[0].dmx[0];
+        let left_tilt = f_cal.universes[0].dmx[2];
+        assert!(
+            (24..=27).contains(&left_pan),
+            "expected raw pan ~25, got {left_pan}"
+        );
+        assert!(
+            (228..=231).contains(&left_tilt),
+            "expected raw tilt ~230, got {left_tilt}"
+        );
+        assert_eq!(&f_cal.universes[0].dmx[4..8], &[255, 255, 255, 255]);
+
+        // mh_right (mirrored): raw pan 1.0 - 0.10 = 0.90 (~229-230 coarse), raw tilt 0.90, white full
+        let right_pan = f_cal.universes[0].dmx[8];
+        let right_tilt = f_cal.universes[0].dmx[10];
+        assert!(
+            (228..=231).contains(&right_pan),
+            "expected mirrored pan ~230, got {right_pan}"
+        );
+        assert!(
+            (228..=231).contains(&right_tilt),
+            "expected raw tilt ~230, got {right_tilt}"
+        );
+        assert_eq!(&f_cal.universes[0].dmx[12..16], &[255, 255, 255, 255]);
+
+        // Exit calibration mode -> immediately restores default dimmer=0 and StageBounds center (0.5 -> ~127-128)
+        rt.set_calibration_preview(None);
+        let f_normal = Engine::evaluate_frame(
+            &plan,
+            &ClockInput {
+                t_sec: 1.05,
+                frame_index: 2,
+            },
+            &rt,
+            &mut qs,
+        );
+        assert_eq!(f_normal.universes[0].dmx[4], 0);
+        assert_eq!(f_normal.universes[0].dmx[12], 0);
+        assert!((126..=129).contains(&f_normal.universes[0].dmx[0]));
     }
 }
