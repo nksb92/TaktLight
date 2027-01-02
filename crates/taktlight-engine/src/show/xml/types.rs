@@ -258,6 +258,16 @@ pub struct DimmerPaletteDef {
     pub value_end: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+pub struct PositionFixtureOverride {
+    pub pan: f32,
+    pub tilt: f32,
+}
+
+fn is_zero_fan(v: &f32) -> bool {
+    v.abs() <= 1e-6
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct PositionPaletteDef {
     pub id: String,
@@ -266,6 +276,26 @@ pub struct PositionPaletteDef {
     pub pan: f32,
     #[serde(default = "default_half")]
     pub tilt: f32,
+    #[serde(default, skip_serializing_if = "is_zero_fan")]
+    pub pan_fan: f32,
+    #[serde(default, skip_serializing_if = "is_zero_fan")]
+    pub tilt_fan: f32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fixture_overrides: BTreeMap<String, PositionFixtureOverride>,
+}
+
+impl Default for PositionPaletteDef {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            pan: 0.5,
+            tilt: 0.5,
+            pan_fan: 0.0,
+            tilt_fan: 0.0,
+            fixture_overrides: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]

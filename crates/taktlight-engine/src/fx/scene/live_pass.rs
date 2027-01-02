@@ -744,7 +744,7 @@ pub(super) fn apply_group_dimmer_faders(
             &plan.groups,
             cell_count,
         );
-        for fx_idx in fixtures {
+        for (fx_idx, _) in fixtures {
             if let Some(fs) = fixture_states.get_mut(fx_idx) {
                 if fs.master_dimmer_touched {
                     fs.master_dimmer = (fs.master_dimmer * clamped).clamp(0.0, 1.0);

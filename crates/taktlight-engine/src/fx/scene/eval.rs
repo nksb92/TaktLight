@@ -800,13 +800,29 @@ pub fn evaluate_scenes_and_live_layers_with_state(
                 &plan.groups,
                 cell_count,
             );
-            let delta = FixtureTraitDelta {
-                pan: Some((MergeOp::Ltp, ov.pan.clamp(0.0, 1.0))),
-                tilt: Some((MergeOp::Ltp, ov.tilt.clamp(0.0, 1.0))),
-                ..FixtureTraitDelta::default()
-            };
-            for fx_idx in fixtures {
+            let base_pan = ov.pan.clamp(0.0, 1.0);
+            let base_tilt = ov.tilt.clamp(0.0, 1.0);
+            let pan_fan = ov.pan_fan.clamp(-1.0, 1.0);
+            let tilt_fan = ov.tilt_fan.clamp(-1.0, 1.0);
+            for (fx_idx, u) in fixtures {
                 if let Some(fs) = fixture_states.get_mut(fx_idx) {
+                    let (pan, tilt) = plan
+                        .fixtures
+                        .get(fx_idx)
+                        .and_then(|fx| ov.fixture_overrides.get(&fx.id))
+                        .map(|fo| (fo.pan.clamp(0.0, 1.0), fo.tilt.clamp(0.0, 1.0)))
+                        .unwrap_or_else(|| {
+                            let cu = u.clamp(0.0, 1.0) - 0.5;
+                            (
+                                (base_pan + cu * pan_fan).clamp(0.0, 1.0),
+                                (base_tilt + cu * tilt_fan).clamp(0.0, 1.0),
+                            )
+                        });
+                    let delta = FixtureTraitDelta {
+                        pan: Some((MergeOp::Ltp, pan)),
+                        tilt: Some((MergeOp::Ltp, tilt)),
+                        ..FixtureTraitDelta::default()
+                    };
                     fs.apply_fixture_delta(&delta, 1.0);
                 }
             }
@@ -838,7 +854,7 @@ pub fn evaluate_scenes_and_live_layers_with_state(
                 frost: ov.frost.map(|v| (MergeOp::Ltp, v.clamp(0.0, 1.0))),
                 ..FixtureTraitDelta::default()
             };
-            for fx_idx in fixtures {
+            for (fx_idx, _) in fixtures {
                 if let Some(fs) = fixture_states.get_mut(fx_idx) {
                     fs.apply_fixture_delta(&delta, 1.0);
                 }
@@ -862,7 +878,7 @@ pub fn evaluate_scenes_and_live_layers_with_state(
                 &plan.groups,
                 cell_count,
             );
-            for fx_idx in fixtures {
+            for (fx_idx, _) in fixtures {
                 if let Some(fs) = fixture_states.get_mut(fx_idx) {
                     if fs.master_dimmer_touched {
                         fs.master_dimmer = (fs.master_dimmer * clamped).clamp(0.0, 1.0);

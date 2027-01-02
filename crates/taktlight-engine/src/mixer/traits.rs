@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -384,6 +384,22 @@ pub struct SmartControlLayer {
     pub trait_spec: SmartLayerTrait,
 }
 
+pub fn resolve_effective_target_order(
+    target: &str,
+    order_override: Option<OrderRule>,
+    groups: &[CompiledGroup],
+) -> OrderRule {
+    if let Some(rule) = order_override {
+        return rule;
+    }
+    let trimmed = target.trim();
+    groups
+        .iter()
+        .find(|g| g.id == trimmed)
+        .map(|g| g.order)
+        .unwrap_or(OrderRule::Linear)
+}
+
 pub fn resolve_target_cells_and_fixtures(
     target: &str,
     order_override: Option<OrderRule>,
@@ -392,21 +408,25 @@ pub fn resolve_target_cells_and_fixtures(
     cell_to_fixture: &[usize],
     groups: &[CompiledGroup],
     cell_count: usize,
-) -> (Vec<(usize, f32)>, Vec<usize>) {
+) -> (Vec<(usize, f32)>, Vec<(usize, f32)>) {
     let trimmed = target.trim();
     if trimmed.eq_ignore_ascii_case("all") || trimmed == "*" {
         let rule = order_override.unwrap_or(OrderRule::Linear);
         let cells = (0..cell_count)
             .map(|idx| (idx, compute_order_u(rule, idx, cell_count)))
             .collect();
-        let fx_indices = (0..fixtures.len()).collect();
+        let fx_total = fixtures.len();
+        let fx_indices = (0..fx_total)
+            .map(|idx| (idx, compute_order_u(rule, idx, fx_total)))
+            .collect();
         return (cells, fx_indices);
     }
 
     if trimmed.contains(',') {
         let mut seen_cells = std::collections::HashSet::new();
         let mut raw_cells = Vec::new();
-        let mut touched_fixtures = BTreeSet::new();
+        let mut seen_fixtures = std::collections::HashSet::new();
+        let mut raw_fixtures = Vec::new();
         for part in trimmed.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             let (part_cells, part_fixtures) = resolve_target_cells_and_fixtures(
                 part,
@@ -422,8 +442,10 @@ pub fn resolve_target_cells_and_fixtures(
                     raw_cells.push(cell_idx);
                 }
             }
-            for fx_idx in part_fixtures {
-                touched_fixtures.insert(fx_idx);
+            for (fx_idx, _) in part_fixtures {
+                if seen_fixtures.insert(fx_idx) {
+                    raw_fixtures.push(fx_idx);
+                }
             }
         }
         let rule = order_override.unwrap_or(OrderRule::Linear);
@@ -433,12 +455,17 @@ pub fn resolve_target_cells_and_fixtures(
             .enumerate()
             .map(|(pos, cell_idx)| (cell_idx, compute_order_u(rule, pos, total)))
             .collect();
-        return (cells, touched_fixtures.into_iter().collect());
+        let fx_total = raw_fixtures.len();
+        let out_fixtures = raw_fixtures
+            .into_iter()
+            .enumerate()
+            .map(|(pos, fx_idx)| (fx_idx, compute_order_u(rule, pos, fx_total)))
+            .collect();
+        return (cells, out_fixtures);
     }
 
     if let Some(group) = groups.iter().find(|g| g.id == trimmed) {
         let mut cells = Vec::with_capacity(group.cells.len());
-        let mut touched_fixtures = BTreeSet::new();
         let total = group.cells.len();
         for (pos, &(cell_idx, compiled_u)) in group.cells.iter().enumerate() {
             let u = match order_override {
@@ -447,12 +474,49 @@ pub fn resolve_target_cells_and_fixtures(
             };
             if cell_idx < cell_count {
                 cells.push((cell_idx, u));
-                if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
-                    touched_fixtures.insert(fx_idx);
-                }
             }
         }
-        return (cells, touched_fixtures.into_iter().collect());
+        let out_fixtures = if !group.fixtures.is_empty() {
+            match order_override {
+                None => group
+                    .fixtures
+                    .iter()
+                    .copied()
+                    .filter(|&(fx_idx, _)| fx_idx < fixtures.len())
+                    .collect(),
+                Some(rule) => {
+                    let valid: Vec<usize> = group
+                        .fixtures
+                        .iter()
+                        .map(|&(fx_idx, _)| fx_idx)
+                        .filter(|&fx_idx| fx_idx < fixtures.len())
+                        .collect();
+                    let fx_total = valid.len();
+                    valid
+                        .into_iter()
+                        .enumerate()
+                        .map(|(pos, fx_idx)| (fx_idx, compute_order_u(rule, pos, fx_total)))
+                        .collect()
+                }
+            }
+        } else {
+            let mut raw_fx: Vec<usize> = Vec::new();
+            for &(cell_idx, _) in &cells {
+                if let Some(&fx_idx) = cell_to_fixture.get(cell_idx) {
+                    if fx_idx < fixtures.len() && !raw_fx.contains(&fx_idx) {
+                        raw_fx.push(fx_idx);
+                    }
+                }
+            }
+            let eff_rule = order_override.unwrap_or(group.order);
+            let fx_total = raw_fx.len();
+            raw_fx
+                .into_iter()
+                .enumerate()
+                .map(|(pos, fx_idx)| (fx_idx, compute_order_u(eff_rule, pos, fx_total)))
+                .collect()
+        };
+        return (cells, out_fixtures);
     }
 
     if let Ok(parsed) = TargetRef::from_str(trimmed) {
@@ -470,7 +534,7 @@ pub fn resolve_target_cells_and_fixtures(
                         .then(|| (global_idx, compute_order_u(rule, pos, total)))
                 })
                 .collect();
-            return (cells, vec![fx_idx]);
+            return (cells, vec![(fx_idx, compute_order_u(rule, 0, 1))]);
         }
     }
 
@@ -591,7 +655,7 @@ pub fn fold_layers_into_states(
                     master_dimmer: Some((*op, *value)),
                     ..FixtureTraitDelta::default()
                 };
-                for fx_idx in target_fixtures {
+                for (fx_idx, _) in target_fixtures {
                     fixture_states[fx_idx].apply_fixture_delta(&delta, alpha);
                 }
             }
@@ -600,7 +664,7 @@ pub fn fold_layers_into_states(
                     shutter: Some(*state),
                     ..FixtureTraitDelta::default()
                 };
-                for fx_idx in target_fixtures {
+                for (fx_idx, _) in target_fixtures {
                     fixture_states[fx_idx].apply_fixture_delta(&delta, alpha);
                 }
             }
@@ -610,7 +674,7 @@ pub fn fold_layers_into_states(
                     tilt: Some((*op, *tilt)),
                     ..FixtureTraitDelta::default()
                 };
-                for fx_idx in target_fixtures {
+                for (fx_idx, _) in target_fixtures {
                     fixture_states[fx_idx].apply_fixture_delta(&delta, alpha);
                 }
             }
@@ -637,7 +701,7 @@ pub fn fold_layers_into_states(
                     frost: frost.map(|v| (*op, v)),
                     ..FixtureTraitDelta::default()
                 };
-                for fx_idx in target_fixtures {
+                for (fx_idx, _) in target_fixtures {
                     fixture_states[fx_idx].apply_fixture_delta(&delta, alpha);
                 }
             }
@@ -874,6 +938,7 @@ mod tests {
             name: "Group 1".to_string(),
             order: OrderRule::Linear,
             cells: vec![(0, 0.0), (1, 1.0 / 3.0), (2, 2.0 / 3.0), (3, 1.0)],
+            fixtures: vec![(0, 0.0)],
         }];
         let color_palettes = vec![CompiledColorPalette::from_def(&ColorPaletteDef {
             id: "pal_c".into(),
@@ -989,7 +1054,7 @@ mod tests {
             &[],
             4,
         );
-        assert_eq!(fx_indices, vec![0, 1]);
+        assert_eq!(fx_indices, vec![(0, 0.0), (1, 1.0)]);
         assert_eq!(cells.len(), 3);
         assert_eq!(cells[0].0, 0);
         assert_eq!(cells[1].0, 2);

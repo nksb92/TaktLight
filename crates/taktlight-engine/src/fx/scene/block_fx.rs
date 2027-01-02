@@ -79,17 +79,13 @@ pub(super) fn fold_extended_fx_element(
                 &plan.groups,
                 cell_count,
             );
-            let (c_pan, c_tilt) = palette_ref
+            let pos_pal = palette_ref
                 .as_deref()
-                .and_then(|id| position_map.get(id).copied())
-                .map(|p| (p.pan, p.tilt))
-                .unwrap_or((*center_pan, *center_tilt));
-            let total = target_fixtures.len();
-            for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
-                let u = if total > 1 {
-                    (pos as f32) / ((total - 1) as f32)
-                } else {
-                    0.0
+                .and_then(|id| position_map.get(id).copied());
+            for (fx_idx, u) in target_fixtures {
+                let (c_pan, c_tilt) = match pos_pal {
+                    Some(p) => p.evaluate_for_fixture(fx_idx, u),
+                    None => (*center_pan, *center_tilt),
                 };
                 let (pan, tilt) = evaluate_motion_2d_phase(
                     parsed_shape,
@@ -153,7 +149,7 @@ pub(super) fn fold_extended_fx_element(
                         master_dimmer: Some((MergeOp::Htp, amplitude.clamp(0.0, 1.0))),
                         ..FixtureTraitDelta::default()
                     };
-                    for fx_idx in target_fixtures {
+                    for (fx_idx, _) in target_fixtures {
                         fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
                     }
                     if let Some(rgb) = flash_rgb {
@@ -175,10 +171,10 @@ pub(super) fn fold_extended_fx_element(
                 let amp = amplitude.clamp(0.0, 1.0);
                 let mut fx_pos_map: HashMap<usize, usize> =
                     HashMap::with_capacity(target_fixtures.len());
-                for (pos, &fx_idx) in target_fixtures.iter().enumerate() {
+                for (pos, &(fx_idx, _)) in target_fixtures.iter().enumerate() {
                     fx_pos_map.insert(fx_idx, pos);
                 }
-                for (pos, &fx_idx) in target_fixtures.iter().enumerate() {
+                for (pos, &(fx_idx, _)) in target_fixtures.iter().enumerate() {
                     let is_on = evaluate_strobe_software_on(
                         t_local,
                         b_block,
@@ -437,29 +433,25 @@ pub(super) fn fold_extended_fx_element(
             let resolve_step_color = |c_str: &str| -> Option<[f32; 3]> {
                 parse_hex_or_var_to_linear_rgb(c_str, main_hex, accent_hex)
             };
-            let resolve_step_pos =
-                |st: &crate::show::xml::StepPhaserStepDef| -> Option<(f32, f32)> {
-                    if let Some(pref) = st.position_palette_ref.as_deref() {
-                        if let Some(p) = position_map.get(pref).copied() {
-                            return Some((p.pan, p.tilt));
-                        }
+            let resolve_step_pos = |st: &crate::show::xml::StepPhaserStepDef,
+                                    fx_idx: usize,
+                                    u: f32|
+             -> Option<(f32, f32)> {
+                if let Some(pref) = st.position_palette_ref.as_deref() {
+                    if let Some(p) = position_map.get(pref).copied() {
+                        return Some(p.evaluate_for_fixture(fx_idx, u));
                     }
-                    match (st.pan, st.tilt) {
-                        (Some(p), Some(t)) => Some((p, t)),
-                        (Some(p), None) => Some((p, 0.5)),
-                        (None, Some(t)) => Some((0.5, t)),
-                        (None, None) => None,
-                    }
-                };
+                }
+                match (st.pan, st.tilt) {
+                    (Some(p), Some(t)) => Some((p, t)),
+                    (Some(p), None) => Some((p, 0.5)),
+                    (None, Some(t)) => Some((0.5, t)),
+                    (None, None) => None,
+                }
+            };
 
             // Fixture-level attributes (Pan/Tilt, Zoom, Focus, Shutter)
-            let total_fx = target_fixtures.len();
-            for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
-                let u = if total_fx > 1 {
-                    (pos as f32) / ((total_fx - 1) as f32)
-                } else {
-                    0.0
-                };
+            for (fx_idx, u) in target_fixtures {
                 let Some((i, j, blend)) = evaluate_step_phaser_position(
                     base_phase,
                     u,
@@ -474,8 +466,8 @@ pub(super) fn fold_extended_fx_element(
                 let mut delta = FixtureTraitDelta::default();
                 let mut any_fx_attr = false;
 
-                if let Some((pa, ta)) = resolve_step_pos(st_a) {
-                    let (pb, tb) = resolve_step_pos(st_b).unwrap_or((pa, ta));
+                if let Some((pa, ta)) = resolve_step_pos(st_a, fx_idx, u) {
+                    let (pb, tb) = resolve_step_pos(st_b, fx_idx, u).unwrap_or((pa, ta));
                     delta.pan = Some((parsed_op, pa + (pb - pa) * blend));
                     delta.tilt = Some((parsed_op, ta + (tb - ta) * blend));
                     any_fx_attr = true;

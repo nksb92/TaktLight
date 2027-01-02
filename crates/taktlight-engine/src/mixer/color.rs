@@ -65,6 +65,14 @@ pub struct CompiledPositionPalette {
     pub name: String,
     pub pan: f32,
     pub tilt: f32,
+    #[serde(default)]
+    pub pan_fan: f32,
+    #[serde(default)]
+    pub tilt_fan: f32,
+    /// Dense `fx_idx`-indexed `(pan, tilt)` overrides pre-lowered during `compile_render_plan`
+    /// so the 44 Hz thread never performs string hashing or map lookups.
+    #[serde(default)]
+    pub fixture_overrides_by_index: Vec<Option<(f32, f32)>>,
 }
 
 impl CompiledPositionPalette {
@@ -74,7 +82,55 @@ impl CompiledPositionPalette {
             name: def.name.clone(),
             pan: def.pan.clamp(0.0, 1.0),
             tilt: def.tilt.clamp(0.0, 1.0),
+            pan_fan: if def.pan_fan.is_finite() {
+                def.pan_fan.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            },
+            tilt_fan: if def.tilt_fan.is_finite() {
+                def.tilt_fan.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            },
+            fixture_overrides_by_index: Vec::new(),
         }
+    }
+
+    pub fn from_def_with_fixture_ids(def: &PositionPaletteDef, fixture_ids: &[&str]) -> Self {
+        let mut out = Self::from_def(def);
+        if !def.fixture_overrides.is_empty() && !fixture_ids.is_empty() {
+            out.fixture_overrides_by_index = fixture_ids
+                .iter()
+                .map(|fid| {
+                    def.fixture_overrides.get(*fid).map(|ov| {
+                        (
+                            if ov.pan.is_finite() {
+                                ov.pan.clamp(0.0, 1.0)
+                            } else {
+                                out.pan
+                            },
+                            if ov.tilt.is_finite() {
+                                ov.tilt.clamp(0.0, 1.0)
+                            } else {
+                                out.tilt
+                            },
+                        )
+                    })
+                })
+                .collect();
+        }
+        out
+    }
+
+    #[inline]
+    pub fn evaluate_for_fixture(&self, fx_idx: usize, u: f32) -> (f32, f32) {
+        if let Some(Some((ov_pan, ov_tilt))) = self.fixture_overrides_by_index.get(fx_idx) {
+            return (*ov_pan, *ov_tilt);
+        }
+        let centered_u = u.clamp(0.0, 1.0) - 0.5;
+        let pan = (self.pan + centered_u * self.pan_fan).clamp(0.0, 1.0);
+        let tilt = (self.tilt + centered_u * self.tilt_fan).clamp(0.0, 1.0);
+        (pan, tilt)
     }
 }
 

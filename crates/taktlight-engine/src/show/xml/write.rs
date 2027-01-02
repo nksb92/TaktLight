@@ -129,11 +129,26 @@ pub fn serialize_show_xml(show: &ShowState) -> Result<String, ShowError> {
         });
     }
     for pp in &show.position_palettes {
+        let pan_fan = pp.pan_fan.clamp(-1.0, 1.0);
+        let tilt_fan = pp.tilt_fan.clamp(-1.0, 1.0);
+        let fixture_overrides = pp
+            .fixture_overrides
+            .iter()
+            .filter(|(fid, _)| !fid.trim().is_empty())
+            .map(|(fid, ov)| PositionFixtureOverrideXml {
+                fixture_id: fid.trim().to_string(),
+                pan: ov.pan.clamp(0.0, 1.0),
+                tilt: ov.tilt.clamp(0.0, 1.0),
+            })
+            .collect();
         palette_items.push(PaletteItemXml::PositionPalette {
             id: pp.id.clone(),
             name: pp.name.clone(),
             pan: pp.pan.clamp(0.0, 1.0),
             tilt: pp.tilt.clamp(0.0, 1.0),
+            pan_fan: (pan_fan.abs() > 1e-6).then_some(pan_fan),
+            tilt_fan: (tilt_fan.abs() > 1e-6).then_some(tilt_fan),
+            fixture_overrides,
         });
     }
     for bp in &show.beam_palettes {

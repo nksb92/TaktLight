@@ -1458,6 +1458,7 @@ fn scene_stack_inline_scale_override_scales_targeted_group_without_blackout() {
         name: "Group A".into(),
         order: OrderRule::Linear,
         cells: vec![(0, 0.0)],
+        fixtures: vec![(0, 0.0)],
     });
     plan.fx_blocks.push(FxBlockDef {
         id: "blk_base".into(),
@@ -1880,6 +1881,7 @@ fn drop12_phase2_color_mix_vars_ltp_matrix_ww_protection_and_manual_cue_list() {
         name: "Front".into(),
         order: OrderRule::Linear,
         cells: vec![(0, 0.0), (1, 0.33), (2, 0.66), (3, 1.0)],
+        fixtures: vec![(0, 0.0)],
     });
     plan.live_main_color = "#FF0000".into();
     plan.live_accent_color = "#0000FF".into();

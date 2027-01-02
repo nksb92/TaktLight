@@ -2117,6 +2117,7 @@ mod tests {
             name: "Center Stage".into(),
             pan: 0.5,
             tilt: 0.4,
+            ..PositionPaletteDef::default()
         };
         history
             .execute(

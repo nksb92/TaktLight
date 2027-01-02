@@ -17,12 +17,14 @@ use crate::show::xml::{
     DimmerPaletteDef, DmxChannelRef, DurationUnit, FixtureGroupDef, FxBlockDef, FxElementDef,
     KeyframeInterpolation, LiveColorListDef, LiveColorSwatchDef, LiveFaderDef, LiveFaderSource,
     LiveLabelAlign, LiveLabelFontSize, LiveTabDef, LiveTabItemDef, LiveTabItemKind,
-    LiveTabSectionDef, LiveTabTriggerMode, PositionPaletteDef, RawDmxMergeMode, SceneDef,
-    SceneSequenceStepDef, SceneStackEntryDef, SequencePlaybackMode, StepPhaserStepDef,
-    TempoPointDef, TimelineMarkerDef, TrackType,
+    LiveTabSectionDef, LiveTabTriggerMode, PositionFixtureOverride, PositionPaletteDef,
+    RawDmxMergeMode, SceneDef, SceneSequenceStepDef, SceneStackEntryDef, SequencePlaybackMode,
+    StepPhaserStepDef, TempoPointDef, TimelineMarkerDef, TrackType,
 };
 use crate::state::cue_list::{ActiveCueStep, ColorMixOverride, CueListRuntime};
-use crate::state::runtime::{CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride};
+use crate::state::runtime::{
+    AimHighlightRuntime, CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride,
+};
 use crate::sync::osc::{OscConfig, OscStatus};
 
 fn generated_dir() -> PathBuf {
@@ -38,6 +40,7 @@ fn export_all_pilot_types(dir: &Path) {
     fs::create_dir_all(dir).expect("create ts generated dir");
     ColorPaletteDef::export_all_to(dir).unwrap();
     DimmerPaletteDef::export_all_to(dir).unwrap();
+    PositionFixtureOverride::export_all_to(dir).unwrap();
     PositionPaletteDef::export_all_to(dir).unwrap();
     BeamPaletteDef::export_all_to(dir).unwrap();
     DurationUnit::export_all_to(dir).unwrap();
@@ -77,6 +80,7 @@ fn export_all_pilot_types(dir: &Path) {
     LivePositionOverride::export_all_to(dir).unwrap();
     LiveBeamOverride::export_all_to(dir).unwrap();
     CalibrationPreviewRuntime::export_all_to(dir).unwrap();
+    AimHighlightRuntime::export_all_to(dir).unwrap();
     StreamDeckModel::export_all_to(dir).unwrap();
     StreamDeckDeviceInfo::export_all_to(dir).unwrap();
     StreamDeckConfig::export_all_to(dir).unwrap();

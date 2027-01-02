@@ -347,29 +347,77 @@ fn classify_channel_role(
                 .is_some_and(|n| n.to_ascii_lowercase().contains("gobo"))
             || channel_name.to_ascii_lowercase().contains("gobo");
 
-        let slots = wheel_caps
-            .into_iter()
-            .enumerate()
-            .map(|(idx, c)| {
-                let slot_num = c
-                    .slot_number
-                    .map(|n| n.max(1.0).round() as u16)
-                    .unwrap_or((idx + 1) as u16);
-                let slot_def =
-                    wheel_def.and_then(|w| w.slots.get((slot_num as usize).saturating_sub(1)));
-                ResolvedWheelSlot {
-                    slot_number: slot_num,
-                    dmx_range: c.dmx_range.unwrap_or([0, 255]),
-                    name: slot_def.and_then(|s| s.name.clone()),
-                    colors_hex: slot_def.map(|s| s.colors.clone()).unwrap_or_default(),
+        let mut raw_slots: Vec<ResolvedWheelSlot> = Vec::new();
+        if is_gobo_wheel {
+            if let Some(open_cap) = caps.first().filter(|c| {
+                matches!(c.cap_type.as_str(), "Open" | "NoFunction")
+                    && c.dmx_range.is_some_and(|r| r[0] == 0)
+            }) {
+                let first_wheel_is_open = wheel_caps.first().is_some_and(|wc| {
+                    let sn = wc
+                        .slot_number
+                        .map(|n| n.max(1.0).round() as usize)
+                        .unwrap_or(1);
+                    wheel_def
+                        .and_then(|w| w.slots.get(sn.saturating_sub(1)))
+                        .is_some_and(|s| s.slot_type == OflWheelSlotType::Open)
+                });
+                if !first_wheel_is_open {
+                    raw_slots.push(ResolvedWheelSlot {
+                        slot_number: 0,
+                        dmx_range: open_cap.dmx_range.unwrap_or([0, 0]),
+                        name: Some("Open".to_string()),
+                        colors_hex: Vec::new(),
+                    });
                 }
-            })
-            .collect();
+            }
+        }
+
+        let mut seen_gobo_slots = std::collections::HashSet::new();
+        for (idx, c) in wheel_caps.into_iter().enumerate() {
+            if is_gobo_wheel {
+                if let Some(raw_n) = c.slot_number {
+                    if (raw_n - raw_n.round()).abs() > 0.01 {
+                        continue;
+                    }
+                }
+            }
+            let slot_num = c
+                .slot_number
+                .map(|n| n.max(1.0).round() as u16)
+                .unwrap_or((idx + 1) as u16);
+            if is_gobo_wheel && !seen_gobo_slots.insert(slot_num) {
+                continue;
+            }
+            let slot_def =
+                wheel_def.and_then(|w| w.slots.get((slot_num as usize).saturating_sub(1)));
+            let slot_name = slot_def
+                .and_then(|s| {
+                    s.name.clone().or_else(|| match s.slot_type {
+                        OflWheelSlotType::Open => Some("Open".to_string()),
+                        OflWheelSlotType::Closed => Some("Closed".to_string()),
+                        _ => None,
+                    })
+                })
+                .or_else(|| c.effect_name.clone());
+            raw_slots.push(ResolvedWheelSlot {
+                slot_number: slot_num,
+                dmx_range: c.dmx_range.unwrap_or([0, 255]),
+                name: slot_name,
+                colors_hex: slot_def.map(|s| s.colors.clone()).unwrap_or_default(),
+            });
+        }
 
         if is_gobo_wheel {
-            return ChannelRole::GoboWheel { wheel_name, slots };
+            return ChannelRole::GoboWheel {
+                wheel_name,
+                slots: raw_slots,
+            };
         }
-        return ChannelRole::WheelSlot { wheel_name, slots };
+        return ChannelRole::WheelSlot {
+            wheel_name,
+            slots: raw_slots,
+        };
     }
 
     ChannelRole::Unmapped {
