@@ -189,6 +189,7 @@ pub fn run() {
             commands::live::set_live_beam_override_command,
             commands::live::clear_live_beam_override_command,
             commands::live::set_calibration_preview_command,
+            commands::live::set_aim_highlight_command,
             commands::dmx::rdm_discover_command,
             commands::dmx::rdm_set_dmx_address_command,
             commands::dmx::rdm_set_personality_command,

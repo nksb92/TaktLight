@@ -92,13 +92,13 @@ use taktlight_engine::show::undo::{AutosaveManager, ShowCommand, UndoHistory};
 use taktlight_engine::show::xml::{
     deserialize_show_xml, serialize_show_xml, BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef,
     DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef,
-    PositionPaletteDef, SceneDef, ShowState, TimelineDef,
+    PositionFixtureOverride, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
 use taktlight_engine::state::cue_list::{ColorMixOverride, CueListRuntime};
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
-    AudioReactiveRuntime, CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride,
-    PaletteOverrideRuntime, RuntimeControl,
+    AimHighlightRuntime, AudioReactiveRuntime, CalibrationPreviewRuntime, LiveBeamOverride,
+    LivePositionOverride, PaletteOverrideRuntime, RuntimeControl,
 };
 use taktlight_engine::sync::link::AbletonLinkService;
 use taktlight_engine::sync::{ExternalSyncSource, ExternalSyncStatus, MidiClockTracker};
@@ -181,6 +181,8 @@ pub struct EngineSnapshotDto {
     pub live_beam_overrides: BTreeMap<String, LiveBeamOverride>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub calibration_preview: Option<CalibrationPreviewRuntime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aim_highlight: Option<AimHighlightRuntime>,
 }
 
 #[derive(Debug, Clone, Serialize)]

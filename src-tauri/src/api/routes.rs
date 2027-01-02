@@ -30,7 +30,6 @@ use taktlight_engine::show::xml::{
     HazerLaneDef, PositionPaletteDef, SceneDef, TimelineDef, TrackDef, TrackType,
 };
 use taktlight_engine::state::plan::{ProtocolKind, UniverseConfig};
-use taktlight_engine::state::runtime::LiveBeamOverride;
 
 use crate::{
     normalize_display_path, AppState, BundleExportResponseDto, BundleImportResponseDto,
@@ -144,14 +143,16 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
             "/api/v1/runtime/hazers/disarm-all",
             post(runtime_hazer_disarm_all_handler),
         )
-        // Moving Heads Live Runtime (XY Pad Position, Beam Override, Art-Net RDM)
+        // Moving Heads Live Runtime (XY Pad Position, Beam Override, Aim Highlight, Calibration, Art-Net RDM)
         .route(
             "/api/v1/runtime/position",
-            post(runtime_set_position_handler).delete(runtime_clear_position_handler),
+            post(crate::api::calibration_routes::runtime_set_position_handler)
+                .delete(crate::api::calibration_routes::runtime_clear_position_handler),
         )
         .route(
             "/api/v1/runtime/beam",
-            post(runtime_set_beam_handler).delete(runtime_clear_beam_handler),
+            post(crate::api::calibration_routes::runtime_set_beam_handler)
+                .delete(crate::api::calibration_routes::runtime_clear_beam_handler),
         )
         .route(
             "/api/v1/runtime/calibration-preview",
@@ -159,6 +160,11 @@ pub fn build_api_router(ctx: ApiRouterState) -> Router {
                 crate::api::calibration_routes::runtime_set_calibration_preview_handler,
             )
             .delete(crate::api::calibration_routes::runtime_clear_calibration_preview_handler),
+        )
+        .route(
+            "/api/v1/runtime/aim-highlight",
+            axum::routing::put(crate::api::calibration_routes::runtime_set_aim_highlight_handler)
+                .delete(crate::api::calibration_routes::runtime_clear_aim_highlight_handler),
         )
         .route(
             "/api/v1/runtime/rdm/discover",
@@ -2249,76 +2255,6 @@ async fn runtime_hazer_disarm_all_handler(
 ) -> Result<Json<EngineSnapshotDto>, ApiError> {
     ctx.check_auth(&headers, None)?;
     Ok(Json(ctx.app.disarm_all_hazers()))
-}
-
-#[derive(Deserialize)]
-struct LivePositionReq {
-    #[serde(default = "default_target_all")]
-    target: String,
-    pan: f32,
-    tilt: f32,
-}
-
-fn default_target_all() -> String {
-    "all".to_string()
-}
-
-#[derive(Deserialize)]
-struct ClearTargetQuery {
-    target: Option<String>,
-}
-
-async fn runtime_set_position_handler(
-    State(ctx): State<ApiRouterState>,
-    headers: HeaderMap,
-    Json(req): Json<LivePositionReq>,
-) -> Result<Json<EngineSnapshotDto>, ApiError> {
-    ctx.check_auth(&headers, None)?;
-    if !(0.0..=1.0).contains(&req.pan) || !(0.0..=1.0).contains(&req.tilt) {
-        return Err(ApiError::validation(
-            "pan and tilt must be in range [0.0, 1.0]",
-            Some(json!({ "pan": req.pan, "tilt": req.tilt })),
-        ));
-    }
-    Ok(Json(
-        ctx.app
-            .set_live_position_override(req.target, req.pan, req.tilt),
-    ))
-}
-
-async fn runtime_clear_position_handler(
-    State(ctx): State<ApiRouterState>,
-    headers: HeaderMap,
-    Query(q): Query<ClearTargetQuery>,
-) -> Result<Json<EngineSnapshotDto>, ApiError> {
-    ctx.check_auth(&headers, None)?;
-    Ok(Json(ctx.app.clear_live_position_override(q.target)))
-}
-
-#[derive(Deserialize)]
-struct LiveBeamReq {
-    #[serde(default = "default_target_all")]
-    target: String,
-    #[serde(flatten)]
-    beam: LiveBeamOverride,
-}
-
-async fn runtime_set_beam_handler(
-    State(ctx): State<ApiRouterState>,
-    headers: HeaderMap,
-    Json(req): Json<LiveBeamReq>,
-) -> Result<Json<EngineSnapshotDto>, ApiError> {
-    ctx.check_auth(&headers, None)?;
-    Ok(Json(ctx.app.set_live_beam_override(req.target, req.beam)))
-}
-
-async fn runtime_clear_beam_handler(
-    State(ctx): State<ApiRouterState>,
-    headers: HeaderMap,
-    Query(q): Query<ClearTargetQuery>,
-) -> Result<Json<EngineSnapshotDto>, ApiError> {
-    ctx.check_auth(&headers, None)?;
-    Ok(Json(ctx.app.clear_live_beam_override(q.target)))
 }
 
 #[derive(Deserialize, Default)]

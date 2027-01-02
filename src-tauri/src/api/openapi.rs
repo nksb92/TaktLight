@@ -668,10 +668,32 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                 "put": {
                     "tags": ["Show Authoring"],
                     "operationId": "upsertPositionPalette",
-                    "summary": "Create or update a position palette (normalized pan/tilt)",
+                    "summary": "Create or update a position palette (pan/tilt, optional pan_fan/tilt_fan and fixture_overrides)",
                     "requestBody": json_body(
-                        json!({ "type": "object", "required": ["id", "name", "pan", "tilt"] }),
-                        json!({ "id": "pos_dj", "name": "DJ Booth", "pan": 0.5, "tilt": 0.4 })
+                        json!({
+                            "type": "object",
+                            "required": ["id", "name", "pan", "tilt"],
+                            "properties": {
+                                "id": { "type": "string" },
+                                "name": { "type": "string" },
+                                "pan": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                                "tilt": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                                "pan_fan": { "type": "number", "minimum": -1.0, "maximum": 1.0, "default": 0.0 },
+                                "tilt_fan": { "type": "number", "minimum": -1.0, "maximum": 1.0, "default": 0.0 },
+                                "fixture_overrides": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                        "type": "object",
+                                        "required": ["pan", "tilt"],
+                                        "properties": {
+                                            "pan": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                                            "tilt": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+                                        }
+                                    }
+                                }
+                            }
+                        }),
+                        json!({ "id": "pos_dj", "name": "DJ Booth", "pan": 0.5, "tilt": 0.4, "pan_fan": -0.35 })
                     ),
                     "responses": ok_json("Updated ShowSnapshotDto")
                 }
@@ -1091,111 +1113,6 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
                     "summary": "Emergency E-Stop disarming all hazer / fogger safety lanes",
                     "responses": ok_json("EngineSnapshotDto")
                 }
-            },
-            "/api/v1/runtime/position": {
-                "post": {
-                    "tags": ["Live Runtime"],
-                    "operationId": "setLivePositionOverride",
-                    "summary": "Set live XY Pad Pan/Tilt override for a fixture, group, or 'all'",
-                    "requestBody": json_body(
-                        json!({ "type": "object", "required": ["pan", "tilt"] }),
-                        json!({ "target": "all", "pan": 0.5, "tilt": 0.4 })
-                    ),
-                    "responses": ok_json("EngineSnapshotDto")
-                },
-                "delete": {
-                    "tags": ["Live Runtime"],
-                    "operationId": "clearLivePositionOverride",
-                    "summary": "Clear live XY Pad position override",
-                    "responses": ok_json("EngineSnapshotDto")
-                }
-            },
-            "/api/v1/runtime/beam": {
-                "post": {
-                    "tags": ["Live Runtime"],
-                    "operationId": "setLiveBeamOverride",
-                    "summary": "Set live optical beam override (zoom, focus, iris, gobo, prism, frost)",
-                    "requestBody": json_body(
-                        json!({ "type": "object" }),
-                        json!({ "target": "all", "zoom": 0.3, "prism": 1.0, "frost": 0.0 })
-                    ),
-                    "responses": ok_json("EngineSnapshotDto")
-                },
-                "delete": {
-                    "tags": ["Live Runtime"],
-                    "operationId": "clearLiveBeamOverride",
-                    "summary": "Clear live beam override",
-                    "responses": ok_json("EngineSnapshotDto")
-                }
-            },
-            "/api/v1/runtime/calibration-preview": {
-                "put": {
-                    "tags": ["Live Runtime"],
-                    "operationId": "setCalibrationPreview",
-                    "summary": "Drive open white + raw physical Pan/Tilt jog for Moving Head StageBounds calibration",
-                    "responses": ok_json("EngineSnapshotDto")
-                },
-                "delete": {
-                    "tags": ["Live Runtime"],
-                    "operationId": "clearCalibrationPreview",
-                    "summary": "Exit Moving Head calibration preview and restore normal show output",
-                    "responses": ok_json("EngineSnapshotDto")
-                }
-            },
-            "/api/v1/runtime/rdm/discover": {
-                "post": {
-                    "tags": ["Live Runtime"],
-                    "operationId": "rdmDiscover",
-                    "summary": "Trigger Art-Net RDM ArtTodRequest discovery across configured universes",
-                    "responses": ok_json("EngineSnapshotDto")
-                }
-            },
-            "/api/v1/runtime/rdm/devices": {
-                "get": {
-                    "tags": ["Live Runtime"],
-                    "operationId": "rdmListDevices",
-                    "summary": "List discovered Art-Net RDM responder devices",
-                    "responses": ok_json("RdmDeviceInfo list")
-                }
-            },
-            "/api/v1/runtime/rdm/devices/{uid}/address": {
-                "post": {
-                    "tags": ["Live Runtime"],
-                    "operationId": "rdmSetDmxAddress",
-                    "summary": "Set remote DMX start address (1..=512) via ArtRdm",
-                    "parameters": [{ "name": "uid", "in": "path", "required": true, "schema": { "type": "string" } }],
-                    "requestBody": json_body(
-                        json!({ "type": "object", "required": ["dmx_address"] }),
-                        json!({ "dmx_address": 17 })
-                    ),
-                    "responses": ok_json("EngineSnapshotDto")
-                }
-            },
-            "/api/v1/runtime/rdm/devices/{uid}/personality": {
-                "post": {
-                    "tags": ["Live Runtime"],
-                    "operationId": "rdmSetPersonality",
-                    "summary": "Set remote DMX operating personality (1-based) via ArtRdm",
-                    "parameters": [{ "name": "uid", "in": "path", "required": true, "schema": { "type": "string" } }],
-                    "requestBody": json_body(
-                        json!({ "type": "object", "required": ["personality"] }),
-                        json!({ "personality": 2 })
-                    ),
-                    "responses": ok_json("EngineSnapshotDto")
-                }
-            },
-            "/api/v1/runtime/rdm/devices/{uid}/identify": {
-                "post": {
-                    "tags": ["Live Runtime"],
-                    "operationId": "rdmSetIdentify",
-                    "summary": "Toggle RDM Identify indicator on a remote fixture",
-                    "parameters": [{ "name": "uid", "in": "path", "required": true, "schema": { "type": "string" } }],
-                    "requestBody": json_body(
-                        json!({ "type": "object", "required": ["identify"] }),
-                        json!({ "identify": true })
-                    ),
-                    "responses": ok_json("EngineSnapshotDto")
-                }
             }
         },
         "components": {
@@ -1223,6 +1140,9 @@ pub fn openapi_3_1_spec(server_base_url: &str) -> Value {
         }
     });
     if let Some(paths) = spec.get_mut("paths").and_then(|v| v.as_object_mut()) {
+        for (k, v) in super::calibration_routes::moving_head_openapi_paths() {
+            paths.insert(k, v);
+        }
         for (k, v) in super::live_console_routes::live_console_openapi_paths() {
             paths.insert(k, v);
         }
