@@ -89,20 +89,21 @@ const EngineTelemetryPill = memo(function EngineTelemetryPill({
         type="button"
         data-testid="topbar-telemetry-pill"
         onClick={onOpenMonitor}
-        className={`h-7 inline-flex items-center gap-1.5 px-2 rounded-md border font-mono text-[11px] transition-colors ${
+        className={`h-7 inline-flex items-center gap-1.5 px-2 rounded-md border font-mono text-[11px] shrink-0 whitespace-nowrap transition-colors ${
           timingHealthy
             ? "bg-pitch border-pine/70 text-mist hover:border-pine"
             : "bg-pitch border-signal text-frost"
         }`}
       >
         <span
-          className={`w-1.5 h-1.5 rounded-full ${
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
             timingHealthy ? "bg-pine" : "bg-signal animate-pulse"
           }`}
         />
         <span>{hz} Hz</span>
         <span className="text-fog">·</span>
-        <span className="text-fog">NODES: {onlineNodeCount}</span>
+        <span className="text-fog hidden 2xl:inline">NODES: {onlineNodeCount}</span>
+        <span className="text-fog 2xl:hidden">N:{onlineNodeCount}</span>
       </button>
     </HelpTooltip>
   );
@@ -332,17 +333,17 @@ export function TopStatusBar() {
   const onlineNodeCount = discoveredNodes.filter((n) => n.online).length;
 
   return (
-    <header className="shrink-0 bg-slate-dark border-b border-steel px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+    <header className="shrink-0 bg-slate-dark border-b border-steel px-2.5 2xl:px-3 py-1.5 flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5 2xl:gap-2">
       {/* Brand + App Menus + Frame Timing Telemetry */}
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 2xl:gap-3 min-w-0">
+        <div className="flex items-center gap-1.5 2xl:gap-2 shrink-0">
           <TaktLightLogo className="w-6 h-6 shrink-0" />
-          <span className="font-sans font-semibold text-base tracking-wide text-mist">
+          <span className="font-sans font-semibold text-sm 2xl:text-base tracking-wide text-mist">
             TAKTLIGHT
           </span>
           <span
             data-testid="app-version-badge"
-            className="font-mono text-[10px] text-fog/80 tracking-tight self-end pb-0.5"
+            className="hidden 2xl:inline font-mono text-[10px] text-fog/80 tracking-tight self-end pb-0.5"
           >
             v{pkg.version}
           </span>
@@ -806,18 +807,23 @@ export function TopStatusBar() {
               data-testid="topbar-foh-lock-btn"
               aria-pressed={fohShowLock}
               onClick={() => setFohShowLock(!fohShowLock)}
-              className={`h-7 inline-flex items-center gap-1 px-2 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
+              className={`h-7 inline-flex items-center gap-1 px-2 rounded-md border font-mono text-[11px] font-semibold shrink-0 whitespace-nowrap transition-colors ${
                 fohShowLock
                   ? "bg-ember/25 border-ember text-frost"
                   : "bg-ink border-steel text-mist hover:border-fog hover:text-frost"
               }`}
             >
               {fohShowLock ? (
-                <Lock className="w-3 h-3 text-ember" />
+                <Lock className="w-3 h-3 text-ember shrink-0" />
               ) : (
-                <Unlock className="w-3 h-3 text-fog" />
+                <Unlock className="w-3 h-3 text-fog shrink-0" />
               )}
-              <span>{fohShowLock ? "FOH LOCKED" : "FOH Lock"}</span>
+              <span className="hidden 2xl:inline">
+                {fohShowLock ? "FOH LOCKED" : "FOH Lock"}
+              </span>
+              <span className="2xl:hidden">
+                {fohShowLock ? "LOCKED" : "FOH"}
+              </span>
             </button>
           </HelpTooltip>
         </div>
@@ -831,9 +837,9 @@ export function TopStatusBar() {
               type="button"
               data-testid="topbar-local-api-pill"
               onClick={() => openSettingsModal("automation")}
-              className="h-7 inline-flex items-center gap-1.5 px-2 rounded-md border border-pine/70 bg-pitch text-frost font-mono text-[11px] hover:border-ember transition-colors"
+              className="h-7 inline-flex items-center gap-1.5 px-2 rounded-md border border-pine/70 bg-pitch text-frost font-mono text-[11px] shrink-0 whitespace-nowrap hover:border-ember transition-colors"
             >
-              <Plug className="w-3 h-3 text-pine" />
+              <Plug className="w-3 h-3 text-pine shrink-0" />
               <span>API :{localApiStatus.port}</span>
             </button>
           </HelpTooltip>
@@ -875,10 +881,10 @@ export function TopStatusBar() {
             data-testid="topbar-locate-badge"
             onClick={() => void setIdentifiedFixture(null)}
             title="Click to cancel latched Locate / Identify override"
-            className="h-7 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-md bg-ember/25 border border-ember text-frost font-mono text-xs font-semibold hover:bg-ember/40 transition-colors"
+            className="h-7 max-w-[125px] 2xl:max-w-[200px] inline-flex items-center justify-center gap-1.5 px-2 rounded-md bg-ember/25 border border-ember text-frost font-mono text-xs font-semibold hover:bg-ember/40 transition-colors min-w-0"
           >
-            <Sun className="w-3.5 h-3.5 text-ember" />
-            <span>
+            <Sun className="w-3.5 h-3.5 text-ember shrink-0" />
+            <span className="truncate">
               LOCATE:{" "}
               {showState.patch.find((f) => f.id === identifiedFixtureId)?.name ??
                 identifiedFixtureId}
@@ -888,7 +894,7 @@ export function TopStatusBar() {
         {parkedCount > 0 && (
           <div
             data-testid="topbar-park-override-badge"
-            className="h-7 inline-flex items-center rounded-md bg-signal/20 border border-signal text-frost font-mono text-xs font-medium overflow-hidden"
+            className="h-7 inline-flex items-center rounded-md bg-signal/20 border border-signal text-frost font-mono text-xs font-medium overflow-hidden shrink-0 whitespace-nowrap"
           >
             <button
               type="button"
@@ -915,17 +921,17 @@ export function TopStatusBar() {
       </div>
 
       {/* Network Adapter, Histogram Toggle, Grand Master & Blackout */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 2xl:gap-2 shrink-0">
         {/* NIC / Offline Selector */}
         <div className="h-7 inline-flex items-center gap-1.5 bg-ink border border-steel rounded-md px-2">
-          <Network className="w-3.5 h-3.5 text-fog" />
+          <Network className="w-3.5 h-3.5 text-fog shrink-0" />
           <select
             aria-label="Network Output Adapter"
             value={selectionToKey(adapterSelection)}
             onChange={(e) => {
               void setNetworkAdapter(keyToSelection(e.target.value));
             }}
-            className="bg-transparent text-mist font-mono text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember rounded cursor-pointer"
+            className="max-w-[125px] 2xl:max-w-[190px] truncate bg-transparent text-mist font-mono text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember rounded cursor-pointer"
           >
             <option value="auto" className="bg-slate-dark text-mist">
               Auto Interface
@@ -1229,7 +1235,7 @@ export function TopStatusBar() {
               void setBlackout(!blackout);
             }}
             aria-pressed={blackout}
-            className={`h-7 inline-flex items-center justify-center px-3.5 rounded-md font-mono text-xs font-semibold tracking-wider border transition-colors ${
+            className={`h-7 inline-flex items-center justify-center px-2.5 2xl:px-3.5 rounded-md font-mono text-xs font-semibold tracking-wider border shrink-0 whitespace-nowrap transition-colors ${
               blackout
                 ? "bg-signal border-frost text-frost"
                 : "bg-ink border-steel text-mist hover:border-signal"
