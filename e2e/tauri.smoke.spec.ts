@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DmxSniffer } from "./helpers/dmxSniffer";
-import { evalBridge, expect, test } from "./tauri.fixture";
+import { evalBridge, expect, test, waitForPopoutPage } from "./tauri.fixture";
 
 test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
   test("verifies live Tauri IPC connection, test bridge, and 44 Hz telemetry", async ({
@@ -427,6 +427,74 @@ test.describe("TaktLight Real Tauri App E2E (WebView2 CDP)", () => {
       expect(consoleErrors).toEqual([]);
     } finally {
       tauriPage.off("console", onConsole);
+    }
+  });
+
+  test("detaches DMX Monitor pop-out WebView, syncs Blackout & Channel Park bidirectionally, and re-docks cleanly", async ({
+    tauriBrowser,
+    tauriPage,
+  }) => {
+    const gsClose = tauriPage.getByTestId("getting-started-close-btn");
+    if (await gsClose.isVisible().catch(() => false)) {
+      await gsClose.click();
+    }
+
+    // Open DMX Monitor and click the real ↗ pop-out button
+    await tauriPage.getByRole("button", { name: /^Monitor$/i }).click();
+    await expect(tauriPage.getByTestId("monitor-popout-btn")).toBeVisible();
+    await tauriPage.getByTestId("monitor-popout-btn").click();
+
+    const popoutPage = await waitForPopoutPage(tauriBrowser, "monitor", 10_000);
+    const popoutErrors: string[] = [];
+    const onPopoutError = (err: Error) => popoutErrors.push(err.message);
+    popoutPage.on("pageerror", onPopoutError);
+
+    try {
+      await expect(popoutPage.getByTestId("popout-shell-monitor")).toBeVisible({
+        timeout: 10_000,
+      });
+
+      // 1. Toggle BLACKOUT from the secondary pop-out window -> verify main window syncs
+      await popoutPage.getByTestId("popout-blackout-btn").click();
+      await expect
+        .poll(async () => (await evalBridge(tauriPage, (b) => b.getStatus())).blackout)
+        .toBe(true);
+
+      // 2. Toggle BLACKOUT OFF from main window -> verify secondary pop-out syncs
+      await tauriPage.getByRole("button", { name: "BLACKOUT" }).click();
+      await expect
+        .poll(async () => (await evalBridge(popoutPage, (b) => b.getStatus())).blackout)
+        .toBe(false);
+
+      // 3. Park channel 1 inside secondary pop-out window -> verify main window shows PARK badge
+      await popoutPage.getByTestId("dmx-cell-1").click({ button: "right" });
+      await popoutPage.getByTestId("dmx-ctx-park-255").click();
+      await expect(tauriPage.getByTestId("topbar-park-override-badge")).toBeVisible();
+      await expect
+        .poll(async () => (await evalBridge(tauriPage, (b) => b.getStatus())).parkedChannels["1:1"])
+        .toBe(255);
+
+      // Clear park from main window
+      await tauriPage.getByTestId("topbar-release-parked-btn").click();
+      await expect(tauriPage.getByTestId("topbar-park-override-badge")).toBeHidden();
+
+      // 4. Re-dock from inside secondary pop-out window -> verify secondary WebView closes
+      await popoutPage.getByTestId("popout-redock-btn").click();
+      await expect
+        .poll(() =>
+          tauriBrowser
+            .contexts()
+            .flatMap((c) => c.pages().map((p) => p.url()))
+            .filter((u) => u.includes("popout=monitor")).length,
+        )
+        .toBe(0);
+
+      expect(popoutErrors).toEqual([]);
+    } finally {
+      popoutPage.off("pageerror", onPopoutError);
+      if (!popoutPage.isClosed()) {
+        await popoutPage.getByTestId("popout-redock-btn").click().catch(() => undefined);
+      }
     }
   });
 });

@@ -64,9 +64,14 @@ Use [ui-driver.mjs](./scripts/ui-driver.mjs) to inspect and operate the live des
 ### Core Driver Commands (run from `TaktLight/`)
 
 ```powershell
-# 1. Inspect all visible buttons, sliders, selects, inputs, tabs, canvases & hidden file inputs
+# 1. Inspect open WebView2 windows (main + secondary ?popout= windows) and visible controls
+node .agents/skills/real-app-workflow-test/scripts/ui-driver.mjs windows
 node .agents/skills/real-app-workflow-test/scripts/ui-driver.mjs snapshot
 node .agents/skills/real-app-workflow-test/scripts/ui-driver.mjs snapshot --scope "[data-testid='park-inspector']"
+# Target a secondary pop-out window on any command via --window <main|popout|popout:<panel>|<panel>|<index>>
+node .agents/skills/real-app-workflow-test/scripts/ui-driver.mjs status --window popout:monitor
+node .agents/skills/real-app-workflow-test/scripts/ui-driver.mjs click "testid:popout-blackout-btn" --window popout:monitor
+node .agents/skills/real-app-workflow-test/scripts/ui-driver.mjs click "testid:popout-redock-btn" --window popout:monitor
 
 # 2. Capture live window screenshot and ALWAYS inspect visually via read_file
 node .agents/skills/real-app-workflow-test/scripts/ui-driver.mjs screenshot <scratch_dir>/step1.png
