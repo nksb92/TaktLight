@@ -63,10 +63,25 @@ export function serializeShowXmlLocally(show: ShowStateDto): string {
       (d) =>
         `    <DimmerPalette id="${esc(d.id)}" name="${esc(d.name)}" value_start="${d.value_start}" value_end="${d.value_end}" />`,
     ),
-    ...(show.position_palettes ?? []).map(
-      (p) =>
-        `    <PositionPalette id="${esc(p.id)}" name="${esc(p.name)}" pan="${p.pan}" tilt="${p.tilt}" />`,
-    ),
+    ...(show.position_palettes ?? []).map((p) => {
+      const fanAttrs = [
+        p.pan_fan && Math.abs(p.pan_fan) > 1e-6 ? ` pan_fan="${p.pan_fan}"` : "",
+        p.tilt_fan && Math.abs(p.tilt_fan) > 1e-6 ? ` tilt_fan="${p.tilt_fan}"` : "",
+      ].join("");
+      const ovEntries = Object.entries(p.fixture_overrides ?? {}).sort(([a], [b]) =>
+        a.localeCompare(b),
+      );
+      if (ovEntries.length === 0) {
+        return `    <PositionPalette id="${esc(p.id)}" name="${esc(p.name)}" pan="${p.pan}" tilt="${p.tilt}"${fanAttrs} />`;
+      }
+      const ovLines = ovEntries
+        .map(
+          ([fid, ov]) =>
+            `      <FixtureOverride fixture_id="${esc(fid)}" pan="${ov.pan}" tilt="${ov.tilt}" />`,
+        )
+        .join("\n");
+      return `    <PositionPalette id="${esc(p.id)}" name="${esc(p.name)}" pan="${p.pan}" tilt="${p.tilt}"${fanAttrs}>\n${ovLines}\n    </PositionPalette>`;
+    }),
     ...(show.beam_palettes ?? []).map((b) => {
       const attrs = [
         `id="${esc(b.id)}"`,

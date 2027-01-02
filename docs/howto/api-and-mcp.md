@@ -69,8 +69,9 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `POST` | `/api/v1/runtime/hazers/:id/stop-burst` | Stop an active atmospheric burst immediately. |
 | `POST` | `/api/v1/runtime/hazers/disarm-all` | Emergency E-Stop disarming all hazer/fogger safety lanes. |
 | `GET` / `POST` | `/api/v1/runtime/usb-dmx` | List discovered USB-DMX adapters & bindings (`GET`), or trigger a scan / set preferred Auto device (`POST`: `{ "scan": true, "preferred_serial": "EN123456" }`). |
-| `POST` / `DELETE` | `/api/v1/runtime/position` | Set (`{ "target": "all", "pan": 0.5, "tilt": 0.5 }`) or release (`{ "target": "all" }`) live 16-bit Pan/Tilt override. |
-| `POST` / `DELETE` | `/api/v1/runtime/beam` | Set (`{ "target": "all", "zoom": 0.2, "gobo_slot": 2, "prism": 1.0 }`) or release live Beam & Optics override. |
+| `POST` / `DELETE` | `/api/v1/runtime/position` | Set (`{ "target": "all", "pan": 0.5, "tilt": 0.5, "pan_fan": 0.25, "tilt_fan": 0.0, "fixture_overrides": {} }`) or release (`{ "target": "all" }`) live 16-bit Pan/Tilt + Fan override. |
+| `POST` / `DELETE` | `/api/v1/runtime/beam` | Set (`{ "target": "all", "zoom": 0.2, "gobo_slot": 1, "prism": 1.0 }`) or release live Beam & Optics override. |
+| `PUT` / `DELETE` | `/api/v1/runtime/aim-highlight` | Non-destructively output open white on a focused Moving Head (`{ "focused_fixture_id": "mh_1", "group_fixture_ids": ["mh_1", "mh_2"], "dim_others": true }`) while respecting `StageBounds` during aiming (`DELETE` clears). |
 | `PUT` / `DELETE` | `/api/v1/runtime/calibration-preview` | Drive temporary open white + raw physical Pan/Tilt jog (`{ "fixture_ids": ["fx_1"], "pan": 0.25, "tilt": 0.6, "mirrored_pan_fixture_ids": [] }`) bypassing `StageBounds` for live Moving Head limit calibration (`DELETE` exits and restores normal output). |
 | `POST` / `GET` | `/api/v1/runtime/rdm/discover` & `/devices` | Trigger Art-Net `ArtTodRequest` RDM discovery or list discovered RDM responders (`RdmDeviceInfo[]`). |
 | `POST` | `/api/v1/runtime/rdm/devices/:uid/{address,personality,identify}` | Remotely set RDM DMX start address (`1..512`), operating personality (`1..255`), or Identify mode (`true`/`false`). |
@@ -89,7 +90,7 @@ Base URL: `http://127.0.0.1:8765` (replace `8765` with your configured port).
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/groups` & `/:id` | Manage fixture/cell groups and spatial ordering. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/color` & `/:id` | Manage OKLAB multi-stop `<ColorPalette>` presets. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/dimmer` & `/:id` | Manage `<DimmerPalette>` presets. |
-| `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/position` & `/:id` | Manage 16-bit Pan/Tilt `<PositionPalette>` presets. |
+| `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/position` & `/:id` | Manage 16-bit Pan/Tilt `<PositionPalette>` presets (including optional `pan_fan`, `tilt_fan`, and per-fixture `fixture_overrides`). |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/palettes/beam` & `/:id` | Manage optical `<BeamPalette>` presets (`zoom`, `focus`, `iris`, `gobo_slot`, `gobo_rotation`, `prism`, `prism_rotation`, `frost`). |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/fx` & `/:id` | Manage procedural `<FxBlock>` definitions. |
 | `GET` / `PUT` / `DELETE` | `/api/v1/show/scenes` & `/:id` | Manage `<Scene>` definitions. |
@@ -323,8 +324,9 @@ Always let your AI agent inspect live state before authoring:
 | | `upsert_fixture_group` | Create/update a fixture or cell-range group (`fx_001:0..7`) with 1D spatial ordering. |
 | **Palettes & FX** | `create_color_palette` | Create explicit multi-stop palettes or auto-generate `analogous`, `complementary`, `triadic`, or `monochrome` harmonies from `base_hex`. |
 | | `create_dimmer_palette` | Create/update a normalized `0.0..1.0` dimmer palette. |
-| | `upsert_position_palette` | Create/update a normalized 16-bit Pan/Tilt `<PositionPalette>` preset. |
+| | `upsert_position_palette` | Create/update a 16-bit Pan/Tilt `<PositionPalette>` preset (with optional `-1.0..1.0` `pan_fan`/`tilt_fan` and per-fixture `fixture_overrides`). |
 | | `upsert_beam_palette` | Create/update a `<BeamPalette>` preset (`zoom`, `focus`, `iris`, `gobo_slot`, `gobo_rotation`, `prism`, `prism_rotation`, `frost`). |
+| | `set_aim_highlight` | Enable or clear non-destructive Moving Head open-white aiming highlight (`focused_fixture_id`, `group_fixture_ids`, `dim_others`). |
 | | `upsert_fx_block` | Create/update a `static_trait`, `curve_1d`, `step_chase`, `spatial_shader_2d`, `motion_2d`, or `scene_sequence` block. |
 | | `upsert_scene` | Create/update a bank-organized scene referencing FX blocks or a timeline. |
 | **Timeline** | `analyze_timeline_audio` | Run offline dual-band FFT analysis on a WAV file (or synthetic beat track) to get BPM & kick/snare transients. |

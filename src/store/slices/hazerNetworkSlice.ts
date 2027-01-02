@@ -197,6 +197,10 @@ export function createHazerNetworkSlice(
           snapshot.calibration_preview !== undefined
             ? snapshot.calibration_preview
             : null,
+        aimHighlight:
+          snapshot.aim_highlight !== undefined
+            ? snapshot.aim_highlight
+            : null,
         fixtureLibraryRevision:
           snapshot.fixture_library_revision ?? state.fixtureLibraryRevision,
         activeTimelineId:

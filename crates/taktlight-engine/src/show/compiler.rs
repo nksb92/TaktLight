@@ -118,13 +118,46 @@ pub fn compile_render_plan(
         compiled_fixtures.push(compiled_fx);
     }
 
+    let fixture_index_by_id: HashMap<&str, usize> = compiled_fixtures
+        .iter()
+        .enumerate()
+        .map(|(idx, fx)| (fx.id.as_str(), idx))
+        .collect();
+
+    let compile_group_fixtures =
+        |raw_cells: &[usize], order: super::spatial::OrderRule| -> Vec<(usize, f32)> {
+            let mut raw_fx: Vec<usize> = Vec::new();
+            for &c_idx in raw_cells {
+                if let Some(cell) = compiled_cells.get(c_idx) {
+                    if !raw_fx.contains(&cell.fixture_index) {
+                        raw_fx.push(cell.fixture_index);
+                    }
+                }
+            }
+            let total_fx = raw_fx.len();
+            raw_fx
+                .into_iter()
+                .enumerate()
+                .map(|(i, fx_idx)| (fx_idx, compute_order_u(order, i, total_fx)))
+                .collect()
+        };
+
     let mut compiled_groups = Vec::with_capacity(show.groups.len());
     for grp in &show.groups {
         let mut raw_cell_indices: Vec<usize> = Vec::new();
+        let mut raw_fixture_indices: Vec<usize> = Vec::new();
         for target_str in &grp.targets {
             let parsed = TargetRef::from_str(target_str)?;
             if let Some(&(cell_start, cell_count)) = fixture_cell_ranges.get(parsed.fixture_id()) {
-                for local_idx in parsed.expand_cell_indices(cell_count) {
+                let expanded = parsed.expand_cell_indices(cell_count);
+                if !expanded.is_empty() {
+                    if let Some(&fx_idx) = fixture_index_by_id.get(parsed.fixture_id()) {
+                        if !raw_fixture_indices.contains(&fx_idx) {
+                            raw_fixture_indices.push(fx_idx);
+                        }
+                    }
+                }
+                for local_idx in expanded {
                     raw_cell_indices.push(cell_start + (local_idx as usize));
                 }
             }
@@ -135,12 +168,19 @@ pub fn compile_render_plan(
             .enumerate()
             .map(|(i, global_cell_idx)| (global_cell_idx, compute_order_u(grp.order, i, total)))
             .collect();
+        let total_fx = raw_fixture_indices.len();
+        let fixtures: Vec<(usize, f32)> = raw_fixture_indices
+            .into_iter()
+            .enumerate()
+            .map(|(i, fx_idx)| (fx_idx, compute_order_u(grp.order, i, total_fx)))
+            .collect();
 
         compiled_groups.push(CompiledGroup {
             id: grp.id.clone(),
             name: grp.name.clone(),
             order: grp.order,
             cells,
+            fixtures,
         });
     }
 
@@ -164,6 +204,7 @@ pub fn compile_render_plan(
             if raw_cells.is_empty() || compiled_groups.iter().any(|g| g.id == gid) {
                 continue;
             }
+            let fixtures = compile_group_fixtures(&raw_cells, OrderRule::Linear);
             let total = raw_cells.len();
             let cells: Vec<(usize, f32)> = raw_cells
                 .into_iter()
@@ -175,6 +216,7 @@ pub fn compile_render_plan(
                 name: format!("Auto-Pilot Role ({})", role.as_str()),
                 order: OrderRule::Linear,
                 cells,
+                fixtures,
             });
         }
         if !generic_cells.is_empty()
@@ -182,6 +224,7 @@ pub fn compile_render_plan(
                 .iter()
                 .any(|g| g.id == crate::audio::autopilot::IMPLICIT_GENERIC_ROLE_GROUP)
         {
+            let fixtures = compile_group_fixtures(&generic_cells, OrderRule::Linear);
             let total = generic_cells.len();
             let cells: Vec<(usize, f32)> = generic_cells
                 .into_iter()
@@ -193,6 +236,7 @@ pub fn compile_render_plan(
                 name: "Auto-Pilot Role (generic)".to_string(),
                 order: OrderRule::Linear,
                 cells,
+                fixtures,
             });
         }
     }
@@ -207,10 +251,11 @@ pub fn compile_render_plan(
         .iter()
         .map(CompiledDimmerPalette::from_def)
         .collect();
+    let compiled_fixture_ids: Vec<&str> = compiled_fixtures.iter().map(|f| f.id.as_str()).collect();
     let position_palettes: Vec<CompiledPositionPalette> = show
         .position_palettes
         .iter()
-        .map(CompiledPositionPalette::from_def)
+        .map(|def| CompiledPositionPalette::from_def_with_fixture_ids(def, &compiled_fixture_ids))
         .collect();
     let beam_palettes: Vec<CompiledBeamPalette> = show
         .beam_palettes

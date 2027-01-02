@@ -3,6 +3,7 @@ pub mod external_control_routes;
 pub mod live_console_routes;
 pub mod mcp;
 pub mod mcp_live_console;
+pub mod mcp_moving_heads;
 pub mod openapi;
 pub mod remote;
 pub mod routes;

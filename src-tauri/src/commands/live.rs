@@ -82,12 +82,12 @@ use taktlight_engine::show::undo::{AutosaveManager, ShowCommand, UndoHistory};
 use taktlight_engine::show::xml::{
     deserialize_show_xml, serialize_show_xml, BeamPaletteDef, ColorPaletteDef, DimmerPaletteDef,
     DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef, LiveFaderDef,
-    PositionPaletteDef, SceneDef, ShowState, TimelineDef,
+    PositionFixtureOverride, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
 };
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
-    AudioReactiveRuntime, CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride,
-    PaletteOverrideRuntime, RuntimeControl,
+    AimHighlightRuntime, AudioReactiveRuntime, CalibrationPreviewRuntime, LiveBeamOverride,
+    LivePositionOverride, PaletteOverrideRuntime, RuntimeControl,
 };
 use taktlight_engine::sync::link::AbletonLinkService;
 use taktlight_engine::sync::{ExternalSyncSource, ExternalSyncStatus, MidiClockTracker};
@@ -101,8 +101,18 @@ pub(crate) fn set_live_position_override_command(
     target: String,
     pan: f32,
     tilt: f32,
+    pan_fan: Option<f32>,
+    tilt_fan: Option<f32>,
+    fixture_overrides: Option<BTreeMap<String, PositionFixtureOverride>>,
 ) -> EngineSnapshotDto {
-    state.set_live_position_override(target, pan, tilt)
+    state.set_live_position_override_ex(
+        target,
+        pan,
+        tilt,
+        pan_fan.unwrap_or(0.0),
+        tilt_fan.unwrap_or(0.0),
+        fixture_overrides.unwrap_or_default(),
+    )
 }
 
 #[tauri::command]
@@ -136,6 +146,14 @@ pub(crate) fn set_calibration_preview_command(
     preview: Option<CalibrationPreviewRuntime>,
 ) -> EngineSnapshotDto {
     state.set_calibration_preview(preview)
+}
+
+#[tauri::command]
+pub(crate) fn set_aim_highlight_command(
+    state: State<'_, AppState>,
+    highlight: Option<AimHighlightRuntime>,
+) -> EngineSnapshotDto {
+    state.set_aim_highlight(highlight)
 }
 
 #[tauri::command]

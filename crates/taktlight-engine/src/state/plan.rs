@@ -236,6 +236,8 @@ pub struct CompiledGroup {
     pub name: String,
     pub order: OrderRule,
     pub cells: Vec<(usize, f32)>,
+    #[serde(default)]
+    pub fixtures: Vec<(usize, f32)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

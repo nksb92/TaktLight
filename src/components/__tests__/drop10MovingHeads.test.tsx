@@ -452,4 +452,231 @@ describe("Drop 10 — Moving Heads UI, Stage Bounds, RDM & Fixture Builder", () 
     expect((await screen.findAllByText("Tilt")).length).toBeGreaterThan(0);
     expect((await screen.findAllByText(/Color Wheel/i)).length).toBeGreaterThan(0);
   });
+
+  it("renders dynamic OFL gobo wheel slots (#104), hides gobos on wash heads, and supports Pan/Tilt Fan, Highlight stepper, per-fixture overrides, and 1-click Update (#106)", async () => {
+    const spotJson = JSON.stringify({
+      name: "ClubSpot 9G",
+      categories: ["Moving Head"],
+      meta: { authors: ["Test"], createDate: "2026-01-01", lastModifyDate: "2026-01-01" },
+      wheels: {
+        "Gobo 1": {
+          slots: [
+            { type: "Open" },
+            { type: "Gobo", name: "Stars" },
+            { type: "Gobo", name: "Breakup" },
+            { type: "Gobo", name: "Dots" },
+            { type: "Gobo", name: "Cone" },
+            { type: "Gobo", name: "Rings" },
+            { type: "Gobo", name: "Bars" },
+            { type: "Gobo", name: "Pinwheel" },
+            { type: "Gobo", name: "Spiral" },
+          ],
+        },
+      },
+      availableChannels: {
+        Pan: { capability: { type: "Pan" } },
+        Tilt: { capability: { type: "Tilt" } },
+        Dimmer: { capability: { type: "Intensity" } },
+        Gobo: {
+          capabilities: Array.from({ length: 9 }, (_, i) => ({
+            dmxRange: [i * 12, i * 12 + 11],
+            type: "WheelSlot",
+            wheel: "Gobo 1",
+            slotNumber: i + 1,
+          })),
+        },
+      },
+      modes: [{ name: "4ch", channels: ["Pan", "Tilt", "Dimmer", "Gobo"] }],
+    });
+    const washJson = JSON.stringify({
+      name: "LED Wash MH",
+      categories: ["Moving Head"],
+      meta: { authors: ["Test"], createDate: "2026-01-01", lastModifyDate: "2026-01-01" },
+      availableChannels: {
+        Pan: { capability: { type: "Pan" } },
+        Tilt: { capability: { type: "Tilt" } },
+        Dimmer: { capability: { type: "Intensity" } },
+        Zoom: { capability: { type: "Zoom" } },
+      },
+      modes: [{ name: "4ch", channels: ["Pan", "Tilt", "Dimmer", "Zoom"] }],
+    });
+    await useTaktStore.getState().saveUserFixture("spot_9g", spotJson);
+    await useTaktStore.getState().saveUserFixture("wash_mh", washJson);
+
+    useTaktStore.setState((s) => ({
+      showState: {
+        ...s.showState,
+        patch: [
+          {
+            id: "spot_1",
+            name: "Spot 1",
+            profile: "user/spot_9g.json",
+            mode: "4ch",
+            universe: 1,
+            address: 1,
+            channel_count: 4,
+            grid_pos: { x: 0.2, y: 0.5, rotation: 0, scale_x: 1, scale_y: 1 },
+            calibration: { gamma: 1, min_dimmer_dmx: 0, max_dimmer_dmx: 255, white_mode: "replace", white_gain: 1 },
+          },
+          {
+            id: "spot_2",
+            name: "Spot 2",
+            profile: "user/spot_9g.json",
+            mode: "4ch",
+            universe: 1,
+            address: 5,
+            channel_count: 4,
+            grid_pos: { x: 0.8, y: 0.5, rotation: 0, scale_x: 1, scale_y: 1 },
+            calibration: { gamma: 1, min_dimmer_dmx: 0, max_dimmer_dmx: 255, white_mode: "replace", white_gain: 1 },
+          },
+          {
+            id: "wash_1",
+            name: "Wash 1",
+            profile: "user/wash_mh.json",
+            mode: "4ch",
+            universe: 1,
+            address: 9,
+            channel_count: 4,
+            grid_pos: { x: 0.5, y: 0.5, rotation: 0, scale_x: 1, scale_y: 1 },
+            calibration: { gamma: 1, min_dimmer_dmx: 0, max_dimmer_dmx: 255, white_mode: "replace", white_gain: 1 },
+          },
+        ],
+        groups: [
+          {
+            id: "grp_spots",
+            name: "Truss Spots",
+            order: "linear",
+            targets: ["spot_1", "spot_2"],
+          },
+        ],
+      },
+    }));
+
+    const { unmount } = render(<MovingHeadControlPanel />);
+
+    // Select Wash 1 -> Gobo Wheel section must hide!
+    fireEvent.change(screen.getByLabelText("Moving Head Target"), {
+      target: { value: "wash_1" },
+    });
+    expect(screen.queryByTestId("mh-gobo-wheel-section")).toBeNull();
+
+    // Select Truss Spots group -> all 9 OFL slots (0..8, including 8: Spiral) render!
+    fireEvent.change(screen.getByLabelText("Moving Head Target"), {
+      target: { value: "grp_spots" },
+    });
+    expect(screen.getByTestId("mh-gobo-wheel-section")).toBeInTheDocument();
+    expect(screen.getByTestId("mh-gobo-slot-0")).toHaveTextContent("Open");
+    expect(screen.getByTestId("mh-gobo-slot-1")).toHaveTextContent("1: Stars");
+    expect(screen.getByTestId("mh-gobo-slot-8")).toHaveTextContent("8: Spiral");
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mh-gobo-slot-8"));
+      await Promise.resolve();
+    });
+    expect(useTaktStore.getState().liveBeamOverrides.grp_spots.gobo_slot).toBe(8);
+
+    // Adjust Pan Fan & Tilt Fan
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Pan Fan"), { target: { value: "0.4" } });
+      fireEvent.change(screen.getByLabelText("Tilt Fan"), { target: { value: "-0.2" } });
+      await Promise.resolve();
+    });
+    expect(useTaktStore.getState().livePositionOverrides.grp_spots.pan_fan).toBeCloseTo(0.4);
+    expect(useTaktStore.getState().livePositionOverrides.grp_spots.tilt_fan).toBeCloseTo(-0.2);
+
+    // Enable Highlight, step to Spot 2 via →, aim Spot 2 on XY Pad
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mh-highlight-switch"));
+      await Promise.resolve();
+    });
+    expect(useTaktStore.getState().aimHighlight?.focused_fixture_id).toBe("spot_1");
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mh-highlight-next-btn"));
+      await Promise.resolve();
+    });
+    expect(useTaktStore.getState().aimHighlight?.focused_fixture_id).toBe("spot_2");
+
+    const pad = screen.getByTestId("moving-head-xy-pad");
+    Object.defineProperty(pad, "getBoundingClientRect", {
+      value: () => ({
+        left: 0,
+        top: 0,
+        width: 200,
+        height: 200,
+        right: 200,
+        bottom: 200,
+        x: 0,
+        y: 0,
+        toJSON: () => {},
+      }),
+    });
+    await act(async () => {
+      fireEvent.pointerDown(pad, { clientX: 40, clientY: 60, pointerId: 1 });
+      fireEvent.pointerUp(pad, { pointerId: 1 });
+      await Promise.resolve();
+    });
+    expect(
+      useTaktStore.getState().livePositionOverrides.grp_spots.fixture_overrides?.spot_2,
+    ).toEqual({ pan: 0.2, tilt: 0.7 });
+
+    // Step backward via ←
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mh-highlight-prev-btn"));
+      await Promise.resolve();
+    });
+    expect(useTaktStore.getState().aimHighlight?.focused_fixture_id).toBe("spot_1");
+
+    // Save Position & Beam Palettes, tweak values, and click 1-click Update!
+    fireEvent.click(screen.getByTestId("mh-setup-toggle-btn"));
+    fireEvent.change(screen.getByLabelText("Position Palette Name"), {
+      target: { value: "DJ Converge" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mh-save-pos-palette-btn"));
+      fireEvent.click(screen.getByTestId("mh-save-beam-palette-btn"));
+      await Promise.resolve();
+    });
+    expect(useTaktStore.getState().showState.position_palettes).toHaveLength(1);
+    expect(
+      useTaktStore.getState().showState.position_palettes![0].fixture_overrides?.spot_2,
+    ).toEqual({ pan: 0.2, tilt: 0.7 });
+
+    // Toggle Highlight OFF -> clears runtime highlight, then adjust Pan Fan & click 1-click Update
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mh-highlight-switch"));
+      await Promise.resolve();
+    });
+    expect(useTaktStore.getState().aimHighlight).toBeNull();
+
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Pan Fan"), { target: { value: "-0.5" } });
+      fireEvent.change(screen.getByLabelText("Zoom"), { target: { value: "0.85" } });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mh-update-pos-palette-btn"));
+      fireEvent.click(screen.getByTestId("mh-update-beam-palette-btn"));
+      await Promise.resolve();
+    });
+    expect(
+      useTaktStore.getState().showState.position_palettes![0].pan_fan,
+    ).toBeCloseTo(-0.5);
+    expect(
+      useTaktStore.getState().showState.beam_palettes![0].zoom,
+    ).toBeCloseTo(0.85);
+
+    // Clear individual fixture trims via Trim (1) × button
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mh-reset-fixture-overrides-btn"));
+      await Promise.resolve();
+    });
+    expect(
+      useTaktStore.getState().livePositionOverrides.grp_spots.fixture_overrides,
+    ).toBeUndefined();
+
+    // Unmount clears any active highlight
+    unmount();
+    expect(useTaktStore.getState().aimHighlight).toBeNull();
+  });
 });

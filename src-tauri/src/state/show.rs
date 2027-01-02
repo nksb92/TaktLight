@@ -286,7 +286,15 @@ impl AppState {
                 imported.summary.audio_extracted.len()
             )
         };
-        let snapshot = self.replace_show_clearing_history(parsed, Some(toast), false)?;
+        let before = self.show_state.read().clone();
+        let snapshot = self.execute_show_command(
+            ShowCommand::ReplaceShowState {
+                before: Box::new(before),
+                after: Box::new(parsed),
+            },
+            Some(toast),
+            false,
+        )?;
         self.autopilot.lock().reset_for_new_show();
         self.sync_midi_bindings_cache();
         self.update_runtime(|rt| {
@@ -298,6 +306,7 @@ impl AppState {
             rt.live_position_overrides.clear();
             rt.live_beam_overrides.clear();
             rt.calibration_preview = None;
+            rt.aim_highlight = None;
         });
         *self.current_project_path.lock() = None;
 
@@ -356,6 +365,7 @@ impl AppState {
             rt.live_position_overrides.clear();
             rt.live_beam_overrides.clear();
             rt.calibration_preview = None;
+            rt.aim_highlight = None;
         });
         Ok(res)
     }
@@ -477,6 +487,30 @@ impl AppState {
         } else {
             0.5
         };
+        palette.pan_fan = if palette.pan_fan.is_finite() {
+            palette.pan_fan.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        palette.tilt_fan = if palette.tilt_fan.is_finite() {
+            palette.tilt_fan.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        palette.fixture_overrides = palette
+            .fixture_overrides
+            .into_iter()
+            .filter(|(fid, ov)| !fid.trim().is_empty() && ov.pan.is_finite() && ov.tilt.is_finite())
+            .map(|(fid, ov)| {
+                (
+                    fid.trim().to_string(),
+                    taktlight_engine::show::xml::PositionFixtureOverride {
+                        pan: ov.pan.clamp(0.0, 1.0),
+                        tilt: ov.tilt.clamp(0.0, 1.0),
+                    },
+                )
+            })
+            .collect();
         let before = self
             .show_state
             .read()

@@ -301,7 +301,7 @@ export function createProjectFilesSlice(
         );
         if (!res) return null;
         storeRuntimeRefs.savedProjectFileHandle = null;
-        get().applyShowSnapshot(res.snapshot, { markClean: true, replaceBanks: true });
+        get().applyShowSnapshot(res.snapshot, { replaceBanks: true });
         await get().loadFixtures();
         void get().checkShowAudioFiles();
         const summaryText = `Verified ${res.summary.verified_sha256_count} SHA-256 digest(s), imported ${res.summary.fixtures_imported.length} fixture(s), extracted ${res.summary.audio_extracted.length} audio file(s)`;

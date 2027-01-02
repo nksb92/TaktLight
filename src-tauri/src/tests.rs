@@ -1713,11 +1713,26 @@ fn app_state_exports_and_imports_portable_takt_zip_bundle_with_undo() {
         .get_entry("user/bundle_test_par.json")
         .is_some());
 
-    // Importing a bundle establishes a fresh project baseline (undo must NOT unload it)
-    assert!(!imported.snapshot.can_undo);
+    // Importing a bundle pushes a single undoable ReplaceShowState transaction
+    assert!(imported.snapshot.can_undo);
+    assert!(imported.snapshot.is_dirty);
     let after_undo = dst_state.undo().unwrap();
-    assert_eq!(after_undo.show.patch.len(), 2);
-    assert!(after_undo.toast.is_none());
+    assert_eq!(after_undo.show.patch.len(), 0);
+    assert!(!after_undo.can_undo);
+    assert!(after_undo.can_redo);
+    assert!(!after_undo.is_dirty);
+    // Bundled custom fixture profile remains available non-destructively in library
+    assert!(dst_state
+        .fixture_library
+        .read()
+        .get_entry("user/bundle_test_par.json")
+        .is_some());
+
+    // Redoing restores the imported bundle cleanly
+    let after_redo = dst_state.redo().unwrap();
+    assert_eq!(after_redo.show.patch.len(), 2);
+    assert!(after_redo.can_undo);
+    assert!(after_redo.is_dirty);
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }

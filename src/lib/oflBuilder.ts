@@ -1364,16 +1364,33 @@ export function validateAndExpandOflLocally(
         wheelSlots.some((s) => s.type === "Gobo") ||
         (wheelName ?? "").toLowerCase().includes("gobo") ||
         chName.toLowerCase().includes("gobo");
-      const slots = wheelCaps.map((c, idx) => {
-        const slotNum = Math.max(1, Math.round(Number(c.slotNumber ?? idx + 1)));
+      const seenGobo = new Set<number>();
+      const slots: ResolvedWheelSlot[] = [];
+      if (
+        isGobo &&
+        (caps[0]?.type === "Open" || caps[0]?.type === "NoFunction") &&
+        Array.isArray(caps[0].dmxRange) &&
+        caps[0].dmxRange[0] === 0 &&
+        wheelSlots[Math.max(1, Math.round(Number(wheelCaps[0].slotNumber ?? 1))) - 1]?.type !== "Open"
+      ) {
+        slots.push({ slot_number: 0, dmx_range: caps[0].dmxRange as [number, number], name: "Open", colors_hex: [] });
+      }
+      for (let idx = 0; idx < wheelCaps.length; idx++) {
+        const c = wheelCaps[idx];
+        const rawN = c.slotNumber != null ? Number(c.slotNumber) : idx + 1;
+        if (isGobo && Math.abs(rawN - Math.round(rawN)) > 0.01) continue;
+        const slotNum = Math.max(1, Math.round(rawN));
+        if (isGobo && seenGobo.has(slotNum)) continue;
+        seenGobo.add(slotNum);
         const defSlot = wheelSlots[slotNum - 1];
-        return {
+        const fallbackName = defSlot?.type === "Open" ? "Open" : defSlot?.type === "Closed" ? "Closed" : null;
+        slots.push({
           slot_number: slotNum,
           dmx_range: (c.dmxRange as [number, number]) ?? [0, 255],
-          name: defSlot?.name ?? null,
+          name: defSlot?.name ?? fallbackName ?? (typeof c.effectName === "string" ? c.effectName : null),
           colors_hex: defSlot?.colors ?? [],
-        };
-      });
+        });
+      }
       return isGobo
         ? { kind: "gobo_wheel", wheel_name: wheelName, slots }
         : { kind: "wheel_slot", wheel_name: wheelName, slots };

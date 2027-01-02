@@ -82,12 +82,13 @@ use taktlight_engine::show::undo::{AutosaveManager, ShowCommand, UndoHistory};
 use taktlight_engine::show::xml::{
     clamp_priority, deserialize_show_xml, serialize_show_xml, BeamPaletteDef, ColorPaletteDef,
     DimmerPaletteDef, DurationUnit, FixtureGroupDef, FxBlockDef, GroupMixerStripDef, HazerLaneDef,
-    LiveFaderDef, LiveFaderSource, PositionPaletteDef, SceneDef, ShowState, TimelineDef,
+    LiveFaderDef, LiveFaderSource, PositionFixtureOverride, PositionPaletteDef, SceneDef,
+    ShowState, TimelineDef,
 };
 use taktlight_engine::state::plan::{CompiledCell, RenderPlan, UniverseConfig};
 use taktlight_engine::state::runtime::{
-    AudioReactiveRuntime, CalibrationPreviewRuntime, LiveBeamOverride, LivePositionOverride,
-    PaletteOverrideRuntime, RuntimeControl,
+    AimHighlightRuntime, AudioReactiveRuntime, CalibrationPreviewRuntime, LiveBeamOverride,
+    LivePositionOverride, PaletteOverrideRuntime, RuntimeControl,
 };
 use taktlight_engine::sync::link::AbletonLinkService;
 use taktlight_engine::sync::{ExternalSyncSource, ExternalSyncStatus, MidiClockTracker};
@@ -102,7 +103,28 @@ impl AppState {
         pan: f32,
         tilt: f32,
     ) -> EngineSnapshotDto {
-        self.update_runtime(|rt| rt.set_live_position_override(target, pan, tilt));
+        self.set_live_position_override_ex(target, pan, tilt, 0.0, 0.0, BTreeMap::new())
+    }
+
+    pub fn set_live_position_override_ex(
+        &self,
+        target: String,
+        pan: f32,
+        tilt: f32,
+        pan_fan: f32,
+        tilt_fan: f32,
+        fixture_overrides: BTreeMap<String, PositionFixtureOverride>,
+    ) -> EngineSnapshotDto {
+        self.update_runtime(|rt| {
+            rt.set_live_position_override_ex(
+                target,
+                pan,
+                tilt,
+                pan_fan,
+                tilt_fan,
+                fixture_overrides,
+            )
+        });
         self.snapshot()
     }
 
@@ -130,6 +152,11 @@ impl AppState {
         preview: Option<CalibrationPreviewRuntime>,
     ) -> EngineSnapshotDto {
         self.update_runtime(|rt| rt.set_calibration_preview(preview));
+        self.snapshot()
+    }
+
+    pub fn set_aim_highlight(&self, highlight: Option<AimHighlightRuntime>) -> EngineSnapshotDto {
+        self.update_runtime(|rt| rt.set_aim_highlight(highlight));
         self.snapshot()
     }
 

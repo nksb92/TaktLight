@@ -10,16 +10,15 @@ use serde_json::{json, Value};
 use taktlight_engine::ofl::catalog::CatalogSearchQuery;
 use taktlight_engine::ofl::creator::FixtureCreatorSpec;
 use taktlight_engine::protocol::usb_dmx::UsbDmxProfile;
-use taktlight_engine::show::patch::{FixtureRole, ModeSwitchStrategy, StageBounds};
+use taktlight_engine::show::patch::{FixtureRole, ModeSwitchStrategy};
 use taktlight_engine::show::spatial::OrderRule;
 use taktlight_engine::show::xml::{
-    BeamPaletteDef, ClipDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef,
-    PositionPaletteDef, SceneDef, TimelineDef, TrackType,
+    ClipDef, ColorPaletteDef, DimmerPaletteDef, FixtureGroupDef, FxBlockDef, SceneDef, TimelineDef,
+    TrackType,
 };
 use taktlight_engine::state::plan::{
     ArtNetOutputMode, ProtocolKind, SacnOutputMode, UniverseConfig,
 };
-use taktlight_engine::state::runtime::LiveBeamOverride;
 
 use crate::{normalize_display_path, AppState};
 
@@ -909,98 +908,8 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                 }
             }
         }),
-        json!({
-            "name": "upsert_position_palette",
-            "description": "Create or update a named moving-head PositionPalette preset (normalized 0.0..=1.0 Pan/Tilt, undoable).",
-            "inputSchema": {
-                "type": "object",
-                "required": ["id", "name", "pan", "tilt"],
-                "properties": {
-                    "id": { "type": "string", "minLength": 1 },
-                    "name": { "type": "string", "minLength": 1 },
-                    "pan": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
-                    "tilt": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
-                }
-            }
-        }),
-        json!({
-            "name": "upsert_beam_palette",
-            "description": "Create or update a named moving-head BeamPalette preset (zoom, focus, iris, gobo_slot, gobo_rotation, prism, prism_rotation, frost, undoable).",
-            "inputSchema": {
-                "type": "object",
-                "required": ["id", "name"],
-                "properties": {
-                    "id": { "type": "string", "minLength": 1 },
-                    "name": { "type": "string", "minLength": 1 },
-                    "zoom": { "type": ["number", "null"], "minimum": 0.0, "maximum": 1.0 },
-                    "focus": { "type": ["number", "null"], "minimum": 0.0, "maximum": 1.0 },
-                    "iris": { "type": ["number", "null"], "minimum": 0.0, "maximum": 1.0 },
-                    "gobo_slot": { "type": ["integer", "null"], "minimum": 0, "maximum": 64 },
-                    "gobo_rotation": { "type": ["number", "null"], "minimum": -1.0, "maximum": 1.0 },
-                    "prism": { "type": ["number", "null"], "minimum": 0.0, "maximum": 1.0 },
-                    "prism_rotation": { "type": ["number", "null"], "minimum": -1.0, "maximum": 1.0 },
-                    "frost": { "type": ["number", "null"], "minimum": 0.0, "maximum": 1.0 }
-                }
-            }
-        }),
-        json!({
-            "name": "update_fixture_stage_bounds",
-            "description": "Configure per-fixture Pan/Tilt invert, Pan/Tilt swap, and physical safe StageBounds min/max limits (0.0..=1.0, undoable).",
-            "inputSchema": {
-                "type": "object",
-                "required": ["fixture_id"],
-                "properties": {
-                    "fixture_id": { "type": "string", "minLength": 1 },
-                    "pan_invert": { "type": "boolean", "default": false },
-                    "tilt_invert": { "type": "boolean", "default": false },
-                    "pan_tilt_swap": { "type": "boolean", "default": false },
-                    "pan_min": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0 },
-                    "pan_max": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0 },
-                    "tilt_min": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0 },
-                    "tilt_max": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0 }
-                }
-            }
-        }),
-        json!({
-            "name": "set_live_position_and_beam",
-            "description": "Apply or clear ephemeral live RuntimeControl Pan/Tilt XY Pad position and/or Beam/Optical overrides (zero undo, zero RenderPlan recompile).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "target": { "type": "string", "default": "all", "description": "'all', group ID, or fixture ID." },
-                    "clear_position": { "type": "boolean", "default": false },
-                    "clear_beam": { "type": "boolean", "default": false },
-                    "pan": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
-                    "tilt": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
-                    "zoom": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
-                    "focus": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
-                    "iris": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
-                    "gobo_slot": { "type": "integer", "minimum": 0, "maximum": 64 },
-                    "gobo_rotation": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
-                    "prism": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
-                    "prism_rotation": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
-                    "frost": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
-                }
-            }
-        }),
-        json!({
-            "name": "rdm_manage",
-            "description": "Discover Art-Net RDM fixtures (ArtTodRequest) or remotely configure DMX start address, operating personality, or Identify mode via ArtRdm.",
-            "inputSchema": {
-                "type": "object",
-                "required": ["action"],
-                "properties": {
-                    "action": { "type": "string", "enum": ["discover", "list", "set_address", "set_personality", "identify"] },
-                    "net": { "type": "integer", "minimum": 0, "maximum": 127 },
-                    "target_ip": { "type": "string" },
-                    "uid": { "type": "string", "description": "RDM responder UID formatted as MMMM:DDDDDDDD." },
-                    "dmx_address": { "type": "integer", "minimum": 1, "maximum": 512 },
-                    "personality": { "type": "integer", "minimum": 1, "maximum": 255 },
-                    "identify": { "type": "boolean" }
-                }
-            }
-        }),
     ];
+    tools.extend(super::mcp_moving_heads::moving_head_mcp_tool_definitions());
     tools.extend(super::mcp_live_console::extra_mcp_tool_definitions());
     tools
 }
@@ -2039,150 +1948,12 @@ fn execute_mcp_tool(app: &AppState, name: &str, args: Value) -> Value {
                 Err(e) => tool_err(format!("Invalid preset arguments: {e}"), None),
             }
         }
-        "upsert_position_palette" => match serde_json::from_value::<PositionPaletteDef>(args) {
-            Ok(pal) => match app.upsert_position_palette(pal) {
-                Ok(snap) => tool_ok(json!({
-                    "revision": snap.revision,
-                    "position_palettes": snap.show.position_palettes
-                })),
-                Err(e) => tool_err(e, None),
-            },
-            Err(e) => tool_err(format!("Invalid position palette payload: {e}"), None),
-        },
-        "upsert_beam_palette" => match serde_json::from_value::<BeamPaletteDef>(args) {
-            Ok(pal) => match app.upsert_beam_palette(pal) {
-                Ok(snap) => tool_ok(json!({
-                    "revision": snap.revision,
-                    "beam_palettes": snap.show.beam_palettes
-                })),
-                Err(e) => tool_err(e, None),
-            },
-            Err(e) => tool_err(format!("Invalid beam palette payload: {e}"), None),
-        },
-        "update_fixture_stage_bounds" => {
-            #[derive(Deserialize)]
-            struct Args {
-                fixture_id: String,
-                #[serde(flatten)]
-                stage_bounds: StageBounds,
-            }
-            match serde_json::from_value::<Args>(args) {
-                Ok(a) => match app.update_fixture_stage_bounds(&a.fixture_id, a.stage_bounds, None)
-                {
-                    Ok(snap) => tool_ok(json!({
-                        "revision": snap.revision,
-                        "fixture_id": a.fixture_id,
-                        "stage_bounds": a.stage_bounds.sanitized()
-                    })),
-                    Err(e) => tool_err(e, None),
-                },
-                Err(e) => tool_err(format!("Invalid stage_bounds arguments: {e}"), None),
-            }
-        }
-        "set_live_position_and_beam" => {
-            let target = args
-                .get("target")
-                .and_then(Value::as_str)
-                .unwrap_or("all")
-                .to_string();
-            let clear_pos = args
-                .get("clear_position")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let clear_beam = args
-                .get("clear_beam")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            if clear_pos {
-                app.clear_live_position_override(Some(target.clone()));
-            } else if let (Some(pan), Some(tilt)) = (
-                args.get("pan").and_then(Value::as_f64),
-                args.get("tilt").and_then(Value::as_f64),
-            ) {
-                app.set_live_position_override(target.clone(), pan as f32, tilt as f32);
-            }
-            if clear_beam {
-                app.clear_live_beam_override(Some(target.clone()));
-            } else {
-                let beam = LiveBeamOverride {
-                    zoom: args.get("zoom").and_then(Value::as_f64).map(|v| v as f32),
-                    focus: args.get("focus").and_then(Value::as_f64).map(|v| v as f32),
-                    iris: args.get("iris").and_then(Value::as_f64).map(|v| v as f32),
-                    gobo_slot: args
-                        .get("gobo_slot")
-                        .and_then(Value::as_u64)
-                        .map(|v| v as u16),
-                    gobo_rotation: args
-                        .get("gobo_rotation")
-                        .and_then(Value::as_f64)
-                        .map(|v| v as f32),
-                    prism: args.get("prism").and_then(Value::as_f64).map(|v| v as f32),
-                    prism_rotation: args
-                        .get("prism_rotation")
-                        .and_then(Value::as_f64)
-                        .map(|v| v as f32),
-                    frost: args.get("frost").and_then(Value::as_f64).map(|v| v as f32),
-                };
-                if beam != LiveBeamOverride::default() {
-                    app.set_live_beam_override(target.clone(), beam);
-                }
-            }
-            let snap = app.snapshot();
-            tool_ok(json!({
-                "live_position_overrides": snap.live_position_overrides,
-                "live_beam_overrides": snap.live_beam_overrides
-            }))
-        }
-        "rdm_manage" => {
-            let action = args.get("action").and_then(Value::as_str).unwrap_or("");
-            match action {
-                "discover" => {
-                    let net = args.get("net").and_then(Value::as_u64).map(|v| v as u8);
-                    let target_ip = args
-                        .get("target_ip")
-                        .and_then(Value::as_str)
-                        .map(String::from);
-                    match app.rdm_discover(net, None, target_ip) {
-                        Ok(snap) => tool_ok(json!({ "devices": snap.discovered_rdm_devices })),
-                        Err(e) => tool_err(e, None),
-                    }
-                }
-                "list" => {
-                    let snap = app.snapshot();
-                    tool_ok(json!({ "devices": snap.discovered_rdm_devices }))
-                }
-                "set_address" => {
-                    let uid = args.get("uid").and_then(Value::as_str).unwrap_or("");
-                    let addr = args.get("dmx_address").and_then(Value::as_u64).unwrap_or(0) as u16;
-                    match app.rdm_set_dmx_address(uid, addr) {
-                        Ok(snap) => tool_ok(json!({ "devices": snap.discovered_rdm_devices })),
-                        Err(e) => tool_err(e, None),
-                    }
-                }
-                "set_personality" => {
-                    let uid = args.get("uid").and_then(Value::as_str).unwrap_or("");
-                    let pers = args.get("personality").and_then(Value::as_u64).unwrap_or(0) as u8;
-                    match app.rdm_set_personality(uid, pers) {
-                        Ok(snap) => tool_ok(json!({ "devices": snap.discovered_rdm_devices })),
-                        Err(e) => tool_err(e, None),
-                    }
-                }
-                "identify" => {
-                    let uid = args.get("uid").and_then(Value::as_str).unwrap_or("");
-                    let identify = args
-                        .get("identify")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    match app.rdm_set_identify(uid, identify) {
-                        Ok(snap) => tool_ok(json!({ "devices": snap.discovered_rdm_devices })),
-                        Err(e) => tool_err(e, None),
-                    }
-                }
-                other => tool_err(format!("Unsupported rdm_manage action '{other}'"), None),
-            }
-        }
         other => {
             if let Some(res) =
+                super::mcp_moving_heads::try_dispatch_moving_head_mcp_tool(app, other, args.clone())
+            {
+                res
+            } else if let Some(res) =
                 super::mcp_live_console::try_dispatch_extra_mcp_tool(app, other, args)
             {
                 res

@@ -69,10 +69,12 @@ type TimelineDef,
 type TrackEnergyAnalysis
 } from "../lib/mixerLogic";
 import {
+type AimHighlightRuntime,
 type BeamPaletteDef,
 type CalibrationPreviewRuntime,
 type LiveBeamOverride,
 type LivePositionOverride,
+type PositionFixtureOverride,
 type PositionPaletteDef,
 type RdmDeviceInfo,
 type StageBounds
@@ -356,6 +358,7 @@ export interface EngineSnapshotDto {
   live_position_overrides?: Record<string, LivePositionOverride>;
   live_beam_overrides?: Record<string, LiveBeamOverride>;
   calibration_preview?: CalibrationPreviewRuntime | null;
+  aim_highlight?: AimHighlightRuntime | null;
 }
 
 export interface MissingFixtureItem {
@@ -481,6 +484,7 @@ export interface TaktStoreState {
   livePositionOverrides: Record<string, LivePositionOverride>;
   liveBeamOverrides: Record<string, LiveBeamOverride>;
   calibrationPreview: CalibrationPreviewRuntime | null;
+  aimHighlight: AimHighlightRuntime | null;
   hazerRuntime: Record<string, HazerLaneRuntimeDto>;
   waveformRenderMode: WaveformRenderMode;
   shortcutsModalOpen: boolean;
@@ -800,13 +804,23 @@ export interface TaktStoreState {
   deletePositionPalette: (id: string) => Promise<void>;
   upsertBeamPalette: (palette: BeamPaletteDef) => Promise<void>;
   deleteBeamPalette: (id: string) => Promise<void>;
-  setLivePositionOverride: (target: string, pan: number, tilt: number) => Promise<void>;
+  setLivePositionOverride: (
+    target: string,
+    pan: number,
+    tilt: number,
+    extras?: {
+      pan_fan?: number;
+      tilt_fan?: number;
+      fixture_overrides?: Record<string, PositionFixtureOverride>;
+    },
+  ) => Promise<void>;
   clearLivePositionOverride: (target?: string | null) => Promise<void>;
   setLiveBeamOverride: (target: string, beam: LiveBeamOverride) => Promise<void>;
   clearLiveBeamOverride: (target?: string | null) => Promise<void>;
   setCalibrationPreview: (
     preview: CalibrationPreviewRuntime | null,
   ) => Promise<void>;
+  setAimHighlight: (highlight: AimHighlightRuntime | null) => Promise<void>;
   rdmDiscover: (options?: { net?: number; addresses?: number[]; targetIp?: string }) => Promise<void>;
   rdmSetDmxAddress: (uid: string, dmxAddress: number) => Promise<void>;
   rdmSetPersonality: (uid: string, personality: number) => Promise<void>;

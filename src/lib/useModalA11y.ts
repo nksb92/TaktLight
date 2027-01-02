@@ -9,9 +9,13 @@ export function getFocusable(container: HTMLElement): HTMLElement[] {
   );
 }
 
+const activeModalStack: symbol[] = [];
+
 /**
  * Shared modal accessibility: moves focus into the dialog on open, traps Tab /
- * Shift+Tab inside it, closes on Escape, and restores prior focus on close.
+ * Shift+Tab inside it, closes the top-most dialog on Escape (capture phase so
+ * workspace key handlers and native input Escape quirks cannot intercept it),
+ * and restores prior focus on close.
  * Attach the returned ref to the element carrying `role="dialog"`.
  */
 export function useModalA11y<T extends HTMLElement = HTMLDivElement>(
@@ -24,6 +28,9 @@ export function useModalA11y<T extends HTMLElement = HTMLDivElement>(
 
   useEffect(() => {
     if (!open) return;
+    const modalId = Symbol("modal");
+    activeModalStack.push(modalId);
+
     const previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const node = ref.current;
@@ -38,8 +45,12 @@ export function useModalA11y<T extends HTMLElement = HTMLDivElement>(
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (activeModalStack[activeModalStack.length - 1] !== modalId) return;
       if (e.key === "Escape") {
+        // Let an open dropdown/context menu inside the modal close first.
+        if (ref.current?.querySelector('[role="menu"]')) return;
         e.preventDefault();
+        e.stopPropagation();
         closeRef.current();
         return;
       }
@@ -66,9 +77,11 @@ export function useModalA11y<T extends HTMLElement = HTMLDivElement>(
         first.focus();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
+      const idx = activeModalStack.lastIndexOf(modalId);
+      if (idx !== -1) activeModalStack.splice(idx, 1);
       if (previouslyFocused && document.contains(previouslyFocused)) {
         previouslyFocused.focus();
       }

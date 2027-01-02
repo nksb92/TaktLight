@@ -161,9 +161,24 @@ describe("Workflow Simplification & Control Deduplication", () => {
     expect(readSceneStaticPosition(withPos, [])).toEqual({
       pan: 0.25,
       tilt: 0.75,
+      panFan: 0,
+      tiltFan: 0,
+      fixtureOverrides: {},
+      paletteRef: null,
       hasPosition: true,
     });
-    const clearedPos = upsertPositionElementInBlock(withPos, null);
+    const withFan = upsertPositionElementInBlock(ensured.block, {
+      pan: 0.4,
+      tilt: 0.6,
+      panFan: 0.5,
+      tiltFan: -0.3,
+    });
+    const readFan = readSceneStaticPosition(withFan, []);
+    expect(readFan.pan).toBeCloseTo(0.4);
+    expect(readFan.tilt).toBeCloseTo(0.6);
+    expect(readFan.panFan).toBeCloseTo(0.5);
+    expect(readFan.tiltFan).toBeCloseTo(-0.3);
+    const clearedPos = upsertPositionElementInBlock(withFan, null);
     expect(readSceneStaticPosition(clearedPos, []).hasPosition).toBe(false);
 
     let withBeam = upsertBeamElementInBlock(ensured.block, {

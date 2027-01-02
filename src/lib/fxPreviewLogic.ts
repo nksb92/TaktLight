@@ -624,6 +624,7 @@ export function evaluateCurve1DPlayhead(params: {
   offset: number;
   isBipolarAdd: boolean;
   fixtureCount: number;
+  order?: OrderRuleStr | null;
   width?: number;
   height?: number;
 }): {
@@ -656,9 +657,10 @@ export function evaluateCurve1DPlayhead(params: {
 
   const count = Math.max(1, Math.min(12, params.fixtureCount));
   const spreadTurns = params.phaseSpreadDeg / 360;
+  const rule = params.order ?? "linear";
   const dots: Array<{ x: number; y: number }> = [];
   for (let i = 0; i < count; i++) {
-    const u = count > 1 ? i / (count - 1) : 0;
+    const u = computeOrderU(rule, i, count);
     const dotPhi = remEuclid(phaseNorm + u * spreadTurns, 1);
     dots.push({
       x: padX + dotPhi * plotW,
@@ -682,6 +684,7 @@ export function evaluateMotion2DPreviewCursor(params: {
   lissajousY: number;
   lissajousPhaseDeg: number;
   fixtureCount: number;
+  order?: OrderRuleStr | null;
   size?: number;
 }): {
   headX: number;
@@ -696,10 +699,13 @@ export function evaluateMotion2DPreviewCursor(params: {
     y: pad + (1 - clamp01(tilt)) * inner,
   });
 
+  const count = Math.max(1, Math.min(8, params.fixtureCount));
+  const rule = params.order ?? "linear";
+  const headU = computeOrderU(rule, 0, count);
   const [headPan, headTilt] = evaluateMotion2DPhase(
     params.shape,
     params.basePhaseCycles,
-    0,
+    headU,
     params.phaseDeg,
     params.phaseSpreadDeg,
     params.centerPan,
@@ -712,10 +718,9 @@ export function evaluateMotion2DPreviewCursor(params: {
   );
   const head = toSvg(headPan, headTilt);
 
-  const count = Math.max(1, Math.min(8, params.fixtureCount));
   const spreadDots: Array<{ x: number; y: number }> = [];
   for (let i = 1; i < count; i++) {
-    const u = i / (count - 1);
+    const u = computeOrderU(rule, i, count);
     const [p, t] = evaluateMotion2DPhase(
       params.shape,
       params.basePhaseCycles,

@@ -145,11 +145,32 @@ export function createPalettesSlice(
 
 
   upsertPositionPalette: async (palette) => {
+    const panFan = Number.isFinite(palette.pan_fan)
+      ? Math.max(-1, Math.min(1, palette.pan_fan as number))
+      : 0;
+    const tiltFan = Number.isFinite(palette.tilt_fan)
+      ? Math.max(-1, Math.min(1, palette.tilt_fan as number))
+      : 0;
+    const cleanOverrides: Record<string, { pan: number; tilt: number }> = {};
+    for (const [fid, ov] of Object.entries(palette.fixture_overrides ?? {})) {
+      const k = fid.trim();
+      if (k && ov && Number.isFinite(ov.pan) && Number.isFinite(ov.tilt)) {
+        cleanOverrides[k] = {
+          pan: Math.max(0, Math.min(1, ov.pan)),
+          tilt: Math.max(0, Math.min(1, ov.tilt)),
+        };
+      }
+    }
     const clean: PositionPaletteDef = {
       id: palette.id.trim(),
       name: palette.name.trim(),
       pan: Math.max(0, Math.min(1, palette.pan)),
       tilt: Math.max(0, Math.min(1, palette.tilt)),
+      ...(Math.abs(panFan) > 1e-6 ? { pan_fan: panFan } : {}),
+      ...(Math.abs(tiltFan) > 1e-6 ? { tilt_fan: tiltFan } : {}),
+      ...(Object.keys(cleanOverrides).length > 0
+        ? { fixture_overrides: cleanOverrides }
+        : {}),
     };
     if (!clean.id || !clean.name) return;
     if (isTauriEnvironment()) {

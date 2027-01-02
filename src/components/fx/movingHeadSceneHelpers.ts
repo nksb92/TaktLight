@@ -1,6 +1,7 @@
 import type {
   BeamPaletteDef,
   LiveBeamOverride,
+  PositionFixtureOverride,
   PositionPaletteDef,
 } from "../../lib/movingHeadLogic";
 import type {
@@ -26,8 +27,26 @@ export type BeamTraitName = (typeof BEAM_TRAIT_NAMES)[number];
 export function readSceneStaticPosition(
   block: FxBlockDef | null,
   positionPalettes: ReadonlyArray<PositionPaletteDef>,
-): { pan: number; tilt: number; hasPosition: boolean } {
-  if (!block) return { pan: 0.5, tilt: 0.5, hasPosition: false };
+): {
+  pan: number;
+  tilt: number;
+  panFan: number;
+  tiltFan: number;
+  fixtureOverrides: Record<string, PositionFixtureOverride>;
+  paletteRef: string | null;
+  hasPosition: boolean;
+} {
+  if (!block) {
+    return {
+      pan: 0.5,
+      tilt: 0.5,
+      panFan: 0,
+      tiltFan: 0,
+      fixtureOverrides: {},
+      paletteRef: null,
+      hasPosition: false,
+    };
+  }
   const posEl = block.elements.find(
     (el): el is Extract<FxElementDef, { kind: "static_trait" }> =>
       el.kind === "static_trait" && el.trait === "position",
@@ -35,11 +54,25 @@ export function readSceneStaticPosition(
   if (posEl) {
     if (posEl.palette_ref) {
       const pal = positionPalettes.find((p) => p.id === posEl.palette_ref);
-      if (pal) return { pan: pal.pan, tilt: pal.tilt, hasPosition: true };
+      if (pal) {
+        return {
+          pan: pal.pan,
+          tilt: pal.tilt,
+          panFan: pal.pan_fan ?? 0,
+          tiltFan: pal.tilt_fan ?? 0,
+          fixtureOverrides: pal.fixture_overrides ?? {},
+          paletteRef: pal.id,
+          hasPosition: true,
+        };
+      }
     }
     return {
       pan: posEl.value_start ?? 0.5,
       tilt: posEl.value_end ?? 0.5,
+      panFan: 0,
+      tiltFan: 0,
+      fixtureOverrides: {},
+      paletteRef: posEl.palette_ref ?? null,
       hasPosition: true,
     };
   }
@@ -52,13 +85,29 @@ export function readSceneStaticPosition(
       el.kind === "static_trait" && el.trait === "tilt",
   );
   if (panEl || tiltEl) {
+    const p0 = panEl?.value_start ?? 0.5;
+    const p1 = panEl?.value_end ?? p0;
+    const t0 = tiltEl?.value_start ?? 0.5;
+    const t1 = tiltEl?.value_end ?? t0;
     return {
-      pan: panEl?.value_start ?? 0.5,
-      tilt: tiltEl?.value_start ?? 0.5,
+      pan: Math.max(0, Math.min(1, 0.5 * (p0 + p1))),
+      tilt: Math.max(0, Math.min(1, 0.5 * (t0 + t1))),
+      panFan: Math.max(-1, Math.min(1, p1 - p0)),
+      tiltFan: Math.max(-1, Math.min(1, t1 - t0)),
+      fixtureOverrides: {},
+      paletteRef: null,
       hasPosition: true,
     };
   }
-  return { pan: 0.5, tilt: 0.5, hasPosition: false };
+  return {
+    pan: 0.5,
+    tilt: 0.5,
+    panFan: 0,
+    tiltFan: 0,
+    fixtureOverrides: {},
+    paletteRef: null,
+    hasPosition: false,
+  };
 }
 
 export function readSceneStaticBeam(
@@ -161,7 +210,13 @@ export function ensureSceneBlock(
 
 export function upsertPositionElementInBlock(
   block: FxBlockDef,
-  pos: { pan: number; tilt: number; paletteRef?: string | null } | null,
+  pos: {
+    pan: number;
+    tilt: number;
+    panFan?: number;
+    tiltFan?: number;
+    paletteRef?: string | null;
+  } | null,
 ): FxBlockDef {
   const filtered = block.elements.filter(
     (el) =>
@@ -172,6 +227,33 @@ export function upsertPositionElementInBlock(
   );
   if (!pos) {
     return { ...block, elements: filtered };
+  }
+  const panFan = Number.isFinite(pos.panFan)
+    ? Math.max(-1, Math.min(1, pos.panFan as number))
+    : 0;
+  const tiltFan = Number.isFinite(pos.tiltFan)
+    ? Math.max(-1, Math.min(1, pos.tiltFan as number))
+    : 0;
+  if (!pos.paletteRef && (Math.abs(panFan) > 1e-6 || Math.abs(tiltFan) > 1e-6)) {
+    const panEl: FxElementDef = {
+      kind: "static_trait",
+      trait: "pan",
+      op: "ltp",
+      palette_ref: null,
+      value_start: pos.pan - 0.5 * panFan,
+      value_end: pos.pan + 0.5 * panFan,
+      order: null,
+    };
+    const tiltEl: FxElementDef = {
+      kind: "static_trait",
+      trait: "tilt",
+      op: "ltp",
+      palette_ref: null,
+      value_start: pos.tilt - 0.5 * tiltFan,
+      value_end: pos.tilt + 0.5 * tiltFan,
+      order: null,
+    };
+    return { ...block, elements: [...filtered, panEl, tiltEl] };
   }
   const nextEl: FxElementDef = {
     kind: "static_trait",

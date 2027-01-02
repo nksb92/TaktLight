@@ -226,11 +226,38 @@ export function parseShowXmlLocally(
 
   const position_palettes: PositionPaletteDef[] = [];
   root.querySelectorAll("Palettes > PositionPalette").forEach((el) => {
+    const panFanRaw = el.getAttribute("pan_fan");
+    const tiltFanRaw = el.getAttribute("tilt_fan");
+    const panFan =
+      panFanRaw !== null && panFanRaw !== "" && Number.isFinite(Number(panFanRaw))
+        ? Math.max(-1, Math.min(1, Number(panFanRaw)))
+        : 0;
+    const tiltFan =
+      tiltFanRaw !== null && tiltFanRaw !== "" && Number.isFinite(Number(tiltFanRaw))
+        ? Math.max(-1, Math.min(1, Number(tiltFanRaw)))
+        : 0;
+    const fixture_overrides: Record<string, { pan: number; tilt: number }> = {};
+    el.querySelectorAll("FixtureOverride").forEach((ovEl) => {
+      const fid = (ovEl.getAttribute("fixture_id") ?? "").trim();
+      const p = Number(ovEl.getAttribute("pan"));
+      const t = Number(ovEl.getAttribute("tilt"));
+      if (fid && Number.isFinite(p) && Number.isFinite(t)) {
+        fixture_overrides[fid] = {
+          pan: Math.max(0, Math.min(1, p)),
+          tilt: Math.max(0, Math.min(1, t)),
+        };
+      }
+    });
     position_palettes.push({
       id: el.getAttribute("id") ?? `pos_${position_palettes.length + 1}`,
       name: el.getAttribute("name") ?? "Position Palette",
-      pan: Number(el.getAttribute("pan") ?? 0.5),
-      tilt: Number(el.getAttribute("tilt") ?? 0.5),
+      pan: Math.max(0, Math.min(1, Number(el.getAttribute("pan") ?? 0.5))),
+      tilt: Math.max(0, Math.min(1, Number(el.getAttribute("tilt") ?? 0.5))),
+      ...(Math.abs(panFan) > 1e-6 ? { pan_fan: panFan } : {}),
+      ...(Math.abs(tiltFan) > 1e-6 ? { tilt_fan: tiltFan } : {}),
+      ...(Object.keys(fixture_overrides).length > 0
+        ? { fixture_overrides }
+        : {}),
     });
   });
 

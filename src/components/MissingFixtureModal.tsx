@@ -97,10 +97,6 @@ export function MissingFixtureModal() {
     return out;
   }, [catalogItems, catalogQuery, fixtureSummaries]);
 
-  if (!isOpen) {
-    return null;
-  }
-
   const pickBestMode = (
     modes: ReadonlyArray<{ name: string; channel_count: number }>,
     desiredChCount: number | null,

@@ -745,6 +745,16 @@ pub(super) struct PalettesXml {
     pub(super) items: Vec<PaletteItemXml>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct PositionFixtureOverrideXml {
+    #[serde(rename = "@fixture_id")]
+    pub(super) fixture_id: String,
+    #[serde(rename = "@pan")]
+    pub(super) pan: f32,
+    #[serde(rename = "@tilt")]
+    pub(super) tilt: f32,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum PaletteItemXml {
     ColorPalette {
@@ -778,6 +788,16 @@ pub(super) enum PaletteItemXml {
         pan: f32,
         #[serde(rename = "@tilt", default = "default_half")]
         tilt: f32,
+        #[serde(rename = "@pan_fan", default, skip_serializing_if = "Option::is_none")]
+        pan_fan: Option<f32>,
+        #[serde(rename = "@tilt_fan", default, skip_serializing_if = "Option::is_none")]
+        tilt_fan: Option<f32>,
+        #[serde(
+            rename = "FixtureOverride",
+            default,
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        fixture_overrides: Vec<PositionFixtureOverrideXml>,
     },
     BeamPalette {
         #[serde(rename = "@id")]

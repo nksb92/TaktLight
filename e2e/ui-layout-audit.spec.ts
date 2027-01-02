@@ -9,7 +9,8 @@ interface LayoutIssue {
     | "out_of_parent_box"
     | "sibling_overlap"
     | "control_text_overflow"
-    | "bar_vertical_misalignment";
+    | "bar_vertical_misalignment"
+    | "header_wrapped";
   view: string;
   viewport: string;
   selector: string;
@@ -42,7 +43,8 @@ async function auditCurrentViewLayout(
           | "out_of_parent_box"
           | "sibling_overlap"
           | "control_text_overflow"
-          | "bar_vertical_misalignment";
+          | "bar_vertical_misalignment"
+          | "header_wrapped";
         view: string;
         viewport: string;
         selector: string;
@@ -229,12 +231,21 @@ async function auditCurrentViewLayout(
         }
       }
 
-      // 4. Header & Bottom Nav vertical alignment check
+      // 4. Header & Bottom Nav vertical alignment check + single-row Top Bar guard (>=1280px)
       const bars = Array.from(document.querySelectorAll("header, nav")).filter(
         isVisible,
       );
       for (const bar of bars) {
         const bRect = bar.getBoundingClientRect();
+        if (bar.tagName.toLowerCase() === "header" && vw >= 1280 && bRect.height > 48) {
+          issues.push({
+            kind: "header_wrapped",
+            view,
+            viewport: vp,
+            selector: describeEl(bar),
+            detail: `header height=${Math.round(bRect.height)}px > 48px (wrapped onto multiple rows at ${vw}px)`,
+          });
+        }
         const barButtons = Array.from(bar.querySelectorAll("button")).filter(
           (btn) => isVisible(btn) && !btn.closest("details, [role='menu']"),
         );
@@ -392,6 +403,48 @@ test.describe("UI Out-of-Box & Alignment Audit", () => {
                 `  [${i.kind}] (${i.view}) ${i.selector}: ${i.detail}`,
             )
             .join("\n"),
+      ).toEqual([]);
+    });
+  }
+
+  for (const vp of [
+    { name: "1280x720", width: 1280, height: 720 },
+    { name: "1440x900", width: 1440, height: 900 },
+  ]) {
+    test(`TopStatusBar stays single-row at ${vp.name} with API and PARK badges active`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto("/");
+      await expect(page.getByText("TAKTLIGHT", { exact: true })).toBeVisible();
+
+      const gsDrawer = page.getByTestId("getting-started-drawer");
+      if (await gsDrawer.isVisible()) {
+        await page.getByTestId("getting-started-close-btn").click();
+      }
+
+      // Enable Local API via Settings -> Automation & API so API :port badge appears
+      await page.getByTestId("topbar-settings-btn").click();
+      await page.getByRole("tab", { name: /Automation & API/i }).click();
+      await page.getByTestId("local-api-enable-toggle").click();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("topbar-local-api-pill")).toBeVisible();
+
+      // Park Ch 1 in Monitor so PARK: 1 CH badge appears alongside API :port
+      await page.getByRole("button", { name: /^Monitor$/i }).click();
+      await page.getByTestId("dmx-cell-1").click({ button: "right" });
+      await page.getByTestId("dmx-ctx-park-255").click();
+      await expect(page.getByTestId("topbar-park-override-badge")).toBeVisible();
+
+      const issues = await auditCurrentViewLayout(
+        page,
+        "topbar-api-and-park",
+        vp.name,
+      );
+      expect(
+        issues,
+        `TopStatusBar layout issues at ${vp.name} with API+PARK:\n` +
+          issues.map((i) => `  [${i.kind}] ${i.selector}: ${i.detail}`).join("\n"),
       ).toEqual([]);
     });
   }

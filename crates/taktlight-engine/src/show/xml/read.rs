@@ -173,12 +173,39 @@ pub fn deserialize_show_xml(raw_xml: &str) -> Result<ShowState, ShowError> {
                 name,
                 pan,
                 tilt,
-            } => position_palettes.push(PositionPaletteDef {
-                id,
-                name,
-                pan: pan.clamp(0.0, 1.0),
-                tilt: tilt.clamp(0.0, 1.0),
-            }),
+                pan_fan,
+                tilt_fan,
+                fixture_overrides,
+            } => {
+                let mut ov_map = BTreeMap::new();
+                for ov in fixture_overrides {
+                    let fid = ov.fixture_id.trim();
+                    if !fid.is_empty() && ov.pan.is_finite() && ov.tilt.is_finite() {
+                        ov_map.insert(
+                            fid.to_string(),
+                            PositionFixtureOverride {
+                                pan: ov.pan.clamp(0.0, 1.0),
+                                tilt: ov.tilt.clamp(0.0, 1.0),
+                            },
+                        );
+                    }
+                }
+                position_palettes.push(PositionPaletteDef {
+                    id,
+                    name,
+                    pan: pan.clamp(0.0, 1.0),
+                    tilt: tilt.clamp(0.0, 1.0),
+                    pan_fan: pan_fan
+                        .filter(|v| v.is_finite())
+                        .map(|v| v.clamp(-1.0, 1.0))
+                        .unwrap_or(0.0),
+                    tilt_fan: tilt_fan
+                        .filter(|v| v.is_finite())
+                        .map(|v| v.clamp(-1.0, 1.0))
+                        .unwrap_or(0.0),
+                    fixture_overrides: ov_map,
+                });
+            }
             PaletteItemXml::BeamPalette {
                 id,
                 name,

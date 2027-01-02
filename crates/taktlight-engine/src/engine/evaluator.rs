@@ -87,6 +87,7 @@ impl Engine {
         // Stages 1 to 4: Timeline + Scenes + Layer Stack -> Trait-Space Mixer -> Hardware Quantizer
         let has_identified = runtime.identified_fixture_id.is_some();
         let has_calibration = runtime.calibration_preview.is_some();
+        let has_aim_highlight = runtime.aim_highlight.is_some();
         let has_live_override = runtime.flash_strobe_active
             || !runtime.live_fader_values.is_empty()
             || !runtime.live_position_overrides.is_empty()
@@ -98,6 +99,7 @@ impl Engine {
         if !plan.fixtures.is_empty()
             && (has_identified
                 || has_calibration
+                || has_aim_highlight
                 || has_live_override
                 || (runtime.active_timeline_id.is_some() && !plan.timelines.is_empty())
                 || !runtime.active_scenes.is_empty()
@@ -150,6 +152,49 @@ impl Engine {
                             cell.dimmer_touched = true;
                             cell.color = ident_color;
                             cell.color_touched = true;
+                        }
+                    }
+                }
+            }
+
+            // Non-destructive Moving Head Aiming Highlight (#106): force open white beam on the
+            // focused moving head while preserving its evaluated Pan/Tilt and StageBounds, and
+            // optionally dimming unselected heads in the group to 0%.
+            if let Some(ref hl) = runtime.aim_highlight {
+                for (fx_idx, fixture) in plan.fixtures.iter().enumerate() {
+                    if fixture.id == hl.focused_fixture_id {
+                        fx_states[fx_idx].master_dimmer = 1.0;
+                        fx_states[fx_idx].master_dimmer_touched = true;
+                        fx_states[fx_idx].shutter = ShutterState::Open;
+                        fx_states[fx_idx].shutter_touched = true;
+                        fx_states[fx_idx].iris = 1.0;
+                        fx_states[fx_idx].iris_touched = true;
+                        fx_states[fx_idx].gobo_slot = 0;
+                        fx_states[fx_idx].gobo_slot_touched = true;
+                        fx_states[fx_idx].prism = 0.0;
+                        fx_states[fx_idx].prism_touched = true;
+                        fx_states[fx_idx].frost = 0.0;
+                        fx_states[fx_idx].frost_touched = true;
+                        let start = fixture.cell_start.min(cell_states.len());
+                        let end = (fixture.cell_start + fixture.cell_count as usize)
+                            .min(cell_states.len());
+                        for cell in &mut cell_states[start..end] {
+                            cell.dimmer = 1.0;
+                            cell.dimmer_touched = true;
+                            cell.color = [1.0, 1.0, 1.0];
+                            cell.color_touched = true;
+                        }
+                    } else if hl.dim_others
+                        && hl.group_fixture_ids.iter().any(|id| id == &fixture.id)
+                    {
+                        fx_states[fx_idx].master_dimmer = 0.0;
+                        fx_states[fx_idx].master_dimmer_touched = true;
+                        let start = fixture.cell_start.min(cell_states.len());
+                        let end = (fixture.cell_start + fixture.cell_count as usize)
+                            .min(cell_states.len());
+                        for cell in &mut cell_states[start..end] {
+                            cell.dimmer = 0.0;
+                            cell.dimmer_touched = true;
                         }
                     }
                 }
@@ -4168,6 +4213,7 @@ mod tests {
             name: "Center".into(),
             pan: 0.5,
             tilt: 0.5,
+            ..PositionPaletteDef::default()
         });
         show.beam_palettes.push(BeamPaletteDef {
             id: "beam_wash".into(),

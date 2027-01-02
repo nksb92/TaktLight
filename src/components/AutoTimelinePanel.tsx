@@ -1,4 +1,4 @@
-import { ScrollArea } from "./ui";
+import { Modal, ScrollArea } from "./ui";
 import {
   ChevronDown,
   ChevronRight,
@@ -614,62 +614,38 @@ export function AutoTimelinePanel({
           )}
         </section>
       </BodyContainer>
-      {confirmOverwriteZones && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="auto-timeline-overwrite-title"
-          data-testid="auto-timeline-overwrite-modal"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setConfirmOverwriteZones(false);
-          }}
-          onClick={() => setConfirmOverwriteZones(false)}
-          className="fixed inset-0 z-50 bg-void/75 backdrop-blur-[1px] flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded border border-steel bg-slate-dark shadow-2xl overflow-hidden"
-          >
-            <div className="px-4 py-2.5 border-b border-steel bg-pitch flex items-center justify-between">
-              <h3
-                id="auto-timeline-overwrite-title"
-                className="font-sans text-xs font-semibold text-frost"
-              >
-                Overwrite Edited Zones?
-              </h3>
-              <button
-                type="button"
-                aria-label="Cancel"
-                onClick={() => setConfirmOverwriteZones(false)}
-                className="p-0.5 rounded text-fog hover:text-frost hover:bg-ink"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="px-4 py-3 font-sans text-xs text-mist">
-              Overwrite manually edited zones with freshly detected zones?
-            </div>
-            <div className="px-4 py-2.5 border-t border-steel/70 bg-pitch/60 flex items-center justify-end gap-2 font-mono text-xs">
-              <button
-                type="button"
-                data-testid="auto-timeline-overwrite-cancel"
-                onClick={() => setConfirmOverwriteZones(false)}
-                className="h-8 inline-flex items-center justify-center px-3 rounded border border-steel bg-ink text-mist hover:bg-slate"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                data-testid="auto-timeline-overwrite-confirm"
-                onClick={() => void runDetectZones()}
-                className="h-8 inline-flex items-center justify-center px-3 rounded border border-ember bg-ember hover:bg-burnt text-frost font-semibold"
-              >
-                Overwrite
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        open={confirmOverwriteZones}
+        onClose={() => setConfirmOverwriteZones(false)}
+        title="Overwrite Edited Zones?"
+        testId="auto-timeline-overwrite-modal"
+        maxWidthClassName="max-w-sm"
+        closeAriaLabel="Cancel"
+        footer={
+          <>
+            <button
+              type="button"
+              data-testid="auto-timeline-overwrite-cancel"
+              onClick={() => setConfirmOverwriteZones(false)}
+              className="h-8 inline-flex items-center justify-center px-3 rounded border border-steel bg-ink text-mist hover:bg-slate font-mono text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              data-testid="auto-timeline-overwrite-confirm"
+              onClick={() => void runDetectZones()}
+              className="h-8 inline-flex items-center justify-center px-3 rounded border border-ember bg-ember hover:bg-burnt text-frost font-mono text-xs font-semibold"
+            >
+              Overwrite
+            </button>
+          </>
+        }
+      >
+        <p className="font-sans text-xs text-mist">
+          Overwrite manually edited zones with freshly detected zones?
+        </p>
+      </Modal>
     </aside>
   );
 }

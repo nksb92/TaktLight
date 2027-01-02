@@ -541,6 +541,7 @@ fn bug6a_delete_position_palette_unlinks_step_phaser_position_palette_ref() {
         name: "Stage Center".to_string(),
         pan: 0.4,
         tilt: 0.6,
+        ..PositionPaletteDef::default()
     };
     show.position_palettes.push(pos_pal.clone());
     show.fx_library.push(FxBlockDef {
@@ -599,6 +600,7 @@ fn bug6b_delete_position_palette_undo_restores_unlinked_motion2d_palette_ref() {
         name: "Stage Center".to_string(),
         pan: 0.4,
         tilt: 0.6,
+        ..PositionPaletteDef::default()
     };
     show.position_palettes.push(pos_pal.clone());
     show.fx_library.push(FxBlockDef {
@@ -641,5 +643,397 @@ fn bug6b_delete_position_palette_undo_restores_unlinked_motion2d_palette_ref() {
     assert_eq!(
         show.fx_library, snapshot_before.fx_library,
         "Undo of DeletePositionPalette failed to restore Motion2D palette_ref!"
+    );
+}
+
+fn build_4_moving_head_rig() -> (FixtureLibrary, ShowState) {
+    let mh_json = r#"{
+      "name": "Test Spot 10G",
+      "categories": ["Moving Head"],
+      "meta": { "authors": ["Test"], "createDate": "2026-01-01", "lastModifyDate": "2026-01-01" },
+      "wheels": {
+        "Gobo Wheel 1": {
+          "slots": [
+            { "type": "Open" },
+            { "type": "Gobo", "name": "Stars" },
+            { "type": "Gobo", "name": "Breakup" },
+            { "type": "Gobo", "name": "Triangle" },
+            { "type": "Gobo", "name": "Dots" },
+            { "type": "Gobo", "name": "Cone" },
+            { "type": "Gobo", "name": "Rings" },
+            { "type": "Gobo", "name": "Bars" },
+            { "type": "Gobo", "name": "Pinwheel" },
+            { "type": "Gobo", "name": "Spiral" }
+          ]
+        }
+      },
+      "availableChannels": {
+        "Pan": { "capability": { "type": "Pan" } },
+        "Tilt": { "capability": { "type": "Tilt" } },
+        "Dimmer": { "capability": { "type": "Intensity" } },
+        "Red": { "capability": { "type": "ColorIntensity", "color": "Red" } },
+        "Green": { "capability": { "type": "ColorIntensity", "color": "Green" } },
+        "Blue": { "capability": { "type": "ColorIntensity", "color": "Blue" } },
+        "Zoom": { "capability": { "type": "Zoom" } },
+        "Gobo": {
+          "capabilities": [
+            { "dmxRange": [0, 9], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 1 },
+            { "dmxRange": [10, 19], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 2 },
+            { "dmxRange": [20, 29], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 3 },
+            { "dmxRange": [30, 39], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 4 },
+            { "dmxRange": [40, 49], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 5 },
+            { "dmxRange": [50, 59], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 6 },
+            { "dmxRange": [60, 69], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 7 },
+            { "dmxRange": [70, 79], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 8 },
+            { "dmxRange": [80, 89], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 9 },
+            { "dmxRange": [90, 99], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 10 },
+            { "dmxRange": [100, 119], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 2 },
+            { "dmxRange": [120, 139], "type": "WheelSlot", "wheel": "Gobo Wheel 1", "slotNumber": 3 }
+          ]
+        }
+      },
+      "modes": [
+        { "name": "8ch", "channels": ["Pan", "Tilt", "Dimmer", "Red", "Green", "Blue", "Zoom", "Gobo"] }
+      ]
+    }"#;
+    let mut lib = FixtureLibrary::load(None);
+    lib.import_fixture_with_id("user/test_spot_10g.json", mh_json)
+        .unwrap();
+
+    let mut show = ShowState::default();
+    show.network_outputs.universes = vec![UniverseConfig::new(
+        1,
+        ProtocolKind::ArtNet {
+            mode: ArtNetOutputMode::Broadcast,
+            net: 0,
+            subnet: 0,
+            uni: 0,
+        },
+    )];
+    for idx in 0..4u16 {
+        show.patch.push(FixtureInstance {
+            id: format!("mh_{}", idx + 1),
+            name: format!("MH {}", idx + 1),
+            profile: "user/test_spot_10g.json".into(),
+            mode: "8ch".into(),
+            universe: 1,
+            address: 1 + idx * 8,
+            channel_count: 8,
+            grid_pos: GridPos::default(),
+            calibration: FixtureCalibration::default(),
+            role: None,
+            stage_bounds: StageBounds {
+                pan_min: 0.1,
+                pan_max: 0.9,
+                tilt_min: 0.1,
+                tilt_max: 0.9,
+                ..StageBounds::default()
+            },
+        });
+    }
+    (lib, show)
+}
+
+#[test]
+fn issue103_fixture_level_motion2d_and_step_phaser_respect_order_rule_and_group_order() {
+    use taktlight_engine::show::spatial::OrderRule;
+
+    let (lib, mut show) = build_4_moving_head_rig();
+    // Custom non-ascending fixture group order: mh_4, mh_1, mh_3, mh_2
+    show.groups.push(FixtureGroupDef {
+        id: "grp_custom".into(),
+        name: "Custom MH".into(),
+        order: OrderRule::CenterOut,
+        targets: vec!["mh_4".into(), "mh_1".into(), "mh_3".into(), "mh_2".into()],
+    });
+    show.fx_library.push(FxBlockDef {
+        id: "blk_m2d".into(),
+        name: "M2D".into(),
+        target_group: Some("grp_custom".into()),
+        duration_beats: 4.0,
+        duration_sec: None,
+        loop_block: true,
+        elements: vec![FxElementDef::Motion2D {
+            op: "ltp".into(),
+            shape: "circle".into(),
+            center_pan: 0.5,
+            center_tilt: 0.5,
+            pan_amplitude: 0.3,
+            tilt_amplitude: 0.3,
+            rate_beats: Some(4.0),
+            speed_hz: None,
+            rate_cycles: None,
+            phase_deg: 0.0,
+            phase_spread_deg: 180.0,
+            lissajous_ratio_x: 1.0,
+            lissajous_ratio_y: 2.0,
+            lissajous_phase_deg: 90.0,
+            palette_ref: None,
+            order: None, // Inherits CenterOut from grp_custom!
+        }],
+    });
+    show.fx_library.push(FxBlockDef {
+        id: "blk_phaser".into(),
+        name: "Phaser".into(),
+        target_group: Some("grp_custom".into()),
+        duration_beats: 4.0,
+        duration_sec: None,
+        loop_block: true,
+        elements: vec![FxElementDef::StepPhaser {
+            op: "ltp".into(),
+            rate_beats: Some(4.0),
+            speed_hz: None,
+            rate_cycles: None,
+            phase_deg: 0.0,
+            phase_spread_deg: 180.0,
+            order: Some(OrderRule::CenterOut),
+            steps: vec![
+                StepPhaserStepDef {
+                    width: 1.0,
+                    hold: 0.0,
+                    transition: "smooth".into(),
+                    dimmer: Some(1.0),
+                    color: None,
+                    pan: None,
+                    tilt: Some(0.8),
+                    position_palette_ref: None,
+                    zoom: Some(0.9),
+                    focus: None,
+                    shutter_mode: None,
+                    shutter_hz: None,
+                },
+                StepPhaserStepDef {
+                    width: 1.0,
+                    hold: 0.0,
+                    transition: "smooth".into(),
+                    dimmer: Some(0.0),
+                    color: None,
+                    pan: None,
+                    tilt: Some(0.2),
+                    position_palette_ref: None,
+                    zoom: Some(0.1),
+                    focus: None,
+                    shutter_mode: None,
+                    shutter_hz: None,
+                },
+            ],
+        }],
+    });
+    show.scenes.push(SceneDef {
+        id: "sc_m2d".into(),
+        name: "M2D".into(),
+        bank: None,
+        target_group: Some("grp_custom".into()),
+        priority: 5,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec!["blk_m2d".into()],
+        timeline_ref: None,
+        flash_mode: false,
+    });
+    show.scenes.push(SceneDef {
+        id: "sc_phaser".into(),
+        name: "Phaser".into(),
+        bank: None,
+        target_group: Some("grp_custom".into()),
+        priority: 5,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec!["blk_phaser".into()],
+        timeline_ref: None,
+        flash_mode: false,
+    });
+
+    let plan = compile_render_plan(1, &show, &lib).unwrap();
+    let mut rt = RuntimeControl::new();
+    rt.trigger_scene(&show.scenes[0], 0.0);
+
+    let (fx_m2d, _) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 0.25,
+            frame_index: 10,
+        },
+        &rt,
+    );
+    // In grp_custom = [mh_4 (idx 3), mh_1 (idx 0), mh_3 (idx 2), mh_2 (idx 1)],
+    // CenterOut gives outer pair (mh_4 & mh_2) u = 1.0 and inner pair (mh_1 & mh_3) u = 0.0!
+    assert!((fx_m2d[3].pan - fx_m2d[1].pan).abs() < 1e-5);
+    assert!((fx_m2d[0].pan - fx_m2d[2].pan).abs() < 1e-5);
+    assert!((fx_m2d[3].pan - fx_m2d[0].pan).abs() > 0.1);
+
+    // Multi-attribute StepPhaser: Dimmer and Tilt/Zoom must stay 100% synchronized per fixture!
+    let mut rt2 = RuntimeControl::new();
+    rt2.trigger_scene(&show.scenes[1], 0.0);
+    let (fx_ph, cell_ph) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 0.25,
+            frame_index: 10,
+        },
+        &rt2,
+    );
+    assert!((fx_ph[3].tilt - fx_ph[1].tilt).abs() < 1e-5);
+    assert!((cell_ph[3].dimmer - cell_ph[1].dimmer).abs() < 1e-5);
+    assert!((fx_ph[0].tilt - fx_ph[2].tilt).abs() < 1e-5);
+    assert!((cell_ph[0].dimmer - cell_ph[2].dimmer).abs() < 1e-5);
+    assert!((fx_ph[3].tilt - fx_ph[0].tilt).abs() > 0.1);
+}
+
+#[test]
+fn issue104_gobo_wheel_deduplicates_shake_slots_and_separates_open_from_g1_through_g9() {
+    use taktlight_engine::mixer::quantizer::select_gobo_wheel_dmx;
+    use taktlight_engine::ofl::expander::ChannelRole;
+
+    let (lib, _) = build_4_moving_head_rig();
+    let detail = lib.resolve_entry("user/test_spot_10g.json").unwrap();
+    let gobo_ch = &detail.expanded_modes[0].channels[7];
+    let ChannelRole::GoboWheel { ref slots, .. } = gobo_ch.role else {
+        panic!("expected GoboWheel");
+    };
+    // 10 steady slots (Open + 9 gobos); duplicate shake capabilities [100..139] deduplicated!
+    assert_eq!(slots.len(), 10);
+    assert_eq!(slots[0].name.as_deref(), Some("Open"));
+    assert_eq!(slots[1].name.as_deref(), Some("Stars"));
+    assert_eq!(slots[9].name.as_deref(), Some("Spiral"));
+
+    let dmx_open = select_gobo_wheel_dmx(0, slots, 0);
+    let dmx_g1 = select_gobo_wheel_dmx(1, slots, 0);
+    let dmx_g9 = select_gobo_wheel_dmx(9, slots, 0);
+    assert_eq!(dmx_open, 4); // midpoint of [0, 9]
+    assert_eq!(dmx_g1, 14); // midpoint of [10, 19] — distinct from Open!
+    assert_eq!(dmx_g9, 94); // midpoint of [90, 99] — slot 9 reachable!
+}
+
+#[test]
+fn issue106_smart_position_palette_fan_overrides_xml_and_aim_highlight_respects_stage_bounds() {
+    use std::collections::BTreeMap;
+    use taktlight_engine::show::spatial::OrderRule;
+    use taktlight_engine::show::xml::{
+        deserialize_show_xml, serialize_show_xml, PositionFixtureOverride,
+    };
+    use taktlight_engine::state::runtime::AimHighlightRuntime;
+
+    let (lib, mut show) = build_4_moving_head_rig();
+    show.groups.push(FixtureGroupDef {
+        id: "grp_truss".into(),
+        name: "Truss".into(),
+        order: OrderRule::Linear,
+        targets: vec!["mh_1".into(), "mh_2".into(), "mh_3".into(), "mh_4".into()],
+    });
+    let mut ov = BTreeMap::new();
+    ov.insert(
+        "mh_2".to_string(),
+        PositionFixtureOverride {
+            pan: 0.15,
+            tilt: 0.85,
+        },
+    );
+    show.position_palettes.push(PositionPaletteDef {
+        id: "pos_fan_dj".into(),
+        name: "Fan + DJ Override".into(),
+        pan: 0.5,
+        tilt: 0.4,
+        pan_fan: 0.6,
+        tilt_fan: -0.2,
+        fixture_overrides: ov,
+    });
+
+    // 1. XML round-trip preserves pan_fan, tilt_fan, and <FixtureOverride>
+    let xml = serialize_show_xml(&show).unwrap();
+    assert!(xml.contains("pan_fan=\"0.6\""));
+    assert!(xml.contains("<FixtureOverride fixture_id=\"mh_2\""));
+    let parsed = deserialize_show_xml(&xml).unwrap();
+    assert_eq!(parsed.position_palettes, show.position_palettes);
+
+    // 2. Scene referencing pos_fan_dj evaluates symmetric fan + exact mh_2 override
+    show.fx_library.push(FxBlockDef {
+        id: "blk_pos".into(),
+        name: "Pos".into(),
+        target_group: Some("grp_truss".into()),
+        duration_beats: 4.0,
+        duration_sec: None,
+        loop_block: true,
+        elements: vec![FxElementDef::StaticTrait {
+            trait_name: "position".into(),
+            op: "ltp".into(),
+            target_group: None,
+            palette_ref: Some("pos_fan_dj".into()),
+            value_start: None,
+            value_end: None,
+            hex_start: None,
+            hex_end: None,
+            shutter_mode: None,
+            order: None,
+        }],
+    });
+    show.scenes.push(SceneDef {
+        id: "sc_pos".into(),
+        name: "Pos".into(),
+        bank: None,
+        target_group: Some("grp_truss".into()),
+        priority: 5,
+        fade_in_sec: 0.0,
+        fade_out_sec: 0.0,
+        duration_value: 4.0,
+        duration_unit: DurationUnit::Beats,
+        block_refs: vec!["blk_pos".into()],
+        timeline_ref: None,
+        flash_mode: false,
+    });
+
+    let plan = compile_render_plan(1, &show, &lib).unwrap();
+    let mut rt = RuntimeControl::new();
+    rt.trigger_scene(&show.scenes[0], 0.0);
+
+    let (fx_st, _) = evaluate_scenes_and_live_layers(
+        &plan,
+        &ClockInput {
+            t_sec: 0.0,
+            frame_index: 1,
+        },
+        &rt,
+    );
+    // mh_1 (u=0.0): pan = 0.5 + (-0.5)*0.6 = 0.2, tilt = 0.4 + (-0.5)*(-0.2) = 0.5
+    assert!((fx_st[0].pan - 0.2).abs() < 1e-5);
+    assert!((fx_st[0].tilt - 0.5).abs() < 1e-5);
+    // mh_2: exact per-fixture override (0.15, 0.85)
+    assert!((fx_st[1].pan - 0.15).abs() < 1e-5);
+    assert!((fx_st[1].tilt - 0.85).abs() < 1e-5);
+    // mh_4 (u=1.0): pan = 0.5 + 0.5*0.6 = 0.8, tilt = 0.4 + 0.5*(-0.2) = 0.3
+    assert!((fx_st[3].pan - 0.8).abs() < 1e-5);
+    assert!((fx_st[3].tilt - 0.3).abs() < 1e-5);
+
+    // 3. AimHighlightRuntime lights focused mh_2 in white (respecting StageBounds [0.1..0.9]!)
+    // while dimming mh_1, mh_3, mh_4 to 0!
+    rt.set_aim_highlight(Some(AimHighlightRuntime {
+        focused_fixture_id: "mh_2".into(),
+        group_fixture_ids: vec!["mh_1".into(), "mh_2".into(), "mh_3".into(), "mh_4".into()],
+        dim_others: true,
+    }));
+    let mut qs = QuantizerState::default();
+    let frame = Engine::evaluate_frame(
+        &plan,
+        &ClockInput {
+            t_sec: 0.1,
+            frame_index: 2,
+        },
+        &rt,
+        &mut qs,
+    );
+    let dmx = &frame.universes[0].dmx;
+    // mh_1 (addr 1..8): dimmer (ch 3 -> idx 2) == 0
+    assert_eq!(dmx[2], 0);
+    // mh_2 (addr 9..16 -> idx 8..16): dimmer (idx 10) == 255, RGB (idx 11..14) == 255,
+    // and pan=0.15 mapped through StageBounds [0.1..0.9] -> 0.1 + 0.15*0.8 = 0.22 -> ~56 DMX!
+    assert_eq!(&dmx[10..14], &[255, 255, 255, 255]);
+    assert!(
+        (55..=57).contains(&dmx[8]),
+        "expected StageBounds-mapped pan ~56, got {}",
+        dmx[8]
     );
 }

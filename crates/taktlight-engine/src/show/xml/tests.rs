@@ -883,6 +883,7 @@ fn moving_heads_v1_5_xml_roundtrip_and_v1_4_backward_compatibility() {
         name: "DJ Booth".into(),
         pan: 0.42,
         tilt: 0.68,
+        ..PositionPaletteDef::default()
     });
     show.beam_palettes.push(BeamPaletteDef {
         id: "beam_narrow".into(),

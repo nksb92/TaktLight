@@ -129,10 +129,37 @@ impl HazerLaneRuntime {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+fn is_zero_runtime_fan(v: &f32) -> bool {
+    v.abs() <= 1e-6
+}
+
+fn default_true_highlight() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
 pub struct LivePositionOverride {
     pub pan: f32,
     pub tilt: f32,
+    #[serde(default, skip_serializing_if = "is_zero_runtime_fan")]
+    pub pan_fan: f32,
+    #[serde(default, skip_serializing_if = "is_zero_runtime_fan")]
+    pub tilt_fan: f32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fixture_overrides: BTreeMap<String, crate::show::xml::PositionFixtureOverride>,
+}
+
+/// Session-only non-destructive Moving Head aiming highlight (#106): outputs open white
+/// (`Dimmer 100%`, open shutter/optics) strictly on `focused_fixture_id` while preserving
+/// its evaluated Pan/Tilt and `StageBounds`, optionally dimming unselected heads in
+/// `group_fixture_ids` to `0%`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub struct AimHighlightRuntime {
+    pub focused_fixture_id: String,
+    #[serde(default)]
+    pub group_fixture_ids: Vec<String>,
+    #[serde(default = "default_true_highlight")]
+    pub dim_others: bool,
 }
 
 /// Session-only Moving Head calibration preview driving white open beam + raw physical Pan/Tilt
@@ -217,6 +244,8 @@ pub struct RuntimeControl {
     pub live_beam_overrides: BTreeMap<String, LiveBeamOverride>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calibration_preview: Option<CalibrationPreviewRuntime>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aim_highlight: Option<AimHighlightRuntime>,
     #[serde(default)]
     pub live_fade_override_sec: Option<f32>,
     #[serde(default)]
@@ -272,6 +301,7 @@ impl Default for RuntimeControl {
             live_position_overrides: BTreeMap::new(),
             live_beam_overrides: BTreeMap::new(),
             calibration_preview: None,
+            aim_highlight: None,
             live_fade_override_sec: None,
             quick_color_override_hex: None,
             live_fader_values: BTreeMap::new(),
@@ -619,15 +649,51 @@ impl RuntimeControl {
     }
 
     pub fn set_live_position_override(&mut self, target: String, pan: f32, tilt: f32) {
+        self.set_live_position_override_ex(target, pan, tilt, 0.0, 0.0, BTreeMap::new());
+    }
+
+    pub fn set_live_position_override_ex(
+        &mut self,
+        target: String,
+        pan: f32,
+        tilt: f32,
+        pan_fan: f32,
+        tilt_fan: f32,
+        fixture_overrides: BTreeMap<String, crate::show::xml::PositionFixtureOverride>,
+    ) {
         let trimmed = target.trim();
         if trimmed.is_empty() || !pan.is_finite() || !tilt.is_finite() {
             return;
         }
+        let clean_overrides = fixture_overrides
+            .into_iter()
+            .filter(|(fid, ov)| !fid.trim().is_empty() && ov.pan.is_finite() && ov.tilt.is_finite())
+            .map(|(fid, ov)| {
+                (
+                    fid.trim().to_string(),
+                    crate::show::xml::PositionFixtureOverride {
+                        pan: ov.pan.clamp(0.0, 1.0),
+                        tilt: ov.tilt.clamp(0.0, 1.0),
+                    },
+                )
+            })
+            .collect();
         self.live_position_overrides.insert(
             trimmed.to_string(),
             LivePositionOverride {
                 pan: pan.clamp(0.0, 1.0),
                 tilt: tilt.clamp(0.0, 1.0),
+                pan_fan: if pan_fan.is_finite() {
+                    pan_fan.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                },
+                tilt_fan: if tilt_fan.is_finite() {
+                    tilt_fan.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                },
+                fixture_overrides: clean_overrides,
             },
         );
     }
@@ -898,6 +964,22 @@ impl RuntimeControl {
                 0.5
             };
             Some(p)
+        });
+    }
+
+    pub fn set_aim_highlight(&mut self, highlight: Option<AimHighlightRuntime>) {
+        self.aim_highlight = highlight.and_then(|mut h| {
+            h.focused_fixture_id = h.focused_fixture_id.trim().to_string();
+            if h.focused_fixture_id.is_empty() {
+                return None;
+            }
+            h.group_fixture_ids = h
+                .group_fixture_ids
+                .into_iter()
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty())
+                .collect();
+            Some(h)
         });
     }
 

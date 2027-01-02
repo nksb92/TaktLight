@@ -41,10 +41,6 @@ export function MissingAudioModal() {
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const isOpen = missingAudioModalOpen && missingAudioFiles.length > 0;
 
-  if (!isOpen) {
-    return null;
-  }
-
   const remainingCount = missingAudioFiles.filter((f) => !f.resolved).length;
   const inTauri = isTauriEnvironment();
 

@@ -677,10 +677,15 @@ pub(super) fn fold_scene_stack_into_states(
                 let v0 = value_start.unwrap_or(1.0);
                 let v1 = value_end.unwrap_or(v0);
                 let fx_scale = v0.clamp(0.0, 1.0);
-                for fx_idx in fixtures {
+                for (fx_idx, u) in fixtures {
                     if let Some(fs) = stack_fx.get_mut(fx_idx) {
                         if fs.master_dimmer_touched {
-                            fs.master_dimmer = (fs.master_dimmer * fx_scale).clamp(0.0, 1.0);
+                            let scale = if trait_name == "master_dimmer" {
+                                (v0 + u * (v1 - v0)).clamp(0.0, 1.0)
+                            } else {
+                                fx_scale
+                            };
+                            fs.master_dimmer = (fs.master_dimmer * scale).clamp(0.0, 1.0);
                         }
                     }
                 }

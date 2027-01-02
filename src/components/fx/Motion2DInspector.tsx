@@ -119,6 +119,7 @@ export function Motion2DInspector({ editor }: { editor: SceneFxEditorApi }) {
         lissajousY: fxMotionLissajousY,
         lissajousPhaseDeg: fxMotionLissajousPhaseDeg,
         fixtureCount: spreadCount,
+        order: fxOrder,
         size: MOTION_PREVIEW_SIZE,
       });
 

@@ -59,6 +59,7 @@ SmartControlLayer,
 type TrackEnergyAnalysis
 } from "../lib/mixerLogic";
 import {
+type AimHighlightRuntime,
 type CalibrationPreviewRuntime,
 type LiveBeamOverride,
 type LivePositionOverride,
@@ -612,6 +613,7 @@ export function createInitialState() {
     livePositionOverrides: {} as Record<string, LivePositionOverride>,
     liveBeamOverrides: {} as Record<string, LiveBeamOverride>,
     calibrationPreview: null as CalibrationPreviewRuntime | null,
+    aimHighlight: null as AimHighlightRuntime | null,
     waveformRenderMode: "three_band" as WaveformRenderMode,
     shortcutsModalOpen: false,
     gettingStartedOpen: false,

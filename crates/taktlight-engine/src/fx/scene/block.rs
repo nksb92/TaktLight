@@ -7,8 +7,8 @@ use crate::mixer::color::{
     CompiledPositionPalette,
 };
 use crate::mixer::traits::{
-    resolve_target_cells_and_fixtures, CellTraitDelta, CellTraitState, FixtureTraitDelta,
-    FixtureTraitState, MergeOp, ShutterState,
+    resolve_effective_target_order, resolve_target_cells_and_fixtures, CellTraitDelta,
+    CellTraitState, FixtureTraitDelta, FixtureTraitState, MergeOp, ShutterState,
 };
 use crate::show::spatial::{hash_u32, OrderRule};
 use crate::show::xml::{DurationUnit, FxBlockDef, FxElementDef, SceneDef};
@@ -121,7 +121,7 @@ pub(super) fn fold_fx_block_into_states(
                         master_dimmer: Some((parsed_op, value_start.unwrap_or(1.0))),
                         ..FixtureTraitDelta::default()
                     };
-                    for fx_idx in target_fixtures {
+                    for (fx_idx, _) in target_fixtures {
                         fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
                     }
                 } else if trait_name == "shutter" {
@@ -137,22 +137,26 @@ pub(super) fn fold_fx_block_into_states(
                             shutter: Some(state),
                             ..FixtureTraitDelta::default()
                         };
-                        for fx_idx in target_fixtures {
+                        for (fx_idx, _) in target_fixtures {
                             fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
                         }
                     }
                 } else if trait_name == "position" {
-                    let (pan, tilt) = palette_ref
+                    let pal = palette_ref
                         .as_deref()
-                        .and_then(|id| position_map.get(id).copied())
-                        .map(|p| (p.pan, p.tilt))
-                        .unwrap_or((value_start.unwrap_or(0.5), value_end.unwrap_or(0.5)));
-                    let delta = FixtureTraitDelta {
-                        pan: Some((parsed_op, pan)),
-                        tilt: Some((parsed_op, tilt)),
-                        ..FixtureTraitDelta::default()
-                    };
-                    for fx_idx in target_fixtures {
+                        .and_then(|id| position_map.get(id).copied());
+                    let fallback_pan = value_start.unwrap_or(0.5);
+                    let fallback_tilt = value_end.unwrap_or(0.5);
+                    for (fx_idx, u) in target_fixtures {
+                        let (pan, tilt) = match pal {
+                            Some(p) => p.evaluate_for_fixture(fx_idx, u),
+                            None => (fallback_pan, fallback_tilt),
+                        };
+                        let delta = FixtureTraitDelta {
+                            pan: Some((parsed_op, pan)),
+                            tilt: Some((parsed_op, tilt)),
+                            ..FixtureTraitDelta::default()
+                        };
                         fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
                     }
                 } else if trait_name == "beam" {
@@ -171,7 +175,7 @@ pub(super) fn fold_fx_block_into_states(
                             frost: bp.frost.map(|v| (parsed_op, v)),
                             ..FixtureTraitDelta::default()
                         };
-                        for fx_idx in target_fixtures {
+                        for (fx_idx, _) in target_fixtures {
                             fixture_states[fx_idx].apply_fixture_delta(&delta, scene_alpha);
                         }
                     }
@@ -191,13 +195,7 @@ pub(super) fn fold_fx_block_into_states(
                 ) {
                     let v0 = value_start.unwrap_or(0.5);
                     let v1 = value_end.unwrap_or(v0);
-                    let total = target_fixtures.len();
-                    for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
-                        let u = if total > 1 {
-                            (pos as f32) / ((total - 1) as f32)
-                        } else {
-                            0.0
-                        };
+                    for (fx_idx, u) in target_fixtures {
                         let val = v0 + u * (v1 - v0);
                         let mut delta = FixtureTraitDelta::default();
                         match trait_name.as_str() {
@@ -364,13 +362,7 @@ pub(super) fn fold_fx_block_into_states(
                 );
                 if trait_name == "master_dimmer" {
                     let is_bipolar = parsed_op == MergeOp::Add;
-                    let total = target_fixtures.len();
-                    for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
-                        let u = if total > 1 {
-                            (pos as f32) / ((total - 1) as f32)
-                        } else {
-                            0.0
-                        };
+                    for (fx_idx, u) in target_fixtures {
                         let val = evaluate_curve_1d_phase(
                             parsed_wf,
                             base_phase,
@@ -402,13 +394,7 @@ pub(super) fn fold_fx_block_into_states(
                 ) {
                     let is_bipolar = parsed_op == MergeOp::Add
                         || matches!(trait_name.as_str(), "gobo_rotation" | "prism_rotation");
-                    let total = target_fixtures.len();
-                    for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
-                        let u = if total > 1 {
-                            (pos as f32) / ((total - 1) as f32)
-                        } else {
-                            0.0
-                        };
+                    for (fx_idx, u) in target_fixtures {
                         let val = evaluate_curve_1d_phase(
                             parsed_wf,
                             base_phase,
@@ -563,7 +549,9 @@ pub(super) fn fold_fx_block_into_states(
                     *speed_hz,
                     *rate_cycles,
                 );
-                let is_random_order = matches!(order, Some(OrderRule::Random));
+                let effective_order =
+                    resolve_effective_target_order(effective_target_group, *order, &plan.groups);
+                let is_random_order = matches!(effective_order, OrderRule::Random);
                 let (target_cells, target_fixtures) = resolve_target_cells_and_fixtures(
                     effective_target_group,
                     *order,
@@ -575,7 +563,7 @@ pub(super) fn fold_fx_block_into_states(
                 );
                 if trait_name == "master_dimmer" {
                     let total = target_fixtures.len();
-                    for (pos, fx_idx) in target_fixtures.into_iter().enumerate() {
+                    for (pos, (fx_idx, u)) in target_fixtures.into_iter().enumerate() {
                         let val = if is_random_order {
                             evaluate_step_chase_random_phase(
                                 base_phase,
@@ -590,11 +578,6 @@ pub(super) fn fold_fx_block_into_states(
                             )
                             .0
                         } else {
-                            let u = if total > 1 {
-                                (pos as f32) / ((total - 1) as f32)
-                            } else {
-                                0.0
-                            };
                             evaluate_step_chase_phase_ex(
                                 base_phase,
                                 u,

@@ -19,13 +19,16 @@ import {
 import {
   applyStageBounds,
   evaluateMotion2DPhase,
+  evaluatePositionForFixture,
   type LiveBeamOverride,
   type LivePositionOverride,
   type MotionShape2D,
   quantizeLinear16Bit,
+  selectGoboWheelDmx,
 } from "./movingHeadLogic";
 import type { EnergyTier } from "./liveControlLogic";
 import {
+  applyFixtureCurve1DTrait,
   applyStaticPositionOrBeamTrait,
   blendCrossfadeBuffersIntoStates,
   makeBlankSimCellStates,
@@ -1918,16 +1921,27 @@ function resolveTarget(
   fixtureCellCounts: number[],
   cellToFixture: number[],
   totalCells: number,
-): { cells: Array<[number, number]>; fixtures: number[] } {
+): {
+  cells: Array<[number, number]>;
+  fixtures: number[];
+  orderedFixtures: Array<[number, number]>;
+  effectiveOrder: OrderRuleStr;
+} {
   const trimmed = target.trim();
   if (trimmed.toLowerCase() === "all" || trimmed === "*") {
     const rule = orderOverride ?? "linear";
+    const fixtures = show.patch.map((_, idx) => idx);
     return {
       cells: Array.from({ length: totalCells }, (_, i) => [
         i,
         computeOrderU(rule, i, totalCells),
       ]),
-      fixtures: show.patch.map((_, idx) => idx),
+      fixtures,
+      orderedFixtures: fixtures.map((fxIdx, pos) => [
+        fxIdx,
+        computeOrderU(rule, pos, fixtures.length),
+      ]),
+      effectiveOrder: rule,
     };
   }
 
@@ -1959,12 +1973,18 @@ function resolveTarget(
       }
     }
     const rule = orderOverride ?? "linear";
+    const fixtures = Array.from(fxSet.values());
     return {
       cells: rawCells.map((cIdx, pos) => [
         cIdx,
         computeOrderU(rule, pos, rawCells.length),
       ]),
-      fixtures: Array.from(fxSet.values()).sort((a, b) => a - b),
+      fixtures,
+      orderedFixtures: fixtures.map((fxIdx, pos) => [
+        fxIdx,
+        computeOrderU(rule, pos, fixtures.length),
+      ]),
+      effectiveOrder: rule,
     };
   }
 
@@ -1989,12 +2009,18 @@ function resolveTarget(
       }
     }
     const rule = orderOverride ?? group.order;
+    const fixtures = Array.from(fxSet.values());
     return {
       cells: rawCells.map((cIdx, pos) => [
         cIdx,
         computeOrderU(rule, pos, rawCells.length),
       ]),
-      fixtures: Array.from(fxSet.values()),
+      fixtures,
+      orderedFixtures: fixtures.map((fxIdx, pos) => [
+        fxIdx,
+        computeOrderU(rule, pos, fixtures.length),
+      ]),
+      effectiveOrder: rule,
     };
   }
 
@@ -2014,11 +2040,18 @@ function resolveTarget(
         ])
         .filter(([idx]) => idx < totalCells),
       fixtures: [fxIdx],
+      orderedFixtures: [[fxIdx, computeOrderU(rule, 0, 1)]],
+      effectiveOrder: rule,
     };
   }
 
   void cellToFixture;
-  return { cells: [], fixtures: [] };
+  return {
+    cells: [],
+    fixtures: [],
+    orderedFixtures: [],
+    effectiveOrder: orderOverride ?? "linear",
+  };
 }
 
 export function hasSoftwareStrobeOverCap(
@@ -2805,7 +2838,7 @@ export function evaluateSimulationLayersToDmx(args: {
         elem.kind === "static_trait" && elem.target_group?.trim()
           ? elem.target_group.trim()
           : targetGroup;
-      const { cells, fixtures } = resolveTarget(
+      const { cells, fixtures, orderedFixtures, effectiveOrder } = resolveTarget(
         elemTargetGroup,
         orderOverride,
         show,
@@ -2869,7 +2902,7 @@ export function evaluateSimulationLayersToDmx(args: {
           applyStaticPositionOrBeamTrait(
             elem,
             show,
-            fixtures,
+            orderedFixtures,
             fxStates,
             alpha,
             applyScalarMerge,
@@ -2911,27 +2944,18 @@ export function evaluateSimulationLayersToDmx(args: {
         const grayscale = elem.grayscale ?? false;
         const colorWidth = Math.max(0.1, Math.min(4, elem.color_width ?? 1));
         const angleDeg = elem.angle_deg ?? 0;
-        if (elem.trait === "master_dimmer") {
-          const val = evaluateCurve1DPhase({
-            waveform: elem.waveform,
-            basePhaseCycles: basePhase,
-            u: 0,
+        if (
+          applyFixtureCurve1DTrait(
+            elem,
+            basePhase,
             phaseDeg,
-            phaseSpreadDeg: elem.phase_spread_deg,
-            duty: elem.duty,
-            amplitude: elem.amplitude,
-            offset: elem.offset,
-            isBipolarAddDimmer: elem.op === "add",
-          });
-          for (const fxIdx of fixtures) {
-            fxStates[fxIdx].masterDimmer = applyScalarMerge(
-              elem.op,
-              fxStates[fxIdx].masterDimmer,
-              val,
-              alpha,
-            );
-            fxStates[fxIdx].masterTouched = true;
-          }
+            orderedFixtures,
+            fxStates,
+            alpha,
+            applyScalarMerge,
+          )
+        ) {
+          // Handled as fixture-scoped master_dimmer or optical/position Curve1D
         } else if (elem.trait === "color") {
           const isColorFx = elem.fx_kind_tag === "color_fx";
           const dirSign = remEuclid(angleDeg, 360) >= 180 ? -1 : 1;
@@ -3014,7 +3038,7 @@ export function evaluateSimulationLayersToDmx(args: {
         }
       } else if (elem.kind === "step_chase") {
         const isColor = elem.trait === "color";
-        const isRandomOrder = elem.order === "random";
+        const isRandomOrder = effectiveOrder === "random";
         const basePhase = resolveBasePhase(
           bBlock,
           tLocal,
@@ -3024,8 +3048,8 @@ export function evaluateSimulationLayersToDmx(args: {
           elem.rate_cycles,
         );
         if (elem.trait === "master_dimmer") {
-          const totalFx = Math.max(1, fixtures.length);
-          fixtures.forEach((fxIdx, pos) => {
+          const totalFx = Math.max(1, orderedFixtures.length);
+          orderedFixtures.forEach(([fxIdx, u], pos) => {
             const val = isRandomOrder
               ? evaluateStepChaseRandomPhase({
                   basePhaseCycles: basePhase,
@@ -3040,7 +3064,7 @@ export function evaluateSimulationLayersToDmx(args: {
                 }).value
               : evaluateStepChasePhase({
                   basePhaseCycles: basePhase,
-                  u: totalFx > 1 ? pos / (totalFx - 1) : 0,
+                  u,
                   cellCount: totalFx,
                   activeRatio: elem.active_ratio,
                   pixelsOn: elem.pixels_on,
@@ -3252,11 +3276,10 @@ export function evaluateSimulationLayersToDmx(args: {
         const posPal = elem.palette_ref
           ? (show.position_palettes ?? []).find((p) => p.id === elem.palette_ref)
           : undefined;
-        const cPan = posPal ? posPal.pan : elem.center_pan;
-        const cTilt = posPal ? posPal.tilt : elem.center_tilt;
-        const totalFx = fixtures.length;
-        fixtures.forEach((fxIdx, idx) => {
-          const u = totalFx > 1 ? idx / (totalFx - 1) : 0;
+        for (const [fxIdx, u] of orderedFixtures) {
+          const [cPan, cTilt] = posPal
+            ? evaluatePositionForFixture(posPal, show.patch[fxIdx]?.id, u)
+            : [elem.center_pan, elem.center_tilt];
           const [p, t] = evaluateMotion2DPhase(
             elem.shape,
             basePhase,
@@ -3275,7 +3298,7 @@ export function evaluateSimulationLayersToDmx(args: {
           fxStates[fxIdx].panTouched = true;
           fxStates[fxIdx].tilt = applyScalarMerge(elem.op, fxStates[fxIdx].tilt, t, alpha);
           fxStates[fxIdx].tiltTouched = true;
-        });
+        }
       } else if (elem.kind === "strobe") {
         const asyncRandom = (elem.mode ?? "sync") === "async_random";
         const amp = clamp01(elem.amplitude ?? 1);
@@ -3462,9 +3485,7 @@ export function evaluateSimulationLayersToDmx(args: {
           if (t.toLowerCase() === "var:accent") return srgbHexToLinearRgb("#00AAFF");
           return srgbHexToLinearRgb(t);
         };
-        const totalFx = fixtures.length;
-        fixtures.forEach((fxIdx, pos) => {
-          const u = totalFx > 1 ? pos / (totalFx - 1) : 0;
+        for (const [fxIdx, u] of orderedFixtures) {
           const res = evaluateStepPhaserPosition({
             basePhaseCycles: basePhase,
             u,
@@ -3472,20 +3493,23 @@ export function evaluateSimulationLayersToDmx(args: {
             phaseSpreadDeg: elem.phase_spread_deg ?? 0,
             steps: elem.steps,
           });
-          if (!res) return;
+          if (!res) continue;
           const a = elem.steps[res.idx];
           const b = elem.steps[res.nextIdx];
           if (a.pan != null || a.tilt != null || a.position_palette_ref) {
+            const fxId = show.patch[fxIdx]?.id;
             const pA = a.position_palette_ref
               ? (show.position_palettes ?? []).find((p) => p.id === a.position_palette_ref)
               : undefined;
             const pB = b.position_palette_ref
               ? (show.position_palettes ?? []).find((p) => p.id === b.position_palette_ref)
               : undefined;
-            const panA = pA ? pA.pan : (a.pan ?? 0.5);
-            const tiltA = pA ? pA.tilt : (a.tilt ?? 0.5);
-            const panB = pB ? pB.pan : (b.pan ?? panA);
-            const tiltB = pB ? pB.tilt : (b.tilt ?? tiltA);
+            const [panA, tiltA] = pA
+              ? evaluatePositionForFixture(pA, fxId, u)
+              : [a.pan ?? 0.5, a.tilt ?? 0.5];
+            const [panB, tiltB] = pB
+              ? evaluatePositionForFixture(pB, fxId, u)
+              : [b.pan ?? panA, b.tilt ?? tiltA];
             fxStates[fxIdx].pan = applyScalarMerge(
               elem.op,
               fxStates[fxIdx].pan,
@@ -3532,7 +3556,7 @@ export function evaluateSimulationLayersToDmx(args: {
                     ? { kind: "random_strobe", hz }
                     : { kind: "open" };
           }
-        });
+        }
         for (const [cellIdx, u] of cells) {
           const res = evaluateStepPhaserPosition({
             basePhaseCycles: basePhase,
@@ -3630,7 +3654,7 @@ export function evaluateSimulationLayersToDmx(args: {
               (ovElem.trait === "dimmer" || ovElem.trait === "master_dimmer")
             ) {
               const ovTarget = ovElem.target_group?.trim() || targetGroup;
-              const { cells: ovCells, fixtures: ovFixtures } = resolveTarget(
+              const { cells: ovCells, orderedFixtures: ovFixtures } = resolveTarget(
                 ovTarget,
                 ovElem.order ?? null,
                 show,
@@ -3642,10 +3666,14 @@ export function evaluateSimulationLayersToDmx(args: {
               const v0 = ovElem.value_start ?? 1;
               const v1 = ovElem.value_end ?? v0;
               const fxScale = clamp01(v0);
-              for (const fxIdx of ovFixtures) {
+              for (const [fxIdx, u] of ovFixtures) {
                 if (fxStates[fxIdx]?.masterTouched) {
+                  const scale =
+                    ovElem.trait === "master_dimmer"
+                      ? clamp01(v0 + u * (v1 - v0))
+                      : fxScale;
                   fxStates[fxIdx].masterDimmer = clamp01(
-                    fxStates[fxIdx].masterDimmer * fxScale,
+                    fxStates[fxIdx].masterDimmer * scale,
                   );
                 }
               }
@@ -4198,7 +4226,7 @@ export function evaluateSimulationLayersToDmx(args: {
   }
 
   for (const [target, ov] of Object.entries(livePositionOverrides)) {
-    const { fixtures } = resolveTarget(
+    const { orderedFixtures } = resolveTarget(
       target,
       null,
       show,
@@ -4207,10 +4235,15 @@ export function evaluateSimulationLayersToDmx(args: {
       cellToFixture,
       totalCells,
     );
-    for (const fxIdx of fixtures) {
-      fxStates[fxIdx].pan = clamp01(ov.pan);
+    for (const [fxIdx, u] of orderedFixtures) {
+      const [pan, tilt] = evaluatePositionForFixture(
+        ov,
+        show.patch[fxIdx]?.id,
+        u,
+      );
+      fxStates[fxIdx].pan = pan;
       fxStates[fxIdx].panTouched = true;
-      fxStates[fxIdx].tilt = clamp01(ov.tilt);
+      fxStates[fxIdx].tilt = tilt;
       fxStates[fxIdx].tiltTouched = true;
     }
   }
@@ -4399,12 +4432,11 @@ export function evaluateSimulationLayersToDmx(args: {
       }
       if (ch.role.kind === "gobo_wheel") {
         if (fxSt.goboSlotTouched && ch.role.slots.length > 0) {
-          const s =
-            fxSt.goboSlot === 0
-              ? ch.role.slots[0]
-              : (ch.role.slots.find((sl) => sl.slot_number === fxSt.goboSlot) ??
-                ch.role.slots[Math.min(fxSt.goboSlot - 1, ch.role.slots.length - 1)]);
-          buf[addr - 1] = Math.floor((s.dmx_range[0] + s.dmx_range[1]) / 2);
+          buf[addr - 1] = selectGoboWheelDmx(
+            fxSt.goboSlot,
+            ch.role.slots,
+            ch.default_value,
+          );
         } else {
           buf[addr - 1] = ch.default_value;
         }

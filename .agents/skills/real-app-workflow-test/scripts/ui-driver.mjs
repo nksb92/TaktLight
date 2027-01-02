@@ -246,7 +246,64 @@ function parseFlags(rawArgs) {
   return { positionals, flags };
 }
 
-async function connectTauriPage() {
+function isTaktLightUrl(url) {
+  return (
+    url.includes("localhost:5173") ||
+    url.includes("127.0.0.1:5173") ||
+    url.includes("tauri.localhost")
+  );
+}
+
+function extractPopoutPanel(url) {
+  try {
+    const parsed = new URL(url);
+    const raw = parsed.searchParams.get("popout");
+    return raw && raw.trim() ? raw.trim() : null;
+  } catch {
+    const m = /[?&]popout=([^&#]+)/.exec(url);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+}
+
+async function listTaktLightPages(browser) {
+  const allPages = [];
+  for (const ctx of browser.contexts()) {
+    for (const p of ctx.pages()) {
+      allPages.push(p);
+    }
+  }
+  const taktPages = allPages.filter((p) => isTaktLightUrl(p.url()));
+  const chosen = taktPages.length > 0 ? taktPages : allPages;
+  const descriptors = [];
+  for (let i = 0; i < chosen.length; i++) {
+    const p = chosen[i];
+    const url = p.url();
+    const popout = extractPopoutPanel(url);
+    let title = "";
+    let viewport = null;
+    try {
+      title = await p.title();
+      viewport = await p.evaluate(() => ({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      }));
+    } catch {
+      // Transient error while window is initializing or closing
+    }
+    descriptors.push({
+      index: i,
+      kind: popout ? "popout" : "main",
+      popout,
+      url,
+      title,
+      viewport,
+      page: p,
+    });
+  }
+  return descriptors;
+}
+
+async function connectTauriPage(windowSpec) {
   let browser;
   try {
     browser = await chromium.connectOverCDP(CDP_URL);
@@ -257,29 +314,50 @@ async function connectTauriPage() {
     );
   }
 
-  let page = null;
-  for (const ctx of browser.contexts()) {
-    for (const p of ctx.pages()) {
-      const url = p.url();
-      if (
-        url.includes("localhost:5173") ||
-        url.includes("127.0.0.1:5173") ||
-        url.includes("tauri.localhost")
-      ) {
-        page = p;
-        break;
-      }
-    }
-    if (page) break;
-  }
-  if (!page) {
-    page = browser.contexts()[0]?.pages()[0] ?? null;
-  }
-  if (!page) {
+  const descriptors = await listTaktLightPages(browser);
+  if (descriptors.length === 0) {
     await browser.close().catch(() => undefined);
     fail(`Connected to CDP at ${CDP_URL}, but no WebView2 page was found.`);
   }
-  return { browser, page };
+
+  const rawSpec =
+    typeof windowSpec === "string" ? windowSpec.trim() : "";
+  let matched = null;
+
+  if (!rawSpec || rawSpec.toLowerCase() === "main") {
+    matched = descriptors.find((d) => d.kind === "main") ?? descriptors[0];
+  } else if (/^\d+$/.test(rawSpec)) {
+    const idx = Number(rawSpec);
+    matched = descriptors[idx] ?? null;
+  } else if (rawSpec.toLowerCase() === "popout") {
+    matched = descriptors.find((d) => d.kind === "popout") ?? null;
+  } else {
+    const normalized = rawSpec.toLowerCase().startsWith("popout:")
+      ? rawSpec.slice("popout:".length).trim().toLowerCase()
+      : rawSpec.toLowerCase();
+    matched =
+      descriptors.find(
+        (d) => d.popout && d.popout.toLowerCase() === normalized,
+      ) ??
+      descriptors.find(
+        (d) =>
+          (d.popout && d.popout.toLowerCase().includes(normalized)) ||
+          d.url.toLowerCase().includes(normalized) ||
+          d.title.toLowerCase().includes(normalized),
+      ) ??
+      null;
+  }
+
+  if (!matched) {
+    const available = descriptors.map(({ page: _p, ...meta }) => meta);
+    await browser.close().catch(() => undefined);
+    fail(`No WebView2 window matched --window '${rawSpec}'.`, {
+      availableWindows: available,
+    });
+  }
+
+  const openWindows = descriptors.map(({ page: _p, ...meta }) => meta);
+  return { browser, page: matched.page, activeWindow: matched, openWindows };
 }
 
 function parseXY(spec) {
@@ -358,13 +436,15 @@ async function withErrorCapture(page, settleMs, actionFn) {
   page.on("pageerror", onPageErr);
   try {
     const result = await actionFn();
-    if (settleMs > 0) {
-      await page.waitForTimeout(settleMs);
+    if (settleMs > 0 && !page.isClosed()) {
+      await page.waitForTimeout(settleMs).catch(() => undefined);
     }
     return { result, consoleErrors, pageErrors };
   } finally {
-    page.off("console", onConsole);
-    page.off("pageerror", onPageErr);
+    if (!page.isClosed()) {
+      page.off("console", onConsole);
+      page.off("pageerror", onPageErr);
+    }
   }
 }
 
@@ -452,6 +532,7 @@ Usage:
   node .agents/skills/real-app-workflow-test/scripts/ui-driver.mjs <command> [args] [--flags]
 
 Commands:
+  windows                                   List all open WebView2 targets (main + secondary ?popout= windows)
   status                                    Verify live Tauri CDP attachment & 44 Hz engine telemetry
   snapshot [--scope <css>] [--limit <n>]    List visible interactive UI controls & hidden file inputs
   screenshot <out.png> [--selector <css>]   Capture live PNG screenshot (inspect via read_file)
@@ -468,6 +549,10 @@ Commands:
                                             Generate 16-bit PCM multi-band WAV for Timeline testing
   read-bridge <status|dmx|nonzero-dmx|patch|scenes|fx|timelines|cells|canvas-geometry> [args]
                                             Read-only passive observer query (zero mutations)
+
+Global window-targeting flag (for multi-monitor pop-out WebViews):
+  --window <main|popout|popout:<panel>|<panel>|<index>>   (alias: --target)
+    Examples: --window main | --window popout:monitor | --window stage_2d | --window 1
 
 Target syntax:
   role:<role>:<name> | testid:<id> | label:<aria-label> | text:<text> | css:<selector> | xy:<x>,<y>
@@ -566,7 +651,40 @@ async function main() {
     return;
   }
 
-  const { browser, page } = await connectTauriPage();
+  const windowSpec =
+    typeof flags.window === "string"
+      ? flags.window
+      : typeof flags.target === "string"
+        ? flags.target
+        : undefined;
+
+  if (command === "windows" || command === "targets") {
+    let browser;
+    try {
+      browser = await chromium.connectOverCDP(CDP_URL);
+    } catch (err) {
+      fail(
+        `Cannot connect to TaktLight WebView2 CDP at ${CDP_URL}. Start the real desktop app first with 'npm run dev:debug' or 'npm run dev:debug:prebuilt'.`,
+        { detail: String(err) },
+      );
+    }
+    try {
+      const descriptors = await listTaktLightPages(browser);
+      printJson({
+        ok: true,
+        command: "windows",
+        cdpUrl: CDP_URL,
+        count: descriptors.length,
+        windows: descriptors.map(({ page: _p, ...meta }) => meta),
+      });
+    } finally {
+      await browser.close().catch(() => undefined);
+    }
+    return;
+  }
+
+  const { browser, page, activeWindow, openWindows } =
+    await connectTauriPage(windowSpec);
   try {
     switch (command) {
       case "status": {
@@ -585,6 +703,12 @@ async function main() {
           cdpUrl: CDP_URL,
           dialogQueueFile: DIALOG_QUEUE_FILE,
           queuedDialogs: readDialogQueueLines(),
+          activeWindow: {
+            index: activeWindow.index,
+            kind: activeWindow.kind,
+            popout: activeWindow.popout,
+          },
+          openWindows,
           ...info,
         });
         break;

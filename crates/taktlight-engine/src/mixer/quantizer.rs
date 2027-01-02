@@ -360,16 +360,8 @@ pub fn select_gobo_wheel_dmx(gobo_slot: u16, slots: &[ResolvedWheelSlot], defaul
     if slots.is_empty() {
         return default_val;
     }
-    // Slot 0 means Open (first slot, or slot_number == 1); 1-based slot numbers also accepted directly
-    let chosen = if gobo_slot == 0 {
-        slots.first()
-    } else {
-        slots
-            .iter()
-            .find(|s| s.slot_number == gobo_slot)
-            .or_else(|| slots.get((gobo_slot as usize).saturating_sub(1)))
-            .or_else(|| slots.last())
-    };
+    // 0-based index into `slots` (`0` = Open / first slot, `1` = first gobo `slots[1]`, ..., clamped to last slot)
+    let chosen = slots.get(gobo_slot as usize).or_else(|| slots.last());
     match chosen {
         Some(s) => ((s.dmx_range[0] as u16 + s.dmx_range[1] as u16) / 2) as u8,
         None => default_val,
