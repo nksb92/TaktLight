@@ -31,16 +31,46 @@ TaktStoreState
 export function createLiveSlice(
   set: StoreSet,
   get: StoreGet,
-): Pick<TaktStoreState, "setLivePositionOverride" | "clearLivePositionOverride" | "setLiveBeamOverride" | "clearLiveBeamOverride" | "setCalibrationPreview" | "setLiveLayers" | "triggerScene" | "releaseScene" | "releaseAllScenes" | "setLiveBpm" | "tapTempo" | "setTapSyncMode" | "syncTap" | "setSpeedMultiplier" | "setSpeedFrozen" | "setFlashStrobe" | "setGroupDimmerOverride" | "setLiveFader" | "upsertLiveFader" | "deleteLiveFader" | "reorderLiveFaders" | "setLiveFadeOverride" | "setQuickColorOverride" | "setFohShowLock" | "setIdentifiedFixture"> {
+): Pick<TaktStoreState, "setLivePositionOverride" | "clearLivePositionOverride" | "setLiveBeamOverride" | "clearLiveBeamOverride" | "setCalibrationPreview" | "setAimHighlight" | "setLiveLayers" | "triggerScene" | "releaseScene" | "releaseAllScenes" | "setLiveBpm" | "tapTempo" | "setTapSyncMode" | "syncTap" | "setSpeedMultiplier" | "setSpeedFrozen" | "setFlashStrobe" | "setGroupDimmerOverride" | "setLiveFader" | "upsertLiveFader" | "deleteLiveFader" | "reorderLiveFaders" | "setLiveFadeOverride" | "setQuickColorOverride" | "setFohShowLock" | "setIdentifiedFixture"> {
   return {
-  setLivePositionOverride: async (target, pan, tilt) => {
+  setLivePositionOverride: async (target, pan, tilt, extras) => {
     const t = target.trim() || "all";
     const p = Math.max(0, Math.min(1, pan));
     const ti = Math.max(0, Math.min(1, tilt));
+    const prev = get().livePositionOverrides[t];
+    const panFan =
+      extras?.pan_fan !== undefined
+        ? Math.max(-1, Math.min(1, extras.pan_fan))
+        : (prev?.pan_fan ?? 0);
+    const tiltFan =
+      extras?.tilt_fan !== undefined
+        ? Math.max(-1, Math.min(1, extras.tilt_fan))
+        : (prev?.tilt_fan ?? 0);
+    const rawOv =
+      extras?.fixture_overrides !== undefined
+        ? extras.fixture_overrides
+        : (prev?.fixture_overrides ?? {});
+    const cleanOv: Record<string, { pan: number; tilt: number }> = {};
+    for (const [fid, ov] of Object.entries(rawOv)) {
+      const k = fid.trim();
+      if (k && ov && Number.isFinite(ov.pan) && Number.isFinite(ov.tilt)) {
+        cleanOv[k] = {
+          pan: Math.max(0, Math.min(1, ov.pan)),
+          tilt: Math.max(0, Math.min(1, ov.tilt)),
+        };
+      }
+    }
     if (isTauriEnvironment()) {
       const snap = await invokeSafe<EngineSnapshotDto>(
         "set_live_position_override_command",
-        { target: t, pan: p, tilt: ti },
+        {
+          target: t,
+          pan: p,
+          tilt: ti,
+          panFan,
+          tiltFan,
+          fixtureOverrides: cleanOv,
+        },
         "Failed to set live XY position",
         (msg) => set({ patchToast: msg }),
       );
@@ -48,7 +78,18 @@ export function createLiveSlice(
       return;
     }
     set((s) => ({
-      livePositionOverrides: { ...s.livePositionOverrides, [t]: { pan: p, tilt: ti } },
+      livePositionOverrides: {
+        ...s.livePositionOverrides,
+        [t]: {
+          pan: p,
+          tilt: ti,
+          ...(Math.abs(panFan) > 1e-6 ? { pan_fan: panFan } : {}),
+          ...(Math.abs(tiltFan) > 1e-6 ? { tilt_fan: tiltFan } : {}),
+          ...(Object.keys(cleanOv).length > 0
+            ? { fixture_overrides: cleanOv }
+            : {}),
+        },
+      },
     }));
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
   },
@@ -147,6 +188,33 @@ export function createLiveSlice(
       return;
     }
     set({ calibrationPreview: finalPreview });
+    get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
+  },
+
+
+  setAimHighlight: async (highlight) => {
+    const focused = highlight?.focused_fixture_id?.trim() ?? "";
+    const finalHighlight =
+      highlight && focused
+        ? {
+            focused_fixture_id: focused,
+            group_fixture_ids: (highlight.group_fixture_ids ?? [])
+              .map((id) => id.trim())
+              .filter((id) => id.length > 0),
+            dim_others: highlight.dim_others ?? true,
+          }
+        : null;
+    if (isTauriEnvironment()) {
+      const snap = await invokeSafe<EngineSnapshotDto>(
+        "set_aim_highlight_command",
+        { highlight: finalHighlight },
+        "Failed to update Moving Head aiming highlight",
+        (msg) => set({ patchToast: msg }),
+      );
+      if (snap) get().applyEngineSnapshot(snap);
+      return;
+    }
+    set({ aimHighlight: finalHighlight });
     get().applyBinaryFrame(synthesizeSimulationBuffer(get()));
   },
 

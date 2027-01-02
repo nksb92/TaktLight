@@ -131,18 +131,26 @@ export function MovingHeadPresetAuthoringDrawer({
   posName,
   onPosNameChange,
   onSavePositionPalette,
+  selectedPosPalette,
+  onUpdatePositionPalette,
   beamName,
   onBeamNameChange,
   onSaveBeamPalette,
+  selectedBeamPalette,
+  onUpdateBeamPalette,
 }: {
   setupOpen: boolean;
   onToggleSetup: () => void;
   posName: string;
   onPosNameChange: (v: string) => void;
   onSavePositionPalette: () => void;
+  selectedPosPalette?: PositionPaletteDef | null;
+  onUpdatePositionPalette?: (pal: PositionPaletteDef) => void;
   beamName: string;
   onBeamNameChange: (v: string) => void;
   onSaveBeamPalette: () => void;
+  selectedBeamPalette?: BeamPaletteDef | null;
+  onUpdateBeamPalette?: (pal: BeamPaletteDef) => void;
 }) {
   return (
     <div className="bg-ink/50 border border-steel/70 rounded-panel overflow-hidden">
@@ -179,11 +187,23 @@ export function MovingHeadPresetAuthoringDrawer({
                 placeholder="Position name"
                 className="flex-1 min-w-0 h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               />
+              {selectedPosPalette && onUpdatePositionPalette && (
+                <button
+                  type="button"
+                  data-testid="mh-drawer-update-pos-palette-btn"
+                  title={`Update "${selectedPosPalette.name}" in place`}
+                  onClick={() => onUpdatePositionPalette(selectedPosPalette)}
+                  className="h-7 px-2 rounded bg-ink border border-steel hover:border-ember text-frost font-mono text-[11px] inline-flex items-center justify-center gap-1 shrink-0"
+                >
+                  <RefreshCw className="w-3 h-3 text-ember" />
+                  Update
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="mh-save-pos-palette-btn"
                 onClick={onSavePositionPalette}
-                className="h-7 px-2.5 rounded bg-ember hover:bg-burnt text-frost font-mono text-[11px] inline-flex items-center justify-center gap-1"
+                className="h-7 px-2.5 rounded bg-ember hover:bg-burnt text-frost font-mono text-[11px] inline-flex items-center justify-center gap-1 shrink-0"
               >
                 <Plus className="w-3 h-3" />
                 Save
@@ -204,11 +224,23 @@ export function MovingHeadPresetAuthoringDrawer({
                 placeholder="Beam preset name"
                 className="flex-1 min-w-0 h-7 bg-pitch border border-steel rounded px-2 text-xs font-sans text-frost focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember"
               />
+              {selectedBeamPalette && onUpdateBeamPalette && (
+                <button
+                  type="button"
+                  data-testid="mh-drawer-update-beam-palette-btn"
+                  title={`Update "${selectedBeamPalette.name}" in place`}
+                  onClick={() => onUpdateBeamPalette(selectedBeamPalette)}
+                  className="h-7 px-2 rounded bg-ink border border-steel hover:border-ember text-frost font-mono text-[11px] inline-flex items-center justify-center gap-1 shrink-0"
+                >
+                  <RefreshCw className="w-3 h-3 text-ember" />
+                  Update
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="mh-save-beam-palette-btn"
                 onClick={onSaveBeamPalette}
-                className="h-7 px-2.5 rounded bg-ink border border-steel hover:border-ember text-frost font-mono text-[11px] inline-flex items-center justify-center gap-1"
+                className="h-7 px-2.5 rounded bg-ink border border-steel hover:border-ember text-frost font-mono text-[11px] inline-flex items-center justify-center gap-1 shrink-0"
               >
                 <Plus className="w-3 h-3" />
                 Save

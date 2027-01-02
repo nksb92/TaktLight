@@ -535,4 +535,212 @@ describe("movingHeadLogic", () => {
     const blk = reloaded.fx_library.find((b) => b.id === "blk_fig8");
     expect(blk?.elements[0].kind).toBe("motion_2d");
   });
+
+  it("evaluates #103 OrderRule & custom group order, #104 dynamic OFL gobo wheel slots, and #106 Smart Position Palettes", async () => {
+    const { evaluatePositionForFixture, resolveTargetGoboWheel, selectGoboWheelDmx } = await import(
+      "../movingHeadLogic"
+    );
+    const { evaluateSimulationLayersToDmx } = await import("../mixerLogic");
+    const mhJson = JSON.stringify({
+      name: "Pro Spot 10G",
+      categories: ["Moving Head"],
+      meta: { authors: ["Test"], createDate: "2026-01-01", lastModifyDate: "2026-01-01" },
+      wheels: {
+        "Gobo 1": {
+          slots: [
+            { type: "Open" },
+            { type: "Gobo", name: "Stars" },
+            { type: "Gobo", name: "Breakup" },
+            { type: "Gobo", name: "Triangle" },
+            { type: "Gobo", name: "Dots" },
+            { type: "Gobo", name: "Cone" },
+            { type: "Gobo", name: "Rings" },
+            { type: "Gobo", name: "Bars" },
+            { type: "Gobo", name: "Pinwheel" },
+            { type: "Gobo", name: "Spiral" },
+          ],
+        },
+      },
+      availableChannels: {
+        Pan: { capability: { type: "Pan" } },
+        Tilt: { capability: { type: "Tilt" } },
+        Dimmer: { capability: { type: "Intensity" } },
+        Gobo: {
+          capabilities: Array.from({ length: 10 }, (_, i) => ({
+            dmxRange: [i * 10, i * 10 + 9],
+            type: "WheelSlot",
+            wheel: "Gobo 1",
+            slotNumber: i + 1,
+          })),
+        },
+      },
+      modes: [{ name: "4ch", channels: ["Pan", "Tilt", "Dimmer", "Gobo"] }],
+    });
+    const store = useTaktStore.getState();
+    store.resetForTest();
+    await store.saveUserFixture("pro_spot_10g", mhJson);
+    const spotDetail = useTaktStore.getState().fixtureDetailsCache["user/pro_spot_10g.json"]!;
+    const goboCh = spotDetail.expanded_modes[0].channels[3];
+    expect(goboCh.role.kind).toBe("gobo_wheel");
+    if (goboCh.role.kind === "gobo_wheel") {
+      expect(goboCh.role.slots).toHaveLength(10);
+      expect(selectGoboWheelDmx(0, goboCh.role.slots, 0)).toBe(4);
+      expect(selectGoboWheelDmx(1, goboCh.role.slots, 0)).toBe(14);
+      expect(selectGoboWheelDmx(9, goboCh.role.slots, 0)).toBe(94);
+    }
+
+    const patch = [0, 1, 2, 3].map((i) => ({
+      id: `mh_${i + 1}`,
+      name: `MH ${i + 1}`,
+      profile: "user/pro_spot_10g.json",
+      mode: "4ch",
+      universe: 1,
+      address: 1 + i * 4,
+      channel_count: 4,
+      grid_pos: { x: i * 0.2, y: 0.5, rotation: 0, scale_x: 1, scale_y: 1 },
+      calibration: { gamma: 1, min_dimmer_dmx: 0, max_dimmer_dmx: 255, white_mode: "replace" as const, white_gain: 1 },
+    }));
+    const groups = [
+      {
+        id: "grp_custom",
+        name: "Custom",
+        order: "center_out" as const,
+        targets: ["mh_4", "mh_1", "mh_3", "mh_2"],
+      },
+    ];
+
+    const wheelInfo = resolveTargetGoboWheel({
+      patch,
+      groups,
+      target: "grp_custom",
+      fixtureDetailsCache: { "user/pro_spot_10g.json": spotDetail },
+    });
+    expect(wheelInfo.visible).toBe(true);
+    expect(wheelInfo.options).toHaveLength(10);
+    expect(wheelInfo.options[0].label).toBe("Open");
+    expect(wheelInfo.options[1].label).toBe("1: Stars");
+    expect(wheelInfo.options[9].label).toBe("9: Spiral");
+
+    expect(
+      evaluatePositionForFixture(
+        {
+          pan: 0.5,
+          tilt: 0.4,
+          pan_fan: 0.6,
+          tilt_fan: -0.2,
+          fixture_overrides: { mh_2: { pan: 0.15, tilt: 0.85 } },
+        },
+        "mh_2",
+        0.33,
+      ),
+    ).toEqual([0.15, 0.85]);
+
+    const show = {
+      ...useTaktStore.getState().showState,
+      patch,
+      groups,
+      position_palettes: [
+        {
+          id: "pos_fan",
+          name: "Fan",
+          pan: 0.5,
+          tilt: 0.5,
+          pan_fan: 0.6,
+          tilt_fan: 0,
+          fixture_overrides: { mh_1: { pan: 0.1, tilt: 0.9 } },
+        },
+      ],
+      fx_library: [
+        {
+          id: "blk_ph",
+          name: "Phaser",
+          target_group: "grp_custom",
+          duration_beats: 4,
+          duration_sec: null,
+          loop_block: true,
+          elements: [
+            {
+              kind: "step_phaser" as const,
+              op: "ltp" as const,
+              rate_beats: 4,
+              speed_hz: null,
+              rate_cycles: null,
+              phase_deg: 0,
+              phase_spread_deg: 180,
+              order: "center_out" as const,
+              steps: [
+                { width: 1, hold: 0, transition: "smooth", dimmer: 1, tilt: 0.8 },
+                { width: 1, hold: 0, transition: "smooth", dimmer: 0, tilt: 0.2 },
+              ],
+            },
+          ],
+        },
+      ],
+      scenes: [
+        {
+          id: "sc_ph",
+          name: "Phaser",
+          bank: null,
+          target_group: "grp_custom",
+          priority: 5,
+          fade_in_sec: 0,
+          fade_out_sec: 0,
+          block_refs: ["blk_ph"],
+        },
+      ],
+    };
+
+    const out = evaluateSimulationLayersToDmx({
+      show,
+      fixtureDetailsCache: { "user/pro_spot_10g.json": spotDetail },
+      liveLayers: [],
+      activeScenes: [
+        {
+          scene_id: "sc_ph",
+          bank: null,
+          trigger_t_sec: 0,
+          trigger_beat: 0,
+          trigger_order: 1,
+          fade_in_sec: 0,
+          fade_out_sec: 0,
+          release_t_sec: null,
+          release_start_alpha: 1,
+        },
+      ],
+      universes: useTaktStore.getState().universes,
+      grandMaster: 1,
+      blackout: false,
+      tSec: 0.25,
+    });
+    const dmx = out.dmxByUniverse[0];
+    // Outer pair in grp_custom = mh_4 (addr 13..16 -> tilt idx 13, dim idx 14) & mh_2 (addr 5..8 -> tilt idx 5, dim idx 6)
+    expect(dmx[13]).toBe(dmx[5]);
+    expect(dmx[14]).toBe(dmx[6]);
+    // Inner pair = mh_1 (tilt idx 1, dim idx 2) & mh_3 (tilt idx 9, dim idx 10)
+    expect(dmx[1]).toBe(dmx[9]);
+    expect(dmx[2]).toBe(dmx[10]);
+    expect(dmx[13]).not.toBe(dmx[1]);
+
+    // XML round-trip in web simulation codec for pan_fan, tilt_fan, and <FixtureOverride>
+    await useTaktStore.getState().upsertPositionPalette({
+      id: "pos_converge",
+      name: "Converge",
+      pan: 0.5,
+      tilt: 0.45,
+      pan_fan: -0.4,
+      tilt_fan: 0.2,
+      fixture_overrides: { mh_3: { pan: 0.22, tilt: 0.77 } },
+    });
+    const xml = await useTaktStore.getState().exportShowXml();
+    expect(xml).toContain('pan_fan="-0.4"');
+    expect(xml).toContain('<FixtureOverride fixture_id="mh_3"');
+    useTaktStore.getState().newProject();
+    await useTaktStore.getState().importShowXml(xml);
+    const pal = useTaktStore
+      .getState()
+      .showState.position_palettes?.find((p) => p.id === "pos_converge");
+    expect(pal?.pan_fan).toBeCloseTo(-0.4);
+    expect(pal?.tilt_fan).toBeCloseTo(0.2);
+    expect(pal?.fixture_overrides?.mh_3).toEqual({ pan: 0.22, tilt: 0.77 });
+  });
 });

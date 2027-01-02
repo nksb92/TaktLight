@@ -100,6 +100,7 @@ export function Curve1DInspector({ editor }: { editor: SceneFxEditorApi }) {
         offset: fxOffset,
         isBipolarAdd,
         fixtureCount: curveSvg.fixtureDots.length,
+        order: fxOrder,
         width: 260,
         height: 64,
       });

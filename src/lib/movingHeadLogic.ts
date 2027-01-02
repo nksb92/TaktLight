@@ -1,4 +1,5 @@
-import type { FixtureDetail } from "./oflBuilder";
+import type { FixtureDetail, ResolvedWheelSlot } from "./oflBuilder";
+import type { FixtureGroupDef, FixtureInstance } from "./patchLogic";
 
 export interface StageBounds {
   pan_invert: boolean;
@@ -20,11 +21,19 @@ export const DEFAULT_STAGE_BOUNDS: StageBounds = {
   tilt_max: 1,
 };
 
+export interface PositionFixtureOverride {
+  pan: number;
+  tilt: number;
+}
+
 export interface PositionPaletteDef {
   id: string;
   name: string;
   pan: number;
   tilt: number;
+  pan_fan?: number;
+  tilt_fan?: number;
+  fixture_overrides?: Record<string, PositionFixtureOverride>;
 }
 
 export interface BeamPaletteDef {
@@ -43,6 +52,15 @@ export interface BeamPaletteDef {
 export interface LivePositionOverride {
   pan: number;
   tilt: number;
+  pan_fan?: number;
+  tilt_fan?: number;
+  fixture_overrides?: Record<string, PositionFixtureOverride>;
+}
+
+export interface AimHighlightRuntime {
+  focused_fixture_id: string;
+  group_fixture_ids: string[];
+  dim_others: boolean;
 }
 
 export interface CalibrationPreviewRuntime {
@@ -124,6 +142,36 @@ export function isDefaultStageBounds(bounds?: StageBounds | null): boolean {
     Math.abs(bounds.tilt_min) <= 1e-6 &&
     Math.abs(bounds.tilt_max - 1) <= 1e-6
   );
+}
+
+export function evaluatePositionForFixture(
+  spec: {
+    pan: number;
+    tilt: number;
+    pan_fan?: number | null;
+    tilt_fan?: number | null;
+    fixture_overrides?: Record<string, PositionFixtureOverride | undefined> | null;
+  },
+  fixtureId: string | undefined,
+  u: number,
+): [number, number] {
+  if (fixtureId && spec.fixture_overrides) {
+    const ov = spec.fixture_overrides[fixtureId];
+    if (ov && Number.isFinite(ov.pan) && Number.isFinite(ov.tilt)) {
+      return [clamp01(ov.pan), clamp01(ov.tilt)];
+    }
+  }
+  const centeredU = clamp01(u) - 0.5;
+  const panFan = Number.isFinite(spec.pan_fan)
+    ? Math.max(-1, Math.min(1, spec.pan_fan as number))
+    : 0;
+  const tiltFan = Number.isFinite(spec.tilt_fan)
+    ? Math.max(-1, Math.min(1, spec.tilt_fan as number))
+    : 0;
+  return [
+    clamp01(spec.pan + centeredU * panFan),
+    clamp01(spec.tilt + centeredU * tiltFan),
+  ];
 }
 
 export function applyStageBounds(
@@ -343,6 +391,142 @@ export function hasMovingHeadCapabilities(
         c.role.color === "Blue"),
   );
   return { hasPanTilt, hasOptics, hasCmy: hasC && hasM && hasY && !hasRgb };
+}
+
+export interface ResolvedGoboSlotOption {
+  slotIndex: number;
+  label: string;
+  tooltip: string;
+}
+
+export interface TargetGoboWheelInfo {
+  visible: boolean;
+  wheelName: string | null;
+  options: ResolvedGoboSlotOption[];
+}
+
+const DEFAULT_GENERIC_GOBO_COUNT = 7;
+
+function buildGenericGoboOptions(count: number): ResolvedGoboSlotOption[] {
+  const n = Math.max(1, count);
+  return Array.from({ length: n }, (_, idx) => ({
+    slotIndex: idx,
+    label: idx === 0 ? "Open" : `G${idx}`,
+    tooltip: idx === 0 ? "Open beam (Slot 0)" : `Gobo ${idx} (Slot ${idx})`,
+  }));
+}
+
+function formatOflGoboLabel(idx: number, rawName: string | null): string {
+  const trimmed = (rawName ?? "").trim();
+  if (idx === 0) {
+    return !trimmed || trimmed.toLowerCase() === "open" ? "Open" : trimmed;
+  }
+  if (!trimmed) return `G${idx}`;
+  if (trimmed.toLowerCase() === `g${idx}` || trimmed.toLowerCase() === `gobo ${idx}`) {
+    return `${idx}: Gobo ${idx}`;
+  }
+  return `${idx}: ${trimmed}`;
+}
+
+export function selectGoboWheelDmx(
+  goboSlot: number,
+  slots: ReadonlyArray<ResolvedWheelSlot>,
+  defaultVal: number,
+): number {
+  if (slots.length === 0) return defaultVal;
+  const idx = Math.max(0, Math.round(goboSlot));
+  const chosen = slots[idx] ?? slots[slots.length - 1];
+  return chosen
+    ? Math.floor((chosen.dmx_range[0] + chosen.dmx_range[1]) / 2)
+    : defaultVal;
+}
+
+export function resolveTargetGoboWheel(args: {
+  patch: ReadonlyArray<FixtureInstance>;
+  groups: ReadonlyArray<FixtureGroupDef>;
+  target: string;
+  fixtureDetailsCache: Record<string, FixtureDetail | undefined>;
+}): TargetGoboWheelInfo {
+  const { patch, groups, target, fixtureDetailsCache } = args;
+  const t = target.trim() || "all";
+  const grp = groups.find((g) => g.id === t);
+  const candidates =
+    t.toLowerCase() === "all" || t === "*"
+      ? patch
+      : grp
+        ? patch.filter((fx) =>
+            grp.targets.some((tok) => tok.trim().split(":")[0] === fx.id),
+          )
+        : patch.filter((fx) =>
+            t
+              .split(",")
+              .map((s) => s.trim().split(":")[0])
+              .includes(fx.id),
+          );
+
+  if (candidates.length === 0) {
+    return {
+      visible: true,
+      wheelName: null,
+      options: buildGenericGoboOptions(DEFAULT_GENERIC_GOBO_COUNT),
+    };
+  }
+
+  let anyProfileMissing = false;
+  const wheels: Array<{ wheelName: string | null; slots: ResolvedWheelSlot[] }> = [];
+  for (const fx of candidates) {
+    const detail = fixtureDetailsCache[fx.profile];
+    const mode = detail?.expanded_modes.find((m) => m.name === fx.mode);
+    if (!mode) {
+      anyProfileMissing = true;
+      continue;
+    }
+    for (const ch of mode.channels) {
+      if (ch.role.kind === "gobo_wheel" && ch.role.slots.length > 0) {
+        wheels.push({ wheelName: ch.role.wheel_name, slots: ch.role.slots });
+        break;
+      }
+    }
+  }
+
+  if (wheels.length === 0) {
+    if (anyProfileMissing) {
+      return {
+        visible: true,
+        wheelName: null,
+        options: buildGenericGoboOptions(DEFAULT_GENERIC_GOBO_COUNT),
+      };
+    }
+    return { visible: false, wheelName: null, options: [] };
+  }
+
+  const first = wheels[0];
+  const homogeneous = wheels.every(
+    (w) =>
+      w.slots.length === first.slots.length &&
+      w.slots.every((s, i) => (s.name ?? "") === (first.slots[i]?.name ?? "")),
+  );
+  if (homogeneous) {
+    return {
+      visible: true,
+      wheelName: first.wheelName,
+      options: first.slots.map((slot, idx) => {
+        const label = formatOflGoboLabel(idx, slot.name);
+        return {
+          slotIndex: idx,
+          label,
+          tooltip: `${label} · DMX ${slot.dmx_range[0]}–${slot.dmx_range[1]}`,
+        };
+      }),
+    };
+  }
+
+  const maxSlots = Math.max(...wheels.map((w) => w.slots.length));
+  return {
+    visible: true,
+    wheelName: null,
+    options: buildGenericGoboOptions(maxSlots),
+  };
 }
 
 export function createSimulatedRdmDevices(): RdmDeviceInfo[] {

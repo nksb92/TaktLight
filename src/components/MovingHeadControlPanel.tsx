@@ -1,21 +1,26 @@
+import { Crosshair, Orbit } from "lucide-react";
 import {
-  Crosshair,
-  Orbit,
-  RotateCcw,
-  Sliders,
-} from "lucide-react";
-import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+  type KeyboardEvent,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type BeamPaletteDef,
-  formatPanTiltDegrees,
+  evaluatePositionForFixture,
   hasMovingHeadCapabilities,
   type LiveBeamOverride,
+  type PositionFixtureOverride,
   type PositionPaletteDef,
-  quantizeLinear16Bit,
+  resolveTargetGoboWheel,
   sampleMotion2DPreviewPoints,
   sanitizeStageBounds,
   type StageBounds,
 } from "../lib/movingHeadLogic";
+import { computeOrderU } from "../lib/patchLogic";
 import { useTaktStore } from "../store/useTaktStore";
 import {
   type BeamTraitName,
@@ -31,11 +36,9 @@ import {
   MovingHeadPresetAuthoringDrawer,
 } from "./fx/MovingHeadPaletteMenu";
 import { HelpLink } from "./HelpLink";
-import { MovingHeadCalibrationBar } from "./MovingHeadCalibrationBar";
-import { NumericSlider } from "./NumericSlider";
-import { StageBoundsOverlayLayer } from "./StageBoundsPad";
+import { MovingHeadAimingPadSection } from "./MovingHeadAimingPadSection";
+import { MovingHeadBeamSection } from "./MovingHeadBeamSection";
 
-const GOBO_SLOTS = [0, 1, 2, 3, 4, 5, 6] as const;
 const MOTION_CENTER_THROTTLE_MS = 50;
 
 function slugId(prefix: string, name: string, existing: string[]): string {
@@ -66,6 +69,7 @@ export function MovingHeadControlPanel({
   const clearLivePositionOverride = useTaktStore((s) => s.clearLivePositionOverride);
   const setLiveBeamOverride = useTaktStore((s) => s.setLiveBeamOverride);
   const clearLiveBeamOverride = useTaktStore((s) => s.clearLiveBeamOverride);
+  const setAimHighlight = useTaktStore((s) => s.setAimHighlight);
   const upsertPositionPalette = useTaktStore((s) => s.upsertPositionPalette);
   const deletePositionPalette = useTaktStore((s) => s.deletePositionPalette);
   const upsertBeamPalette = useTaktStore((s) => s.upsertBeamPalette);
@@ -88,6 +92,17 @@ export function MovingHeadControlPanel({
   });
   const [calSymmetricMirror, setCalSymmetricMirror] = useState<boolean>(false);
   const [calMirroredIds, setCalMirroredIds] = useState<string[]>([]);
+  const [highlightActive, setHighlightActive] = useState<boolean>(false);
+  const [focusedHeadIndex, setFocusedHeadIndex] = useState<number>(0);
+  const [draftOverrides, setDraftOverrides] = useState<
+    Record<string, PositionFixtureOverride>
+  >({});
+  const [selectedPosPaletteId, setSelectedPosPaletteId] = useState<
+    string | null
+  >(null);
+  const [selectedBeamPaletteId, setSelectedBeamPaletteId] = useState<
+    string | null
+  >(null);
   const [posName, setPosName] = useState<string>("Center Stage");
   const [beamName, setBeamName] = useState<string>("Sharp Prism");
   const [paletteCtxMenu, setPaletteCtxMenu] =
@@ -155,29 +170,52 @@ export function MovingHeadControlPanel({
     [beamPalettes, editableSceneBlock],
   );
 
+  const effectiveTarget = editableScene
+    ? (editableScene.target_group?.trim() || "all")
+    : target;
+
+  const targetGroupDef = useMemo(
+    () => showState.groups.find((g) => g.id === effectiveTarget.trim()) ?? null,
+    [effectiveTarget, showState.groups],
+  );
+
   const targetMovingHeads = useMemo(() => {
-    const t = target.trim() || "all";
-    const grp = showState.groups.find((g) => g.id === t);
+    const t = effectiveTarget.trim() || "all";
     const candidates =
-      t === "all"
+      t === "all" || t === "*"
         ? showState.patch
-        : grp
-          ? showState.patch.filter((fx) =>
-              grp.targets.some((tok) => tok.trim().split(":")[0] === fx.id),
-            )
-          : showState.patch.filter((fx) =>
-              t
-                .split(",")
-                .map((s) => s.trim().split(":")[0])
-                .includes(fx.id),
-            );
+        : targetGroupDef
+          ? targetGroupDef.targets
+              .map((tok) =>
+                showState.patch.find(
+                  (fx) => fx.id === tok.trim().split(":")[0],
+                ),
+              )
+              .filter((fx): fx is NonNullable<typeof fx> => Boolean(fx))
+              .filter(
+                (fx, idx, arr) => arr.findIndex((x) => x.id === fx.id) === idx,
+              )
+          : t
+              .split(",")
+              .map((s) =>
+                showState.patch.find((fx) => fx.id === s.trim().split(":")[0]),
+              )
+              .filter((fx): fx is NonNullable<typeof fx> => Boolean(fx))
+              .filter(
+                (fx, idx, arr) => arr.findIndex((x) => x.id === fx.id) === idx,
+              );
     const withPanTilt = candidates.filter(
       (fx) =>
         hasMovingHeadCapabilities(fixtureDetailsCache[fx.profile], fx.mode)
           .hasPanTilt,
     );
     return withPanTilt.length > 0 ? withPanTilt : candidates;
-  }, [fixtureDetailsCache, showState.groups, showState.patch, target]);
+  }, [
+    effectiveTarget,
+    fixtureDetailsCache,
+    showState.patch,
+    targetGroupDef,
+  ]);
 
   const targetMovingHeadKey = targetMovingHeads.map((f) => f.id).join(",");
   useEffect(() => {
@@ -187,12 +225,93 @@ export function MovingHeadControlPanel({
         ? targetMovingHeads.filter((_, i) => i % 2 === 1).map((f) => f.id)
         : [],
     );
+    setFocusedHeadIndex(0);
   }, [targetMovingHeadKey]);
 
-  const activeStageBounds: StageBounds | null =
+  const safeFocusedIndex =
     targetMovingHeads.length > 0
-      ? sanitizeStageBounds(targetMovingHeads[0].stage_bounds)
-      : null;
+      ? Math.min(focusedHeadIndex, targetMovingHeads.length - 1)
+      : 0;
+  const focusedFixture = targetMovingHeads[safeFocusedIndex] ?? null;
+
+  // Non-destructive Highlight sync & automatic cleanup on toggle off / calibration / unmount
+  useEffect(() => {
+    if (highlightActive && !calibrating && focusedFixture) {
+      void setAimHighlight({
+        focused_fixture_id: focusedFixture.id,
+        group_fixture_ids: targetMovingHeads.map((f) => f.id),
+        dim_others: targetMovingHeads.length > 1,
+      });
+    } else {
+      void setAimHighlight(null);
+    }
+  }, [
+    calibrating,
+    focusedFixture?.id,
+    highlightActive,
+    setAimHighlight,
+    targetMovingHeadKey,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      void useTaktStore.getState().setAimHighlight(null);
+    };
+  }, []);
+
+  const activeStageBounds: StageBounds | null = focusedFixture
+    ? sanitizeStageBounds(focusedFixture.stage_bounds)
+    : null;
+
+  const liveOv = livePositionOverrides[target];
+  const basePan = editableScene ? scenePosState.pan : (liveOv?.pan ?? 0.5);
+  const baseTilt = editableScene ? scenePosState.tilt : (liveOv?.tilt ?? 0.5);
+  const activePanFan = editableScene
+    ? scenePosState.panFan
+    : (liveOv?.pan_fan ?? 0);
+  const activeTiltFan = editableScene
+    ? scenePosState.tiltFan
+    : (liveOv?.tilt_fan ?? 0);
+  const activeFixtureOverrides: Record<string, PositionFixtureOverride> =
+    editableScene
+      ? { ...scenePosState.fixtureOverrides, ...draftOverrides }
+      : (liveOv?.fixture_overrides ?? draftOverrides);
+
+  const focusedHeadU = useMemo(() => {
+    const n = targetMovingHeads.length;
+    if (n <= 1) return 0;
+    return computeOrderU(
+      targetGroupDef?.order ?? "linear",
+      safeFocusedIndex,
+      n,
+    );
+  }, [safeFocusedIndex, targetGroupDef?.order, targetMovingHeads.length]);
+
+  const focusedEvaluatedPos = useMemo(() => {
+    const [p, t] = evaluatePositionForFixture(
+      {
+        pan: basePan,
+        tilt: baseTilt,
+        pan_fan: activePanFan,
+        tilt_fan: activeTiltFan,
+        fixture_overrides: activeFixtureOverrides,
+      },
+      focusedFixture?.id,
+      focusedHeadU,
+    );
+    return { pan: p, tilt: t };
+  }, [
+    activeFixtureOverrides,
+    activePanFan,
+    activeTiltFan,
+    basePan,
+    baseTilt,
+    focusedFixture?.id,
+    focusedHeadU,
+  ]);
+
+  const isAimingSingleHead =
+    highlightActive && !calibrating && !activeMotionBinding && Boolean(focusedFixture);
 
   const activePos = calibrating
     ? calJogPos
@@ -201,9 +320,10 @@ export function MovingHeadControlPanel({
           pan: activeMotionBinding.element.center_pan,
           tilt: activeMotionBinding.element.center_tilt,
         })
-      : editableScene
-        ? { pan: scenePosState.pan, tilt: scenePosState.tilt }
-        : (livePositionOverrides[target] ?? { pan: 0.5, tilt: 0.5 });
+      : isAimingSingleHead
+        ? focusedEvaluatedPos
+        : { pan: basePan, tilt: baseTilt };
+
   const hasPosOverride = editableScene
     ? scenePosState.hasPosition
     : target in livePositionOverrides;
@@ -214,8 +334,32 @@ export function MovingHeadControlPanel({
     ? sceneBeamState.hasBeam
     : target in liveBeamOverrides;
 
-  const [panCoarse, panFine] = quantizeLinear16Bit(activePos.pan);
-  const [tiltCoarse, tiltFine] = quantizeLinear16Bit(activePos.tilt);
+  const activeSelectedPosPalette = useMemo(() => {
+    const effectiveId =
+      selectedPosPaletteId ?? (editableScene ? scenePosState.paletteRef : null);
+    return effectiveId
+      ? (positionPalettes.find((p) => p.id === effectiveId) ?? null)
+      : null;
+  }, [editableScene, positionPalettes, scenePosState.paletteRef, selectedPosPaletteId]);
+
+  const activeSelectedBeamPalette = useMemo(
+    () =>
+      selectedBeamPaletteId
+        ? (beamPalettes.find((b) => b.id === selectedBeamPaletteId) ?? null)
+        : null,
+    [beamPalettes, selectedBeamPaletteId],
+  );
+
+  const goboWheelInfo = useMemo(
+    () =>
+      resolveTargetGoboWheel({
+        patch: showState.patch,
+        groups: showState.groups,
+        target: effectiveTarget,
+        fixtureDetailsCache,
+      }),
+    [effectiveTarget, fixtureDetailsCache, showState.groups, showState.patch],
+  );
 
   const commitMotionCenterNow = useCallback(
     (pan: number, tilt: number) => {
@@ -286,7 +430,11 @@ export function MovingHeadControlPanel({
   }, []);
 
   const commitSceneBlockTransform = useCallback(
-    (transform: (block: NonNullable<typeof editableSceneBlock>) => NonNullable<typeof editableSceneBlock>) => {
+    (
+      transform: (
+        block: NonNullable<typeof editableSceneBlock>,
+      ) => NonNullable<typeof editableSceneBlock>,
+    ) => {
       if (!editableScene) return false;
       const fresh = useTaktStore.getState();
       const latestScene =
@@ -315,7 +463,13 @@ export function MovingHeadControlPanel({
       pan: number,
       tilt: number,
       immediate: boolean,
-      paletteRef?: string | null,
+      options?: {
+        paletteRef?: string | null;
+        panFan?: number;
+        tiltFan?: number;
+        fixtureOverrides?: Record<string, PositionFixtureOverride>;
+        bypassSingleAim?: boolean;
+      },
     ) => {
       const clampedPan = Math.max(0, Math.min(1, pan));
       const clampedTilt = Math.max(0, Math.min(1, tilt));
@@ -331,26 +485,110 @@ export function MovingHeadControlPanel({
         return;
       }
       if (
+        isAimingSingleHead &&
+        !options?.bypassSingleAim &&
+        focusedFixture &&
+        targetMovingHeads.length > 1
+      ) {
+        const nextOv = {
+          ...activeFixtureOverrides,
+          [focusedFixture.id]: { pan: clampedPan, tilt: clampedTilt },
+        };
+        setDraftOverrides(nextOv);
+        if (!editableScene) {
+          void setLivePositionOverride(target, basePan, baseTilt, {
+            pan_fan: activePanFan,
+            tilt_fan: activeTiltFan,
+            fixture_overrides: nextOv,
+          });
+        }
+        return;
+      }
+      const nextPanFan = options?.panFan ?? activePanFan;
+      const nextTiltFan = options?.tiltFan ?? activeTiltFan;
+      const nextOv = options?.fixtureOverrides ?? activeFixtureOverrides;
+      if (
         commitSceneBlockTransform((blk) =>
           upsertPositionElementInBlock(blk, {
             pan: clampedPan,
             tilt: clampedTilt,
-            paletteRef: paletteRef ?? null,
+            panFan: nextPanFan,
+            tiltFan: nextTiltFan,
+            paletteRef: options?.paletteRef ?? null,
           }),
         )
       ) {
         return;
       }
-      void setLivePositionOverride(target, clampedPan, clampedTilt);
+      void setLivePositionOverride(target, clampedPan, clampedTilt, {
+        pan_fan: nextPanFan,
+        tilt_fan: nextTiltFan,
+        fixture_overrides: nextOv,
+      });
     },
     [
+      activeFixtureOverrides,
       activeMotionBinding,
+      activePanFan,
+      activeTiltFan,
+      basePan,
+      baseTilt,
       calibrating,
       commitSceneBlockTransform,
+      editableScene,
+      focusedFixture,
+      isAimingSingleHead,
       scheduleMotionCenterCommit,
       setLivePositionOverride,
       target,
+      targetMovingHeads.length,
     ],
+  );
+
+  const handleFanChange = useCallback(
+    (axis: "pan" | "tilt", val: number) => {
+      const clamped = Math.max(-1, Math.min(1, val));
+      const nextPanFan = axis === "pan" ? clamped : activePanFan;
+      const nextTiltFan = axis === "tilt" ? clamped : activeTiltFan;
+      applyPosition(basePan, baseTilt, true, {
+        panFan: nextPanFan,
+        tiltFan: nextTiltFan,
+        paletteRef: null,
+        bypassSingleAim: true,
+      });
+    },
+    [activePanFan, activeTiltFan, applyPosition, basePan, baseTilt],
+  );
+
+  const handleRecallPositionPalette = useCallback(
+    (pp: PositionPaletteDef) => {
+      setSelectedPosPaletteId(pp.id);
+      setPosName(pp.name);
+      setDraftOverrides(pp.fixture_overrides ?? {});
+      applyPosition(pp.pan, pp.tilt, true, {
+        paletteRef: pp.id,
+        panFan: pp.pan_fan ?? 0,
+        tiltFan: pp.tilt_fan ?? 0,
+        fixtureOverrides: pp.fixture_overrides ?? {},
+        bypassSingleAim: true,
+      });
+    },
+    [applyPosition],
+  );
+
+  const handleUpdatePositionPalette = useCallback(
+    (pp: PositionPaletteDef) => {
+      const updated: PositionPaletteDef = {
+        ...pp,
+        pan: basePan,
+        tilt: baseTilt,
+        ...(Math.abs(activePanFan) > 1e-6 ? { pan_fan: activePanFan } : { pan_fan: 0 }),
+        ...(Math.abs(activeTiltFan) > 1e-6 ? { tilt_fan: activeTiltFan } : { tilt_fan: 0 }),
+        fixture_overrides: activeFixtureOverrides,
+      };
+      void upsertPositionPalette(updated);
+    },
+    [activeFixtureOverrides, activePanFan, activeTiltFan, basePan, baseTilt, upsertPositionPalette],
   );
 
   const applyBeamTrait = useCallback(
@@ -368,6 +606,8 @@ export function MovingHeadControlPanel({
   );
 
   const releasePosition = useCallback(() => {
+    setDraftOverrides({});
+    setSelectedPosPaletteId(null);
     if (
       commitSceneBlockTransform((blk) => upsertPositionElementInBlock(blk, null))
     ) {
@@ -377,6 +617,7 @@ export function MovingHeadControlPanel({
   }, [clearLivePositionOverride, commitSceneBlockTransform, target]);
 
   const releaseBeam = useCallback(() => {
+    setSelectedBeamPaletteId(null);
     if (
       commitSceneBlockTransform((blk) =>
         upsertBeamElementInBlock(blk, { kind: "clear" }),
@@ -408,6 +649,51 @@ export function MovingHeadControlPanel({
       )
       .join(" ");
   }, [activeMotionBinding, activePos.pan, activePos.tilt]);
+
+  const fixturePadDots = useMemo(() => {
+    if (calibrating || activeMotionBinding || targetMovingHeads.length <= 1) {
+      return [];
+    }
+    const hasFanOrOverrides =
+      Math.abs(activePanFan) > 1e-6 ||
+      Math.abs(activeTiltFan) > 1e-6 ||
+      Object.keys(activeFixtureOverrides).length > 0 ||
+      highlightActive;
+    if (!hasFanOrOverrides) return [];
+    const rule = targetGroupDef?.order ?? "linear";
+    return targetMovingHeads.map((fx, idx) => {
+      const u = computeOrderU(rule, idx, targetMovingHeads.length);
+      const [p, t] = evaluatePositionForFixture(
+        {
+          pan: basePan,
+          tilt: baseTilt,
+          pan_fan: activePanFan,
+          tilt_fan: activeTiltFan,
+          fixture_overrides: activeFixtureOverrides,
+        },
+        fx.id,
+        u,
+      );
+      return {
+        id: fx.id,
+        pan: p,
+        tilt: t,
+        focused: highlightActive && idx === safeFocusedIndex,
+      };
+    });
+  }, [
+    activeFixtureOverrides,
+    activeMotionBinding,
+    activePanFan,
+    activeTiltFan,
+    basePan,
+    baseTilt,
+    calibrating,
+    highlightActive,
+    safeFocusedIndex,
+    targetGroupDef?.order,
+    targetMovingHeads,
+  ]);
 
   const updateXyFromClient = (
     clientX: number,
@@ -467,27 +753,35 @@ export function MovingHeadControlPanel({
 
   const handleSavePositionPalette = () => {
     const label = posName.trim() || `Pos ${positionPalettes.length + 1}`;
+    const id = slugId(
+      "pos",
+      label,
+      positionPalettes.map((p) => p.id),
+    );
     const pal: PositionPaletteDef = {
-      id: slugId(
-        "pos",
-        label,
-        positionPalettes.map((p) => p.id),
-      ),
+      id,
       name: label,
-      pan: activePos.pan,
-      tilt: activePos.tilt,
+      pan: basePan,
+      tilt: baseTilt,
+      ...(Math.abs(activePanFan) > 1e-6 ? { pan_fan: activePanFan } : {}),
+      ...(Math.abs(activeTiltFan) > 1e-6 ? { tilt_fan: activeTiltFan } : {}),
+      ...(Object.keys(activeFixtureOverrides).length > 0
+        ? { fixture_overrides: activeFixtureOverrides }
+        : {}),
     };
+    setSelectedPosPaletteId(id);
     void upsertPositionPalette(pal);
   };
 
   const handleSaveBeamPalette = () => {
     const label = beamName.trim() || `Beam ${beamPalettes.length + 1}`;
+    const id = slugId(
+      "beam",
+      label,
+      beamPalettes.map((p) => p.id),
+    );
     const pal: BeamPaletteDef = {
-      id: slugId(
-        "beam",
-        label,
-        beamPalettes.map((p) => p.id),
-      ),
+      id,
       name: label,
       zoom: activeBeam.zoom ?? 0.5,
       focus: activeBeam.focus ?? 0.5,
@@ -498,10 +792,30 @@ export function MovingHeadControlPanel({
       prism_rotation: activeBeam.prism_rotation ?? 0,
       frost: activeBeam.frost ?? 0,
     };
+    setSelectedBeamPaletteId(id);
     void upsertBeamPalette(pal);
   };
 
+  const handleUpdateBeamPalette = useCallback(
+    (bp: BeamPaletteDef) => {
+      void upsertBeamPalette({
+        ...bp,
+        gobo_slot: activeBeam.gobo_slot ?? null,
+        gobo_rotation: activeBeam.gobo_rotation ?? null,
+        zoom: activeBeam.zoom ?? null,
+        focus: activeBeam.focus ?? null,
+        iris: activeBeam.iris ?? null,
+        prism: activeBeam.prism ?? null,
+        prism_rotation: activeBeam.prism_rotation ?? null,
+        frost: activeBeam.frost ?? null,
+      });
+    },
+    [activeBeam, upsertBeamPalette],
+  );
+
   const handleRecallBeamPalette = (bp: BeamPaletteDef) => {
+    setSelectedBeamPaletteId(bp.id);
+    setBeamName(bp.name);
     if (
       commitSceneBlockTransform((blk) =>
         upsertBeamElementInBlock(blk, { kind: "palette", paletteId: bp.id }),
@@ -520,6 +834,8 @@ export function MovingHeadControlPanel({
       frost: bp.frost ?? null,
     });
   };
+
+  const overrideCount = Object.keys(activeFixtureOverrides).length;
 
   return (
     <div
@@ -557,9 +873,9 @@ export function MovingHeadControlPanel({
         {editableScene ? (
           <span
             data-testid="mh-scene-authoring-badge"
-            className="h-6 px-2 rounded border border-pine/70 bg-pine/15 font-mono text-[10px] text-frost inline-flex items-center gap-1"
+            className="h-6 px-2 rounded border border-steel bg-slate font-mono text-[10px] text-frost inline-flex items-center justify-center gap-1"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-pine" />
+            <span className="w-1.5 h-1.5 rounded-full bg-ember" />
             <span>Scene: {editableScene.name}</span>
           </span>
         ) : (
@@ -594,358 +910,105 @@ export function MovingHeadControlPanel({
         )}
       </div>
 
-      {/* Vertical Stack — fits cleanly inside Live I/O right sidebar without horizontal overflow */}
       <div className="flex flex-col gap-3 min-w-0">
-        {/* Section 1: Interactive 2D XY Pad + Position Palettes */}
-        <div className="bg-ink/70 border border-steel rounded-panel p-3 flex flex-col gap-2.5 min-w-0">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-mono text-[11px] uppercase tracking-wider text-mist font-semibold truncate">
-                2D Pan / Tilt XY Pad
-              </span>
-              {activeMotionBinding && (
-                <span
-                  data-testid="mh-motion-center-badge"
-                  className="h-5 px-1.5 rounded bg-ember/15 border border-ember/50 text-[10px] font-mono text-ember inline-flex items-center justify-center shrink-0"
-                >
-                  MOTION 2D CENTER
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                data-testid="mh-center-btn"
-                onClick={() => applyPosition(0.5, 0.5, true)}
-                className="h-6 px-2 rounded bg-slate border border-steel hover:border-ember text-[10px] font-mono text-mist inline-flex items-center justify-center"
-              >
-                Center
-              </button>
-              <button
-                type="button"
-                data-testid="mh-release-pos-btn"
-                disabled={!hasPosOverride}
-                onClick={releasePosition}
-                className="h-6 px-2 rounded bg-slate border border-steel hover:border-ember text-[10px] font-mono text-fog disabled:opacity-40 inline-flex items-center justify-center gap-1"
-              >
-                <RotateCcw className="w-2.5 h-2.5" />
-                Release
-              </button>
-            </div>
-          </div>
-
-          <MovingHeadCalibrationBar
-            fixtures={targetMovingHeads}
-            calibrating={calibrating}
-            onSetCalibrating={setCalibrating}
-            jogPos={calJogPos}
-            onSetJogPos={(pan, tilt) => setCalJogPos({ pan, tilt })}
-            symmetricMirror={calSymmetricMirror}
-            onSetSymmetricMirror={setCalSymmetricMirror}
-            mirroredFixtureIds={calMirroredIds}
-            onToggleMirroredFixture={(id) =>
-              setCalMirroredIds((prev) =>
-                prev.includes(id)
-                  ? prev.filter((x) => x !== id)
-                  : [...prev, id],
-              )
+        <MovingHeadAimingPadSection
+          padRef={padRef}
+          targetMovingHeads={targetMovingHeads}
+          focusedFixture={focusedFixture}
+          safeFocusedIndex={safeFocusedIndex}
+          activePos={activePos}
+          activePanFan={activePanFan}
+          activeTiltFan={activeTiltFan}
+          overrideCount={overrideCount}
+          hasPosOverride={hasPosOverride}
+          hasMotionBinding={Boolean(activeMotionBinding)}
+          previewPath={previewPath}
+          fixturePadDots={fixturePadDots}
+          activeStageBounds={activeStageBounds}
+          calibrating={calibrating}
+          onSetCalibrating={setCalibrating}
+          calJogPos={calJogPos}
+          onSetCalJogPos={(pan, tilt) => setCalJogPos({ pan, tilt })}
+          calSymmetricMirror={calSymmetricMirror}
+          onSetCalSymmetricMirror={setCalSymmetricMirror}
+          calMirroredIds={calMirroredIds}
+          onToggleCalMirroredId={(id) =>
+            setCalMirroredIds((prev) =>
+              prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+            )
+          }
+          highlightActive={highlightActive}
+          onSetHighlightActive={setHighlightActive}
+          onStepFocusedHead={(delta) =>
+            setFocusedHeadIndex(
+              (prev) =>
+                (prev + delta + targetMovingHeads.length) %
+                targetMovingHeads.length,
+            )
+          }
+          onResetFixtureOverrides={() => {
+            setDraftOverrides({});
+            if (!editableScene) {
+              void setLivePositionOverride(target, basePan, baseTilt, {
+                pan_fan: activePanFan,
+                tilt_fan: activeTiltFan,
+                fixture_overrides: {},
+              });
             }
-          />
+          }}
+          onChangeBounds={(next) => {
+            const targets =
+              isAimingSingleHead && focusedFixture
+                ? [focusedFixture]
+                : targetMovingHeads;
+            for (const fx of targets) {
+              void updateFixtureStageBounds(fx.id, next, `sb_${fx.id}`);
+            }
+          }}
+          onPadPointerDown={handlePadPointerDown}
+          onPadPointerMove={handlePadPointerMove}
+          onPadPointerUp={handlePadPointerUp}
+          onPadKeyDown={handlePadKeyDown}
+          onCenter={() => applyPosition(0.5, 0.5, true)}
+          onReleasePosition={releasePosition}
+          onFanChange={handleFanChange}
+          positionPalettes={positionPalettes}
+          selectedPosPalette={activeSelectedPosPalette}
+          onRecallPositionPalette={handleRecallPositionPalette}
+          onUpdatePositionPalette={handleUpdatePositionPalette}
+          onPositionPaletteContextMenu={(pp, e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setPaletteCtxMenu({
+              kind: "position",
+              palette: pp,
+              x: e.clientX,
+              y: e.clientY,
+            });
+          }}
+        />
 
-          <div
-            ref={padRef}
-            role="slider"
-            tabIndex={0}
-            aria-label="Pan Tilt XY Pad"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(activePos.pan * 100)}
-            data-testid="moving-head-xy-pad"
-            onPointerDown={handlePadPointerDown}
-            onPointerMove={handlePadPointerMove}
-            onPointerUp={handlePadPointerUp}
-            onKeyDown={handlePadKeyDown}
-            className={`relative aspect-square w-full max-w-[280px] mx-auto bg-pitch border rounded cursor-crosshair select-none touch-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ember focus-visible:border-ember overflow-hidden ${
-              calibrating ? "border-ember" : "border-steel"
-            }`}
-          >
-            {activeStageBounds && (
-              <StageBoundsOverlayLayer
-                bounds={activeStageBounds}
-                interactive
-                containerRef={padRef}
-                onChangeBounds={(next) => {
-                  for (const fx of targetMovingHeads) {
-                    void updateFixtureStageBounds(fx.id, next, `sb_${fx.id}`);
-                  }
-                }}
-              />
-            )}
-            <svg
-              viewBox="0 0 1000 1000"
-              className="absolute inset-0 w-full h-full pointer-events-none"
-            >
-              {/* High-resolution 10x10 fine grid */}
-              {[100, 200, 300, 400, 600, 700, 800, 900].map((v) => (
-                <g key={v}>
-                  <line x1={v} y1="0" x2={v} y2="1000" stroke="#4A5A6A" strokeOpacity="0.22" strokeWidth="2" />
-                  <line x1="0" y1={v} x2="1000" y2={v} stroke="#4A5A6A" strokeOpacity="0.22" strokeWidth="2" />
-                </g>
-              ))}
-              {/* Center axes */}
-              <line x1="500" y1="0" x2="500" y2="1000" stroke="#4A5A6A" strokeOpacity="0.55" strokeWidth="3" strokeDasharray="12 12" />
-              <line x1="0" y1="500" x2="1000" y2="500" stroke="#4A5A6A" strokeOpacity="0.55" strokeWidth="3" strokeDasharray="12 12" />
-              {previewPath && (
-                <path
-                  data-testid="mh-motion-preview-path"
-                  d={previewPath}
-                  fill="none"
-                  stroke="#2255AA"
-                  strokeOpacity="0.85"
-                  strokeWidth="6"
-                />
-              )}
-              <line
-                x1={activePos.pan * 1000}
-                y1="0"
-                x2={activePos.pan * 1000}
-                y2="1000"
-                stroke="#FF5500"
-                strokeOpacity="0.6"
-                strokeWidth="4"
-              />
-              <line
-                x1="0"
-                y1={(1 - activePos.tilt) * 1000}
-                x2="1000"
-                y2={(1 - activePos.tilt) * 1000}
-                stroke="#FF5500"
-                strokeOpacity="0.6"
-                strokeWidth="4"
-              />
-              <circle
-                cx={activePos.pan * 1000}
-                cy={(1 - activePos.tilt) * 1000}
-                r="26"
-                fill={hasPosOverride || activeMotionBinding ? "#FF5500" : "#8898A8"}
-                stroke="#F2F6FB"
-                strokeWidth="6"
-              />
-            </svg>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-            <div className="bg-pitch border border-steel/70 rounded px-2 py-1 flex items-center justify-between">
-              <span className="text-fog">PAN</span>
-              <span data-testid="mh-pan-readout" className="text-frost">
-                {formatPanTiltDegrees(activePos.pan, 540)} ({panCoarse}/{panFine})
-              </span>
-            </div>
-            <div className="bg-pitch border border-steel/70 rounded px-2 py-1 flex items-center justify-between">
-              <span className="text-fog">TILT</span>
-              <span data-testid="mh-tilt-readout" className="text-frost">
-                {formatPanTiltDegrees(activePos.tilt, 270)} ({tiltCoarse}/{tiltFine})
-              </span>
-            </div>
-          </div>
-
-          {/* Quick Position Palette Recall (Right-click to Update or Delete) */}
-          {positionPalettes.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-1 border-t border-steel/50">
-              {positionPalettes.map((pp) => (
-                <button
-                  key={pp.id}
-                  type="button"
-                  data-testid={`pos-palette-${pp.id}`}
-                  title={`Recall ${pp.name} · Right-click to Update or Delete`}
-                  onClick={() => applyPosition(pp.pan, pp.tilt, true, pp.id)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setPaletteCtxMenu({
-                      kind: "position",
-                      palette: pp,
-                      x: e.clientX,
-                      y: e.clientY,
-                    });
-                  }}
-                  className="h-6 inline-flex items-center justify-center px-2 rounded bg-slate border border-steel text-[11px] font-mono text-mist hover:text-frost hover:border-ember"
-                >
-                  {pp.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Section 2: Beam & Optical Traits + Beam Palettes */}
-        <div className="bg-ink/70 border border-steel rounded-panel p-3 flex flex-col gap-2 min-w-0">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-mist font-semibold flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-fog" />
-              Beam &amp; Optics
-            </span>
-            <button
-              type="button"
-              data-testid="mh-release-beam-btn"
-              disabled={!hasBeamOverride}
-              onClick={releaseBeam}
-              className="h-6 px-2 rounded bg-slate border border-steel hover:border-ember text-[10px] font-mono text-fog disabled:opacity-40 inline-flex items-center justify-center gap-1"
-            >
-              <RotateCcw className="w-2.5 h-2.5" />
-              Release
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-            <NumericSlider
-              label="Zoom"
-              layout="stacked"
-              value={activeBeam.zoom ?? 0.5}
-              min={0}
-              max={1}
-              step={0.01}
-              defaultValue={0.5}
-              displayMultiplier={100}
-              precision={0}
-              unit="%"
-              onChange={(v) => applyBeamTrait("zoom", v)}
-            />
-            <NumericSlider
-              label="Focus"
-              layout="stacked"
-              value={activeBeam.focus ?? 0.5}
-              min={0}
-              max={1}
-              step={0.01}
-              defaultValue={0.5}
-              displayMultiplier={100}
-              precision={0}
-              unit="%"
-              onChange={(v) => applyBeamTrait("focus", v)}
-            />
-            <NumericSlider
-              label="Iris"
-              layout="stacked"
-              value={activeBeam.iris ?? 1.0}
-              min={0}
-              max={1}
-              step={0.01}
-              defaultValue={1.0}
-              displayMultiplier={100}
-              precision={0}
-              unit="%"
-              onChange={(v) => applyBeamTrait("iris", v)}
-            />
-            <NumericSlider
-              label="Frost"
-              layout="stacked"
-              value={activeBeam.frost ?? 0}
-              min={0}
-              max={1}
-              step={0.01}
-              defaultValue={0}
-              displayMultiplier={100}
-              precision={0}
-              unit="%"
-              onChange={(v) => applyBeamTrait("frost", v)}
-            />
-            <NumericSlider
-              label="Prism"
-              layout="stacked"
-              value={activeBeam.prism ?? 0}
-              min={0}
-              max={1}
-              step={0.01}
-              defaultValue={0}
-              displayMultiplier={100}
-              precision={0}
-              unit="%"
-              onChange={(v) => applyBeamTrait("prism", v)}
-            />
-            <NumericSlider
-              label="Prism Rot"
-              layout="stacked"
-              value={activeBeam.prism_rotation ?? 0}
-              min={-1}
-              max={1}
-              step={0.05}
-              defaultValue={0}
-              displayMultiplier={100}
-              precision={0}
-              unit="%"
-              onChange={(v) => applyBeamTrait("prism_rotation", v)}
-            />
-            <NumericSlider
-              label="Gobo Rot"
-              layout="stacked"
-              value={activeBeam.gobo_rotation ?? 0}
-              min={-1}
-              max={1}
-              step={0.05}
-              defaultValue={0}
-              displayMultiplier={100}
-              precision={0}
-              unit="%"
-              onChange={(v) => applyBeamTrait("gobo_rotation", v)}
-            />
-          </div>
-
-          {/* Gobo Slot Selector */}
-          <div className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase text-fog">
-              Gobo Wheel Slot
-            </span>
-            <div className="flex flex-wrap gap-1">
-              {GOBO_SLOTS.map((slot) => {
-                const selected = (activeBeam.gobo_slot ?? 0) === slot;
-                return (
-                  <button
-                    key={slot}
-                    type="button"
-                    data-testid={`mh-gobo-slot-${slot}`}
-                    onClick={() => applyBeamTrait("gobo_slot", slot)}
-                    className={`h-6 inline-flex items-center justify-center px-2 rounded font-mono text-[11px] border ${
-                      selected
-                        ? "bg-ember/25 border-ember text-frost font-semibold"
-                        : "bg-pitch border-steel text-fog hover:text-mist"
-                    }`}
-                  >
-                    {slot === 0 ? "Open" : `G${slot}`}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Quick Beam Palette Recall (Right-click to Update or Delete) */}
-          {beamPalettes.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-1.5 border-t border-steel/50">
-              {beamPalettes.map((bp) => (
-                <button
-                  key={bp.id}
-                  type="button"
-                  data-testid={`beam-palette-${bp.id}`}
-                  title={`Recall ${bp.name} · Right-click to Update or Delete`}
-                  onClick={() => handleRecallBeamPalette(bp)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setPaletteCtxMenu({
-                      kind: "beam",
-                      palette: bp,
-                      x: e.clientX,
-                      y: e.clientY,
-                    });
-                  }}
-                  className="h-6 inline-flex items-center justify-center px-2 rounded bg-slate border border-steel text-[11px] font-mono text-mist hover:text-frost hover:border-ember"
-                >
-                  {bp.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <MovingHeadBeamSection
+          activeBeam={activeBeam}
+          hasBeamOverride={hasBeamOverride}
+          goboWheelInfo={goboWheelInfo}
+          beamPalettes={beamPalettes}
+          selectedBeamPaletteId={selectedBeamPaletteId}
+          onApplyBeamTrait={applyBeamTrait}
+          onReleaseBeam={releaseBeam}
+          onRecallBeamPalette={handleRecallBeamPalette}
+          onUpdateBeamPalette={handleUpdateBeamPalette}
+          onBeamPaletteContextMenu={(bp, e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setPaletteCtxMenu({
+              kind: "beam",
+              palette: bp,
+              x: e.clientX,
+              y: e.clientY,
+            });
+          }}
+        />
 
         <MovingHeadPresetAuthoringDrawer
           setupOpen={setupOpen}
@@ -953,39 +1016,31 @@ export function MovingHeadControlPanel({
           posName={posName}
           onPosNameChange={setPosName}
           onSavePositionPalette={handleSavePositionPalette}
+          selectedPosPalette={activeSelectedPosPalette}
+          onUpdatePositionPalette={handleUpdatePositionPalette}
           beamName={beamName}
           onBeamNameChange={setBeamName}
           onSaveBeamPalette={handleSaveBeamPalette}
+          selectedBeamPalette={activeSelectedBeamPalette}
+          onUpdateBeamPalette={handleUpdateBeamPalette}
         />
       </div>
 
       <MovingHeadPaletteMenu
         menu={paletteCtxMenu}
         onClose={() => setPaletteCtxMenu(null)}
-        onApplyPosition={(pp) => applyPosition(pp.pan, pp.tilt, true, pp.id)}
-        onUpdatePositionFromCurrent={(pp) =>
-          void upsertPositionPalette({
-            ...pp,
-            pan: activePos.pan,
-            tilt: activePos.tilt,
-          })
-        }
-        onDeletePosition={(id) => void deletePositionPalette(id)}
-        onApplyBeam={(bp) => handleRecallBeamPalette(bp)}
-        onUpdateBeamFromCurrent={(bp) =>
-          void upsertBeamPalette({
-            ...bp,
-            gobo_slot: activeBeam.gobo_slot ?? null,
-            gobo_rotation: activeBeam.gobo_rotation ?? null,
-            zoom: activeBeam.zoom ?? null,
-            focus: activeBeam.focus ?? null,
-            iris: activeBeam.iris ?? null,
-            prism: activeBeam.prism ?? null,
-            prism_rotation: activeBeam.prism_rotation ?? null,
-            frost: activeBeam.frost ?? null,
-          })
-        }
-        onDeleteBeam={(id) => void deleteBeamPalette(id)}
+        onApplyPosition={handleRecallPositionPalette}
+        onUpdatePositionFromCurrent={handleUpdatePositionPalette}
+        onDeletePosition={(id) => {
+          if (selectedPosPaletteId === id) setSelectedPosPaletteId(null);
+          void deletePositionPalette(id);
+        }}
+        onApplyBeam={handleRecallBeamPalette}
+        onUpdateBeamFromCurrent={handleUpdateBeamPalette}
+        onDeleteBeam={(id) => {
+          if (selectedBeamPaletteId === id) setSelectedBeamPaletteId(null);
+          void deleteBeamPalette(id);
+        }}
       />
     </div>
   );

@@ -315,6 +315,7 @@ export function synthesizeSimulationBuffer(state: {
   livePositionOverrides?: Record<string, LivePositionOverride>;
   liveBeamOverrides?: Record<string, LiveBeamOverride>;
   calibrationPreview?: import("../lib/movingHeadLogic").CalibrationPreviewRuntime | null;
+  aimHighlight?: import("../lib/movingHeadLogic").AimHighlightRuntime | null;
   quickColorOverrideHex?: string | null;
   colorMixOverrides?: Array<{
     target_group: string;
@@ -368,6 +369,115 @@ export function synthesizeSimulationBuffer(state: {
           palette_ref: null,
           hex_start: state.quickColorOverrideHex ?? "#FFFFFF",
           hex_end: state.quickColorOverrideHex ?? "#FFFFFF",
+        },
+      },
+    );
+  }
+
+  if (state.aimHighlight && state.aimHighlight.focused_fixture_id) {
+    const hl = state.aimHighlight;
+    const mutedIds = hl.dim_others
+      ? hl.group_fixture_ids.filter((id) => id !== hl.focused_fixture_id)
+      : [];
+    if (mutedIds.length > 0) {
+      const mutedTarget = mutedIds.join(",");
+      combinedLiveLayers.push(
+        {
+          id: "__aim_mute_master__",
+          name: "Aim Highlight Mute Master",
+          enabled: true,
+          priority: 999999,
+          trigger_order: 999990,
+          alpha: 1,
+          target: mutedTarget,
+          order_override: null,
+          trait_spec: {
+            trait_kind: "master_dimmer",
+            op: "ltp",
+            value: 0,
+          },
+        },
+        {
+          id: "__aim_mute_dim__",
+          name: "Aim Highlight Mute Dimmer",
+          enabled: true,
+          priority: 999999,
+          trigger_order: 999991,
+          alpha: 1,
+          target: mutedTarget,
+          order_override: null,
+          trait_spec: {
+            trait_kind: "dimmer",
+            op: "ltp",
+            palette_ref: null,
+            value_start: 0,
+            value_end: 0,
+          },
+        },
+      );
+    }
+    combinedLiveLayers.push(
+      {
+        id: "__aim_hl_master__",
+        name: "Aim Highlight Master",
+        enabled: true,
+        priority: 999999,
+        trigger_order: 999992,
+        alpha: 1,
+        target: hl.focused_fixture_id,
+        order_override: null,
+        trait_spec: {
+          trait_kind: "master_dimmer",
+          op: "ltp",
+          value: 1,
+        },
+      },
+      {
+        id: "__aim_hl_shutter__",
+        name: "Aim Highlight Shutter",
+        enabled: true,
+        priority: 999999,
+        trigger_order: 999993,
+        alpha: 1,
+        target: hl.focused_fixture_id,
+        order_override: null,
+        trait_spec: {
+          trait_kind: "shutter",
+          state: { kind: "open" },
+        },
+      },
+      {
+        id: "__aim_hl_dim__",
+        name: "Aim Highlight Dimmer",
+        enabled: true,
+        priority: 999999,
+        trigger_order: 999994,
+        alpha: 1,
+        target: hl.focused_fixture_id,
+        order_override: null,
+        trait_spec: {
+          trait_kind: "dimmer",
+          op: "ltp",
+          palette_ref: null,
+          value_start: 1,
+          value_end: 1,
+        },
+      },
+      {
+        id: "__aim_hl_color__",
+        name: "Aim Highlight White",
+        enabled: true,
+        priority: 999999,
+        trigger_order: 999995,
+        alpha: 1,
+        target: hl.focused_fixture_id,
+        order_override: null,
+        trait_spec: {
+          trait_kind: "color",
+          op: "ltp",
+          palette_ref: null,
+          hex_start: "#FFFFFF",
+          hex_end: "#FFFFFF",
         },
       },
     );

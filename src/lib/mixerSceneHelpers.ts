@@ -1,4 +1,10 @@
-import type { FxElementDef, MergeOp, ShutterState } from "./mixerLogic";
+import {
+  evaluateCurve1DPhase,
+  type FxElementDef,
+  type MergeOp,
+  type ShutterState,
+} from "./mixerLogic";
+import { evaluatePositionForFixture } from "./movingHeadLogic";
 import type { ShowStateDto } from "./patchLogic";
 
 export interface SimFixtureTraitState {
@@ -82,18 +88,26 @@ export function makeBlankSimCellStates(count: number): SimCellTraitState[] {
 export function applyStaticPositionOrBeamTrait(
   elem: Extract<FxElementDef, { kind: "static_trait" }>,
   show: ShowStateDto,
-  fixtures: number[],
+  orderedFixtures: Array<[number, number]>,
   fxStates: SimFixtureTraitState[],
   alpha: number,
   applyScalarMerge: (op: MergeOp, cur: number, val: number, a: number) => number,
 ): boolean {
+  const sampleRange = (defStart: number, u: number): number => {
+    const v0 = elem.value_start ?? defStart;
+    const v1 = elem.value_end ?? v0;
+    return v0 + u * (v1 - v0);
+  };
   if (elem.trait === "position") {
     const pal = elem.palette_ref
       ? (show.position_palettes ?? []).find((p) => p.id === elem.palette_ref)
       : undefined;
-    const pan = pal ? pal.pan : clamp01(elem.value_start ?? 0.5);
-    const tilt = pal ? pal.tilt : clamp01(elem.value_end ?? 0.5);
-    for (const fxIdx of fixtures) {
+    const fallbackPan = clamp01(elem.value_start ?? 0.5);
+    const fallbackTilt = clamp01(elem.value_end ?? 0.5);
+    for (const [fxIdx, u] of orderedFixtures) {
+      const [pan, tilt] = pal
+        ? evaluatePositionForFixture(pal, show.patch[fxIdx]?.id, u)
+        : [fallbackPan, fallbackTilt];
       fxStates[fxIdx].pan = applyScalarMerge(elem.op, fxStates[fxIdx].pan, pan, alpha);
       fxStates[fxIdx].panTouched = true;
       fxStates[fxIdx].tilt = applyScalarMerge(elem.op, fxStates[fxIdx].tilt, tilt, alpha);
@@ -102,16 +116,16 @@ export function applyStaticPositionOrBeamTrait(
     return true;
   }
   if (elem.trait === "pan") {
-    const pan = clamp01(elem.value_start ?? 0.5);
-    for (const fxIdx of fixtures) {
+    for (const [fxIdx, u] of orderedFixtures) {
+      const pan = clamp01(sampleRange(0.5, u));
       fxStates[fxIdx].pan = applyScalarMerge(elem.op, fxStates[fxIdx].pan, pan, alpha);
       fxStates[fxIdx].panTouched = true;
     }
     return true;
   }
   if (elem.trait === "tilt") {
-    const tilt = clamp01(elem.value_start ?? 0.5);
-    for (const fxIdx of fixtures) {
+    for (const [fxIdx, u] of orderedFixtures) {
+      const tilt = clamp01(sampleRange(0.5, u));
       fxStates[fxIdx].tilt = applyScalarMerge(elem.op, fxStates[fxIdx].tilt, tilt, alpha);
       fxStates[fxIdx].tiltTouched = true;
     }
@@ -122,7 +136,7 @@ export function applyStaticPositionOrBeamTrait(
       ? (show.beam_palettes ?? []).find((p) => p.id === elem.palette_ref)
       : undefined;
     if (bp) {
-      for (const fxIdx of fixtures) {
+      for (const [fxIdx] of orderedFixtures) {
         if (bp.zoom != null) {
           fxStates[fxIdx].zoom = applyScalarMerge(elem.op, fxStates[fxIdx].zoom, clamp01(bp.zoom), alpha);
           fxStates[fxIdx].zoomTouched = true;
@@ -160,33 +174,33 @@ export function applyStaticPositionOrBeamTrait(
     return true;
   }
   if (elem.trait === "zoom") {
-    const val = clamp01(elem.value_start ?? 0.5);
-    for (const fxIdx of fixtures) {
+    for (const [fxIdx, u] of orderedFixtures) {
+      const val = clamp01(sampleRange(0.5, u));
       fxStates[fxIdx].zoom = applyScalarMerge(elem.op, fxStates[fxIdx].zoom, val, alpha);
       fxStates[fxIdx].zoomTouched = true;
     }
     return true;
   }
   if (elem.trait === "focus") {
-    const val = clamp01(elem.value_start ?? 0.5);
-    for (const fxIdx of fixtures) {
+    for (const [fxIdx, u] of orderedFixtures) {
+      const val = clamp01(sampleRange(0.5, u));
       fxStates[fxIdx].focus = applyScalarMerge(elem.op, fxStates[fxIdx].focus, val, alpha);
       fxStates[fxIdx].focusTouched = true;
     }
     return true;
   }
   if (elem.trait === "iris") {
-    const val = clamp01(elem.value_start ?? 1);
-    for (const fxIdx of fixtures) {
+    for (const [fxIdx, u] of orderedFixtures) {
+      const val = clamp01(sampleRange(1, u));
       fxStates[fxIdx].iris = applyScalarMerge(elem.op, fxStates[fxIdx].iris, val, alpha);
       fxStates[fxIdx].irisTouched = true;
     }
     return true;
   }
-  if (elem.trait === "gobo_slot") {
-    const slot = Math.max(0, Math.round(elem.value_start ?? 0));
+  if (elem.trait === "gobo" || elem.trait === "gobo_slot") {
     if (alpha > 0.01) {
-      for (const fxIdx of fixtures) {
+      for (const [fxIdx, u] of orderedFixtures) {
+        const slot = Math.max(0, Math.round(sampleRange(0, u)));
         fxStates[fxIdx].goboSlot = slot;
         fxStates[fxIdx].goboSlotTouched = true;
       }
@@ -194,32 +208,32 @@ export function applyStaticPositionOrBeamTrait(
     return true;
   }
   if (elem.trait === "gobo_rotation") {
-    const val = Math.max(-1, Math.min(1, elem.value_start ?? 0));
-    for (const fxIdx of fixtures) {
+    for (const [fxIdx, u] of orderedFixtures) {
+      const val = Math.max(-1, Math.min(1, sampleRange(0, u)));
       fxStates[fxIdx].goboRotation = val;
       fxStates[fxIdx].goboRotationTouched = true;
     }
     return true;
   }
   if (elem.trait === "prism") {
-    const val = clamp01(elem.value_start ?? 0);
-    for (const fxIdx of fixtures) {
+    for (const [fxIdx, u] of orderedFixtures) {
+      const val = clamp01(sampleRange(0, u));
       fxStates[fxIdx].prism = applyScalarMerge(elem.op, fxStates[fxIdx].prism, val, alpha);
       fxStates[fxIdx].prismTouched = true;
     }
     return true;
   }
   if (elem.trait === "prism_rotation") {
-    const val = Math.max(-1, Math.min(1, elem.value_start ?? 0));
-    for (const fxIdx of fixtures) {
+    for (const [fxIdx, u] of orderedFixtures) {
+      const val = Math.max(-1, Math.min(1, sampleRange(0, u)));
       fxStates[fxIdx].prismRotation = val;
       fxStates[fxIdx].prismRotationTouched = true;
     }
     return true;
   }
   if (elem.trait === "frost") {
-    const val = clamp01(elem.value_start ?? 0);
-    for (const fxIdx of fixtures) {
+    for (const [fxIdx, u] of orderedFixtures) {
+      const val = clamp01(sampleRange(0, u));
       fxStates[fxIdx].frost = applyScalarMerge(elem.op, fxStates[fxIdx].frost, val, alpha);
       fxStates[fxIdx].frostTouched = true;
     }
@@ -227,8 +241,8 @@ export function applyStaticPositionOrBeamTrait(
   }
   if (elem.trait.startsWith("channel:")) {
     const chName = elem.trait.slice("channel:".length);
-    const val = clamp01(elem.value_start ?? 0);
-    for (const fxIdx of fixtures) {
+    for (const [fxIdx, u] of orderedFixtures) {
+      const val = clamp01(sampleRange(0, u));
       fxStates[fxIdx].customChannels[chName] = applyScalarMerge(
         elem.op,
         fxStates[fxIdx].customChannels[chName] ?? 0,
@@ -239,6 +253,81 @@ export function applyStaticPositionOrBeamTrait(
     return true;
   }
   return false;
+}
+
+const FIXTURE_CURVE_1D_TRAITS = new Set([
+  "master_dimmer",
+  "pan",
+  "tilt",
+  "zoom",
+  "focus",
+  "iris",
+  "frost",
+  "prism",
+  "gobo_rotation",
+  "prism_rotation",
+]);
+
+export function applyFixtureCurve1DTrait(
+  elem: Extract<FxElementDef, { kind: "curve_1d" }>,
+  basePhase: number,
+  phaseDeg: number,
+  orderedFixtures: Array<[number, number]>,
+  fxStates: SimFixtureTraitState[],
+  alpha: number,
+  applyScalarMerge: (op: MergeOp, cur: number, val: number, a: number) => number,
+): boolean {
+  if (!FIXTURE_CURVE_1D_TRAITS.has(elem.trait)) return false;
+  const isBipolar =
+    elem.op === "add" ||
+    elem.trait === "gobo_rotation" ||
+    elem.trait === "prism_rotation";
+  for (const [fxIdx, u] of orderedFixtures) {
+    const val = evaluateCurve1DPhase({
+      waveform: elem.waveform,
+      basePhaseCycles: basePhase,
+      u,
+      phaseDeg,
+      phaseSpreadDeg: elem.phase_spread_deg,
+      duty: elem.duty,
+      amplitude: elem.amplitude,
+      offset: elem.offset,
+      isBipolarAddDimmer: isBipolar,
+    });
+    const st = fxStates[fxIdx];
+    if (elem.trait === "master_dimmer") {
+      st.masterDimmer = applyScalarMerge(elem.op, st.masterDimmer, val, alpha);
+      st.masterTouched = true;
+    } else if (elem.trait === "pan") {
+      st.pan = applyScalarMerge(elem.op, st.pan, val, alpha);
+      st.panTouched = true;
+    } else if (elem.trait === "tilt") {
+      st.tilt = applyScalarMerge(elem.op, st.tilt, val, alpha);
+      st.tiltTouched = true;
+    } else if (elem.trait === "zoom") {
+      st.zoom = applyScalarMerge(elem.op, st.zoom, val, alpha);
+      st.zoomTouched = true;
+    } else if (elem.trait === "focus") {
+      st.focus = applyScalarMerge(elem.op, st.focus, val, alpha);
+      st.focusTouched = true;
+    } else if (elem.trait === "iris") {
+      st.iris = applyScalarMerge(elem.op, st.iris, val, alpha);
+      st.irisTouched = true;
+    } else if (elem.trait === "frost") {
+      st.frost = applyScalarMerge(elem.op, st.frost, val, alpha);
+      st.frostTouched = true;
+    } else if (elem.trait === "prism") {
+      st.prism = applyScalarMerge(elem.op, st.prism, val, alpha);
+      st.prismTouched = true;
+    } else if (elem.trait === "gobo_rotation") {
+      st.goboRotation = Math.max(-1, Math.min(1, val));
+      st.goboRotationTouched = true;
+    } else if (elem.trait === "prism_rotation") {
+      st.prismRotation = Math.max(-1, Math.min(1, val));
+      st.prismRotationTouched = true;
+    }
+  }
+  return true;
 }
 
 export function blendCrossfadeBuffersIntoStates(
